@@ -256,6 +256,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         for (NSTimer *timer in current.timers.allValues) [timer invalidate];
         [current watchAppearance:nil];
         TTDisconnect(current);
+        for (NSNumber *key in current.writes.allKeys) TTCancelWrite(current,key);
         TTObserveTree(current, nil);
         TTSetObservers(current, @[]);
         TTStopTasks(current);
@@ -270,6 +271,8 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         payload = nil;
         return result;
     }
+    if ([op isEqual:@"disk.write"]) return TTSubmitWrite(current,data,body);
+    if ([op isEqual:@"disk.cancel"]) return TTCancelWrite(current,data) ? @"ok" : @"";
     if ([op isEqual:@"disk.tree"]) return TTObserveTree(current, data) ? @"ok" : @"";
     if ([op isEqual:@"disk.root"]) return TTMovedRoot(current, [data unsignedLongLongValue]);
     if ([op isEqual:@"disk.observe"]) { TTSetObservers(current, data); return @""; }

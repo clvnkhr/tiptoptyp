@@ -4,6 +4,14 @@
 #import <unistd.h>
 #import <CoreServices/CoreServices.h>
 
+static BOOL internalSibling(NSString *name) {
+    if (![name hasPrefix:@".tiptoptyp-"]) return NO;
+    if ([name hasPrefix:@".tiptoptyp-latexdiff-"] && [name hasSuffix:@".tex"]) return YES;
+    if (name.length!=47) return NO;
+    NSString *suffix=[name substringFromIndex:11];
+    return [[[NSUUID alloc] initWithUUIDString:suffix].UUIDString isEqual:suffix];
+}
+
 // Match the original open file, including after a containing folder moves.
 // A replacement at the old path always wins over an editor's backup rename.
 static NSString *movedPath(int fd, NSString *old) {
@@ -20,7 +28,7 @@ static NSString *movedPath(int fd, NSString *old) {
         return nil;
     for (NSString *part in next.pathComponents)
         if ([part isEqual:@".Trash"] || [part isEqual:@".Trashes"] || [part isEqual:@".git"] ||
-            [part hasPrefix:@".tiptoptyp-"]) return nil;
+            internalSibling(part)) return nil;
     return next;
 }
 
@@ -182,7 +190,7 @@ static BOOL observedChild(TTTreeObserver *tree, NSString *path) {
         [path hasPrefix:[tree.profile stringByAppendingString:@"/"]])) return NO;
     for (NSString *part in [path substringFromIndex:tree.root.length+1].pathComponents) {
         if ([part isEqual:@".git"] || [part isEqual:@"target"] || [part isEqual:@".tiptoptyp"] ||
-            [part hasPrefix:@".tiptoptyp-"] || [part isEqual:@".DS_Store"] || [part hasPrefix:@"._"]) return NO;
+            internalSibling(part) || [part isEqual:@".DS_Store"] || [part hasPrefix:@"._"]) return NO;
     }
     return YES;
 }

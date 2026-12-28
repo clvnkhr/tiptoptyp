@@ -74,6 +74,7 @@ fn Workspace.close_versions(mut w:Workspace) needs { Native } {
 fn Workspace.versions(mut w:Workspace) needs { Native } {
     let .Some(key)=w.current() else { return }
     let i=w.active
+    if w.saving.busy(key.owner) { w.save_notice();return }
     if w.review.is_some() || w.table.is_some() || w.tabs[i].lang.asset() { return }
     if !w.tabs[i].ready() { w.message(w.tabs[i].mi_error());return }
     let rows=std.json.decode<Vec<Choice>>(send("versions",w.tabs[i].path)) ?? []
@@ -99,6 +100,7 @@ fn Workspace.versions(mut w:Workspace) needs { Native } {
 }
 fn Workspace.restore_revision(mut w:Workspace,rev:Revision) needs { Native } {
     let i=w.active
+    if w.saving.busy(w.tabs[i].owner) { w.save_notice();return }
     if !rev.label.restore || rev.label.selected.is_none() || rev.text==w.tabs[i].canonical() { return }
     if !w.leaf_lock(i).is_empty() { w.read_only(i);return }
     if w.tabs[i].dirty() && confirm("Restore this version?","This replaces the file and your open draft. Both will remain in local history.",["Cancel","Restore"])!="Restore" { return }

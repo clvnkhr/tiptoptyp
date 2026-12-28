@@ -95,6 +95,15 @@ editable. The original full-snapshot JSON format can also be read.
 A separate process performs compression, reconstruction and validation.
 Use [the restart test](tests/history_archive.py) to exercise both formats.
 
+## Local saves
+
+Save, Save As, Save All, autosave, Vim writes and formatter saves keep the
+editor available during file coordination. Each open document can have one
+write in progress. If you edit while it runs, the tab keeps its newer text,
+selection and undo history. The dot stays until the disk copy matches the
+document. Use **Cancel save** in the command palette before replacement
+starts. Saving a dirty tab on close waits for that exact revision.
+
 ## Changes on disk
 
 Saving over another editor’s changes opens a comparison. Pick **Use Disk

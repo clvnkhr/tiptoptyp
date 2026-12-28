@@ -39,6 +39,7 @@ fn Workspace.open(mut w: Workspace, path: str) needs { Native } {
     if path.is_empty() { return }
     let p = send("path", path)
     if w.for_path(p) is .Some(i) { w.visit(i); return }
+    if w.saving.reserves(p) { w.save_notice();return }
     match send("kind", p) {
         "directory" => {
             w.switch_workspace(p)
@@ -64,14 +65,17 @@ fn Workspace.saved(mut w: Workspace, key: Key, path: str, durable: bool) -> bool
     if !w.owns(key) { return false }
     let i = w.index(key.owner) ?? 0
     if !w.tabs[i].ready() { return false }
-    w.tabs[i].saved = w.tabs[i].canonical().to_owned()
+    w.bind_save(i,path,durable,w.tabs[i].canonical().to_owned())
+}
+fn Workspace.bind_save(mut w:Workspace,i:u64,path:str,durable:bool,move text:str) -> bool {
+    w.tabs[i].saved = move text
     if w.tabs[i].path != path {
         w.tabs[i].path = path.clone()
         w.tabs[i].lang = language(path)
         if w.tabs[i].lang!=.Typst && w.tabs[i].mitex.is_some() {
             let next=w.tabs[i].mapped(w.tabs[i].selection)
-            let text=w.tabs[i].saved.clone()
-            w.tabs[i].swap_representation(move text,next,.None)
+            let buffer=w.tabs[i].canonical().to_owned()
+            w.tabs[i].swap_representation(move buffer,next,.None)
         } else {
             w.tabs[i].revision += 1
             if w.tabs[i].mitex.is_none() { w.tabs[i].configure_mitex(w.prefs,false) }
@@ -83,12 +87,14 @@ fn Workspace.saved(mut w: Workspace, key: Key, path: str, durable: bool) -> bool
     else { w.message("File replaced, but directory sync failed") }
     durable
 }
-fn Workspace.save(mut w: Workspace, i: u64, save_as: bool, automatic: bool) -> bool needs { Native } {
-    w.save_to(i,save_as,automatic,"")
-}
-fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, destination: str, manual:bool=false) -> bool needs { Native } {
+fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, destination: str, intent:SaveFlow) -> bool needs { Native } {
+    let automatic=intent.automatic()
     if i >= w.tabs.len() || w.tabs[i].lang.asset() { return false }
     let key = w.tabs[i].key()
+    if w.saving.busy(key.owner) {
+        if !automatic { w.message("A save is in progress. Your newer edits remain open.") }
+        return false
+    }
     if !w.tabs[i].ready() {
         let reason=w.tabs[i].mi_error()
         w.message(reason)
@@ -107,7 +113,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         alert("Choose a source extension", "Use Export PDF for typeset output.")
         return false
     }
-    if w.for_path(path) is .Some(other) && other != i {
+    if w.saving.reserves(path) || w.for_path(path) is .Some(other) && other != i {
         alert("File already open", "Close the other tab before saving to this file.")
         return false
     }
@@ -117,7 +123,10 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         if !w.leaf_lock(i).is_empty() { if !automatic { w.read_only(i) };return false }
     }
     if path == previous { spec.expected = .Some(w.tabs[i].saved.clone()) }
-    let reply = commit(spec, w.tabs[i].canonical().to_owned())
+    let background=intent!=.Immediate && !w.leaf.active()
+    let exists=path!=previous && send("kind",path)!="missing"
+    if background && !exists { return w.start_save(i,intent,move spec) }
+    let reply = if exists { "conflict" } else { commit(spec, w.tabs[i].canonical().to_owned()) }
     if reply == "conflict" {
         if automatic { w.message("Disk contents changed. Save manually to review."); return false }
         if path==previous { return w.resolve_disk(i) }
@@ -128,17 +137,18 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         }
         let decision = confirm("${basename(path)} has changed on disk", "Your edits are still in memory.",
             ["Compare", "Cancel", "Overwrite", "Save a copy"])
-        if decision == "Save a copy" { return w.save(i, true, false) }
+        if decision == "Save a copy" { return w.save_to(i,true,"",intent) }
         if decision == "Compare" {
             if inspected is .Some(text) { w.visit(i); w.compare_disk(text) }
             return false
         }
         if decision != "Overwrite" { return false }
         spec.expected = move inspected
+        if background { return w.start_save(i,intent,move spec) }
         reply = commit(spec, w.tabs[i].canonical().to_owned())
     }
     let ok=w.finish_save(key,path,previous,reply,automatic)
-    if ok && manual { w.after_manual_save(i) }
+    if ok && intent==.Manual { w.after_manual_save(i) }
     ok
 }
 fn Workspace.after_manual_save(mut w:Workspace,i:u64) needs { Native } {
@@ -164,16 +174,18 @@ fn Workspace.finish_save(mut w:Workspace,key:Key,path:str,previous:str,reply:str
     if path != previous { w.observe_files();w.show(false) } else { w.chrome() }
     ok
 }
-fn Workspace.approve(mut w: Workspace, i: u64) -> bool needs { Native } {
+fn Workspace.approve(mut w: Workspace, i: u64, intent:SaveFlow=.Immediate) -> bool needs { Native } {
     if i >= w.tabs.len() { return false }
+    if w.saving.busy(w.tabs[i].owner) { w.save_notice();return false }
     if !w.tabs[i].dirty() { return true }
     match confirm("Save changes to ${w.tabs[i].name()}?", "Unsaved changes will be lost if discarded.", ["Save", "Cancel", "Discard"]) {
-        "Save" => w.save(i, false, false),
+        "Save" => w.save_to(i,false,"",intent) && !w.saving.busy(w.tabs[i].owner),
         "Discard" => true,
         _ => false,
     }
 }
 fn Workspace.approve_all(mut w: Workspace) -> bool needs { Native } {
+    if !w.saving.jobs.is_empty() { w.save_notice();return false }
     if w.git.phase is .Hosting { .. } {
         if confirm("Cancel GitHub setup?", "A request already sent to GitHub may still complete. Reopen setup to check.",["Wait","Cancel setup"])!="Cancel setup" { return false }
         w.github_cancel()
@@ -191,7 +203,7 @@ fn Workspace.approve_all(mut w: Workspace) -> bool needs { Native } {
 }
 fn Workspace.close_tab(mut w: Workspace, owner: u64) needs { Native } {
     let .Some(i) = w.index(owner) else { return }
-    if !w.approve(i) { return }
+    if !w.approve(i,if i==w.active { .CloseTab } else { .Immediate }) { return }
     let key = w.tabs[i].key()
     if w.retire(key) { w.show(false) }
 }
@@ -199,7 +211,7 @@ fn Workspace.close_tab(mut w: Workspace, owner: u64) needs { Native } {
 fn Workspace.check_disk(mut w: Workspace) needs { Native } {
     if w.tabs.is_empty() { return }
     let i = w.active
-    if w.tabs[i].path.is_empty() || w.tabs[i].lang.asset() { return }
+    if w.tabs[i].path.is_empty() || w.tabs[i].lang.asset() || w.saving.busy(w.tabs[i].owner) { return }
     let .Some(text) = file_text(w.tabs[i].path) else {
         w.message("Original file is unavailable. Use Save As to keep a copy.")
         return
@@ -219,6 +231,7 @@ struct FromPath { from: str }
 
 fn Workspace.rename(mut w: Workspace, old: str, new: str, copy: bool) needs { Native } {
     if old.is_empty() || new.is_empty() || old == new { return }
+    if w.saving.touches(old) || w.saving.touches(new) { w.save_notice();return }
     if w.for_path(new).is_some() || send("kind", new) != "missing" {
         alert("Already exists", "Choose a different name."); return
     }

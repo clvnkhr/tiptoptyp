@@ -63,6 +63,7 @@ fn Workspace.disk_event(mut w:Workspace,e:Event) needs { Native } {
     } else {
         let raw=send("payload","")
         if !raw.starts_with("+") { w.message("Could not read $name. Your copy remains open.");w.chrome();return }
+        if w.saving.echo(w.tabs[i].owner,path,raw[1..raw.len()]) { return }
         let remote=w.leaf.active() && inside(path,w.root)
         match w.tabs[i].admit_disk(raw[1..raw.len()].clone(),remote) {
             .Unchanged=>return,

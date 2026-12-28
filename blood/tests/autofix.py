@@ -77,6 +77,8 @@ def save(opts):
                 s.key("cmd+s")
             expected = EXPECTED if automatic or manual else SOURCE
             wait_for("exact autosave or manual save", lambda: s.path.read_text() == expected)
+            # Replacement precedes the directory sync and editor receipt.
+            assert s.post("wait", "save", 10000)["saved"]
             assert s.source() == expected
             assert not s.post("state")["chrome"]["tabs"][0]["dirty"]
             if automatic or manual:

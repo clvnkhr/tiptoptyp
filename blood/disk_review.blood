@@ -29,6 +29,7 @@ fn Workspace.adopt_review(mut w:Workspace,i:u64,move text:str) needs { Native } 
 }
 fn Workspace.resolve_disk(mut w:Workspace,i:u64) -> bool needs { Native } {
     if i>=w.tabs.len() || w.tabs[i].path.is_empty() || !w.tabs[i].ready() || !w.leaf_lock(i).is_empty() { return false }
+    if w.saving.busy(w.tabs[i].owner) { w.save_notice();return false }
     let r=DiskOwner {key:w.tabs[i].key(),path:w.tabs[i].path.clone(),base:w.tabs[i].saved.clone()}
     let name=w.tabs[i].name()
     w.tabs[i].autosave=.None
@@ -39,7 +40,7 @@ fn Workspace.resolve_disk(mut w:Workspace,i:u64) -> bool needs { Native } {
         let stamp=send("fileStamp",r.path)
         if stamp=="missing" {
             let choice=confirm("$name is missing","The original file moved or was deleted. Your edits remain open.",["Cancel","Recreate","Save a copy"])
-            if choice=="Save a copy" { return w.save(i,true,false) }
+            if choice=="Save a copy" { return w.save_to(i,true,"",.Immediate) }
             if choice!="Recreate" || !r.valid(w,i) { return false }
             let result=commit(Write {path:r.path.clone(),version:true},w.tabs[i].canonical().to_owned())
             if result=="conflict" { newer=true;continue }
@@ -65,7 +66,7 @@ fn Workspace.resolve_disk(mut w:Workspace,i:u64) -> bool needs { Native } {
         let answer=ask("disk.review",DiskPrompt {name:name.clone(),disk:disk.clone(),editor:editor.clone(),
             draft:draft.clone(),newer,recovered,split:w.prefs.text("git_diff_style","Unified")=="SideBySide"})
         if !r.valid(w,i) || answer.is_empty() { return false }
-        if answer=="copy" { return w.save(i,true,false) }
+        if answer=="copy" { return w.save_to(i,true,"",.Immediate) }
         if answer=="disk" {
             if stamp!=send("fileStamp",r.path) || file_text(r.path)!=.Some(disk.clone()) {
                 newer=true

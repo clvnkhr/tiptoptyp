@@ -6,8 +6,27 @@ namespace tiptoptyp
 struct CatalogNode { relative:str,folder:bool,depth:u64 }
 @derive(std.Json)
 struct FileCatalog { nodes:Vec<CatalogNode>=[],truncated:bool=false }
+// File coordination can leave the staged sibling present long enough for
+// a rescan. Reserve just the generated UUID pattern, not users' dotfiles.
+fn staged_sibling(name:str) -> bool {
+    if name.len()!=47 || !name.starts_with(".tiptoptyp-") { return false }
+    for n in 0..36 {
+        let b=name.byte(11+n)
+        if n==8 || n==13 || n==18 || n==23 {
+            if b!=45 { return false }
+        } else if !(b>=48 && b<=57 || b>=65 && b<=70) { return false }
+    }
+    true
+}
+test "save staging siblings never appear in Explorer or Git" {
+    let temp=".tiptoptyp-88888888-1A2B-3C4D-A55A-123456ABCDEF"
+    assert !project_item(temp) && !git_project_file("dir/$temp")
+    for name in [".tiptoptyp-guide.typ",".tiptoptyp-88888888-1A2B-3C4D-A55A-123456ABCDEF.txt",".tiptoptyp-88888888-1A2B-3C4D-A55A-123456ABCDEZ"] {
+        assert project_item(name) && git_project_file(name)
+    }
+}
 fn project_item(name:str) -> bool {
-    name!=".git" && name!=".tiptoptyp" && name!=".DS_Store"
+    name!=".git" && name!=".tiptoptyp" && name!=".DS_Store" && !staged_sibling(name)
 }
 fn FileCatalog.visit(mut tree:FileCatalog,root:str,parent:str,depth:u64,mut bytes:u64) needs { Native } {
     if depth>32 { tree.truncated=true;return }

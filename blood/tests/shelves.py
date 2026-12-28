@@ -29,6 +29,15 @@ def test(opts):
         s.renderer("Tinymist" if opts.interactive else "PDFium")
         base = PROFILE["explorer_order"]
         assert order(s) == base
+        s.trigger("editor.toggle_vim_mode")
+        for key, destination in [("h", "rail.2"), ("j", "rail.1"), ("j", "rail.0"), ("k", "rail.1"),
+                                 ("k", "rail.2"), ("l", "source")]:
+            s.key("ctrl+w")
+            s.key(key)
+            wait_for("Vim pane " + destination, lambda: s.post("state")["pane"] == destination, 2)
+        s.trigger("editor.toggle_vim_mode")
+        assert s.source() == SOURCE
+        print("PASS Vim follows reordered sections in both directions and leaves section search closed", flush=True)
         a, b = s.controls()["shelf.9"], s.controls()["shelf.1"]
         drag(s, a, b, lambda: s.key("escape"))
         drag(s, a, b, lambda: s.post("window", "deactivate"))

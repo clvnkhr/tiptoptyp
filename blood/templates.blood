@@ -38,7 +38,7 @@ fn Workspace.template(mut w: Workspace, demo: bool) needs { Native } {
         w.add("", .Typst, move text)
         w.show(false)
         let i = w.active
-        let _ = w.save(i,true,false)
+        let _ = w.save_to(i,true,"",.Plain)
         return
     }
     let items = template_list(w.prefs.get("templates")) ?? default_templates()

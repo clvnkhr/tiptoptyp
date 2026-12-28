@@ -15,6 +15,7 @@ struct Workspace {
     leaf:LeafPanel=LeafPanel {}
     watches:Vec<DiskBinding>=[]
     monitoring:TreeWatch=TreeWatch {}
+    saving:LocalSaves=LocalSaves {}
     catalog_job:Option<CatalogJob>=.None
     directory_jobs:DirectoryJobs=DirectoryJobs {}
     biblint:DiagnosticScan=.Idle
@@ -23,6 +24,7 @@ struct Workspace {
     ink:InkWork=.Idle
     ink_generation:u64=0
     format_work:Option<FormatJob>=.None
+    format_series:u64=0
     formatted:FormatReport=FormatReport {}
     menu_job:Option<MenuJob>=.None
     fix_jobs:Vec<FixJob>=[]

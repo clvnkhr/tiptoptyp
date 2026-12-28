@@ -104,7 +104,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `tool_defaults` | Provider presets and one-change diagnostics level | Port | [tool_profiles](../blood/tests/tool_profiles.py), [guide](../blood/tests/guide.py) |
 | `typing_particles` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
 | `undo_history` | Undo, redo branches and history recovery | Port | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) |
-| `vim_mode` | Vim motions, operators and remapping | Port | [desktop](../blood/tests/desktop.py) |
+| `vim_mode` | Vim motions, operators and remapping | Port | [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [save_io](../blood/tests/save_io.py) |
 | `window_restore` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
 | `workspace_switch` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
 
@@ -264,7 +264,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 
 Other Blood command IDs include actions that Rust exposes outside its shortcut registry.
 
-`application.about`, `build.cancel`, `editor.convert_math`, `editor.definition`, `editor.goto_line`, `editor.handwriting`, `editor.insert_snippet`, `editor.references`, `file.duplicate`, `file.encoding`, `file.new_folder`, `file.new_md`, `file.new_tex`, `file.new_workspace`, `file.recent`, `file.reveal`, `file.save_all`, `git.commit`, `git.compare`, `git.fetch`, `git.github.cancel`, `git.github.copy`, `git.github.create`, `git.github.forget`, `git.github.inspect`, `git.github.login`, `git.github.open`, `git.github.retry`, `git.pull`, `git.push`, `git.refresh`, `git.revert`, `git.revert_line`, `git.select`, `git.setup`, `git.stage`, `git.stage_all`, `git.unstage`, `git.unstage_all`, `preview.back`, `preview.find`, `preview.forward`, `preview.goto`, `preview.outline`, `preview.popout`, `preview.unpin`, `quick_fix.math.option_$i`, `tabs.reopen`, `view.activity`, `view.contents`, `view.problems`, `view.symbols`.
+`application.about`, `build.cancel`, `editor.convert_math`, `editor.definition`, `editor.goto_line`, `editor.handwriting`, `editor.insert_snippet`, `editor.references`, `file.cancel_save`, `file.duplicate`, `file.encoding`, `file.new_folder`, `file.new_md`, `file.new_tex`, `file.new_workspace`, `file.recent`, `file.reveal`, `file.save_all`, `git.commit`, `git.compare`, `git.fetch`, `git.github.cancel`, `git.github.copy`, `git.github.create`, `git.github.forget`, `git.github.inspect`, `git.github.login`, `git.github.open`, `git.github.retry`, `git.pull`, `git.push`, `git.refresh`, `git.revert`, `git.revert_line`, `git.select`, `git.setup`, `git.stage`, `git.stage_all`, `git.unstage`, `git.unstage_all`, `preview.back`, `preview.find`, `preview.forward`, `preview.goto`, `preview.outline`, `preview.popout`, `preview.unpin`, `quick_fix.math.option_$i`, `tabs.reopen`, `view.activity`, `view.contents`, `view.problems`, `view.symbols`.
 
 ## Settings search destinations
 

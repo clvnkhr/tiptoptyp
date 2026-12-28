@@ -58,11 +58,12 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "file.recent" => w.recent(),
         "file.new_workspace" => w.new_workspace(),
         "file.save" | "file.save_as" => {
-            let _=w.save_to(i,action=="file.save_as",false,value,true)
+            let _=w.save_to(i,action=="file.save_as",value,.Manual)
         },
+        "file.cancel_save"=>w.cancel_save(i),
         "file.save_all" => {
             for n in 0..w.tabs.len() {
-                if w.tabs[n].dirty() && !w.save(n, false, false) { break }
+                if w.tabs[n].dirty() && !w.save_to(n,false,"",.Plain) { break }
             }
         },
         "file.reveal" => { if !path.is_empty() { tell("reveal", path) } },
@@ -84,7 +85,7 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "tabs.rename" => {
             let .Some(n) = w.index(integer(value,0)) else { return }
             w.visit(n)
-            if w.tabs[n].path.is_empty() { let _ = w.save(n,true,false) }
+            if w.tabs[n].path.is_empty() { let _ = w.save_to(n,true,"",.Plain) }
             else { tell("command","file.rename") }
         },
         "tabs.list" => {
@@ -426,10 +427,10 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a.starts_with("tinymist.") { w.live_event(e); return }
     if a.starts_with("autosave.") {
         let owner = integer(a.strip_prefix("autosave.") ?? "", 0)
-        if w.index(owner) is .Some(idx) && w.tabs[idx].consume_save(e.token) && w.prefs.enabled("auto_save", true) {
+        if w.index(owner) is .Some(idx) && w.tabs[idx].consume_save(e.token) && !w.saving.busy(owner) && w.prefs.enabled("auto_save", true) {
             if (w.tabs[idx].lang==.TeX || w.ltex_autofix(idx)) && w.prefs.enabled("autofix_on_autosave",false) {
                 w.autofix(idx,.Automatic)
-            } else { let _ = w.save(idx, false, true) }
+            } else { let _=w.save_to(idx,false,"",.Automatic) }
             w.chrome()
         }
         return

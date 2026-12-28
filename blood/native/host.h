@@ -3,12 +3,13 @@
 
 typedef NSDictionary<NSString *, id> *TTDict;
 
-@class TTArchive, TTFileObserver, TTTreeObserver;
+@class TTArchive, TTFileObserver, TTTreeObserver, TTLocalWrite;
 // Per-workspace external resources. All interface state lives in Blood.
 @interface TTContext : NSObject
 @property NSMutableDictionary *jobs;
 @property NSDictionary<NSNumber *, TTFileObserver *> *observers;
 @property TTTreeObserver *tree;
+@property NSMutableDictionary<NSNumber *,TTLocalWrite *> *writes;
 @property NSMutableSet<NSString *> *scratch;
 @property NSMutableDictionary<NSString *,NSTimer *> *timers;
 @property NSUInteger identifier, owner;
@@ -38,6 +39,8 @@ dispatch_block_t TTDecodePicture(TTContext *host, NSData *data, NSNumber *ticket
                                 NSUInteger height, void (^completion)(NSData *));
 void TTSetObservers(TTContext *context, NSArray<TTDict> *specs);
 BOOL TTObserveTree(TTContext *context, TTDict spec);
+NSString *TTSubmitWrite(TTContext *host, TTDict request, NSString *body);
+BOOL TTCancelWrite(TTContext *host, NSNumber *ticket);
 NSString *TTMovedRoot(TTContext *context, uint64_t token);
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body);
 NSString *TTWeb(NSString *op, TTDict spec, NSString *body);

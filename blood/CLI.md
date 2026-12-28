@@ -44,6 +44,7 @@ blood/out/ttt drive --pdfium <<'END'
 command file.new
 ["text","= A small example\n\nHello, editor."]
 save-as /tmp/ttt-example.typ
+wait save 10000
 state
 wait preview 15000
 snapshot
@@ -54,7 +55,9 @@ END
 | Command | Effect |
 | --- | --- |
 | `help`, `commands` | List driver operations or effective menu commands |
-| `open PATH`, `save`, `save-as PATH` | Open a document or workspace, save or choose a destination |
+| `open PATH`, `save`, `save-as PATH` | Open a document or workspace, start a save or choose a destination |
+| `saving`, `command file.cancel_save` | Read the window’s pending write count and the active document’s owner and ticket (zero when idle). Cancel the active write before replacement starts |
+| `wait save [ms]` | Wait for outstanding writes in this window. `saved` tells whether the originally selected document matches the disk baseline. A newer edit keeps it false. Use `wait format` or `wait autofix` for follow-up work |
 | `find` | Read the source search bar, including its query, replacement, regex and case flags and visible match count |
 | `command ID` | Invoke an installed menu item, for example `command editor.toggle_vim_mode` |
 | `key cmd+shift+p` | Dispatch one local keyboard shortcut. Use `ctrl`, `alt`, `shift`, `cmd`, a letter, `enter`, `tab`, `esc` or an arrow name |
@@ -141,7 +144,7 @@ END
 | `frame`, `preview-window frame` | Read size and scale, resolved palette, tint endpoints, glass and frost strengths and the number of items under the native window controls |
 | `snapshot`, `preview-window snapshot` | Save the current Metal viewport with its original alpha under `.tiptoptyp/screenshots/blood` and return the path and frame metadata |
 | `effects` | Inspect the active document's effects or the separate Settings preview. Reports options, live styles, feedback, bounded render counts and intervals |
-| `quit` | Request normal shutdown. Answer outstanding save dialogs using `button` |
+| `quit` | Request normal shutdown. Answer outstanding save dialogs using `button`. A pending save must succeed before shutdown can continue. New edits or document changes cancel that exit request |
 
 Waits default to 30 seconds with a maximum of five minutes. Scripts should
 check replies and the final process status. Ending input with unsaved changes

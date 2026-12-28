@@ -56,6 +56,7 @@ fn Workspace.palette_command_block(w:Workspace,o:PaletteOrigin,id:str) -> str {
     if id=="application.command_palette" { return "Commands is already open." }
     if id=="file.new_workspace" || id=="git.setup" { return w.palette_workspace_block(o,if id=="git.setup" { "workspace.setup_git" } else { "workspace.new" }) }
     if matches_name(id,"file.close_tab tabs.next tabs.previous") && empty { return "Open a document." }
+    if id=="file.cancel_save" && (w.tabs.is_empty() || !w.saving.busy(w.tabs[w.active].owner)) { return "No save is in progress." }
     if id=="tabs.reopen" && w.closed.is_empty() { return "Close a saved tab first." }
     if matches_name(id,"file.save file.save_as file.rename file.duplicate file.revert_to file.encoding") && !source { return "Open a source document." }
     if matches_name(id,"edit.tex_quick_fix file.comment_unused_tex_labels file.unnumber_unused_tex_equations file.add_missing_tex_labels") &&

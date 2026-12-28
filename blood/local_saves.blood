@@ -1,0 +1,214 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum SaveFlow { Immediate, Manual, Automatic, Plain, CloseTab, Format(u64), Fix { token:u64,format:bool } }
+fn SaveFlow.automatic(f:SaveFlow) -> bool { f is .Automatic | .Format(_) | .Fix { .. } }
+@derive(std.Json)
+struct WriteRequest { ticket:u64,spec:Write }
+struct LocalWrite {
+    ticket:u64
+    key:Key
+    previous:str
+    path:str
+    text:str
+    intent:SaveFlow
+}
+struct LocalSaves {
+    jobs:Vec<LocalWrite>=[]
+}
+fn LocalSaves.busy(s:LocalSaves,owner:u64) -> bool { s.jobs.any({j=>j.key.owner==owner}) }
+fn LocalSaves.reserves(s:LocalSaves,path:str) -> bool { s.jobs.any({j=>j.path==path}) }
+fn LocalSaves.touches(s:LocalSaves,path:str) -> bool {
+    s.jobs.any({j=>inside(j.path,path) || inside(j.previous,path)})
+}
+fn LocalSaves.echo(s:LocalSaves,owner:u64,path:str,text:str) -> bool {
+    s.jobs.any({j=>j.key.owner==owner && j.path==path && j.text==text})
+}
+fn LocalSaves.take(mut s:LocalSaves,ticket:u64) -> Option<LocalWrite> {
+    let index=s.jobs.find_index({j=>j.ticket==ticket})?
+    s.jobs.try_remove(index)
+}
+fn Workspace.save_notice(mut w:Workspace) needs { Native } {
+    w.message("Save in progress. Wait for it to finish or choose Cancel save.")
+    w.chrome()
+}
+fn Workspace.cancel_save(mut w:Workspace,i:u64) needs { Native } {
+    if i<w.tabs.len() {
+        for job in w.saving.jobs {
+            if job.key.owner==w.tabs[i].owner {
+                let cancelled=ask("disk.cancel",job.ticket)=="ok"
+                w.message(if cancelled { "Cancelling save…" } else { "Finishing save…" })
+                return
+            }
+        }
+    }
+    w.message("No save in progress")
+}
+fn Workspace.start_save(mut w:Workspace,i:u64,intent:SaveFlow,move spec:Write) -> bool needs { Native } {
+    let ticket=w.fresh()
+    let d:view Document=w.tabs[i]
+    let job=LocalWrite {ticket,key:d.key(),previous:d.path.clone(),path:spec.path.clone(),text:d.canonical().to_owned(),intent}
+    let result=invoke("disk.write",std.json.encode(WriteRequest {ticket,spec:move spec}),job.text)
+    if result!="ok" { w.message("Could not start the save");return false }
+    w.tabs[i].autosave=.None
+    w.saving.jobs.push(move job)
+    true
+}
+fn LocalWrite.index(j:LocalWrite,w:Workspace) -> Option<u64> {
+    let i=w.index(j.key.owner)?
+    if w.tabs[i].path!=j.previous || w.for_path(j.path) is .Some(other) && other!=i { return .None }
+    .Some(i)
+}
+fn Workspace.save_report(mut w:Workspace,intent:SaveFlow,result:str) {
+    let saved=result=="ok"
+    let cancelled=result=="cancelled"
+    let state=if cancelled { "cancelled" } else { "failed" }
+    let reason=if cancelled { "Save cancelled." } else { "Save failed. Review the file on disk." }
+    if intent is .Format(series) && w.format_series==series {
+        w.formatted.saved=saved
+        if !saved { w.formatted.state=state.clone();w.formatted.error=reason.clone() }
+    }
+    if intent is .Fix { token,.. } && w.fixed.token==token {
+        w.fixed.saved=saved
+        if !saved { w.fixed.state=state.clone();w.fixed.error=reason.clone() }
+    }
+}
+fn Workspace.write_reply(mut w:Workspace,e:Event,closing:bool) -> bool needs { Native } {
+    let .Some(j)=w.saving.take(e.token) else { return false }
+    let .Some(i)=j.index(w) else { w.save_report(j.intent,"cancelled");return false }
+    let current=w.tabs[i].key()==j.key
+    let manual=j.intent==.Manual
+    let automatic=j.intent.automatic()
+    w.save_report(j.intent,e.value)
+    if e.value=="cancelled" {
+        w.message("Save cancelled. Your edits are still open.")
+        w.chrome()
+        return false
+    }
+    if e.value=="conflict" {
+        if current && i==w.active && !automatic && j.previous==j.path && w.pending_read.is_none() {
+            let _=w.resolve_disk(i)
+        } else {
+            w.tabs[i].autosave=.None
+            w.message("${basename(j.path)} changed on disk. Save manually to review.")
+            w.chrome()
+        }
+        return false
+    }
+    if e.value!="ok" && e.value!="uncertain" {
+        w.message("Failed to save ${basename(j.path)} · ${e.value}")
+        w.chrome()
+        if (manual || j.intent==.CloseTab) && current && i==w.active && w.pending_read.is_none() { alert("Save failed",e.value) }
+        return false
+    }
+    let moved=j.path!=j.previous
+    if current {
+        let ok=w.finish_save(j.key,j.path,j.previous,e.value,automatic)
+        if ok && !closing && i==w.active {
+            if manual { w.after_manual_save(i) }
+            if j.intent is .Fix {token,format:true} && w.fixed.token==token { w.format_source(.Save) }
+            if j.intent==.CloseTab && w.table.is_none() { w.close_tab(j.key.owner) }
+        }
+    } else if moved && !w.tabs[i].ready() {
+        w.message("Saved a copy as ${basename(j.path)}. Correct miTeX errors before changing this document’s format.")
+    } else {
+        // Only advance the disk baseline. A later edit, undo or projection
+        // still owns the buffer, selection, undo tree and pending autosave.
+        let durable=w.bind_save(i,j.path,e.value=="ok",move j.text)
+        if durable && w.tabs[i].dirty() {
+            w.message("Saved ${basename(j.path)}. Newer edits are still open.")
+            if w.tabs[i].autosave.is_none() { w.queue_autosave(i) }
+        }
+        if moved { w.observe_files();w.show(false) }
+        if !w.git_changed() { w.git_refresh() }
+    }
+    if moved {
+        tell("rail.refresh","")
+        w.render_explorer()
+        w.sync_preview()
+    }
+    w.chrome()
+    moved
+}
+test "an in-flight write belongs to one destination, owner and ticket" {
+    let w=Workspace {id:1,prefs:Preferences {},tabs:[Document {owner:3,path:"/work/a.typ",lang:.Typst,source:"first"}]}
+    let key=w.tabs[0].key()
+    w.saving.jobs.push(LocalWrite {ticket:12,key,previous:"/work/a.typ",path:"/work/a.typ",text:"first",intent:.Manual})
+    assert w.saving.busy(3) && !w.saving.busy(9) && w.saving.reserves("/work/a.typ") && w.saving.touches("/work")
+    assert w.saving.take(11).is_none() && w.saving.echo(3,"/work/a.typ","first")
+    assert !w.saving.echo(3,"/work/a.typ","second")
+    assert w.tabs[0].update("later",Span.caret(4))
+    let j=w.saving.take(12).get()?
+    assert j.index(w)==.Some(0) && w.saving.take(12).is_none() && !w.owns(j.key)
+    assert w.bind_save(0,j.path,true,j.text.clone()) && w.tabs[0].saved=="first"
+    assert w.tabs[0].source=="later" && w.tabs[0].selection==Span.caret(4) && w.tabs[0].dirty()
+    w.tabs[0].path="/work/b.typ"
+    assert j.index(w).is_none()
+    w.tabs.clear()
+    assert j.index(w).is_none()
+}
+// An explicit Quit can arrive before the corresponding write receipt. Keep
+// that request only while all its documents, windows and tickets still agree.
+@derive(Copy,Eq)
+struct ExitWrite { window:u64,ticket:u64,key:Key }
+@derive(Eq)
+struct ExitWindow { id:u64,active:u64,keys:Vec<Key> }
+struct SavingExit { windows:Vec<ExitWindow>=[],writes:Vec<ExitWrite>=[] }
+fn Workspace.exit_state(w:Workspace) -> ExitWindow {
+    ExitWindow {id:w.id,active:w.active,keys:w.tabs.map({ d=>d.key() })}
+}
+fn Desktop.request_quit(mut app:Desktop) -> bool needs { Native } {
+    if !app.windows.any({ w=>!w.saving.jobs.is_empty() }) { return app.quit() }
+    let request=SavingExit {}
+    for w in app.windows {
+        request.windows.push(w.exit_state())
+        for j in w.saving.jobs { request.writes.push(ExitWrite {window:w.id,ticket:j.ticket,key:j.key}) }
+    }
+    app.exiting=.Some(move request)
+    false
+}
+fn SavingExit.accepts(r:SavingExit,windows:Vec<Workspace>,i:u64,e:Event) -> bool {
+    if e.value!="ok" || r.windows.len()!=windows.len() || i>=windows.len() { return false }
+    for idx in 0..windows.len() {
+        let w:view Workspace=windows[idx]
+        if w.exit_state()!=r.windows[idx] || w.table.is_some() { return false }
+        for j in w.saving.jobs {
+            let job=ExitWrite {window:w.id,ticket:j.ticket,key:j.key}
+            if !r.writes.contains(job) { return false }
+        }
+    }
+    let w:view Workspace=windows[i]
+    w.saving.jobs.any({j=>j.ticket==e.token && w.owns(j.key) && j.index(w).is_some()})
+}
+fn Desktop.saved_event(mut app:Desktop,i:u64,e:Event) -> bool needs { Native } {
+    let pending=std.mem.replace(mut app.exiting,.None)
+    let closing=pending is .Some(q) && q.accepts(app.windows,i,e)
+    if app.windows[i].write_reply(e,closing) { app.remember(i) }
+    if closing && pending is .Some(r) {
+        let exit=move r
+        exit.writes.retain { j=>j.window!=e.window || j.ticket!=e.token }
+        exit.windows[i]=app.windows[i].exit_state()
+        if exit.writes.is_empty() { return app.quit() }
+        app.exiting=.Some(move exit)
+    }
+    false
+}
+test "only the requested saves may resume Quit" {
+    let w=Workspace {id:1,prefs:Preferences {},tabs:[Document {owner:7,path:"/a.txt",lang:.Text}]}
+    let key=w.tabs[0].key()
+    w.saving.jobs.push(LocalWrite {ticket:18,key,previous:"/a.txt",path:"/a.txt",text:"",intent:.Manual})
+    let intent=SavingExit {windows:[w.exit_state()],writes:[ExitWrite {window:1,ticket:18,key}]}
+    let windows:Vec<Workspace>=[move w]
+    let e=Event {window:1,owner:key.owner,action:"disk.saved",value:"ok",token:18,start:0,length:0}
+    assert intent.accepts(windows,0,e)
+    e.token=20
+    assert !intent.accepts(windows,0,e)
+    e.token=18
+    e.value="cancelled"
+    assert !intent.accepts(windows,0,e)
+    e.value="ok"
+    windows[0].tabs[0].revision+=1
+    assert !intent.accepts(windows,0,e)
+    windows.clear()
+    assert !intent.accepts(windows,0,e)
+}

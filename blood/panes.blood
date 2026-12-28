@@ -2,17 +2,18 @@ namespace tiptoptyp
 
 struct Panes {
     rail: bool = true
-    sections: u64 = 10
+    order:Vec<u64>
     code: bool = true
     preview: bool = true
     panel: str = ""
 }
 fn Panes.destination(p: Panes, from: str, op: str) -> str {
     let explorer = from.starts_with("rail.")
-    let main = if p.code { "source" } else if p.preview { "preview" } else { "rail.0" }
+    let first="rail.${p.order.get(0) ?? 0u64}"
+    let main = if p.code { "source" } else if p.preview { "preview" } else { first.clone() }
     if op == "vim.cycle" || op == "vim.back" {
         let items: Vec<str> = []
-        if p.rail { items.push("rail.0") }
+        if p.rail { items.push(first.clone()) }
         if p.code { items.push("source") }
         if p.preview { items.push("preview") }
         if !p.panel.is_empty() { items.push(p.panel.clone()) }
@@ -22,15 +23,16 @@ fn Panes.destination(p: Panes, from: str, op: str) -> str {
         return items[(at+shift)%items.len()].clone()
     }
     if explorer {
-        let i = integer(from.strip_prefix("rail.") ?? "",0)
+        let section=integer(from.strip_prefix("rail.") ?? "",0)
+        let i=p.order.find_index({ id=>id==section }) ?? 0u64
         if op == "vim.right" { return main }
-        if op == "vim.up" && i > 0 { return "rail.${i-1}" }
+        if op == "vim.up" && i > 0 { return "rail.${p.order[i-1]}" }
         if op == "vim.down" {
-            if i+1 < p.sections { return "rail.${i+1}" }
+            if i+1 < p.order.len() { return "rail.${p.order[i+1]}" }
             if !p.panel.is_empty() { return p.panel.clone() }
         }
     } else if from == "source" || from == "preview" {
-        if op == "vim.left" { return if from == "preview" && p.code { "source" } else { "rail.0" } }
+        if op == "vim.left" { return if from == "preview" && p.code { "source" } else { first.clone() } }
         if op == "vim.right" && p.preview { return "preview" }
         if op == "vim.down" { return if p.panel.is_empty() { "Problems" } else { p.panel.clone() } }
     } else {
@@ -44,7 +46,7 @@ fn Panes.destination(p: Panes, from: str, op: str) -> str {
 }
 fn Workspace.focus_pane(mut w: Workspace, command: str) needs { Native } {
     let from = send("vimPane","")
-    let p = Panes { rail:w.sidebar,code:w.layout != .Preview,preview:w.layout != .Code,panel:w.panel.clone() }
+    let p = Panes { order:w.prefs.shelf_order(),rail:w.sidebar,code:w.layout != .Preview,preview:w.layout != .Code,panel:w.panel.clone() }
     let target = p.destination(from,command)
     if target.starts_with("rail.") { w.sidebar = true }
     if target == "Problems" || target == "Terminal" || target == "Activity" {
@@ -75,7 +77,7 @@ fn Workspace.panel_key(mut w: Workspace, key: str) needs { Native } {
 }
 
 test "Vim panels preserve section order, move to the open bottom tab and cycle visible panes" {
-    let p = Panes { panel:"Activity" }
+    let p = Panes { order:default_shelves(),panel:"Activity" }
     assert p.destination("source","vim.left") == "rail.0"
     assert p.destination("rail.2","vim.down") == "rail.3"
     assert p.destination("rail.2","vim.right") == "source"
@@ -84,4 +86,9 @@ test "Vim panels preserve section order, move to the open bottom tab and cycle v
     assert p.destination("Problems","vim.up") == "source"
     assert p.destination("source","vim.cycle") == "preview"
     assert p.destination("rail.7","vim.back") == "Activity"
+    p.order=[2,1,0,3,4,5,6,7,8,9]
+    assert p.destination("source","vim.left")=="rail.2"
+    assert p.destination("rail.2","vim.down")=="rail.1"
+    assert p.destination("rail.1","vim.up")=="rail.2"
+    assert p.destination("Activity","vim.cycle")=="rail.2"
 }

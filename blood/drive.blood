@@ -8,6 +8,7 @@ enum PendingRead {
     Leaf { ticket:u64,token:u64 },
     Writing { ticket:u64,key:Key },
     Bib { ticket:u64,key:Key },
+    Save { ticket:u64,owner:u64 },
     Format { ticket:u64 },
     Autofix { ticket:u64 },
     Git { ticket: u64, target: GitTarget, hosting: bool },
@@ -15,7 +16,7 @@ enum PendingRead {
     Terminal { ticket: u64, owner: u64, contains: str },
 }
 fn PendingRead.ticket(r: PendingRead) -> u64 {
-    match r { .Leaf { ticket,.. } | .Writing { ticket,.. } | .Bib { ticket,.. } | .Autofix { ticket } | .Format { ticket } | .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
+    match r { .Leaf { ticket,.. } | .Writing { ticket,.. } | .Bib { ticket,.. } | .Autofix { ticket } | .Save { ticket,.. } | .Format { ticket } | .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
 }
 @derive(std.Json)
 struct HostingReport {
@@ -80,6 +81,13 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         }
         return
     }
+    if e.action=="drive.saving" {
+        let owner=if w.current() is .Some(key) {key.owner} else {0u64}
+        let jobs=w.saving.jobs.len()
+        let ticket=if w.saving.jobs.find_index({j=>j.key.owner==owner}) is .Some(i) {w.saving.jobs[i].ticket} else {0u64}
+        tell("driveReply","{\"saving\":{\"count\":$jobs,\"ticket\":$ticket,\"owner\":$owner}}")
+        return
+    }
     if e.action=="drive.watch" {
         let t:view TreeWatch=w.monitoring
         tell("driveReply","{\"watch\":{\"live\":${t.live},\"ticket\":${t.token},\"epoch\":${t.epoch},\"pending\":${t.pending.is_some()},\"open\":${w.watches.len()}}}")
@@ -141,6 +149,13 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         if w.tabs[w.active].lang!=.Bib { drive_error("Open a bibliography first");return }
         let ticket=w.fresh()
         w.pending_read=.Some(.Bib { ticket,key })
+        schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
+        return
+    }
+    if e.value=="save" {
+        let .Some(key)=w.current() else { drive_error("No open document");return }
+        let ticket=w.fresh()
+        w.pending_read=.Some(.Save {ticket,owner:key.owner})
         schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
@@ -211,6 +226,15 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         tell("driveReply","{\"enabled\":$on,\"issues\":${std.json.encode(w.issue_rows())}}")
         return
     }
+    if p is .Save { owner,.. } {
+        if !w.saving.jobs.is_empty() { return }
+        schedule("drive.timeout",0,0)
+        w.pending_read=.None
+        let .Some(i)=w.index(owner) else { drive_error("The saved document closed");return }
+        tell("driveReply","{\"saved\":${!w.tabs[i].dirty()},\"owner\":$owner}")
+        return
+    }
+    if p is .Format { .. } | .Autofix { .. } && !w.saving.jobs.is_empty() { return }
     if p is .Autofix { .. } {
         if w.fixed.state=="running" { return }
         schedule("drive.timeout",0,0)

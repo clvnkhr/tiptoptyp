@@ -78,7 +78,7 @@ fn Workspace.inventory(w:Workspace,modal:str="") -> Vec<PanelItem> {
     if w.prefs.enabled("unicode_warnings",false) { a.add("Checks","Unicode",work_state(w.unicode is .Complete { .. },w.unicode is .Running { .. },w.unicode is .Waiting { .. })) }
     a.add("Checks","BibTeX",work_state(w.biblint is .Complete { .. },w.biblint is .Running { .. },w.biblint is .Waiting { .. }))
     a.add("Checks","TeX autofix",work_state(source==.TeX,!w.fix_jobs.is_empty()))
-    a.add("Files","Save",work_state(!w.tabs.is_empty(),false,w.tabs.any({ d=>d.autosave.is_some() })))
+    a.add("Files","Save",work_state(!w.tabs.is_empty(),!w.saving.jobs.is_empty(),w.tabs.any({ d=>d.autosave.is_some() })))
     a.add("Files","File loading",work_state(!w.tabs.is_empty(),w.pending_read.is_some()))
     a.add("Files","File watcher",work_state(w.monitoring.live || !w.watches.is_empty()),
         if w.monitoring.live { "Workspace and ${w.watches.len()} open" } else { "${w.watches.len()} open" })

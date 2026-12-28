@@ -121,9 +121,30 @@ static NSString *stageFile(NSString *tmp, NSData *data) {
     return nil;
 }
 
+// The ticket is only addressed on the main queue. A worker may be cancelled
+// until it claims the atomic exchange. Never report cancellation past it.
+typedef NS_ENUM(NSUInteger, TTWritePhase) { TTPreparing, TTInstalling, TTAborted };
+@interface TTLocalWrite : NSObject
+@property NSFileCoordinator *coordinator;
+@property TTWritePhase phase;
+@end
+@implementation TTLocalWrite
+@end
+
+BOOL TTCancelWrite(TTContext *host, NSNumber *ticket) {
+    TTLocalWrite *job=host.writes[ticket];
+    if (!job) return NO;
+    @synchronized(job) {
+        if (job.phase!=TTPreparing) return NO;
+        job.phase=TTAborted;
+    }
+    [job.coordinator cancel];
+    return YES;
+}
+
 // Stage in the same directory. Compare the original bytes inside coordination,
 // then atomically exchange with an existing file or exclusively install a new one.
-static NSString *commit(NSString *path, NSData *data, TTDict spec) {
+static NSString *install(NSString *path, NSData *data, TTDict spec, TTLocalWrite *job) {
     if (!data || !path.isAbsolutePath) return @"Invalid save destination.";
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *dir = path.stringByDeletingLastPathComponent;
@@ -133,7 +154,10 @@ static NSString *commit(NSString *path, NSData *data, TTDict spec) {
     __block NSString *reply;
     NSError *error;
     NSURL *target = [NSURL fileURLWithPath:path];
-    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    NSFileCoordinator *coordinator = job ? job.coordinator : [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    if (job) @synchronized(job) {
+        if (job.phase==TTAborted) { [fm removeItemAtPath:tmp error:nil]; return @"cancelled"; }
+    }
     [coordinator coordinateWritingItemAtURL:target options:NSFileCoordinatorWritingForReplacing error:&error byAccessor:^(NSURL *url) {
         struct stat st;
         const char *dest = url.fileSystemRepresentation;
@@ -181,6 +205,10 @@ static NSString *commit(NSString *path, NSData *data, TTDict spec) {
                 return;
             }
         }
+        if (job) @synchronized(job) {
+            if (job.phase==TTAborted) { reply=@"cancelled";return; }
+            job.phase=TTInstalling;
+        }
         if (renamex_np(tmp.fileSystemRepresentation, dest, exists ? RENAME_SWAP : RENAME_EXCL)) {
             reply = [NSString stringWithUTF8String:strerror(errno)];
             return;
@@ -195,6 +223,36 @@ static NSString *commit(NSString *path, NSData *data, TTDict spec) {
     }];
     [fm removeItemAtPath:tmp error:nil];
     return reply ?: error.localizedDescription ?: @"File coordination failed.";
+}
+
+static NSString *commit(NSString *path, NSData *data, TTDict spec) {
+    return install(path,data,spec,nil);
+}
+
+NSString *TTSubmitWrite(TTContext *host, TTDict request, NSString *body) {
+    NSNumber *ticket=request[@"ticket"];
+    TTDict spec=request[@"spec"];
+    if (!host || !ticket.unsignedLongLongValue || host.writes[ticket] ||
+        ![spec[@"path"] isAbsolutePath] || [spec[@"force"] boolValue]) return @"Invalid save request.";
+    if (!host.writes) host.writes=[NSMutableDictionary dictionary];
+    TTLocalWrite *job=[TTLocalWrite new];
+    job.coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    host.writes[ticket]=job;
+    __weak TTContext *target=host;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        @autoreleasepool {
+            NSData *bytes=[body dataUsingEncoding:NSUTF8StringEncoding];
+            NSString *result=install(spec[@"path"],bytes,spec,job);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                TTContext *current=target;
+                if (current.writes[ticket]!=job) return;
+                [current.writes removeObjectForKey:ticket];
+                NSString *reply=job.phase==TTAborted ? @"cancelled" : result;
+                TTEnqueue(current,@"disk.saved",reply,nil,NSMakeRange(0,0),ticket.unsignedLongLongValue);
+            });
+        }
+    });
+    return @"ok";
 }
 
 static NSString *readPreferences(NSString *path) {

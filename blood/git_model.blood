@@ -70,7 +70,7 @@ fn git_relative(path: str, root: str) -> str {
 fn git_project_file(path: str) -> bool {
     if path.is_empty() || path.starts_with("/") || path.contains("\u{0}") { return false }
     for part in path.split("/") {
-        if part.is_empty() || part == ".." || part == "." || part.ascii_lower_str() == ".git" || part.ascii_lower_str() == ".tiptoptyp" { return false }
+        if part.is_empty() || part == ".." || part == "." || part.ascii_lower_str() == ".git" || part.ascii_lower_str() == ".tiptoptyp" || staged_sibling(part) { return false }
     }
     true
 }

@@ -77,6 +77,7 @@ class Session:
                 raise RuntimeError(f"App exited with {self.app.returncode}")
             return self.path.read_text() == expected
         wait_for("saved source bytes", saved, 5)
+        assert self.post("wait", "save", 10000)["saved"]
 
     def editing(self):
         original = self.path.read_text()

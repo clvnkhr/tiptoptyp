@@ -2387,3 +2387,26 @@ worker; repeated idle polls preserve its inode/mtime and admit no extra job.
 Deterministic tests cover these work bounds, checkpoint reuse, and stale-writer
 rejection. This adds a new offline workflow, so no before/after speed claim is
 made against the former online-only reopening path.
+
+## Blood local save responsiveness, 2026-12-28
+
+On Apple M2 Max, macOS 27.3.1 arm64, Xcode 27.3 and Blood 0.0.25, a separate
+process held a coordinated read of the same short local Typst file for
+2,000 ms per trial. Each optimized build ran five trials in a private
+PDFium window. The timer started before the driver sent Command-S and
+ended when the editor returned the current source. The driver verified
+the source and waited for matching disk bytes and a clean tab after each
+trial. Run `python3 -B blood/tests/save_io.py --binary blood/out/ttt --measure 5`
+with each saved release binary.
+
+| Build (SHA-256 prefix) | Command-S to editor reply in ms | Median |
+| --- | --- | --- |
+| d14f0c6 (`f2174d58b004`) | 2040.09, 2026.54, 2026.63, 2030.22, 2023.27 | 2026.63 ms |
+| Background writes (`86ec88cd0a5e`) | 2.84, 3.00, 3.62, 2.84, 2.45 | 2.84 ms |
+
+This measures responsiveness under forced contention, including driver
+transport and JSON. It says little about large documents, disk throughput
+or time to durable storage. Each document and destination may have only
+one write in flight per window. The same test without `--measure` checks
+duplicate submissions, cancellation, concurrent tabs, staging invisibility,
+Save As, stale close and quit requests and preservation of newer edits.

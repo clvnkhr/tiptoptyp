@@ -67,9 +67,9 @@ fn Workspace.apply_format(mut w:Workspace,move value:str) needs { Native } {
         w.show(true)
         w.after_edit()
         if job.intent==.Save {
-            if !w.save(i,false,true) { w.format_failed("Could not save formatted text. Review the file on disk.");return }
+            if !w.save_to(i,false,"",.Format(w.format_series)) { w.format_failed("Could not save formatted text. Review the file on disk.");return }
             w.tabs[i].autosave=.None
-            w.formatted.saved=true
+            w.formatted.saved=!w.saving.busy(job.key.owner)
         } else if job.intent!=.Math { w.message("Formatted document") }
     } else if job.intent==.Save { w.formatted.saved=true }
     else if job.intent!=.Math { w.message("No formatting changes") }
@@ -161,6 +161,7 @@ fn Workspace.format_source(mut w:Workspace,intent:FormatIntent) needs { Native }
     let .Some(key)=w.current() else { return }
     if w.table.is_some() { return }
     w.cancel_format()
+    w.format_series+=1
     w.prune_fixes(key.owner)
     let i=w.active
     if !w.tabs[i].ready() { w.format_failed(w.tabs[i].mi_error());return }

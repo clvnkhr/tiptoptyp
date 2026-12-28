@@ -363,7 +363,13 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "linkOpen"=>s.link_deadline(integer(json,0)),
         "restoreFocus"=>s.focus=body.clone(),
         "vimPane"=>return s.focus.clone(),
-        "vimFocus"=>{ s.focus=body.clone();let _=platform("trace","","vim.focus target=$body") },
+        "vimFocus"=>{
+            s.prefix=""
+            s.focus=body.clone()
+            if body.starts_with("rail.") { s.rail_active=integer(body[5..body.len()],0) }
+            s.stage.dirty=true
+            let _=platform("trace","","vim.focus target=$body")
+        },
         "scroll"=>return "${s.code.scroll.to_u64()}",
         "vimScroll"=>{ s.stage.dirty=true;return s.code.page(body,s.layout.code.h) },
         "collaborators"=>{

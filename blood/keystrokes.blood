@@ -156,8 +156,6 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     if closed || page { s.stage.dirty=true;if code==27 { return true } }
     if mods==2 && code==63245 && s.focus=="source" { s.menu_at_caret();return true }
     if mods==1 && code==113 && !s.commands.any({ c=>c.key=="Primary+Q" }) { s.emit("quit");return true }
-    if s.focus.starts_with("rail.") && s.rail_key(code,mods) { return true }
-    if s.field_active() && s.field_key(Chord { code,mods },mut clipboard) { return true }
     let vim=s.prefs.enabled("vim_mode",false)
     let stroke=vim_stroke(code,mods)
     if vim && s.focus!="source" && mods&1u64==0 && !s.field_active() {
@@ -168,6 +166,8 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
         }
         if stroke=="<c-w>" { s.prefix=s.focus.clone();s.prefix_time=Platform.nanos();return true }
     }
+    if s.focus.starts_with("rail.") && s.rail_key(code,mods) { return true }
+    if s.field_active() && s.field_key(Chord { code,mods },mut clipboard) { return true }
     if vim && mods&1u64==0 && s.focus=="source" && !stroke.is_empty() {
         s.selected("vim.key",stroke)
         return true

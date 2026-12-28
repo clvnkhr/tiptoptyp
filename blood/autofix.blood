@@ -142,7 +142,14 @@ fn Workspace.apply_fixes(mut w:Workspace,job:FixJob,move fixes:Vec<Correction>,m
     } else if report.error.is_empty() && job.intent==.Document { w.message("No enabled autofixes found.") }
     if job.intent==.Manual || job.intent==.Automatic {
         w.tabs[i].autosave=.None
-        report.saved=!w.tabs[i].dirty() || w.save(i,false,true)
+        let intent=SaveFlow.Fix {token:job.token,format:job.intent==.Manual}
+        report.saved=!w.tabs[i].dirty() || w.save_to(i,false,"",intent)
+        if report.saved && w.saving.busy(job.key.owner) && w.tabs[i].dirty() {
+            report.saved=false
+            if w.fixed.token==job.token { w.fixed=move report }
+            w.chrome()
+            return
+        }
         if !report.saved { report.state="failed";report.error="Save failed. Review the file on disk." }
         else if job.intent==.Manual { w.format_source(.Save) }
     }

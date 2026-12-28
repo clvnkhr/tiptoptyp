@@ -1724,6 +1724,36 @@ missing-file prompt cannot authorize replacing a newly created file.
 Reviewed writes skip automatic reformatting and remain undoable. An
 automatic save never opens the comparison or overwrites an unexpected file.
 
+### Blood local document writes
+
+Each window keeps independent writes keyed by a fresh ticket. A job owns
+one tab, revision, previous path, destination and immutable source snapshot.
+Another save for the same owner or destination and a rename affecting either
+path are refused while it is active. Typing and other tabs remain available.
+A worker stages bytes in the target directory and verifies the disk baseline
+inside file coordination. Cancellation and the transition to atomic replacement
+share a lock. After replacement starts, cancellation can no longer win.
+Closing the host cancels outstanding work and drops late replies.
+
+Only a matching ticket can consume a job. A changed owner or path rejects the
+receipt. A changed revision updates just the saved baseline, preserves the
+newer text and undo history and re-arms autosave if needed. File observation
+ignores a matching self-write. An unconfirmed directory sync records the
+replaced bytes but cannot close the document or start follow-up work.
+A manual conflict reopens review only for the same active revision. Automatic
+and background conflicts keep the draft and report a manual review instead.
+
+A successful current manual write may request autofix, then formatting.
+Each follow-up save carries its own report identity and cannot restart the
+chain or complete a newer report. Save before closing the active tab and
+Vim write-and-quit require the same current owner and revision. Quit during
+writes stores a snapshot of the windows, tab keys and outstanding tickets.
+It resumes once after all requested writes are durable. Changed selection,
+new work, edits, failure and cancellation drop the request. A close click
+during a running save never becomes a delayed action. Explicit disk review,
+whole-window discard approvals and connected Overleaf writes retain their
+separate confirmation paths.
+
 ### Blood saved undo checkpoints
 
 Each local file save dispatches a private worker with its own job token,
