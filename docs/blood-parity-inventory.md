@@ -486,7 +486,7 @@ Each reference is a place to inspect behavior. A form entry can be inert. Some c
 | `explorer_order` | — | [shelf_order](../blood/shelf_order.blood) |
 | `source_preview_trigger` | Direct | [interaction](../blood/interaction.blood) |
 | `preview_source_trigger` | Direct | [paper](../blood/paper.blood) |
-| `preview_reading_mode` | Direct | Form only |
+| `preview_reading_mode` | Direct | [reading](../blood/reading.blood) |
 | `preview_follow_edits` | Direct | [preview_follow](../blood/preview_follow.blood) |
 | `tex_preview_follow_edits` | Direct | [preview_follow](../blood/preview_follow.blood) |
 | `auto_save` | Direct | [actions](../blood/actions.blood) |

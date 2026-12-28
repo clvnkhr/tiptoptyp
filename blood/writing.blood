@@ -65,6 +65,7 @@ fn Workspace.writing_changed(mut w:Workspace) needs { Native } {
     if w.panel=="Problems" { w.render_panel() }
 }
 fn Workspace.sync_writing(mut w:Workspace) needs { Native } {
+    if w.reading_now() { return }
     let harper=w.prefs.enabled("english_grammar",false) && !w.tabs.is_empty() && !w.tabs[w.active].lang.asset() && w.tabs[w.active].lang!=.Bib
     let ltex=w.writing.options.enabled && !w.tabs.is_empty() && !ltex_format(w.tabs[w.active].lang).is_empty()
     w.writing.ltex=ltex

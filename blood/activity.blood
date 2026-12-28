@@ -46,6 +46,11 @@ fn Workspace.inventory(w:Workspace,modal:str="") -> Vec<PanelItem> {
     let live=typ && w.prefs.viewer()!="Pdfium"
     let tiny=w.server_status("tinymist")
     let vector=if live { tiny.clone() } else { "Inactive" }
+    if !(w.reading is .Editing) {
+        let asleep=w.reading is .Asleep(_)
+        a.add(preview,"Reading mode",if asleep { "Idle" } else { "Waiting" },
+            if asleep { "Editor services paused" } else { "After one hour in preview" })
+    }
     a.add(preview,"Typst",if typ && (!live || building || failed) { hot.clone() } else { "Inactive" },if typ { tool.clone() } else { "" })
     a.add(preview,"LaTeX",if tex { hot.clone() } else { "Inactive" },if tex { tool.clone() } else { "" })
     a.add(preview,"SyncTeX",work_state(tex,w.map_work is .Searching { .. },w.map_work is .Waiting(_)))

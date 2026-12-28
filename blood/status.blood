@@ -72,13 +72,13 @@ fn StatusLog.dismiss(mut log:StatusLog) {
     log.held=.None
     log.alarm=.None
 }
-fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,shift:f32=0.0) -> Option<NoticeAlarm> {
+fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,shift:f32=0.0,lift:f32=0.0,top:f32=0.0) -> Option<NoticeAlarm> {
     log.shown.clear()
     let style=log.style
     let wait=91000u64
     let lane=log.lane
     let h=16.0*k
-    let bottom=lane.y-4.0*k
+    let bottom=lane.y-lift-4.0*k
     let i=log.items.len()
     while style.enabled && i>1 && log.shown.len()<style.lines && bottom>=h {
         i-=1
@@ -89,12 +89,13 @@ fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,shift:f32=0.0) -> Option<No
         let elapsed=age-std.num.min(age,style.hold)
         let fade=elapsed.to_f32()/style.fade.to_f32()
         let y=bottom-h-style.rise*fade
-        if y<0.0 { break }
+        if y<top { break }
         let extent=std.num.min(lane.w,(item.text.len()+item.input.len()+4).to_f32()*6.8*k)
         log.shown.push(NoticeRow { index:i-1,bounds:rect(lane.x+shift,y,lane.w,h),alpha:style.opacity*(1.0-fade),span:extent })
         if log.held.is_none() { wait=std.num.min(wait,if age<style.hold { style.hold-age } else { std.num.min(32u64,style.fade-elapsed) }) }
         bottom-=h+4.0*k
     }
+    if log.shown.is_empty() { log.held=.None }
     if wait>90000 { log.alarm=.None;return .None }
     if log.alarm is .Some(job) { if job.at<=now+wait { return .None } }
     log.serial+=1

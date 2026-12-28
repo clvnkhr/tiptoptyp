@@ -160,7 +160,7 @@ protocol|tinymist_configuration
 latexdiff|latexdiff
 shelf_order|explorer_order
 unicode|unicode_warnings
-Form only|preview_reading_mode
+reading|preview_reading_mode
 Deferred|liquid_cache_directory liquid_threads liquid_input
 """
 

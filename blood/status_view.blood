@@ -30,7 +30,9 @@ fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform } {
     let k=s.scale
     let lane=s.notices.lane
     let shift=s.layout.notice_shift(lane,s.code.gutter,k)
-    if s.notices.arrange(now,k,shift) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
+    let lift=if s.layout.panel.h>0.0 { ui.nonneg_f32(lane.y-s.layout.panel.y+5.0) } else { 0.0f32 }
+    lane.y-=lift
+    if s.notices.arrange(now,k,shift,lift,s.layout.title.bottom()+2.0) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
     if s.notices.shown.is_empty() || s.stage.menu is .Some(d) && d.reader.is_some() { return }
     lane.x+=shift
     let left=ui.nonneg_f32(lane.x-21.0*k)
@@ -99,6 +101,10 @@ test "floating messages clear the sidebar and keep their width and hover geometr
     let b=log.shown[0].bounds
     assert b.x==280.0 && b.w==lane.w && b.right()<p.footer.right()
     assert !log.hover(lane.x+12.0,b.y+6.0,31) && log.hover(b.x+12.0,b.y+6.0,31)
+    let _=log.arrange(31,1.0,shift,200.0,32.0)
+    assert log.shown[0].bounds.bottom()<=437.0
+    let _=log.arrange(32,1.0,shift,605.0,32.0)
+    assert log.shown.is_empty() && log.held.is_none() && log.alarm.is_none()
     p.sidebar=blank()
     assert p.notice_shift(lane,45.0,1.0)==0.0
 }

@@ -1,0 +1,153 @@
+namespace tiptoptyp
+
+fn reading_delay() -> u64 { 3600000 }
+@derive(Copy,Eq,std.Json)
+struct ReadingOwner { source:Key,preview:Option<Key>,interactive:bool }
+@derive(Copy,Eq)
+enum Reading { Editing, Waiting { owner:ReadingOwner,ticket:u64 }, Asleep(ReadingOwner) }
+
+fn Reading.owner(phase:Reading) -> Option<ReadingOwner> {
+    match phase { .Waiting { owner,.. } | .Asleep(owner)=>.Some(owner), .Editing=>.None }
+}
+fn Reading.ticket(phase:Reading) -> u64 {
+    if phase is .Waiting { ticket,.. } { ticket } else { 0u64 }
+}
+fn Reading.expire(mut phase:Reading,next:Option<ReadingOwner>,token:u64) -> bool {
+    let .Waiting { owner,ticket }=phase else { return false }
+    if token==0 || token!=ticket || next!=.Some(owner) { return false }
+    phase=.Asleep(owner)
+    true
+}
+fn Workspace.reading_target(w:Workspace) -> Option<ReadingOwner> {
+    if !w.reading_visible || w.layout!=.Preview || w.tabs.is_empty() || w.format_work.is_some() ||
+        w.review.is_some() || w.table.is_some() || w.renaming.is_some() || !w.fix_jobs.is_empty() ||
+        w.tabs[w.active].autosave.is_some() || !w.prefs.enabled("preview_reading_mode",true) { return .None }
+    let source=w.current()?
+    let index=w.preview_index()
+    let preview:Option<Key>=if index is .Some(i) { .Some(w.tabs[i].key()) } else { .None }
+    let interactive=index is .Some(i) && w.interactive_source(i)
+    .Some(ReadingOwner { source,preview,interactive })
+}
+fn Workspace.reading_now(w:Workspace) -> bool {
+    w.reading is .Asleep(owner) && w.reading_target()==.Some(owner)
+}
+fn Workspace.stop_reading(mut w:Workspace) needs { Native } {
+    if w.reading is .Waiting { .. } { schedule("reading.expire",0,0) }
+    w.reading=.Editing
+}
+fn Workspace.observe_reading(mut w:Workspace) needs { Native } {
+    if !w.reading_visible && w.reading is .Editing { return }
+    let next=w.reading_target()
+    if w.reading.owner()==next { return }
+    let resume=w.reading is .Asleep(_)
+    w.stop_reading()
+    if resume {
+        // Document observers remain live during reading, including linked
+        // projects. Check for a missed replacement before resuming helpers.
+        if w.status=="Reading mode · Editor services paused" { w.message("Editor services resumed") }
+        w.check_disk()
+        w.git_refresh()
+        w.sync_preview()
+        w.render_explorer()
+        w.chrome()
+    }
+    if w.reading_target() is .Some(owner) {
+        let ticket=w.fresh()
+        w.reading=.Waiting { owner,ticket }
+        schedule("reading.expire",reading_delay(),ticket)
+    }
+}
+fn Console.release_hidden(mut c:Console) needs { ui.WindowHost } {
+    if c.visible || c.surface.is_none() { return }
+    if std.mem.replace(mut c.surface,.None) is .Some(v) {
+        if c.current()!=0 { c.panes[c.active].pane.release_gpu_media(mut v.host) }
+        v.close()
+    }
+}
+fn Workspace.reading_expire(mut w:Workspace,token:u64) needs { Native,ui.WindowHost } {
+    let next=w.reading_target()
+    if token==0 || w.reading.ticket()!=token || w.reading.owner()!=next { return }
+    if send("readingRelease","")!="ok" {
+        w.reading_visible=false
+        w.stop_reading()
+        return
+    }
+    if !w.reading.expire(next,token) { return }
+    let .Asleep(owner)=w.reading else { return }
+    schedule("reading.expire",0,0)
+    w.directory_jobs.cancel()
+    schedule("directory.read",0,0)
+    schedule("reindex",0,0)
+    w.dismiss_completions()
+    w.unicode.stop("unicode.scan")
+    w.biblint.stop("bib.lint")
+    w.writing.reset()
+    w.writing.client.stop()
+    w.writing.grammar.stop()
+    w.writing.harper=false
+    w.writing.ltex=false
+    let i=w.servers.len()
+    while i>0 {
+        i-=1
+        if owner.interactive && w.servers[i].name=="tinymist" { continue }
+        // Keep already published findings available in Problems.
+        if w.servers.try_remove(i) is .Some(server) { server.stop() }
+    }
+    w.console.release_hidden()
+    w.message("Reading mode · Editor services paused")
+    w.chrome()
+    w.render_activity()
+}
+fn TextArea.release_hidden(mut a:TextArea) {
+    a.lines=[]
+    a.shapes=[]
+    a.seen=.None
+    a.styles=Decorations {}
+    a.sticky=StickyState {}
+}
+fn Screen.reading_pane(s:Screen) -> bool {
+    s.chrome.layout=="Preview" && !s.comparing && s.popout.is_none() && s.layout.code.w==0.0 &&
+        (s.layout.paper.w>0.0 || s.layout.asset.w>0.0)
+}
+fn Workspace.reading_report(w:Workspace) -> str needs { Native } {
+    let phase=match w.reading { .Editing=>"Editing",.Waiting { .. }=>"Waiting",.Asleep(_)=>"Reading" }
+    let servers=w.servers.map { srv=>srv.name.clone() }
+    let lines=integer(send("readingCache",""),0)
+    let writing=w.writing.grammar.token!=0 || w.writing.client.token!=0
+    let surface=w.console.surface.is_some()
+    "{\"reading\":{\"phase\":${quote(phase)},\"ticket\":${w.reading.ticket()},\"ms\":${reading_delay()},\"owner\":${std.json.encode(w.reading.owner())},\"servers\":${std.json.encode(servers)},\"writing\":$writing,\"sourceRows\":$lines,\"terminalSurface\":$surface}}"
+}
+
+test "The preview timer admits exactly one expiry for one document, renderer and pinned revision" {
+    let source=Key { owner:12,revision:7 }
+    let target=Key { owner:13,revision:6 }
+    let owner=ReadingOwner { source,preview:.Some(target),interactive:false }
+    let phase=Reading.Waiting { owner,ticket:42 }
+    assert reading_delay()==60*60*1000
+    assert !phase.expire(.None,42) && !phase.expire(.Some(owner),0) && !phase.expire(.Some(owner),41)
+    let next=owner
+    next.interactive=true
+    assert !phase.expire(.Some(next),42)
+    next=owner
+    next.preview=.Some(Key { owner:13,revision:7 })
+    assert !phase.expire(.Some(next),42)
+    next=owner
+    next.source=target
+    assert !phase.expire(.Some(next),42)
+    assert phase.expire(.Some(owner),42) && !phase.expire(.Some(owner),42)
+    phase=.Editing
+    assert !phase.expire(.Some(owner),42)
+}
+test "Reading waits for an actual preview without a pending save or a disabled preference" {
+    let w=Workspace { id:1,prefs:Preferences {},layout:.Preview }
+    w.add("/w/main.typ",.Typst,"= Title")
+    assert w.reading_target().is_none()
+    w.reading_visible=true
+    let .Some(saved)=w.reading_target() else { assert false;return }
+    w.tabs[0].autosave=.Some((22u64,saved.source))
+    assert w.reading_target().is_none()
+    w.tabs[0].autosave=.None
+    assert w.reading_target()==.Some(saved)
+    w.prefs.set("preview_reading_mode",.Bool(false))
+    assert w.reading_target().is_none()
+}

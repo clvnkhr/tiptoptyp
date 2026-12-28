@@ -25,6 +25,7 @@ fn DiagnosticScan.stop(mut phase:DiagnosticScan,alarm:str) needs { Native } {
     phase=.Idle
 }
 fn Workspace.stop_scans(mut w:Workspace) needs { Native } {
+    w.stop_reading()
     w.stop_catalog()
     w.unicode.stop("unicode.scan")
     w.biblint.stop("bib.lint")

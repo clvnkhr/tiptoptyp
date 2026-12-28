@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 53 · **Partial** 12 · **Gap** 4 · **Native** 7 · **Deferred** 1
+**Port** 54 · **Partial** 12 · **Gap** 3 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -18,7 +18,6 @@ The first priorities are controls that appear functional but do nothing, editing
 
 - Configurable dialog and TeX quick-fix keys
 - Embedded TeX language services
-- Preview-only reading mode
 - Offline tool reference
 
 **Partial**
@@ -114,7 +113,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Preview controls, pop-out, fit, pages and history](../src/app/preview_controls.rs) | Port | [preview_bar](../blood/preview_bar.blood), [preview_window](../blood/preview_window.blood), [preview_geometry](../blood/preview_geometry.blood) | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py) | Draggable controls, fit, zoom, navigation, outline and separate preview window. |
 | [SyncTeX, source navigation, reveal and follow edits](../src/app/preview_follow.rs) | Port | [preview_follow](../blood/preview_follow.blood), [preview_menu](../blood/preview_menu.blood), [reveal](../blood/reveal.blood), [synctex](../blood/synctex.blood) | [preview_jump](../blood/tests/preview_jump.py), [preview_follow](../blood/tests/preview_follow.py), [synctex](../blood/tests/synctex.py) | Bidirectional navigation, user triggers and pause, source and preview cues, owner-bound follow. |
 | [Search preview and inspect PDF links](../src/app/pdf_link_preview.rs) | Port | [preview_search](../blood/preview_search.blood), [preview_index](../blood/preview_index.blood), [pdf_links](../blood/pdf_links.blood) | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py) | Search, results, link preview, destination and dismissal inside and outside the main window. |
-| [Preview-only reading mode](../src/app/reading_mode.rs) | Gap | [preference_fields](../blood/preference_fields.blood) | — | Toggle exists. Delayed service suspension and owner-specific wake on source return are missing. |
+| [Preview-only reading mode](../src/app/reading_mode.rs) | Port | [reading](../blood/reading.blood), [preview](../blood/preview.blood), [language](../blood/language.blood), [activity](../blood/activity.blood) | [reading](../blood/tests/reading.py), [parking](../blood/tests/parking.py), [status](../blood/tests/status.py) | A one-hour deadline follows the visible document and preview. Suspend editor services and retain preview dependencies and document watches. Test early returns, stale tickets, pin changes and waking. |
 | [Split layout, independent dividers and panel maximization](../src/app/layout_picker.rs) | Port | [layout](../blood/layout.blood), [panes](../blood/panes.blood), [interaction](../blood/interaction.blood) | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py), [toolbar](../blood/tests/toolbar.py) | Linked and independent dividers, drag, sidebar toggles, hidden splits, narrow windows and restored positions. |
 | [Parking inactive panes](../src/app/parked_panes.rs) | Port | [parking](../blood/parking.blood), [screen](../blood/screen.blood) | [parking](../blood/tests/parking.py) | Private focus transitions, retained pane rendering and active preview and shell while inactive. |
 | [Problems and Activity](../src/app/activity_panel.rs) | Port | [panels](../blood/panels.blood), [panel_input](../blood/panel_input.blood), [panel_view](../blood/panel_view.blood), [activity](../blood/activity.blood) | [panels](../blood/tests/panels.py) | Filtering, scroll, selection, copy, focus and provider and job state. |

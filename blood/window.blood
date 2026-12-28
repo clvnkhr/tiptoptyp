@@ -45,6 +45,8 @@ struct Workspace {
     serial: u64 = 0
     closed: Vec<str> = []
     pinned: Option<u64> = .None
+    reading_visible:bool=false
+    reading:Reading=.Editing
     layout: Layout = .Split
     sidebar: bool = true
     console: Console = Console {}

@@ -117,6 +117,11 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     }
     s.layout=p
     s.update_viewers(old,p)
+    let reading=s.reading_pane()
+    if reading!=s.reading_visible {
+        s.reading_visible=reading
+        s.emit("reading.visibility",if reading { "shown" } else { "hidden" })
+    }
     s.stage.dirty=true
     s.generation+=1
     s.stage.frame.bars.clear()

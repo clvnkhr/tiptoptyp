@@ -202,6 +202,10 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
     schedule("server.timeout.$name", 30000, token)
 }
 fn Workspace.sync_servers(mut w: Workspace) needs { Native } {
+    if w.reading_now() {
+        if w.preview_index() is .Some(i) && w.interactive_source(i) { w.ensure("tinymist",i,w.prefs.viewer()) }
+        return
+    }
     w.sync_biblint()
     w.sync_unicode()
     w.sync_writing()

@@ -47,6 +47,13 @@ input and output. Returning to the document resumes terminal presentation
 and keeps the selection. In Editor settings, change **Park after (ms)** or
 disable **Park inactive windows**. The minimum delay is 500 ms.
 
+Preview-only reading mode is independent of window focus. After one
+continuous hour in Preview, the editor pauses language services and
+releases hidden source rows and terminal graphics. Interactive previews
+keep Tinymist. The shell and open document watches stay live. Returning
+to the source, changing documents or disabling the setting resumes
+the editor services. The Activity panel shows which services are active.
+
 ## Recent status
 
 Click the message in the bottom bar or use Command-Option-Shift-H to
@@ -278,6 +285,9 @@ python3 tests/toolbar.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
 python3 tests/settings_search.py --capture
+python3 tests/reading.py --capture
+python3 tests/reading.py --interactive --capture
+python3 tests/reading.py --one-hour
 python3 tests/tool_profiles.py --capture
 python3 tests/tool_profiles.py --interactive --capture
 python3 tests/tools.py --capture

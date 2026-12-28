@@ -2066,3 +2066,20 @@ moving list. A divider press records the measured sections and their
 weights. Motion transfers space between its adjacent open identities.
 Cancellation restores the weights from the press. Maximizing and
 reordering leave the per-section weights alone.
+
+### Preview-only reading in Blood
+
+Editing has no deadline. The screen reports actual source and preview
+placement, excluding detached previews and comparisons. Once the source
+is hidden and edits have settled, Waiting holds a single one-hour timer
+and the active document revision, preview revision and renderer. A change
+of owner or visibility cancels the timer. Expiry checks the ticket, owner
+and screen again before dropping hidden source layout and editor services.
+Duplicate and late events have no effect.
+
+Reading keeps published findings, preview work, open document watches
+and terminal sessions. Interactive previews keep Tinymist. Changing the
+owner, revealing the source or disabling the setting returns to Editing,
+checks the disk and restarts services from the current document. Any new
+qualifying preview starts its own full hour. Window focus parking runs
+independently.

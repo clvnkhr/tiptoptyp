@@ -34,6 +34,7 @@ fn DirectoryJobs.cancel(mut j:DirectoryJobs) needs { Native } {
     j.phase=.Idle
 }
 fn Workspace.queue_directory(mut w:Workspace,refresh:bool=false) needs { Native } {
+    if w.reading_now() { return }
     let .Some(edition)=w.directory_identity() else {
         if w.directory_jobs.phase is .Idle && w.directory_jobs.retained.is_none() { return }
         w.directory_jobs.cancel()

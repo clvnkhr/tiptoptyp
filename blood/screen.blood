@@ -82,6 +82,7 @@ struct Screen {
     zoom_serial:u64=0
     link_serial:u64=0
     scan_serial:u64=0
+    reading_visible:bool=false
     document_focus:bool=false
     asset:Paper = Paper { asset:true }
     popout:Option<PreviewWindow>=.None
@@ -153,6 +154,14 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
 }
 fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     match op {
+        "readingCache" if s.stage.headless=>return "${s.code.lines.len()}",
+        "readingRelease"=>{
+            if !s.reading_pane() { return "" }
+            s.code.release_hidden()
+            s.before.release_hidden()
+            s.parking.invalidate()
+            return "ok"
+        },
         "fullscreen"=>{
             if s.stage.headless { let full= !s.stage.fullscreen;s.stage.fullscreen_changed(full);s.reflow() }
             else { let _=ui.WindowHost.toggle_fullscreen(s.stage.host.host_handle()) }
