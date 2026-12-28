@@ -13,7 +13,7 @@ export DEVELOPER_DIR
 endif
 endif
 
-.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input preview-app
+.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input preview-app standalone
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_BUILD = cd out/mac-ui && "$(MAC_BLOOD)" build tiptoptyp.main
 all: out/tiptoptyp out/ttt
@@ -44,6 +44,9 @@ out/window-input out/window-frame: package.lock patches/ui-clear.patch | prepare
 
 preview-app: out/ttt
 	python3 preview_app.py
+
+standalone: out/ttt
+	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)")
 
 ltex: | out
 	sh services/ltex.sh prepare

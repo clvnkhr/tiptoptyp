@@ -12,14 +12,14 @@ OUTPUT = ROOT / ".tiptoptyp"
 APP = "Tiptoptyp Preview"
 
 
-def icon(target, directory):
+def icon(target, directory, prefix="tiptoptyp-dev"):
     iconset = directory / "Preview.iconset"
     iconset.mkdir()
     for pt in (16, 32, 128, 256, 512):
         for scale in (1, 2):
             px = pt * scale
             source = "512@2x" if px == 1024 else str(max(32, px))
-            png = ROOT / "assets/icons" / f"tiptoptyp-dev-{source}.png"
+            png = ROOT / "assets/icons" / f"{prefix}-{source}.png"
             suffix = "@2x" if scale == 2 else ""
             output = iconset / f"icon_{pt}x{pt}{suffix}.png"
             if px == 16:

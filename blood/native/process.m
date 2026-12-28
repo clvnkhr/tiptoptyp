@@ -25,6 +25,7 @@ static NSString *executable(NSString *tool) {
 #endif
     NSString *packaged = [TTBase() stringByAppendingPathComponent:[NSString stringWithFormat:@"toolchain/bin/%@-%@", tool, target]];
     if ([fm isExecutableFileAtPath:packaged]) return packaged;
+    if (TTStandalone() && [@[@"typst",@"tinymist",@"tectonic",@"texlab",@"badness",@"tex-fmt",@"node"] containsObject:tool]) return @"";
     NSMutableArray *paths = [NSMutableArray arrayWithArray:[NSProcessInfo.processInfo.environment[@"PATH"] componentsSeparatedByString:@":"]];
     [paths addObjectsFromArray:@[@"/Library/TeX/texbin", @"/opt/homebrew/bin", @"/usr/local/bin", @"/usr/bin", @"/bin"]];
     for (NSString *dir in paths) {
@@ -459,6 +460,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
                         @"GIT_NAMESPACE",@"GIT_OBJECT_DIRECTORY",@"GIT_ALTERNATE_OBJECT_DIRECTORIES",@"GIT_PREFIX"]];
                 }
                 [env addEntriesFromDictionary:self.spec[@"env"]];
+                if (lease) env[@"TIPTOPTYP_LTEX_HOME"]=TTHelpers();
                 if ([self.spec[@"private_par"] boolValue]) {
                     NSString *folder = [self.spec[@"stage"] stringByDeletingLastPathComponent];
                     NSString *privateCache = [folder stringByAppendingPathComponent:@"biber-cache"];

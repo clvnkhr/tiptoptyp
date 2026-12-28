@@ -50,7 +50,7 @@ fn Workspace.repair_ltex(mut w:Workspace,online:bool) -> bool needs { Native } {
         if confirm("Redownload LTeX+ and Java?","Download about 323 MB from the official GitHub releases. The current installation stays available until verification finishes.",["Cancel","Download"])!="Download" { return false }
     }
     let base=send("base","")
-    let path="$base/blood/out/ltex-19-arm64.ready"
+    let path="${send("helpers","")}/ltex-19-arm64.ready"
     let expected=file_text(path)
     let mode=if online { "redownload" } else { "restore" }
     let task=Process { token:w.fresh(),tool:"/bin/sh",args:["$base/blood/services/ltex.sh",mode.clone()],seconds:660,cwd:base.clone() }

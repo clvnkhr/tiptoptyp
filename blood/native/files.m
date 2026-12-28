@@ -455,7 +455,9 @@ static BOOL resourceName(NSString *name,BOOL ltex) {
 // Keep a shared lease on the current generation while Java uses it. The
 // parent lease protects startup until an installation has a ready pointer.
 NSFileHandle *TTResourceLease(NSArray<NSString *> *args) {
-    NSString *root=[TTBase() stringByAppendingPathComponent:@"blood/out"];
+    NSString *root=TTHelpers();
+    if (!root.isAbsolutePath || ![NSFileManager.defaultManager createDirectoryAtPath:root
+            withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:nil]) return nil;
     if ([args[1] isEqual:@"serve"]) {
         NSString *marker=[root stringByAppendingPathComponent:@"ltex-19-arm64.ready"];
         NSString *name=[packageText(marker,64) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -478,7 +480,7 @@ static NSString *trashResource(TTDict request,BOOL isolated) {
     NSString *name=item[@"name"];
     if (!resourceName(name,ltex)) return @"changed";
     NSString *root=isolated ? [profile stringByAppendingPathComponent:ltex ? @"helpers" : @"GitHub"]
-        : ltex ? [TTBase() stringByAppendingPathComponent:@"blood/out"] : TTGitHub(@"github.directory",nil,nil);
+        : ltex ? TTHelpers() : TTGitHub(@"github.directory",nil,nil);
     if (!root.isAbsolutePath || ![root.stringByResolvingSymlinksInPath isEqual:root] ||
         (isolated && (!profile.isAbsolutePath || [profile isEqual:@"/"]))) return @"changed";
     NSString *path=[root stringByAppendingPathComponent:name];

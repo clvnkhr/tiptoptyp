@@ -24,6 +24,35 @@ printed application path to try the release build with a disposable project
 and its own profile. Building a different binary creates a new copy. Running
 the same build again preserves its settings and documents.
 
+### A movable app
+
+Use `make standalone NODE_BINARY=/path/to/node/bin/node` in the checkout
+after `make services`. The packager uses Python 3.11 or newer, Zstandard,
+the target manifest and compressed files under
+`toolchain/payloads/aarch64-apple-darwin`, the two pinned LTeX+ archives,
+licenses and a self-contained Apple Silicon Node.js distribution (22 or
+newer, with its LICENSE). Omit NODE_BINARY if the Node.js on PATH uses
+only system libraries. Packaging never fetches a missing dependency.
+The signed local build goes to `.tiptoptyp/standalone`. Its name includes
+a digest of the executable, resource inventory and app metadata. Existing
+builds and documents stay in place. The output targets arm64 macOS 15
+or newer and uses an ad hoc signature. It is for local testing.
+
+The app includes six native compiler and language tools, PDFium, the
+Markdown preamble, templates, palettes, fonts, symbol data, Harper,
+the Overleaf bridge and LTeX+ with Java. The grammar service installs
+verified working files in the app’s support directory. First use of a
+TeX package can still require a download. Custom tool paths, the full
+TeX Live suite, GitHub access and browser sign-in remain external.
+
+The executable at `Contents/MacOS/ttt` provides the same CLI. Run
+`--check-runtime` to read and verify the signed resource inventory,
+and `--check-toolchain` to inspect the selected executables. Run
+`python3 -B tests/packaged.py --binary "/path/to/app/Contents/MacOS/ttt" --capture`
+to copy it outside the checkout and verify repeat starts in a fresh
+profile. The test checks output, both previews and grammar, then damages
+only its own temporary copy to check failure reporting.
+
 The build verifies the locked Blood packages, stages a local workspace under
 `out/mac-ui`, and applies [the clear-window fix](patches/ui-clear.patch) to
 Blood UI 0.0.25 there. The patch keeps the backing transparent, routes

@@ -18,8 +18,10 @@ id TTParse(NSString *text) {
 }
 NSString *TTBase(void) {
     static NSString *base;
-    if (!base) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
         NSString *path = NSBundle.mainBundle.resourcePath;
+        if (TTStandalone()) { base = path; return; }
         if (![[NSFileManager defaultManager] fileExistsAtPath:[path stringByAppendingPathComponent:@"assets/icons"]]) {
             path = NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent;
             for (int i = 0; i < 4; i++) {
@@ -28,7 +30,7 @@ NSString *TTBase(void) {
             }
         }
         base = path;
-    }
+    });
     return base;
 }
 
@@ -209,6 +211,9 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"resourceMove"]) { TTMoveResource(current,data);return @""; }
     if ([op hasPrefix:@"github."]) return TTGitHub(op,data,body);
     if ([op isEqual:@"base"]) return TTBase();
+    if ([op isEqual:@"helpers"]) return TTHelpers();
+    if ([op isEqual:@"runtime.profile"]) { if (isolated) TTSetRuntimeProfile(body);return @""; }
+    if ([op isEqual:@"runtime.verify"]) return TTVerifyRuntime();
     if ([op isEqual:@"executable"]) return NSBundle.mainBundle.executablePath;
     if ([op isEqual:@"externalURL"]) {
         NSURL *url = [NSURL URLWithString:body];

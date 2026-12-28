@@ -1724,6 +1724,22 @@ missing-file prompt cannot authorize replacing a newly created file.
 Reviewed writes skip automatic reformatting and remain undoable. An
 automatic save never opens the comparison or overwrites an unexpected file.
 
+### Blood packaged services
+
+A standalone build unpacks the target payloads in a private staging
+directory, checks manifest sizes and hashes, and signs the helpers before
+sealing the application. It publishes a new path only after both preflight
+commands and signature verification pass. A moved app resolves its own
+resources and never searches parent directories for a checkout. A missing
+bundled tool fails closed unless a user explicitly configured a replacement.
+The full resource scan runs only on explicit preflight.
+
+Standalone LTeX+ launches, repairs, leases and download management use
+the same writable helper root outside the signed bundle. A private driver
+profile selects a private helper directory before any workers start.
+The bundled archive, active generation and staged repair are independent.
+The development checkout continues to use `blood/out`.
+
 ### Blood local document writes
 
 Each window keeps independent writes keyed by a fresh ticket. A job owns

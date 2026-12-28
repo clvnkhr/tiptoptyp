@@ -329,6 +329,8 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
                 },
                 "--autosave" if drive => autosave = true,
                 "--check-runtime" => {
+                    let resources=send("runtime.verify","")
+                    if resources!="ok" { std.sys.Stdio.eprintln("Runtime · $resources");return 1 }
                     let result = send("runtime", "")
                     print_line("PDFium $result")
                     return if result == "ok" { 0 } else { 1 }
@@ -368,7 +370,10 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
         autosave=false
         tell("isolate",if run.close { "capture" } else { "review" })
     }
-    if drive { tell("isolate", "drive") }
+    if drive {
+        tell("isolate", "drive")
+        if !storage.path.is_empty() { tell("runtime.profile",dirname(storage.path)) }
+    }
     let problem = storage.read(mut prefs)
     if !problem.is_empty() {
         std.sys.Stdio.eprintln("Cannot start with preferences ${storage.path} · $problem. The file is unchanged.")

@@ -24,7 +24,7 @@ fn download_roots(profile:str,isolated:bool) -> DownloadRoots needs { Native } {
         if !profile.starts_with("/") || profile=="/" { return DownloadRoots {helpers:"",github:""} }
         return DownloadRoots { helpers:"$profile/helpers",github:"$profile/GitHub" }
     }
-    DownloadRoots { helpers:"${send("base","")}/blood/out",github:send("github.directory","") }
+    DownloadRoots { helpers:send("helpers",""),github:send("github.directory","") }
 }
 fn github_release(name:str) -> bool {
     let .Ok(version)=try name.strip_prefix("gh-") else { return false }

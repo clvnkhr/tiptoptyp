@@ -9,7 +9,8 @@ unset CDPATH JAVA_HOME JAVACMD JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS 
 mode=${1-}
 case "$mode" in prepare|serve|restore|redownload) ;; *) exit 2 ;; esac
 here=$(cd -P "$(dirname "$0")/.." && pwd)
-out=$here/out
+out=${TIPTOPTYP_LTEX_HOME:-$here/out}
+case "$out" in /|*'/../'*|*/..) exit 2 ;; /*) ;; *) exit 2 ;; esac
 assets=$here/../toolchain/ltex
 test "$(uname -m)" = arm64 || { echo "This bundle requires Apple Silicon." >&2; exit 1; }
 jdk=jdk-25.0.5.1+2
