@@ -76,7 +76,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `print_pdf` | Print source or PDF | Native | [printing](../blood/tests/printing.py) |
 | `problems_focus` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
 | `rectangle` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
-| `save_conflict` | External edits, moves, disk conflicts and save performance | Partial | [reload](../blood/tests/reload.py), [undo](../blood/tests/undo.py) |
+| `save_conflict` | Disk conflicts, three-way merge and local reload | Port | [reload](../blood/tests/reload.py), [save_conflict](../blood/tests/save_conflict.py), [undo](../blood/tests/undo.py) |
 | `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
 | `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `settings_links` | Settings links and foreground browser activation | Native | [settings_links](../blood/tests/settings_links.py), [settings_search](../blood/tests/settings_search.py), [services](../blood/tests/services.py), [guide](../blood/tests/guide.py) |

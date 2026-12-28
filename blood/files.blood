@@ -86,7 +86,7 @@ fn Workspace.saved(mut w: Workspace, key: Key, path: str, durable: bool) -> bool
 fn Workspace.save(mut w: Workspace, i: u64, save_as: bool, automatic: bool) -> bool needs { Native } {
     w.save_to(i,save_as,automatic,"")
 }
-fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, destination: str) -> bool needs { Native } {
+fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, destination: str, manual:bool=false) -> bool needs { Native } {
     if i >= w.tabs.len() || w.tabs[i].lang.asset() { return false }
     let key = w.tabs[i].key()
     if !w.tabs[i].ready() {
@@ -120,6 +120,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
     let reply = commit(spec, w.tabs[i].canonical().to_owned())
     if reply == "conflict" {
         if automatic { w.message("Disk contents changed. Save manually to review."); return false }
+        if path==previous { return w.resolve_disk(i) }
         let inspected = file_text(path)
         if inspected.is_none() && send("kind", path) != "missing" {
             alert("Unreadable destination", "Use Save As to avoid overwriting an unreadable file.")
@@ -136,6 +137,20 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         spec.expected = move inspected
         reply = commit(spec, w.tabs[i].canonical().to_owned())
     }
+    let ok=w.finish_save(key,path,previous,reply,automatic)
+    if ok && manual { w.after_manual_save(i) }
+    ok
+}
+fn Workspace.after_manual_save(mut w:Workspace,i:u64) needs { Native } {
+    w.tabs[i].autosave=.None
+    if i!=w.active { return }
+    if (w.tabs[i].lang==.TeX || w.ltex_autofix(i)) && w.prefs.enabled("autofix_on_manual_save",false) {
+        w.autofix(i,.Manual)
+    } else { w.format_source(.Save) }
+}
+fn Workspace.finish_save(mut w:Workspace,key:Key,path:str,previous:str,reply:str,automatic:bool) -> bool needs { Native } {
+    let .Some(i)=w.index(key.owner) else { return false }
+    if !w.owns(key) { return false }
     if reply != "ok" && reply != "uncertain" {
         if !automatic { alert("Save failed", reply) }
         w.message("Failed to save ${basename(path)}")

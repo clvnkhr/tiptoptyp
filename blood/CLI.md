@@ -443,6 +443,17 @@ and `scroll_offset` in zero-based rows. `selected` is the match index.
 For a pointer test, add the grid's `pad_x` and `pad_y` to its upper-left
 corner and use `cell_w` and `cell_h` to locate the desired cell.
 
+## Disk conflicts
+
+On a disposable file, edit the source, replace the file externally and
+send `key cmd+s`. The modal command `merge` reports `editing`, `manual`,
+`draft`, `changes`, `first` and `split`. `button review.next` and
+`button review.previous` visit changes. `button review.style` toggles
+the layout at full width. Use `["button","Edit Merge"]` followed by
+`select` and `text` to edit the draft. `key escape` cancels without saving.
+The [save conflict journey](tests/save_conflict.py) also exercises the
+write actions in temporary directories.
+
 ## Git
 
 `wait git` observes the selected workspace and file. Check the nested

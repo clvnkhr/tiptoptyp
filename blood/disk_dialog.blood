@@ -1,0 +1,170 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct DiskPrompt {
+    name:str
+    disk:str
+    editor:str
+    draft:Option<str>
+    newer:bool=false
+    recovered:bool=false
+    split:bool=false
+}
+struct DiskDialog {
+    view:ReviewView
+    manual:bool
+    notice:str
+    history:History=History {}
+}
+fn disk_dialog(move q:DiskPrompt) -> Dialog {
+    let manual=q.draft.is_none() || q.recovered
+    let draft=if q.draft is .Some(value) { value.clone() } else { q.editor.clone() }
+    let notice=if q.recovered { "Disk changed again. Your draft is here. Check the new version and edit before saving." }
+        else if q.newer { "Disk changed again. Review the latest changes before choosing a version." }
+        else if manual { "Some edits overlap. Edit the merge before saving it." }
+        else { "The changes can be combined. Review or edit the merge before saving." }
+    let diff=compare_lines(q.disk,q.editor)
+    let title="${q.name} has changed on disk"
+    let review=ReviewText { title:title.clone(),caption:"",original:move q.disk,proposal:move q.editor,split:q.split }
+    let v=DiskDialog {view:ReviewView {text:move review,diff:move diff},manual,notice:move notice}
+    Dialog {title:move title,kind:.Disk(move v),active:1,width:1030,height:634,
+        inputs:[multiline("merge","",draft)]}
+}
+fn DiskDialog.allows_merge(v:DiskDialog,d:Dialog) -> bool {
+    !v.manual || d.fields[0].value!=d.inputs[0].value
+}
+fn Dialog.disk_pick(mut d:Dialog,action:str) {
+    let .Disk(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    match action {
+        "Use Disk Version"=>d.answer=.Some("disk"),
+        "Keep Editor Version"=>d.answer=.Some("editor"),
+        "Save a copy"=>d.answer=.Some("copy"),
+        "Edit Merge"=>d.active=0,
+        "Compare Versions"=>d.active=1,
+        "Save Merge" if v.allows_merge(d)=>d.answer=.Some("merge\n${d.fields[0].value}"),
+        "review.style"=>v.view.text.split=!v.view.text.split,
+        "review.next" | "review.previous"=>{
+            let n=v.view.blocks.len()
+            if n>0 {
+                d.selected=(d.selected+if action=="review.next" {1u64} else {n-1})%n
+                let at=v.view.blocks[d.selected]
+                d.first=at-std.num.min(4u64,at)
+            }
+        },
+        _=>{},
+    }
+    d.kind=.Disk(move v)
+}
+fn Dialog.disk_wheel(mut d:Dialog,stage:Stage,dy:f32) {
+    if d.active!=0 { d.scroll_rows(dy);return }
+    for hit in stage.frame.hits {
+        if hit.name=="field" { let _=d.fields[0].wheel(hit.box,dy);return }
+    }
+}
+fn Dialog.disk_text(mut d:Dialog,text:str) {
+    if d.active!=0 { return }
+    let .Disk(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    let old=d.fields[0].value.clone()
+    let selection=d.fields[0].range
+    d.fields[0].replace(text)
+    if old!=d.fields[0].value { v.history.record(old,d.fields[0].value,selection,d.fields[0].range) }
+    d.kind=.Disk(move v)
+}
+fn Dialog.disk_key(mut d:Dialog,k:Chord,mut clipboard:str) {
+    if d.active!=0 {
+        match k.code {
+            63232=>d.scroll_rows(-25.0),63233=>d.scroll_rows(25.0),
+            63276=>d.scroll_rows(-25.0*d.visible.to_f32()),63277=>d.scroll_rows(25.0*d.visible.to_f32()),
+            63234=>d.disk_pick("review.previous"),63235=>d.disk_pick("review.next"),
+            13|9=>d.disk_pick("Edit Merge"),
+            _=>{},
+        }
+        return
+    }
+    if k.code==13 && k.mods==1 { d.disk_pick("Save Merge");return }
+    if k.code==9 { d.disk_text("\t");return }
+    let .Disk(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    if k.code==122 && k.mods&1u64!=0 {
+        let h=v.history.cursor
+        let target=if k.mods&2u64!=0 { v.history.redo_target(false) ?? h }
+            else if h>0 { v.history.nodes[h-1].parent } else { 0u64 }
+        if target!=h && v.history.materialize(d.fields[0].value,target) is .Some(text) {
+            d.fields[0].reset(text,false)
+            d.fields[0].range=v.history.cursor_at(target,Span {})
+            d.fields[0].anchor=d.fields[0].range.start
+            v.history.cursor=target
+        }
+    } else {
+        let old=d.fields[0].value.clone()
+        let selection=d.fields[0].range
+        let _=d.fields[0].key(k,mut clipboard,true)
+        if old!=d.fields[0].value { v.history.record(old,d.fields[0].value,selection,d.fields[0].range) }
+    }
+    d.kind=.Disk(move v)
+}
+fn Dialog.disk_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+    let .Disk(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    let editing=d.active==0
+    let narrow=w<760.0
+    let small=w<485.0
+    let pad=if small { 9.0f32 } else { 18.0f32 }
+    let width=w-2.0*pad
+    let top=if h<306.0 { 46.0f32 } else { 78.0f32 }
+    let bottom=if narrow { 88.0f32 } else { 60.0f32 }
+    let box=rect(pad,top+28.0,width,ui.nonneg_f32(h-bottom-top-28.0))
+    let ready=v.allows_merge(d)
+    if top>60.0 {
+        let message=if width>=596.0 { v.notice.clone() }
+            else if v.notice.contains("again") { "Disk changed again. Review your draft." }
+            else if v.manual { "Overlapping edits need review." } else { "Your edits can be combined." }
+        sh.text(rect(pad,42.0,width,23.0),message,p.muted,13.0)
+        sh.fill(rect(pad,72.0,width,1.0),p.line)
+    }
+    if editing {
+        sh.text(rect(pad,top,width,24.0),"Merge draft",p.ink,13.0,ui.FACE_SEMIBOLD)
+        d.field_box(mut frame,mut sh,p,0,box)
+    } else {
+        d.visible=std.num.max(1u64,(box.h/19.0).to_u64())
+        if v.view.layout(width) && d.selected<v.view.blocks.len() {
+            let row=v.view.blocks[d.selected]
+            d.first=row-std.num.min(row,4u64)
+        }
+        let count=v.view.rows.len()
+        d.first=std.num.min(d.first,count-std.num.min(count,d.visible))
+        sh.fill(box,p.surface.with_alpha(0.52),5.0)
+        sh.stroke(box,p.line,5.0)
+        frame.hit(box,"review.diff")
+        let label=if v.view.split { "On disk" } else { "−  On disk      +  Editor" }
+        sh.text(rect(pad,top,width*0.5,24.0),label,p.ink,12.5,ui.FACE_SEMIBOLD)
+        if v.view.split {
+            sh.text(rect(w*0.5+8.0,top,width*0.4,24.0),"Editor",p.ink,12.5,ui.FACE_SEMIBOLD)
+            sh.fill(rect(w*0.5,box.y,1.0,box.h),p.line)
+        }
+        if width>=650.0 {
+            sh.button(mut frame,rect(w-pad-117.0,top,117.0,23.0),"review.style",if v.view.split { "Unified" } else { "Side by side" },p)
+        }
+        if !small && v.view.blocks.len()>1 {
+            let x=w-pad-if width>=650.0 { 125.0f32 } else { 0.0f32 }
+            sh.button(mut frame,rect(x-30.0,top,30.0,23.0),"review.next","↓",p)
+            sh.button(mut frame,rect(x-66.0,top,30.0,23.0),"review.previous","↑",p)
+            sh.text(rect(x-164.0,top,90.0,23.0),"${d.selected+1} of ${v.view.blocks.len()}",p.muted,12.0,ui.FACE_USER,.Right)
+        }
+        if box.h>=19.0 { v.view.draw_rows(mut sh,p,box,d.first,d.visible) }
+    }
+    let y=h-43.0
+    let row=if narrow { y-36.0 } else { y }
+    let names=["Use Disk Version","Keep Editor Version","Save a copy","Cancel",
+        if editing { "Compare Versions" } else { "Edit Merge" },"Save Merge"]
+    let sizes=[124.0f32,142.0f32,99.0f32,76.0f32,131.0f32,101.0f32]
+    let short=["Use disk","Keep editor","Save copy","Cancel",if editing { "Compare" } else { "Edit merge" },"Save merge"]
+    let x=pad
+    for i in 0..names.len() {
+        if !ready && i==5 { break }
+        if i==3 { x=if narrow { pad } else { w-pad-76.0-8.0-131.0-if ready {109.0f32} else {0.0f32} } }
+        let size=if narrow { (width-12.0)/3.0 } else { sizes[i] }
+        let b=rect(x,if i<3 { row } else { y },size,28.0)
+        sh.button(mut frame,b,names[i],if small { short[i] } else { names[i] },p,i==5 || i==4 && !ready && !editing)
+        x+=size+if narrow {6.0f32} else {8.0f32}
+    }
+    d.kind=.Disk(move v)
+}

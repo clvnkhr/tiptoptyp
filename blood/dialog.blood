@@ -7,6 +7,7 @@ enum DialogType {
     Confirm,
     Progress(WorkPrompt),
     Review(ReviewView),
+    Disk(DiskDialog),
     Define,
     Diff(DiffState),
     Leaf(LeafForm),
@@ -60,6 +61,10 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
             Dialog { kind:.Define,title:"Define command",hint:move q.help,width:750,height:285,
                 inputs:[multiline("definition","",q.definition)],buttons:["Preview","Make argument","Cancel"] }
         },
+        "disk.review"=>{
+            let .Ok(q)=try std.json.decode<DiskPrompt>(json) else { return .None }
+            disk_dialog(move q)
+        },
         "review"=>{
             let .Ok(text)=try std.json.decode<ReviewText>(json) else { return .None }
             let diff=compare_lines(text.original,text.proposal)
@@ -112,6 +117,13 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
         edit.reset(spec.value)
         d.fields.push(move edit)
     }
+    if d.kind is .Disk(v) {
+        let line=if !v.view.diff.hunks.is_empty() { v.view.diff.hunks[0].new.start } else { 0u64 }
+        let rows=source_lines(d.fields[0].value)
+        let pos=rows[std.num.min(line,rows.len()-1)].start
+        d.fields[0].range=Span.caret(pos)
+        d.fields[0].anchor=pos
+    }
     if d.kind is .Define && (try d.fields[0].value.find("newmacro")) is .Ok(at) {
         d.fields[0].range=Span { start:at,end:at+8 }
         d.fields[0].anchor=at
@@ -147,6 +159,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
         .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }=>d.citation_pick(tag),
         .Link(_)=>d.link_pick(tag,value),
         .Review(_)=>d.review_pick(tag),
+        .Disk(_)=>d.disk_pick(tag),
         .Define=>d.define_action(tag),
         .Diff(_)=>d.diff_pick(tag),
         .Leaf(_) if tag=="overleaf.recent"=>d.dropdown=.Some(d.inputs.len()),
@@ -187,6 +200,7 @@ fn Dialog.shift(mut d:Dialog,down:bool) {
 }
 fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
     if d.kind is .Link(_) { return }
+    if d.kind is .Disk(_) { d.disk_text(text);return }
     let i=d.active
     if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" {
         if text.char_count()==1 {
@@ -209,6 +223,7 @@ fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     if d.kind is .Link(_) { d.link_key(k);return }
     if d.keys.cancels(k) || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
+    if d.kind is .Disk(_) { d.disk_key(k,mut clipboard);return }
     let accept=d.keys.accepts(k)
     let back=d.keys.returns(k)
     if d.kind is .Review(v) {

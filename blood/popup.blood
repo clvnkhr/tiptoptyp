@@ -48,6 +48,7 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     else if d.kind is .Link(_) { d.link_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Leaf(_) { d.leaf_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Diff(_) { d.diff_draw(mut stage.frame,mut sheet,p,w,h) }
+    else if d.kind is .Disk(_) { d.disk_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Review(_) { d.review_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Files { mode,directory,entries } {
         d.fields[0].paint(mut sheet,rect(17.0,top,w-34.0,30.0),p,true,"Path")
@@ -122,6 +123,11 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
         "overleaf" if d.kind is .Leaf(_)=>return "{\"overleaf\":${std.json.encode(d.leaf_answer("").form)}}",
         "latexdiff" if d.kind is .Diff(_)=>return "{\"latexdiff\":${std.json.encode(d.diff_form())}}",
         "citation"=>return d.citation_state(),
+        "merge" if d.kind is .Disk(_)=>{
+            let .Disk(v)=d.kind else { return "{}" }
+            let f:view FieldEdit=d.fields[0]
+            return "{\"merge\":{\"editing\":${d.active==0},\"manual\":${v.manual},\"draft\":${quote(f.value)},\"changes\":${v.view.diff.hunks.len()},\"first\":${d.first},\"split\":${v.view.split}}}"
+        },
         "definition" if d.kind is .Define=>{
             let r=d.fields[0].range.utf16(d.fields[0].value)
             return "{\"definition\":${quote(d.fields[0].value)},\"selection\":[${r.start},${r.end-r.start}]}"
@@ -158,6 +164,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
         },
         "wheel" if stage.menu.is_some()=>{ let _=stage.menu_wheel((parse(third).as_f64() ?? 0.0).to_f32()) },
         "wheel" if d.kind is .Link(_)=>d.link_scroll((parse(arg(args,3)).as_f64() ?? 10000.0).to_f32(),(parse(third).as_f64() ?? 0.0).to_f32()),
+        "wheel" if d.kind is .Disk(_)=>d.disk_wheel(stage,(parse(third).as_f64() ?? 0.0).to_f32()),
         "wheel"=>d.scroll_rows((parse(third).as_f64() ?? 0.0).to_f32()),
         "button"|"click"=>{
             let .Some(b)=stage.control_at(args) else { return rejected("No matching control in dialog") }
@@ -223,7 +230,8 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
             },
             .Wheel { dy,.. }=>{
                 if stage.menu_wheel(dy) { return }
-                if d.kind is .Link(_) { d.link_scroll(stage.x,dy) } else { d.scroll_rows(dy) }
+                if d.kind is .Disk(_) { d.disk_wheel(stage,dy) }
+                else if d.kind is .Link(_) { d.link_scroll(stage.x,dy) } else { d.scroll_rows(dy) }
             },
             .Resize { width,height }=>stage.resize(width.to_u64(),height.to_u64()),
             _=>return,

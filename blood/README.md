@@ -95,6 +95,20 @@ editable. The original full-snapshot JSON format can also be read.
 A separate process performs compression, reconstruction and validation.
 Use [the restart test](tests/history_archive.py) to exercise both formats.
 
+## Changes on disk
+
+Saving over another editor’s changes opens a comparison. Pick **Use Disk
+Version** to load the file, **Keep Editor Version** to save your text,
+or **Save a copy** to choose another path. Escape leaves both copies as
+they were. **Edit Merge** opens a separate draft. Changes in different
+places are combined automatically. Overlapping changes require editing
+the draft before **Save Merge** becomes available. Compare Versions returns
+to the two originals. Undo in the draft affects only the draft.
+
+The app rechecks the file before applying your choice. If a newer version
+arrives, review it again. Autosave leaves conflicting text alone. If the
+file is missing, you can recreate it or choose another path.
+
 ## Local versions
 
 Choose **File → Revert to…** or press Command-Option-F1 and select it in

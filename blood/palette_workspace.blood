@@ -165,7 +165,11 @@ fn Workspace.choose_workspace(mut w:Workspace,o:PaletteOrigin,id:str) needs { Na
             tell("paletteReference",key)
         },
         "workspace.review_disk_changes"=>{
-            if file_text(w.tabs[w.active].path) is .Some(text) { w.compare_disk(text) }
+            if file_text(w.tabs[w.active].path) is .Some(text) {
+                if text!=w.tabs[w.active].saved && w.tabs[w.active].ready() && w.leaf_lock(w.active).is_empty() {
+                    let _=w.resolve_disk(w.active)
+                } else { w.compare_disk(text) }
+            }
             else { w.message("Original file unavailable. Use Save As to keep a copy.") }
         },
         "workspace.overleaf_link"=>w.overleaf(true),

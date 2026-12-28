@@ -58,12 +58,7 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "file.recent" => w.recent(),
         "file.new_workspace" => w.new_workspace(),
         "file.save" | "file.save_as" => {
-            if w.save_to(i,action=="file.save_as",false,value) {
-                w.tabs[i].autosave=.None
-                if (w.tabs[i].lang==.TeX || w.ltex_autofix(i)) && w.prefs.enabled("autofix_on_manual_save",false) {
-                    w.autofix(i,.Manual)
-                } else { w.format_source(.Save) }
-            }
+            let _=w.save_to(i,action=="file.save_as",false,value,true)
         },
         "file.save_all" => {
             for n in 0..w.tabs.len() {

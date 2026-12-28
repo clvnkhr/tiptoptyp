@@ -142,26 +142,8 @@ fn leaf_changes(base:str,next:str,mut edits:Vec<Replacement>) -> bool {
     true
 }
 fn leaf_merge(base:str,local:str,remote:str) -> Option<str> {
-    if local==remote || local==base { return .Some(remote.clone()) }
-    if remote==base { return .Some(local.clone()) }
-    let edits:Vec<Replacement>=[]
-    if !leaf_changes(base,local,mut edits) || !leaf_changes(base,remote,mut edits) { return .None }
-    edits.sort_by_key { e=>e.span.start*8388608+e.span.end }
-    let out=""
-    let at=0u64
-    for i in 0..edits.len() {
-        let s=edits[i].span
-        if i>0 && edits[i-1].span==s {
-            if edits[i-1].text==edits[i].text { continue }
-            return .None
-        }
-        if s.start<at { return .None }
-        out.push(base[at..s.start])
-        out.push(edits[i].text)
-        at=s.end
-    }
-    out.push(base[at..base.len()])
-    if leaf_text(out) { .Some(move out) } else { .None }
+    let text=reconcile_text(base,local,remote)?
+    if leaf_text(text) { .Some(move text) } else { .None }
 }
 fn leaf_draft(remote:str,local:str,queued:bool) -> LeafDocument {
     let d=LeafDocument { baseline:remote.clone() }

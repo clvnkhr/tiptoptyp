@@ -1,0 +1,111 @@
+namespace tiptoptyp
+
+// All edits are relative to the last saved source, in bytes. Isolate
+// small edits on the same line by scalar, with a budget shared by both
+// sides. Large or ambiguous spans stay together for manual review.
+struct MergeWork {
+    cells:u64=0
+    edits:Vec<Replacement>=[]
+}
+fn MergeWork.refine(mut work:MergeWork,offset:u64,move patch:Patch) {
+    let start=offset+patch.at
+    let end=start+patch.removed.len()
+    let n=patch.removed.char_count()
+    let m=patch.added.char_count()
+    if n==0 || m==0 || n>2048 || m>2048 || (n+1)*(m+1)>250000 || work.cells+(n+1)*(m+1)>1000000 {
+        work.edits.push(Replacement {span:Span {start,end},text:move patch.added})
+        return
+    }
+    let a:Vec<u64>=[]
+    let b:Vec<u64>=[]
+    for c in patch.removed.chars() { a.push(c.to_u64()) }
+    for c in patch.added.chars() { b.push(c.to_u64()) }
+    let width=m+1
+    work.cells+=(n+1)*width
+    let lengths=Vec.filled((n+1)*width,0u32)
+    for row in 0..n {
+        let i=n-1-row
+        for col in 0..m {
+            let j=m-1-col
+            let pos=i*width+j
+            lengths[pos]=if a[i]==b[j] { 1u32+lengths[pos+width+1] }
+                else { std.num.max(lengths[pos+width],lengths[pos+1]) }
+        }
+    }
+    let i=0u64
+    let j=0u64
+    let x=0u64
+    let y=0u64
+    while i<n || j<m {
+        if i<n && j<m && a[i]==b[j] {
+            x+=patch.removed.decode_char(x).len
+            y+=patch.added.decode_char(y).len
+            i+=1
+            j+=1
+            continue
+        }
+        let first=x
+        let from=y
+        while i<n || j<m {
+            if i<n && j<m && a[i]==b[j] { break }
+            let pos=i*width+j
+            if j<m && (i==n || lengths[pos+1]>=lengths[pos+width]) {
+                y+=patch.added.decode_char(y).len
+                j+=1
+            } else {
+                x+=patch.removed.decode_char(x).len
+                i+=1
+            }
+        }
+        work.edits.push(Replacement {span:Span {start:start+first,end:start+x},text:patch.added[from..y].clone()})
+    }
+}
+fn MergeWork.collect(mut work:MergeWork,base:str,next:str) -> bool {
+    let diff=compare_lines(base,next)
+    if diff.coarse || diff.a.len()>100001 || diff.b.len()>100001 { return false }
+    for h in diff.hunks {
+        let rows=h.bytes(diff)
+        let patch=difference(base[rows.old.start..rows.old.end],next[rows.new.start..rows.new.end],Span {},Span {},0)
+        work.refine(rows.old.start,move patch)
+    }
+    true
+}
+fn reconcile_text(base:str,local:str,other:str) -> Option<str> {
+    if local==other || local==base { return .Some(other.clone()) }
+    if other==base { return .Some(local.clone()) }
+    if base.len()>=4294967296 { return .None }
+    let work=MergeWork {}
+    if !work.collect(base,local) || !work.collect(base,other) { return .None }
+    work.edits.sort_by_key { e=>e.span.start*4294967296+e.span.end }
+    let out=""
+    let at=0u64
+    for i in 0..work.edits.len() {
+        let e:view Replacement=work.edits[i]
+        if i>0 && work.edits[i-1].span==e.span {
+            if work.edits[i-1].text==e.text { continue }
+            return .None
+        }
+        if e.span.start<at { return .None }
+        out.push(base[at..e.span.start])
+        out.push(e.text)
+        at=e.span.end
+    }
+    out.push(base[at..base.len()])
+    .Some(move out)
+}
+test "merge combines multiple edits on one line, duplicate edits and insertions at a boundary" {
+    assert reconcile_text("α X β Y γ\r\n","a X β Y c\r\n","α X 🍎 Y γ\r\n")==.Some("a X 🍎 Y c\r\n")
+    assert reconcile_text("abc","aBc","a!bc")==.Some("a!Bc")
+    assert reconcile_text("abcd","aBcd","aBc!d")==.Some("aBc!d")
+    assert reconcile_text("abc","a!bc","a?bc").is_none()
+    assert reconcile_text("abc","ac","aXc").is_none()
+    assert reconcile_text("abc","aBc","ab!c")==.Some("aB!c")
+}
+test "large ambiguous replacements use a single span without unbounded scalar work" {
+    let a=""
+    let b=""
+    for _ in 0..600 { a.push("a");b.push("b") }
+    let work=MergeWork {}
+    assert work.collect(a,b) && work.cells==0 && work.edits.len()==1
+    assert reconcile_text(a,b,"z").is_none()
+}

@@ -1,0 +1,105 @@
+namespace tiptoptyp
+
+// Disk choices are private until the version on disk has been verified.
+// Keep the exact editor revision and the last saved text through retries.
+struct DiskOwner { key:Key,path:str,base:str }
+fn DiskOwner.valid(r:DiskOwner,w:Workspace,i:u64) -> bool {
+    i<w.tabs.len() && w.tabs[i].key()==r.key && r.path==w.tabs[i].path && r.base==w.tabs[i].saved && w.tabs[i].ready()
+}
+fn Document.adopt_review(mut d:Document,move text:str) {
+    d.autosave=.None
+    d.history.group=0
+    d.session=.None
+    if text!=d.canonical() {
+        let next=moved_selection(d.canonical(),text,d.mapped(d.selection))
+        d.reload_canonical(move text,next)
+    }
+    d.saved=d.canonical().to_owned()
+}
+fn Workspace.adopt_review(mut w:Workspace,i:u64,move text:str) needs { Native } {
+    w.tabs[i].adopt_review(move text)
+    if i==w.active {
+        w.cancel_format()
+        w.show(false)
+        if w.find.panel.visible { w.find.scan(w.tabs[i]);w.find.paint(false) }
+        if w.git.comparison.is_some() { w.git_diff() }
+    }
+    w.sync_preview()
+    if w.sidebar { schedule("reindex",210,0) }
+}
+fn Workspace.resolve_disk(mut w:Workspace,i:u64) -> bool needs { Native } {
+    if i>=w.tabs.len() || w.tabs[i].path.is_empty() || !w.tabs[i].ready() || !w.leaf_lock(i).is_empty() { return false }
+    let r=DiskOwner {key:w.tabs[i].key(),path:w.tabs[i].path.clone(),base:w.tabs[i].saved.clone()}
+    let name=w.tabs[i].name()
+    w.tabs[i].autosave=.None
+    let editor=w.tabs[i].canonical().to_owned()
+    let newer=false
+    let previous:Option<str>=.None
+    while r.valid(w,i) {
+        let stamp=send("fileStamp",r.path)
+        if stamp=="missing" {
+            let choice=confirm("$name is missing","The original file moved or was deleted. Your edits remain open.",["Cancel","Recreate","Save a copy"])
+            if choice=="Save a copy" { return w.save(i,true,false) }
+            if choice!="Recreate" || !r.valid(w,i) { return false }
+            let result=commit(Write {path:r.path.clone(),version:true},w.tabs[i].canonical().to_owned())
+            if result=="conflict" { newer=true;continue }
+            return w.finish_save(r.key,r.path,r.path,result,false)
+        }
+        let .Some(disk)=file_text(r.path) else {
+            alert("Unable to read $name","Save a copy to keep your edits without replacing the original.")
+            return false
+        }
+        if stamp.is_empty() || stamp!=send("fileStamp",r.path) {
+            w.message("The file changed while loading. Review again once it settles.")
+            return false
+        }
+        if disk==w.tabs[i].canonical() {
+            w.tabs[i].saved=move disk
+            w.message("Editor and disk agree")
+            w.chrome()
+            return true
+        }
+        let recovered=previous.is_some()
+        let draft=if recovered { std.mem.replace(mut previous,.None) }
+            else { reconcile_text(r.base,editor,disk) }
+        let answer=ask("disk.review",DiskPrompt {name:name.clone(),disk:disk.clone(),editor:editor.clone(),
+            draft:draft.clone(),newer,recovered,split:w.prefs.text("git_diff_style","Unified")=="SideBySide"})
+        if !r.valid(w,i) || answer.is_empty() { return false }
+        if answer=="copy" { return w.save(i,true,false) }
+        if answer=="disk" {
+            if stamp!=send("fileStamp",r.path) || file_text(r.path)!=.Some(disk.clone()) {
+                newer=true
+                continue
+            }
+            w.adopt_review(i,move disk)
+            w.message("Loaded the disk version of $name")
+            w.save_history(i)
+            w.git_refresh()
+            w.chrome()
+            return true
+        }
+        let merging=answer.starts_with("merge\n")
+        if !merging && answer!="editor" { return false }
+        let text=if merging { answer[6..answer.len()].clone() } else { w.tabs[i].canonical().to_owned() }
+        let spec=Write {path:r.path.clone(),version:true,expected:.Some(move disk),stamp:move stamp}
+        let result=commit(spec,text)
+        if result=="conflict" {
+            if merging && (recovered || draft is .None || draft is .Some(original) && original!=text) { previous=.Some(move text) }
+            newer=true
+            continue
+        }
+        if merging && (result=="ok" || result=="uncertain") { w.adopt_review(i,move text) }
+        return w.finish_save(w.tabs[i].key(),r.path,r.path,result,false)
+    }
+    false
+}
+test "disk adoption is one undoable revision and invalidates the old review" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    let d=Document {owner:5,lang:.Typst,path:"/chapter.typ",source:"draft",saved:"before"}
+    let r=DiskOwner {key:d.key(),path:d.path.clone(),base:d.saved.clone()}
+    w.tabs.push(move d)
+    assert r.valid(w,0) && !r.valid(w,1)
+    w.tabs[0].adopt_review("changed")
+    assert !r.valid(w,0) && !w.tabs[0].dirty()
+    assert w.tabs[0].undo() && w.tabs[0].source=="draft" && w.tabs[0].dirty()
+}

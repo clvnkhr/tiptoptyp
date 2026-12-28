@@ -1689,6 +1689,23 @@ A context action carries both the key and the target index. Retired targets
 cannot apply to a new source. A comparison materializes only the chosen pair.
 It owns the read-only diff while the document and disk remain untouched.
 Selectors replace its ticket. Escape and owner changes remove both markers.
+### Blood disk conflicts
+
+An explicit conflicting save captures the document key, path and saved
+baseline. A review owns one observed file stamp and the text from that
+version. The two originals stay immutable. The merge editor has its own
+text, selection, scroll position and undo history. It combines disjoint
+base-relative edits within a shared scalar comparison budget. Overlap or
+ambiguous work requires an edited draft. Escape changes neither original.
+
+Taking the disk version checks the stamp and content. Editor and merge
+writes check both again inside the coordinated replacement. A newer file
+expires all three choices. A hand-edited draft survives the retry for
+explicit review. The app adopts a merge only after replacement. An existing
+missing-file prompt cannot authorize replacing a newly created file.
+Reviewed writes skip automatic reformatting and remain undoable. An
+automatic save never opens the comparison or overwrites an unexpected file.
+
 ### Blood saved undo checkpoints
 
 Each local file save dispatches a private worker with its own job token,
