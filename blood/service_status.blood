@@ -68,8 +68,9 @@ fn inspect_tool(t:GuideTool,p:Preferences,base:str) -> ToolCheck needs { Native 
             else {
                 program="$base/blood/services/ltex.sh"
                 source="Bundled"
+                let runtime=if send("machine","")=="x86_64" { "cache/OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz" } else { "ltex/aarch64-apple-darwin.tar.zst" }
                 deps=send("kind","$base/toolchain/ltex/shared.tar.zst")=="file" &&
-                    send("kind","$base/toolchain/ltex/aarch64-apple-darwin.tar.zst")=="file"
+                    send("kind","$base/toolchain/$runtime")=="file"
             }
         },
         "harper"=>{

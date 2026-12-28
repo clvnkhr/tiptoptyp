@@ -459,7 +459,7 @@ NSFileHandle *TTResourceLease(NSArray<NSString *> *args) {
     if (!root.isAbsolutePath || ![NSFileManager.defaultManager createDirectoryAtPath:root
             withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:nil]) return nil;
     if ([args[1] isEqual:@"serve"]) {
-        NSString *marker=[root stringByAppendingPathComponent:@"ltex-19-arm64.ready"];
+        NSString *marker=[root stringByAppendingPathComponent:@TT_LTEX_MARKER];
         NSString *name=[packageText(marker,64) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (resourceName(name,YES)) {
             NSString *folder=[root stringByAppendingPathComponent:name];
@@ -496,7 +496,7 @@ static NSString *trashResource(TTDict request,BOOL isolated) {
         struct stat held,now;
         if (fstat(target,&held) || (ltex ? !S_ISDIR(held.st_mode) : !S_ISREG(held.st_mode))) return @"changed";
         if (![resourceInfo(path)[@"stamp"] isEqual:item[@"stamp"]]) return @"changed";
-        NSString *marker=[root stringByAppendingPathComponent:@"ltex-19-arm64.ready"];
+        NSString *marker=[root stringByAppendingPathComponent:@TT_LTEX_MARKER];
         if (ltex && ![fileStamp(marker) isEqual:item[@"pointer"]]) return @"changed";
         if (fstatat(parent,name.fileSystemRepresentation,&now,AT_SYMLINK_NOFOLLOW) ||
             now.st_dev!=held.st_dev || now.st_ino!=held.st_ino) return @"changed";
@@ -506,7 +506,7 @@ static NSString *trashResource(TTDict request,BOOL isolated) {
         } else if (![fm trashItemAtURL:[NSURL fileURLWithPath:path] resultingItemURL:nil error:nil]) return @"failed";
         if (ltex && [item[@"current"] boolValue] && [fileStamp(marker) isEqual:item[@"pointer"]] &&
             [packageText(marker,64) isEqual:[name stringByAppendingString:@"\n"]]) {
-            if (unlinkat(parent,"ltex-19-arm64.ready",0)) return @"pointer";
+            if (unlinkat(parent,TT_LTEX_MARKER,0)) return @"pointer";
         }
         return @"ok";
     } @finally {
@@ -628,6 +628,7 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         close(fd);
         return ok ? path : @"";
     }
+    if ([op isEqual:@"machine"]) return @TT_CPU;
     if ([op isEqual:@"kind"]) {
         BOOL dir;
         if (![fm fileExistsAtPath:body isDirectory:&dir]) return @"missing";

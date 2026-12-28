@@ -38,6 +38,26 @@ a digest of the executable, resource inventory and app metadata. Existing
 builds and documents stay in place. The output targets arm64 macOS 15
 or newer and uses an ad hoc signature. It is for local testing.
 
+Use `make universal-app` to include an Intel executable, PDFium, Java,
+Node.js and all six Intel helpers in the same app. The Apple Silicon and
+Intel executables both target macOS 15. Cross-building and verification
+on Apple Silicon use Rosetta and the same Xcode and Blood installation.
+Set the following make variables.
+
+- `NODE_BINARY` and `INTEL_NODE_BINARY` point to matching Node.js binaries
+  with their original licenses. The Intel default is
+  `out/node-v25.0.0-darwin-x64/bin/node`.
+- `INTEL_ZSTD_SRC` points to the `lib` directory of Zstandard’s C sources.
+  Alternatively set `INTEL_ZSTD_PREFIX` to an installation with a static
+  x86_64 archive and headers. The default build location is `out/intel-zstd`.
+
+Prepare the x86_64 tools and PDFium in their usual target locations and
+the matching [Intel Java archive](../build_support/ltex_manifest.rs) in
+`toolchain/cache`. The packager verifies its SHA-256. The two CPU variants
+use separate active Java installations. Add `--universal` to the packaged
+test below to force each slice through the same workflow. A translated
+Intel run cannot check hardware-specific behavior on a physical Intel Mac.
+
 The app includes six native compiler and language tools, PDFium, the
 Markdown preamble, templates, palettes, fonts, symbol data, Harper,
 the Overleaf bridge and LTeX+ with Java. The grammar service installs

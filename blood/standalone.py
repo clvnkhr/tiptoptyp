@@ -13,6 +13,9 @@ import tempfile
 from preview_app import ROOT, OUTPUT, icon
 
 TARGET = "aarch64-apple-darwin"
+INTEL = "x86_64-apple-darwin"
+JAVA_INTEL = "toolchain/cache/OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz"
+JAVA_INTEL_SHA256 = "fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639"
 TOOLS = ("typst", "tinymist", "tectonic", "texlab", "badness", "tex-fmt")
 IDENTITY = "io.github.clvnkhr.tiptoptyp.blood"
 DOCUMENTS = (
@@ -25,7 +28,7 @@ DOCUMENTS = (
 )
 # Only distributable inputs. A local workspace may contain private profiles,
 # undo checkpoints, downloads, tool caches or fixture credentials.
-FILES = ("LICENSE", "THIRD_PARTY_NOTICES", "docs/ui-snapshots/theme-fixture.typ",
+FILES = ("LICENSE", "blood/ZSTD-LICENSE", "THIRD_PARTY_NOTICES", "docs/ui-snapshots/theme-fixture.typ",
          "src/compiler/markdown.typ", "src/overleaf_bridge.js", "toolchain/manifest.tsv",
          "blood/services/harper.mjs", "blood/services/overleaf.mjs",
          "blood/services/ltex.sh", "blood/services/biber.sh",
@@ -68,18 +71,18 @@ def copy_tree(folder, output):
             copy(child, output / child.name)
 
 
-def node_binary(explicit):
+def node_binary(explicit, cpu="arm64"):
     node = explicit or Path(subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip())
     node = node.resolve(strict=True)
-    validate_native(node)
+    validate_native(node, cpu)
     version = subprocess.check_output([node, "--version"], text=True).strip()
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version) or int(version.split(".")[0][1:]) < 22:
         raise ValueError("Pass --node with a self-contained Node.js 22 or newer")
     return node
 
 
-def validate_native(path):
-    subprocess.run(["/usr/bin/lipo", path, "-verify_arch", "arm64"], check=True)
+def validate_native(path, cpu="arm64"):
+    subprocess.run(["/usr/bin/lipo", path, "-verify_arch", cpu], check=True)
     libraries = subprocess.check_output(["/usr/bin/otool", "-L", path], text=True).splitlines()
     for line in libraries[1:]:
         name = line.strip().split(" (compatibility")[0]
@@ -93,6 +96,22 @@ def validate_native(path):
 def sign(code):
     subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", code], check=True,
                    stdout=subprocess.DEVNULL)
+
+
+def intel_helpers(resources, node):
+    # A host-only build can have a compressed manifest for arm64 alone.
+    # The x86_64 tools are the pinned, already prepared target binaries.
+    if digest(ROOT / JAVA_INTEL) != JAVA_INTEL_SHA256:
+        raise ValueError("Incorrect Intel Java archive")
+    copy(ROOT / JAVA_INTEL, resources / JAVA_INTEL)
+    for tool in (*TOOLS, "libpdfium.dylib", "node"):
+        relative = (Path("toolchain/pdfium-targets") / INTEL / tool if tool == "libpdfium.dylib"
+                    else Path("toolchain/bin") / f"{tool}-{INTEL}")
+        file = resources / relative
+        copy(node if tool == "node" else ROOT / relative, file)
+        validate_native(file, "x86_64")
+        sign(file)
+    copy(node.parent.parent / "LICENSE", resources / "toolchain/licenses/node-intel-LICENSE")
 
 
 def helpers(resources, node):
@@ -145,21 +164,22 @@ def metadata():
     return plistlib.dumps(info)
 
 
-def verify(app):
+def verify(app, universal):
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app], check=True)
     exe = app / "Contents/MacOS/ttt"
     env = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
-    for option in ("--check-toolchain", "--check-runtime"):
-        result = subprocess.check_output([exe, option], cwd="/", env=env, text=True, timeout=45)
-        if option == "--check-toolchain":
-            tools = dict(line.split(None, 1) for line in result.splitlines())
-            for item in TOOLS:
-                expected = app / "Contents/Resources/toolchain/bin" / f"{item}-{TARGET}"
-                if not expected.samefile(tools[item]):
-                    raise ValueError(f"{item} was resolved outside the bundle")
+    subprocess.run([exe, "--check-runtime"], cwd="/", env=env, check=True, timeout=45)
+    for cpu, target in ([("arm64", TARGET), ("x86_64", INTEL)] if universal else [("arm64", TARGET)]):
+        result = subprocess.check_output(["/usr/bin/arch", "-" + cpu, exe, "--check-toolchain"],
+                                         cwd="/", env=env, text=True, timeout=45)
+        tools = dict(line.split(None, 1) for line in result.splitlines())
+        for item in TOOLS:
+            expected = app / "Contents/Resources/toolchain/bin" / f"{item}-{target}"
+            if not expected.samefile(tools[item]):
+                raise ValueError(f"{item} was resolved outside the bundle")
 
 
-def bundle(binary, node, output):
+def bundle(binary, node, output, intel=None, intel_node=None):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     validate_native(binary)
@@ -169,7 +189,13 @@ def bundle(binary, node, output):
         contents = app / "Contents"
         resources = contents / "Resources"
         resources.mkdir(parents=True)
-        copy(binary, contents / "MacOS/ttt")
+        executable = contents / "MacOS/ttt"
+        if intel:
+            validate_native(intel, "x86_64")
+            executable.parent.mkdir()
+            subprocess.run(["/usr/bin/lipo", "-create", binary, intel, "-output", executable], check=True)
+        else:
+            copy(binary, executable)
         icon(resources / "Tiptoptyp.icns", stage, "tiptoptyp")
         (contents / "Info.plist").write_bytes(metadata())
         for path in (*FILES, *project_files()):
@@ -177,19 +203,22 @@ def bundle(binary, node, output):
         for path in TOOL_DATA:
             copy_tree(ROOT / path, resources / path)
         helpers(resources, node_binary(node))
+        if intel:
+            intel_helpers(resources, node_binary(intel_node, "x86_64"))
         tree = {str(file.relative_to(resources)): [file.stat().st_size, digest(file)]
                 for file in sorted(resources.rglob("*")) if file.is_file()}
         manifest = resources / "runtime.json"
         manifest.write_text(json.dumps(tree, sort_keys=True, separators=(",", ":")))
-        tag = hashlib.sha256((digest(binary) + digest(manifest)).encode() + metadata()).hexdigest()[:12]
-        destination = output / f"Tiptoptyp {tag}.app"
+        tag = hashlib.sha256((digest(executable) + digest(manifest)).encode() + metadata()).hexdigest()[:12]
+        title = "Tiptoptyp Universal" if intel else "Tiptoptyp"
+        destination = output / f"{title} {tag}.app"
         if destination.is_symlink():
             raise ValueError("Refusing to follow a bundle link")
         if not destination.exists():
             sign(app)
-            verify(app)
+            verify(app, bool(intel))
             app.rename(destination)
-        verify(destination)
+        verify(destination, bool(intel))
         print(destination)
         return destination
 
@@ -199,5 +228,9 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/ttt")
     parser.add_argument("--node", type=Path, help="Standalone Node executable with its distribution LICENSE")
     parser.add_argument("--output", type=Path, default=OUTPUT / "standalone")
+    parser.add_argument("--intel-binary", type=Path)
+    parser.add_argument("--intel-node", type=Path)
     opts = parser.parse_args()
-    bundle(opts.binary, opts.node, opts.output)
+    if bool(opts.intel_binary) != bool(opts.intel_node):
+        parser.error("Pass --intel-binary and --intel-node together")
+    bundle(opts.binary, opts.node, opts.output, opts.intel_binary, opts.intel_node)

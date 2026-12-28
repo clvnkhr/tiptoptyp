@@ -21,8 +21,10 @@ MARKER = "ltex-19-arm64.ready"
 
 def seed(enabled):
     script = (ROOT / "blood/services/ltex.sh").read_text()
-    digest = "".join(re.findall(r"^(?:shared|runtime)=([0-9a-f]{64})$", script, re.M))
-    assert len(digest) == 128 and digest in (ROOT / "blood/download_scan.blood").read_text()
+    shared, arm, intel = re.findall(r"(?:shared|runtime)=([0-9a-f]{64})", script)
+    checks = (ROOT / "blood/download_scan.blood").read_text()
+    assert all(value in checks for value in (shared, arm, intel)) and intel != arm
+    digest = shared + (intel if "x86_64" in MARKER else arm)
     profile = {**PROFILE, "ltex": {"enabled": enabled}}
     data = {"prefs/app.ron": json.dumps({"tiptoptyp.settings.v1": json.dumps(profile)}),
             "prefs/helpers/" + MARKER: CURRENT + "\n", "prefs/helpers/" + BAD + "/digest": "foreign",
@@ -191,7 +193,11 @@ def enabled(opts, group):
 
 
 if __name__ == "__main__":
-    options = configure(argparse.ArgumentParser())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--intel", action="store_true")
+    options = configure(parser)
+    if options.intel:
+        MARKER = "ltex-19-x86_64.ready"
     frames = []
     verify(options, frames)
     enabled(options, frames)

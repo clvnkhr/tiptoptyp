@@ -13,7 +13,7 @@ export DEVELOPER_DIR
 endif
 endif
 
-.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input preview-app standalone
+.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input preview-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_BUILD = cd out/mac-ui && "$(MAC_BLOOD)" build tiptoptyp.main
 all: out/tiptoptyp out/ttt
@@ -47,6 +47,21 @@ preview-app: out/ttt
 
 standalone: out/ttt
 	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)")
+
+INTEL_ZSTD_PREFIX ?= $(CURDIR)/out/intel-zstd
+INTEL_NODE_BINARY ?= $(CURDIR)/out/node-v25.0.0-darwin-x64/bin/node
+
+intel: out/ttt-intel
+
+out/ttt-intel: $(wildcard *.blood native/* patches/*) package.lock Makefile | prepare-ui
+	@if [ ! -f "$(INTEL_ZSTD_PREFIX)/lib/libzstd.a" ]; then \
+		sh native/intel-zstd.sh "$(INTEL_ZSTD_SRC)" "$(INTEL_ZSTD_PREFIX)"; \
+	fi
+	/usr/bin/lipo "$(INTEL_ZSTD_PREFIX)/lib/libzstd.a" -verify_arch x86_64
+	cd out/mac-ui && ZSTD_PREFIX="$(INTEL_ZSTD_PREFIX)" "$(MAC_BLOOD)" build tiptoptyp.main --release --target x86_64-apple-darwin -o ../ttt-intel
+
+universal-app: out/ttt out/ttt-intel
+	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)") --intel-binary out/ttt-intel --intel-node "$(INTEL_NODE_BINARY)"
 
 ltex: | out
 	sh services/ltex.sh prepare

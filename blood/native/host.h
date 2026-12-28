@@ -27,6 +27,12 @@ NSString *TTDataDigest(NSData *data);
 NSString *TTJSON(id value);
 id TTParse(NSString *text);
 NSString *TTBase(void);
+#if defined(__arm64__)
+#define TT_CPU "arm64"
+#else
+#define TT_CPU "x86_64"
+#endif
+#define TT_LTEX_MARKER "ltex-19-" TT_CPU ".ready"
 BOOL TTStandalone(void);
 NSString *TTVerifyRuntime(void);
 NSString *TTHelpers(void);

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -16,7 +17,9 @@ def check_signature(app):
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app], check=True)
 
 
-def run(opts):
+def run(opts, cpu):
+    print("Test architecture", cpu, flush=True)
+    triple = "aarch64-apple-darwin" if cpu == "arm64" else "x86_64-apple-darwin"
     app = opts.binary.parents[2]
     assert app.suffix == ".app" and (app / "Contents/MacOS/ttt") == opts.binary
     check_signature(app)
@@ -37,7 +40,11 @@ def run(opts):
             assert declared[ext] == "Viewer"
         assert not any(p.name.startswith(".") or p.is_symlink() for p in resources.rglob("*"))
         assert not (resources / "blood/out").exists() and not (resources / "assets/liquid").exists()
-        opts.binary = exe
+        subprocess.run(["/usr/bin/lipo", exe, "-verify_arch", cpu], check=True)
+        program = folder / "test-arch"
+        program.write_text(f'#!/bin/sh\nexec /usr/bin/arch -{cpu} {shlex.quote(str(exe))} "$@"\n')
+        program.chmod(0o700)
+        opts.binary = program
         home = folder / "Home"
         home.mkdir()
         data = folder / "prefs"
@@ -45,7 +52,7 @@ def run(opts):
         project = folder / "Notes"
         project.mkdir()
         def launch(*args, fail=False):
-            p = subprocess.run([exe, *args], cwd=folder, text=True, capture_output=True, timeout=90)
+            p = subprocess.run([program, *args], cwd=folder, text=True, capture_output=True, timeout=90)
             assert bool(p.returncode) == fail, (args, p.stdout[:500], p.stderr[:500])
             return p.stdout + p.stderr
         os.environ.clear()
@@ -56,7 +63,7 @@ def run(opts):
             catalog = launch("--check-toolchain")
             tools = dict(line.split(None, 1) for line in catalog.splitlines())
             for tool in "typst tinymist texlab tectonic badness tex-fmt".split():
-                expected = resources / "toolchain/bin" / f"{tool}-aarch64-apple-darwin"
+                expected = resources / "toolchain/bin" / f"{tool}-{triple}"
                 assert expected.samefile(tools[tool]), (expected, tools[tool])
         print("PASS relocated signature, file associations, repeat preflight and six private tools", flush=True)
         for ext, text in (("typ", "= Local typesetting\n\nA document.\n"), ("md", "# Title\n\nA **word**.\n")):
@@ -68,7 +75,7 @@ def run(opts):
         print("PASS Typst and Markdown to real PDFs from a clean home", flush=True)
         source = project / "Portable.typ"
         source.write_text("This are a simple result.\n")
-        marker = data / "helpers/ltex-19-arm64.ready"
+        marker = data / f"helpers/ltex-19-{cpu}.ready"
         assert not marker.exists()
         for interactive in (False, True):
             prefs = {"ltex": {"enabled": True}, "auto_save": False}
@@ -82,6 +89,8 @@ def run(opts):
                 assert marker.is_file()
                 if not interactive:
                     stamp = marker.stat().st_mtime_ns
+                    runtime = marker.parent / marker.read_text().strip() / "jdk-25.0.5.1+2/bin/java"
+                    subprocess.run(["/usr/bin/lipo", runtime, "-verify_arch", cpu], check=True)
                 else:
                     assert marker.stat().st_mtime_ns == stamp
                 if opts.capture:
@@ -104,7 +113,7 @@ def run(opts):
         assert "checksum mismatch blood/resources/snippets.json" in launch("--check-runtime", fail=True)
         file.write_bytes(original)
         tools = resources / "toolchain/bin"
-        (tools / "typst-aarch64-apple-darwin").rename(tools / "typst-disabled")
+        (tools / f"typst-{triple}").rename(tools / "typst-disabled")
         assert "typst unavailable" in launch("--check-toolchain", fail=True)
         assert "missing or damaged resource toolchain/bin/typst" in launch("--check-runtime", fail=True)
         print("PASS missing tool and altered resource rejected without fallback to the host", flush=True)
@@ -112,4 +121,8 @@ def run(opts):
 
 
 if __name__ == "__main__":
-    run(configure(argparse.ArgumentParser()))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--universal", action="store_true")
+    options = configure(parser)
+    for machine in (("arm64", "x86_64") if options.universal else ("arm64",)):
+        run(argparse.Namespace(**vars(options)), machine)

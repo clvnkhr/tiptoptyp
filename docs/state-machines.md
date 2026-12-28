@@ -1738,7 +1738,10 @@ Standalone LTeX+ launches, repairs, leases and download management use
 the same writable helper root outside the signed bundle. A private driver
 profile selects a private helper directory before any workers start.
 The bundled archive, active generation and staged repair are independent.
-The development checkout continues to use `blood/out`.
+The development checkout continues to use `blood/out`. In a universal
+application the process architecture also determines which six helpers,
+PDFium, Node, Java archive and current Java installation marker are valid.
+Each architecture’s repair or cleanup only acts on its own generation.
 
 ### Blood local document writes
 

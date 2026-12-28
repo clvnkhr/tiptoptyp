@@ -12,11 +12,16 @@ here=$(cd -P "$(dirname "$0")/.." && pwd)
 out=${TIPTOPTYP_LTEX_HOME:-$here/out}
 case "$out" in /|*'/../'*|*/..) exit 2 ;; /*) ;; *) exit 2 ;; esac
 assets=$here/../toolchain/ltex
-test "$(uname -m)" = arm64 || { echo "This bundle requires Apple Silicon." >&2; exit 1; }
+cpu=${TIPTOPTYP_LTEX_ARCH:-$(uname -m)}
 jdk=jdk-25.0.5.1+2
 shared=33f1e5306a2393b780786437e398682e8de001171cb074cdd68da028be3ac88b
 runtime=5a0a3b1c439897e66d0d5cba8924a8ce542d21ab6fcba78e513916d3ccaeb4f7
-stamp=$out/ltex-19-arm64.ready
+case "$cpu" in
+    arm64) ;;
+    x86_64) runtime=fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639 ;;
+    *) echo "Unsupported Java architecture." >&2; exit 1 ;;
+esac
+stamp=$out/ltex-19-$cpu.ready
 home=
 if [ -f "$stamp" ]; then
     read -r name < "$stamp" || name=
@@ -40,16 +45,28 @@ stage() {
         # Upstream release digests and lengths match toolchain/ltex/PROVENANCE.json.
         fetch common 266848008 02755a7ec52a1287df605a7cbb479a5561ef96a89020e51b5a1e6cb24171d6de \
             'https://github.com/ltex-plus/ltex-ls-plus/releases/download/19.0.0/ltex-ls-plus-19.0.0.tar.gz'
-        fetch runtime 56303568 70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5 \
-            'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz'
+        if [ "$cpu" = x86_64 ]; then
+            fetch runtime 42215950 "$runtime" \
+                'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz'
+        else
+            fetch runtime 56303568 70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5 \
+                'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz'
+        fi
         tar -xf common --strip-components 1
+    else
+        cp "$assets/shared.tar.zst" common
+        if [ "$cpu" = x86_64 ]; then
+            cp "$assets/../cache/OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz" runtime
+        else
+            cp "$assets/aarch64-apple-darwin.tar.zst" runtime
+        fi
+        printf '%s  common\n%s  runtime\n' "$shared" "$runtime" | shasum -a 256 -c - >/dev/null
+        tar -xf common
+    fi
+    if [ "$mode" = redownload ] || [ "$cpu" = x86_64 ]; then
         mkdir "$jdk"
         tar -xf runtime -C "$jdk" --strip-components 3 "$jdk-jre/Contents/Home"
     else
-        cp "$assets/shared.tar.zst" common
-        cp "$assets/aarch64-apple-darwin.tar.zst" runtime
-        printf '%s  common\n%s  runtime\n' "$shared" "$runtime" | shasum -a 256 -c - >/dev/null
-        tar -xf common
         tar -xf runtime
     fi
     rm common runtime

@@ -460,7 +460,10 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
                         @"GIT_NAMESPACE",@"GIT_OBJECT_DIRECTORY",@"GIT_ALTERNATE_OBJECT_DIRECTORIES",@"GIT_PREFIX"]];
                 }
                 [env addEntriesFromDictionary:self.spec[@"env"]];
-                if (lease) env[@"TIPTOPTYP_LTEX_HOME"]=TTHelpers();
+                if (lease) {
+                    env[@"TIPTOPTYP_LTEX_HOME"]=TTHelpers();
+                    env[@"TIPTOPTYP_LTEX_ARCH"]=@TT_CPU;
+                }
                 if ([self.spec[@"private_par"] boolValue]) {
                     NSString *folder = [self.spec[@"stage"] stringByDeletingLastPathComponent];
                     NSString *privateCache = [folder stringByAppendingPathComponent:@"biber-cache"];

@@ -32,11 +32,14 @@ fn github_release(name:str) -> bool {
 }
 fn DownloadRoots.scan(roots:DownloadRoots) -> DownloadIndex needs { Native } {
     let index=DownloadIndex {}
+    let cpu=send("machine","")
+    let runtime=if cpu=="x86_64" { "fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639" } else { "5a0a3b1c439897e66d0d5cba8924a8ce542d21ab6fcba78e513916d3ccaeb4f7" }
+    let expected="33f1e5306a2393b780786437e398682e8de001171cb074cdd68da028be3ac88b$runtime"
     for path in [roots.helpers.clone(),roots.github.clone()] {
         if path.is_empty() || send("kind",path)!="directory" { continue }
         if path=="/" || send("path",path)!=path { index.skipped+=1;continue }
         let ltex=path==roots.helpers
-        let marker="$path/ltex-19-arm64.ready"
+        let marker="$path/ltex-19-$cpu.ready"
         let pointer=if ltex { send("fileStamp",marker) } else { "" }
         let active=if ltex { send("resourceText",marker) } else { "" }
         if ltex && (pointer.is_empty() || pointer!="missing" && (!ltex_candidate(active.trim()) || active!="${active.trim()}\n")) {
@@ -51,7 +54,7 @@ fn DownloadRoots.scan(roots:DownloadRoots) -> DownloadIndex needs { Native } {
             budget+=1
             if budget>256 { index.skipped+=1;break }
             let folder="$path/${entry.name}"
-            if ltex && send("resourceText","$folder/digest").trim()!="33f1e5306a2393b780786437e398682e8de001171cb074cdd68da028be3ac88b5a0a3b1c439897e66d0d5cba8924a8ce542d21ab6fcba78e513916d3ccaeb4f7" {
+            if ltex && send("resourceText","$folder/digest").trim()!=expected {
                 index.skipped+=1
                 continue
             }
