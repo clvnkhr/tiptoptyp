@@ -49,11 +49,13 @@ Let $A$ generate a semigroup on $H$.
 """ + "\n".join(f"Sample {i}." for i in range(55))
 
 
-def compare(s, opts, scene, bounds, detached=False):
+def compare(s, opts, scene, bounds=None, detached=False, path=None):
     driven = s.post("preview-window", "snapshot") if detached else s.post("snapshot")
-    cli = dict(driven, path=standalone(opts, opts.theme, scene, s.path))
+    cli = dict(driven, path=standalone(opts, opts.theme, scene, path or s.path))
     assert cli["path"] != driven["path"]
     left, right = pixels(opts.binary, driven), pixels(opts.binary, cli)
+    if bounds is None:
+        bounds = [(0, 0, left[1]/left[3], left[2]/left[3])]
     for box in bounds:
         a, b = region(left, box), region(right, box)
         if a != b:
@@ -127,6 +129,42 @@ def editor(opts):
         print("PASS", opts.renderer, "sticky source, stacked signature, match count and highlights match wheel and find input", flush=True)
 
 
+def dialogs(opts):
+    from explorer import menu as file_actions
+    legacy = ("\\documentclass{article}\n\\usepackage{ctex}\n\n\\begin{document}\n\\section{能量估计}\n"
+              "热方程的解 $u(t)$\n\\[\n  E(t) \\leq E(0)e^{-2\\lambda t}.\n\\]\n\\end{document}\n").encode("gb18030")
+    files = {"Copy.typ": "Keep.\n", "energy-cn.tex": legacy}
+    prefs = {"auto_save": False, "ltex": {"enabled": False}, "floating_status_history": False}
+    with workspace("energy.typ", "= Energy\n", opts, files, prefs, extra=("--ui-theme", opts.theme)) as s:
+        s.renderer(opts.renderer)
+        file_actions(s, s.path.name, "rename")
+        wait_for("Rename", lambda: s.focused("Rename"))
+        compare(s, opts, "rename-dialog")
+        s.key("escape")
+        s.replace("Edited.\n")
+        s.key("cmd+w")
+        wait_for("Save changes", lambda: s.focused("Save changes"))
+        compare(s, opts, "save-dialog")
+        s.button("Cancel")
+        target = s.path.with_name("Copy.typ")
+        s.post("save-as", str(target))
+        wait_for("Overwrite", lambda: s.focused("has changed on disk"))
+        compare(s, opts, "overwrite-dialog", path=target)
+        s.button("Cancel")
+        assert target.read_text() == "Keep.\n" and s.path.read_text() == "= Energy\n" and s.source() == "Edited.\n"
+        s.restore()
+        s.post("open", str(s.path.with_name("energy-cn.tex")))
+        menu(s, "Import legacy text")
+        assert "encoding.open" in s.controls()
+        frame = s.post("frame")["frame"]
+        w, h = frame["size"]
+        x, y = (w-880)/2, 40+(h-568)*.28
+        compare(s, opts, "encoding-import", [(x+11, y+11, 858, 490)])
+        s.key("escape")
+        assert s.path.read_text() == s.source() and s.path.with_name("energy-cn.tex").read_bytes() == legacy
+        print("PASS", opts.renderer, "save, overwrite, rename and GB18030 import match real workflows", flush=True)
+
+
 def invalid(opts):
     names = json.loads(subprocess.check_output([opts.binary, "scenes"], timeout=5))
     assert len(set(names)) == len(names) and all(t[0] in names for t in TOOLBAR)
@@ -142,7 +180,7 @@ def invalid(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "invalid": invalid}
+    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "invalid": invalid}
     parser.add_argument("--only", action="append", choices=checks)
     options = configure(parser)
     options.theme = "forest-dark" if not options.interactive else "ocean-light"

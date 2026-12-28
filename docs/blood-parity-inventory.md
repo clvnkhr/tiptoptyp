@@ -49,7 +49,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `inactive_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `indentation` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `latexdiff` | LaTeXdiff | Port | [latexdiff](../blood/tests/latexdiff.py) |
-| `layout` | Split layout, independent dividers and panel maximization | Port | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py), [toolbar](../blood/tests/toolbar.py) |
+| `layout` | Split layout, independent dividers and panel maximization | Port | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py), [toolbar](../blood/tests/toolbar.py), [panels](../blood/tests/panels.py), [rail_search](../blood/tests/rail_search.py) |
 | `liquid_selection` | Liquid selection checks and suggested repairs | Deferred | — |
 | `liquid_streaming` | Liquid selection checks and suggested repairs | Deferred | — |
 | `ltex` | LTeX+ and corrections | Port | [ltex](../blood/tests/ltex.py), [writing](../blood/tests/writing.py) |
@@ -62,7 +62,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `panels` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
 | `parked_panes` | Parking inactive panes | Port | [parking](../blood/tests/parking.py) |
 | `partial_cache_edges` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
-| `partial_dividers` | Split layout, independent dividers and panel maximization | Port | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py), [toolbar](../blood/tests/toolbar.py) |
+| `partial_dividers` | Split layout, independent dividers and panel maximization | Port | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py), [toolbar](../blood/tests/toolbar.py), [panels](../blood/tests/panels.py), [rail_search](../blood/tests/rail_search.py) |
 | `partial_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `partial_zoom_stress` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `pdf_layout` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |
@@ -630,12 +630,12 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-49 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+55 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
 | `activity-panel` | Registered |
-| `alert-dialog` | Missing |
+| `alert-dialog` | Registered |
 | `asset-preview` | Missing |
 | `bracket-settings` | Registered |
 | `build-menu` | Additional |
@@ -648,7 +648,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `edit-menu` | Registered |
 | `editor-context-menu` | Registered |
 | `empty-workspace` | Registered |
-| `encoding-import` | Missing |
+| `encoding-import` | Registered |
 | `explorer-context-menu` | Missing |
 | `explorer-drop` | Missing |
 | `explorer-maximized` | Missing |
@@ -663,11 +663,11 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `git-panel` | Registered |
 | `help-menu` | Additional |
 | `icons` | Missing |
-| `latexdiff` | Missing |
+| `latexdiff` | Registered |
 | `layout-menu` | Additional |
 | `main` | Registered |
 | `mitex-dollars` | Missing |
-| `overwrite-dialog` | Missing |
+| `overwrite-dialog` | Registered |
 | `packages` | Registered |
 | `pdfium-preview` | Registered |
 | `pdfium-reveal` | Missing |
@@ -677,8 +677,8 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `preview-window` | Registered |
 | `problems-panel` | Registered |
 | `rainbow-brackets` | Missing |
-| `rename-dialog` | Missing |
-| `save-dialog` | Missing |
+| `rename-dialog` | Registered |
+| `save-dialog` | Registered |
 | `settings-colors` | Registered |
 | `settings-compiler` | Additional |
 | `settings-dark-theme-picker` | Registered |

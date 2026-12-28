@@ -1,0 +1,68 @@
+namespace tiptoptyp
+
+fn dialog_scene(scene:str) -> bool {
+    matches_name(scene,"alert-dialog save-dialog overwrite-dialog rename-dialog latexdiff")
+}
+fn snapshot_dialog(scene:str,name:str) -> Option<Dialog> needs { Platform } {
+    if scene=="rename-dialog" {
+        let req=Prompt {title:"Rename",text:name.clone()}
+        return dialog("prompt",std.json.encode(req),"","")
+    }
+    if scene=="latexdiff" {
+        let diff=DiffForm { older:"drafts/energy-v1.tex",newer:"energy.tex",current:"energy.tex",
+            output:suggested_diff("energy.tex") }
+        return dialog("latexdiff",std.json.encode(diff),"","")
+    }
+    let model=match scene {
+        "save-dialog"=>save_question(name),
+        "overwrite-dialog"=>overwrite_question(name),
+        "alert-dialog"=>Question {title:"Cannot save $name",message:"Check the destination folder and try again."},
+        _=>return .None,
+    }
+    dialog("confirm",std.json.encode(model),"","")
+}
+fn Screen.capture_dialog(s:Screen,scene:str,label:str) -> str needs { Platform,ui.WindowHost } {
+    let name=if s.chrome.active<s.chrome.tabs.len() { s.chrome.tabs[s.chrome.active].name.clone() } else { "energy.typ" }
+    let .Some(d)=snapshot_dialog(scene,name) else { return "" }
+    let .Some(stage)=s.dialog_stage(mut d) else { return "" }
+    defer { stage.close() }
+    d.draw(mut stage,s.theme.swatches())
+    if stage.frame.hits.is_empty() || stage.frame.title_conflicts()!=0 { return "" }
+    stage.capture(label)
+}
+// Exercise the actual native decoder, menu and preview without writing a
+// legacy file, changing the document or depending on a checkout fixture.
+fn snapshot_bytes() -> Vec<u8> {
+    // TTLegacyBytes prefixes successful reads with '+'.
+    let result:Vec<u8>=[43]
+    let start="\\documentclass{article}\n\\usepackage{ctex}\n\n\\begin{document}\n\\section{"
+    for i in 0..start.len() { result.push(start.byte(i)) }
+    let title:Vec<u8>=[196,220,193,191,185,192,188,198]
+    for b in title { result.push(b) }
+    result.push(125)
+    result.push(10)
+    let body:Vec<u8>=[200,200,183,189,179,204,181,196,189,226]
+    for b in body { result.push(b) }
+    let rest=" $$u(t)$$\n\\[\n  E(t) \\leq E(0)e^{-2\\lambda t}.\n\\]\n\\end{document}\n"
+    for i in 0..rest.len() { result.push(rest.byte(i)) }
+    move result
+}
+fn Screen.capture_encoding(mut s:Screen,label:str) -> str needs { Platform,ui.WindowHost } {
+    if s.stage.menu.is_some() { return "" }
+    s.open_menu(MenuRequest {action:"workflow.encoding",source_path:"energy-cn.tex",
+        title:"Import legacy text",items:legacy_choices()})
+    let .Some(d)=std.mem.replace(mut s.stage.menu,.None) else { return "" }
+    d.legacy=.Some(LegacyImport {raw:snapshot_bytes()})
+    d.search=false
+    s.stage.menu=.Some(move d)
+    s.draw()
+    if !s.stage.frame.hits.any({ h=>h.name=="encoding.open" }) { return "" }
+    s.stage.capture(label)
+}
+test "Dialog scenes use the document workflow and assets remain inline" {
+    assert dialog_scene("latexdiff") && dialog_scene("rename-dialog") && !dialog_scene("encoding-import")
+    assert save_question("draft.typ").buttons.contains("Discard")
+    assert overwrite_question("draft.typ").buttons.contains("Compare")
+    let bytes=snapshot_bytes()
+    assert bytes[0]==43 && bytes.contains(220)
+}

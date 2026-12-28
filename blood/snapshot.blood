@@ -58,6 +58,8 @@ fn Screen.capture_context(mut s:Screen,convert:bool) -> bool needs { Platform,ui
 fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform,ui.WindowHost } {
     if s.stage.dirty { s.draw() }
     if scene.is_empty() || scene=="main" { return s.stage.capture(label) }
+    if dialog_scene(scene) { return s.capture_dialog(scene,label) }
+    if scene=="encoding-import" { return s.capture_encoding(label) }
     let action=snapshot_menu(scene)
     if !action.is_empty() {
         if !(s.stage.menu is .Some(m) && m.model.action==action) { return "" }

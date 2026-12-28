@@ -254,6 +254,11 @@ table. `preview-window` uses the selected renderer, `preview-native-window`
 chooses Tinymist and `pdfium-preview` chooses PDFium. Terminal scenes use
 the built-in sample without spawning a shell.
 
+The `save-dialog`, `overwrite-dialog`, `alert-dialog`, `rename-dialog` and
+`latexdiff` scenes render the real child window without submitting a form.
+`encoding-import` runs the decoder against a built-in GB18030 sample and
+captures the inline preview. These requests leave the supplied file alone.
+
 `tests/scene_parity.py` opens the controls separately through the driver
 and compares the resulting pixels, including alpha, with the named CLI
 output. It checks menu bounds, hover, source scrolling, the match count

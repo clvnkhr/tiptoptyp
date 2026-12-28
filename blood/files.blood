@@ -92,6 +92,14 @@ fn Workspace.bind_save(mut w:Workspace,i:u64,path:str,durable:bool,move text:str
     else { w.message("File replaced, but directory sync failed") }
     durable
 }
+fn overwrite_question(name:str) -> Question {
+    Question {title:"$name has changed on disk",message:"Your edits are still in memory.",
+        buttons:["Compare","Cancel","Overwrite","Save a copy"]}
+}
+fn save_question(name:str) -> Question {
+    Question { title:"Save changes to $name?",message:"Unsaved changes will be lost if discarded.",
+        buttons:["Save","Cancel","Discard"] }
+}
 fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, destination: str, intent:SaveFlow) -> bool needs { Native } {
     let automatic=intent.automatic()
     if i >= w.tabs.len() || w.tabs[i].lang.asset() { return false }
@@ -140,8 +148,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, destination: str, 
             alert("Unreadable destination", "Use Save As to avoid overwriting an unreadable file.")
             return false
         }
-        let decision = confirm("${basename(path)} has changed on disk", "Your edits are still in memory.",
-            ["Compare", "Cancel", "Overwrite", "Save a copy"])
+        let decision=ask("confirm",overwrite_question(basename(path)))
         if decision == "Save a copy" { return w.save_to(i,true,"",intent) }
         if decision == "Compare" {
             if inspected is .Some(text) { w.visit(i); w.compare_disk(text) }
@@ -183,7 +190,7 @@ fn Workspace.approve(mut w: Workspace, i: u64, intent:SaveFlow=.Immediate) -> bo
     if i >= w.tabs.len() { return false }
     if w.saving.busy(w.tabs[i].owner) { w.save_notice();return false }
     if !w.tabs[i].dirty() { return true }
-    match confirm("Save changes to ${w.tabs[i].name()}?", "Unsaved changes will be lost if discarded.", ["Save", "Cancel", "Discard"]) {
+    match ask("confirm",save_question(w.tabs[i].name())) {
         "Save" => w.save_to(i,false,"",intent) && !w.saving.busy(w.tabs[i].owner),
         "Discard" => true,
         _ => false,
