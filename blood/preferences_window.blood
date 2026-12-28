@@ -5,9 +5,11 @@ enum PreferenceAction {
     Close,
     Change { name:str,value:str },
     Edit(str),
-    Package { name:str,value:str,epoch:u64 },
+    PageEvent { name:str,value:str,epoch:u64 },
 }
 struct SettingsPane {
+    links:Map<str,SettingsLink>=setting_index()
+    downloads:Option<DownloadPage>=.None
     services:Option<ServicePage>=.None
     recording:Option<KeyRecording>=.None
     reference:Option<GuidePage>=.None
@@ -50,6 +52,7 @@ fn SettingsPane.refresh(mut p:SettingsPane) {
             rows.push((0u64,i))
         } else {
             let score=f.relevance(query)
+            if (try p.links.get(f.name)) is .Ok(t) { score=t.score(query,score) }
             if score<99 {
                 if f.kind=="preamble" && query.len()>=3 { p.markdown.expanded=true }
                 rows.push((score,i))
@@ -110,10 +113,20 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
         editor.options=s.prefs.get("typst_overrides")
         p.syntax=.Some(move editor)
     }
+    if std.mem.replace(mut p.downloads,.None) is .Some(page) {
+        let enabled=s.prefs.ltex().enabled
+        if enabled!=page.enabled { page.enabled=enabled;page.confirm="";p.stage.down=.None }
+        p.downloads=.Some(move page)
+    }
     p.paper=page_sample(s.theme,s.prefs)
     p.data=move model
     p.stage.style(s.theme,s.stage.backdrop,s.prefs)
     p.refresh()
+    if !p.data.anchor.is_empty() && p.data.rows.find_index({ f=>f.name==p.data.anchor }) is .Some(i) {
+        p.json.page=.Form
+        p.filter.reset("")
+        p.select_result(i)
+    }
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)
 }
@@ -156,6 +169,7 @@ fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
 fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
     if p.recording.is_some() { if hit.name=="shortcut.cancel" { p.recording=.None;p.stage.dirty=true };return }
     if p.reference.is_some() { p.reference_pick(hit.name,hit.value);return }
+    if p.downloads.is_some() { p.download_pick(hit.name,hit.value);return }
     if p.services.is_some() { p.service_pick(hit.name,hit.value);return }
     if p.tool.is_some() { p.tool_pick(hit,x,y);return }
     if p.packages.is_some() { p.package_pick(hit,x,y);return }
@@ -213,6 +227,7 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
 fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
     if p.recording.is_some() { p.record_key(k);return }
     if p.reference.is_some() { p.reference_key(k);return }
+    if p.downloads.is_some() { p.download_key(k);return }
     if p.services.is_some() { p.service_key(k);return }
     if p.tool.is_some() && !(k.code==119 && k.mods==1) { p.tool_key(k,mut clipboard);return }
     if p.packages.is_some() && !(k.code==119 && k.mods==1) { p.package_key(k,mut clipboard);return }
@@ -263,7 +278,7 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
 }
 fn SettingsPane.text(mut p:SettingsPane,value:str) {
     if p.recording.is_some() { p.record_text(value);return }
-    if p.reference.is_some() || p.services.is_some() { return }
+    if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() { return }
     if p.tool.is_some() { p.tool_text(value);return }
     if p.packages.is_some() { p.package_text(value);return }
     if p.stage.menu_text(value) { return }
@@ -308,7 +323,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
                 window:s.id,owner:s.owner,action:"settings.patch",value:move name,start:0,length:0,token:0 },payload:move value }),
             .Edit(name)=>s.emit(name),
             .Capture(target)=>s.service_capture(mut p,target),
-            .Package { name,value,epoch }=>s.emit(name,value,0,0,epoch),
+            .PageEvent { name,value,epoch }=>s.emit(name,value,0,0,epoch),
         }
     }
     if std.mem.replace(mut p.tool,.None) is .Some(editor) {
@@ -337,6 +352,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
 fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
     if p.recording.is_some() { p.stage.down=.None;return }
     if p.reference.is_some() { p.reference_scroll(dy);return }
+    if p.downloads.is_some() { p.download_wheel(dy);return }
     if p.services.is_some() { p.service_wheel(dy);return }
     if p.tool.is_some() { p.tool_wheel(x,y,dy);return }
     if p.json.visible() {
@@ -367,7 +383,7 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> boo
         let answer=p.stage.menu_pointer(kind,x,y)
         if p.menu_result(move answer) { return true }
     }
-    if p.recording.is_some() || p.reference.is_some() || p.services.is_some() {
+    if p.recording.is_some() || p.reference.is_some() || p.services.is_some() || p.downloads.is_some() {
         if kind=="down" { let _=p.stage.press(x,y,true) }
         else if kind=="up" { if p.stage.press(x,y,false) is .Some(hit) { p.pick(hit,x,y) } }
         else { return false }
@@ -430,7 +446,7 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { return }
     match evt {
         .Commit { text,.. }=>p.text(text),
-        .Preedit { text,.. }=>if p.reference.is_some() || p.services.is_some() || p.recording.is_some() {} else if p.stage.menu_text(text,true) {} else if p.tool.is_some() { p.tool_text(text,true) }
+        .Preedit { text,.. }=>if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() || p.recording.is_some() {} else if p.stage.menu_text(text,true) {} else if p.tool.is_some() { p.tool_text(text,true) }
             else if p.packages.is_some() { p.package_text(text,true) }
             else if p.syntax.is_some() { p.syntax_text(text,true) }
             else if p.json.page is .Find { p.json.find.marked=text.clone() }
@@ -450,6 +466,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
     match cmd {
         "menu"=>return p.stage.menu_report(),
         "shortcuts"=>return p.shortcut_report(),
+        "downloads"=>return if p.downloads is .Some(g) { g.report() } else { "{\"downloads\":null}" },
         "services"=>return if p.services is .Some(g) { g.report() } else { "{\"services\":null}" },
         "reference"=>return if p.reference is .Some(g) { g.report() } else { "{\"reference\":null}" },
         "tool"=>return if p.tool is .Some(d) { d.report() } else { "{\"tool\":null}" },
@@ -485,7 +502,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
             } else { p.pick(hit,x,y) }
         },
         "focus" if value=="source"=>p.resign(),
-        "focus" if value=="settings.search" && p.services.is_none() && p.syntax.is_none() && p.tool.is_none() && p.packages.is_none() && !p.json.visible()=>p.focus_filter(),
+        "focus" if value=="settings.search" && p.services.is_none() && p.downloads.is_none() && p.syntax.is_none() && p.tool.is_none() && p.packages.is_none() && !p.json.visible()=>p.focus_filter(),
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "resize"=>{
             let w=integer(value,0)

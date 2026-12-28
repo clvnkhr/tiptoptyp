@@ -1,0 +1,139 @@
+namespace tiptoptyp
+
+// Stable destination IDs are independent of the visible label and the
+// preference's storage key. Opening a destination must never edit a value.
+struct SettingsLink { id:str,row:str,title:str,terms:str }
+fn destination(id:str,row:str,title:str,aliases:str) -> SettingsLink {
+    SettingsLink { id:id.clone(),row:row.clone(),title:title.clone(),terms:"$title $aliases".ascii_lower_str() }
+}
+fn settings_links() -> Vec<SettingsLink> {
+    [
+        destination("appearance","interface_theme","Appearance","interface system light dark theme mode active translucent transparency blur background opacity"),
+        destination("typst_syntax","typst_overrides","Typst syntax","colors colours overrides decorations theme"),
+        destination("light_theme","light_theme","Light theme","color colour palette import sublime builtin"),
+        destination("dark_theme","dark_theme","Dark theme","color colour palette import sublime builtin"),
+        destination("invert_colors","theme_invert","Invert colors","theme transform inverse both themes"),
+        destination("hue_shift","theme_hue_shift_degrees","Hue shift","theme transform degrees both themes color colour"),
+        destination("theme_colors","theme_colors.luminosity","Color adjustments","theme colors colours invert inversion hue shift luminosity lightness brightness contrast saturation reset"),
+        destination("page_theme","document_theme","Page","document pdf image light dark follow interface effective comfy preview page text"),
+        destination("dark_images","dark_images","Apply dark page appearance to images","image images invert inversion colors colours dark light page appearance"),
+        destination("source_reveal_animation","source_reveal_animation.enabled","Reveal in source","source navigation jump reveal animation effects rings pulse spotlight duration size"),
+        destination("preview_reveal_animation","preview_reveal_animation.enabled","Reveal in preview","preview navigation jump reveal animation effects rings pulse spotlight duration size"),
+        destination("editor_effects","editor_effects","Editor effects","editor typing particles copy cut paste comment undo redo delete newline indent sparks effects animation density style weapon explosion shotgun flamethrower railgun plasma smoke embers lingering afterburner cursor movement trail jet ribbon stardust ripple scale change size same all shake flash glow per action"),
+        destination("wrap_lines","line_wrap","Wrap lines","editor soft wrapping word wrap"),
+        destination("vim_mode","vim_mode","Vim mode","vim modal editing normal insert visual"),
+        destination("vim_key_bindings","vim_key_bindings","Vim key bindings","vim remap mappings key shortcuts"),
+        destination("independent_dividers","independent_main_dividers","Independent main dividers","resize explorer code preview independent panel drag border width"),
+        destination("indentation_guides","indentation_guides","Indentation guides","editor indent guide character tree lines whitespace"),
+        destination("local_use_highlights","highlight_local_uses","Highlight uses of local definitions","editor use reference call local definition declaration let macro renewcommand redefined highlight"),
+        destination("text_highlights","highlight_rules","Custom text highlights","editor literal match TODO FIXME custom style text foreground background weight italic underline"),
+        destination("line_numbers","line_numbers","Line numbers","editor gutter"),
+        destination("sticky_context_rows","sticky_context_rows","Sticky context rows","editor typst tex latex headings scopes sections environments breadcrumbs"),
+        destination("auto_pair_delimiters","auto_pair_delimiters","Auto-close delimiters","editor typst tex latex automatic pairing brackets quotes dollar backspace matching"),
+        destination("indentation","indent_spaces","Tab inserts","editor indent tab spaces width"),
+        destination("comment_controls","comment_controls","Comment controls","editor comments both shared formatting format formatter fmt diagnostics diagnostic diag suppress exclusion disable enable silence pause resume ignore off on ttt custom markers region block TeX Typst"),
+        destination("ascii_punctuation","ascii_punctuation","Convert CJK punctuation to ASCII when typing","editor cjk chinese japanese full width punctuation period keyboard input ascii conversion"),
+        destination("english_grammar","english_grammar","Harper spelling and grammar","writing proofreading spelling grammar english harper offline tex typst language dialect british american UK US auto"),
+        destination("harper_dictionary","harper_dictionary","Personal dictionary","ltex harper spelling personal custom dictionary accepted words mathematics names word list add word ignore typo whitelist vocabulary"),
+        destination("harper_rules","harper_rule_overrides","Harper rule overrides","harper grammar spelling rule overrides style quiet profile configuration JSON long sentences hedging comma typography"),
+        destination("harper_capitalized_names","harper_ignore_capitalized_names","Harper: ignore capitalized names","harper spelling ignore proper names uppercase camelcase PascalCase capitalized names"),
+        destination("tex_prose_rules","tex_prose_rules","TeX prose rules","tex prose arguments command macro environment grammar harper  footnote identifier filename"),
+        destination("ltex","ltex.enabled","LTeX+ spelling and grammar","ltex languagetool latex tex typst grammar spelling language server checker binary arguments environment configuration Java idle timeout memory check journal fields in BibTeX journaltitle abbreviation"),
+        destination("autofix","autofix","TeX autofixing","autofix automatic fix fixes repair TeX latex quick fix document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save LTeX+ unambiguous corrections spelling capitalization spacing punctuation grammar wording exclude rules"),
+        destination("quick_fix_keys","quick_fix_keys","Quick Fix keys","tex autofix quick fix menu numbers digits letters keybindings shortcuts remap swap math define extract command"),
+        destination("downloads","settings.downloads","Downloaded resources","download downloaded resources remove uninstall delete files grammar LTeX Java GitHub CLI Typst packages Biber cache storage disk space"),
+        destination("handwriting","handwriting.engine","Handwriting recognition","drawing symbol recognizer detexify detypify model engine typst names unicode insertion"),
+        destination("unicode_warnings","unicode_warnings","Flag invisible and confusable characters","unicode invisible characters confusable zero-width cjk lookalikes"),
+        destination("mitex_dollars","mitex_auto_enable","Auto-enable miTeX in compatible Typst documents","mitex latex tex dollar inline display block math package version translation"),
+        destination("auto_format_math","format_after_math_conversion","Format after math conversion","automatic formatting format fmt math inline display conversion formula typst tex"),
+        destination("snippets","library.snippets.new","Snippets","snippets suggestions defaults math text tabstop linked fields completion prefix"),
+        destination("templates","library.templates.new","Document templates","new from template article letter notes source starting document"),
+        destination("git_diff_style","git_diff_style","Git diff style","git diff changes hunk unified single column side by side double column compare revisions layout"),
+        destination("rainbow_brackets","rainbow_brackets","Rainbow brackets","editor typst tex latex color colour palettes cycles nesting parentheses square braces mixed math"),
+        destination("auto_save","auto_save","Auto-save","editor autosave automatic save"),
+        destination("auto_save_delay","auto_save_delay_ms","Auto-save delay","editor autosave automatic save milliseconds timing"),
+        destination("park_inactive_windows","park_inactive_windows","Reduce memory in inactive windows","background unfocused idle parking sleep freeze suspend snapshots performance"),
+        destination("park_inactive_after_ms","park_inactive_after_ms","Reduce memory after","background inactive unfocused windows parking idle delay timeout seconds"),
+        destination("keyboard_shortcuts","shortcut.application.settings","Keyboard shortcuts…","editor keys bindings configurable commands"),
+        destination("explorer_order","explorer_order.files","Explorer panel order","explorer panels reorder move arrange sidebar files git contents outline subfiles symbols packages tags labels references undo history draw symbol"),
+        destination("interface_scale","ui_scale_percent","Interface scale","editor ui zoom percent size"),
+        destination("title_bar_menus","titlebar_menus","Show title-bar menus","editor titlebar file edit view chrome"),
+        destination("toolbar_style","toolbar_style","Toolbar buttons","toolbar icons text labels find pause resume compile settings"),
+        destination("compact_layout_controls","compact_layout_controls","Compact layout controls","toolbar layout menu separate buttons old explorer code split preview bottom panel"),
+        destination("floating_status_history","floating_status_history","Floating status history","status bar messages notifications overlay fade fading chat log floating lines rows maximum opacity transparency hold seconds duration rise movement"),
+        destination("status_input","status_input","Show shortcuts and clicks in status history","log user action keyboard mouse command notifications"),
+        destination("fixed_tab_width","fixed_tab_width","Fixed tab width","editor tabs documents fixed width size equal drag reorder"),
+        destination("ui_font","ui_font_family","UI font","editor interface family system choose"),
+        destination("ui_font_weight","ui_font_weight","UI font weight","editor interface bold variable"),
+        destination("code_font","code_font_family","Code font","editor source monospace family choose"),
+        destination("code_font_weight","code_font_weight","Code font weight","editor source monospace bold variable"),
+        destination("preview_jump","source_preview_trigger","Source → preview gesture","editor source sync tex synctex click double modifier seek inverse PDF reader reading low memory pause 60 minutes preview → source gesture typst"),
+        destination("hover_delay","hover_delay_ms","Hover delay","editor tooltip wait milliseconds timing"),
+        destination("typst_compiler","typst","Typst compiler","tools binary custom bundled path"),
+        destination("markdown_preamble","markdown_preamble","Markdown preamble","tools .md commonmark compile compiler pdf export typst style typography header template cmarker"),
+        destination("tinymist_language_server","tinymist","Tinymist (Typst language server)","tools typst binary lsp custom bundled path completion hover diagnostics"),
+        destination("tinymist_configuration","tinymist_configuration","Tinymist configuration (JSON)","tools typst lsp configuration JSON formatter print width formatterProseWrap indent wrapping inputs typstExtraArgs lint export server overrides"),
+        destination("tex_services","tex.texlab_enabled","TeX tools","latex toolchain binaries executables paths dependencies"),
+        destination("tex_number_hints","tex_number_hint_placement","TeX reference and label numbers","latex ref eqref refs eqrefs labels \\ref \\eqref \\label numbering numbers hints inlay inline on hover equation reference"),
+        destination("tex_citation_summaries","tex_inline_hints.citation_summaries","TeX citation summaries","latex bibliography bibtex biblatex cite author year inline inlay hints"),
+        destination("tex_label_counts","tex_inline_hints.label_counts","TeX label usage counts","latex labels references usage count unused inline inlay hints"),
+        destination("tex_resolved_paths","tex_inline_hints.resolved_paths","TeX resolved file paths","latex input include subfile includegraphics imported files inline inlay hints"),
+        destination("tex_label_prefixes","tex_label_prefixes","TeX label prefixes","latex automatic generated add label prefixes counter keys naming theorem lemma section figure tab eq thm sec"),
+        destination("tex_build_engine","tex.build_engine","TeX build engine","latex build compile compiler renderer Tectonic pdfLaTeX XeLaTeX LuaLaTeX MacTeX texlive latexmk direct driver bibliography bin cached packages"),
+        destination("tex_formatter","tex.formatter","TeX formatter","latex tex-fmt texfmt Badness formatting format indentation beautify pretty print disable wrap column width 80 line breaks align ampersand & first column threshold hanging indent row endings padding git diff"),
+        destination("tex_diagnostics","tex.diagnostics","TeX diagnostics","latex warnings errors lint linting TexLab language server LSP Badness checks underfull box cosmetic suppress diagnostics completion hover SyncTeX"),
+        destination("embedded_tex_tools","tex.embedded_diagnostics","TeX tools in auto-miTeX","latex typst miTeX mixed embedded math dollars check diagnostics formatting formatter disable embedded tex"),
+        destination("bibtex_editor","bibliography.lint","BibTeX editor",".bib latex bibliography references citation keys formatter formatting format manual save syntax checks lint sort entries fields order"),
+        destination("biber_options","tex.biber","Biber options","latex biblatex bibliography version compatibility biber binary executable arguments path"),
+        destination("biber_cache","settings.biber.clear","Clear Biber cache","latex biblatex bibliography biber reset remove invalid incompatible cache"),
+        destination("latexdiff_settings","latexdiff","LaTeXdiff settings","latex comparison diff markup additions deletions revision highlighting"),
+        destination("texlab_configuration","tex.texlab_configuration","TexLab configuration (JSON)","latex texlab language server diagnostics texlab ignored codes suppress diagnostics configuration override JSON"),
+        destination("badness_configuration","tex.badness_configuration","Badness configuration (JSON)","latex badness lint diagnostics linting ignored codes suppress diagnostics line width indent configuration override JSON"),
+        destination("refresh_binary_status","settings.refresh_binary_status","Refresh binary status","tools rescan reload"),
+        destination("browse_typst_packages","settings.packages","Browse Typst packages…","tools package manager registry installed published"),
+        destination("preview_backend","preview_preference","Typst preview backend","pdf pdfium tinymist partial experimental buffered preview retry render renderer pdf viewer live"),
+        destination("preview_zoom_snapshot","preview_zoom_snapshot","Smooth Tinymist zoom","cached viewport screenshot bitmap image scale zoom sharp render"),
+        destination("preview_follow_edits","preview_follow_edits","Follow Typst edits in preview","automatic scroll jump sync source typing changes"),
+        destination("tex_preview_follow_edits","tex_preview_follow_edits","Follow TeX edits in preview","latex automatic scroll position keep preserve jump sync synctex source typing changes recompilation"),
+        destination("toolchain_status","settings.toolchain_status","Service status","tools typst tinymist lsp vector watcher pdf syntax ready"),
+        destination("project_root","settings.project_root","Project root","workspace folder directory path"),
+        destination("ui_screenshots","settings.ui_screenshots","UI screenshots","capture png main settings both output directory"),
+    ]
+}
+fn setting_index() -> Map<str,SettingsLink> {
+    let index=Map.new<str,SettingsLink>()
+    for t in settings_links() { index.insert(t.row.clone(),t.clone()) }
+    move index
+}
+fn setting_destination(id:str) -> Option<str> {
+    for t in settings_links() { if t.id==id { return .Some(t.row.clone()) } }
+    .None
+}
+fn SettingsLink.score(t:SettingsLink,query:str,base:u64) -> u64 {
+    if query==t.id { return 0 }
+    let title=t.title.ascii_lower_str()
+    if title==query { return 1 }
+    if base<=3 { return base }
+    if title.starts_with(query) { return 3 }
+    if title.contains(query) { return std.num.min(6u64,base) }
+    if t.terms.contains(query) { return std.num.min(7u64,base) }
+    for term in query.split(" ") { if !t.terms.contains(term) { return base } }
+    std.num.min(8u64,base)
+}
+fn Workspace.reveal_setting(mut w:Workspace,id:str) needs { Native } {
+    let .Some(key)=setting_destination(id) else { return }
+    if service_action(key) { w.inspect_services();return }
+    w.settings_form("Appearance",key)
+}
+
+test "settings destinations have one stable ID and one concrete control" {
+    let links=settings_links()
+    let index=setting_index()
+    assert links.len()==90 && index.len()==links.len()
+    for t in links {
+        assert !t.title.is_empty() && !t.row.is_empty()
+        assert setting_destination(t.id)==.Some(t.row.clone())
+        assert t.score(t.id,99)==0 && t.score(t.title.ascii_lower_str(),99)<=1
+    }
+    assert setting_destination("reset").is_none()
+}

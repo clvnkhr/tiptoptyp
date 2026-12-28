@@ -48,6 +48,11 @@ fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
 }
 fn SettingsPane.resign(mut p:SettingsPane) {
     p.recording=.None
+    if std.mem.replace(mut p.downloads,.None) is .Some(page) {
+        page.confirm=""
+        p.downloads=.Some(move page)
+        p.stage.dirty=true
+    }
     if std.mem.replace(mut p.tool,.None) is .Some(d) {
         d.fields[d.active].marked=""
         p.tool=.Some(move d)

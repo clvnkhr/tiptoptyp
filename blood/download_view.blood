@@ -1,0 +1,110 @@
+namespace tiptoptyp
+
+fn storage_size(bytes:u64) -> str {
+    if bytes<1000 { return "$bytes B" }
+    if bytes<1000000 { return "${(bytes+500)/1000} KB" }
+    let gb=bytes>=1000000000
+    let tenths=if gb { (bytes+50000000)/100000000 } else { (bytes+50000)/100000 }
+    "${tenths/10}.${tenths%10} ${if gb { "GB" } else { "MB" }}"
+}
+fn DownloadItem.title(item:DownloadItem) -> str {
+    if !item.ltex { return "GitHub CLI  ·  ${item.name.strip_prefix("gh-") ?? ""}" }
+    if item.current { "LTeX+ and Java" } else { "Previous LTeX+ and Java" }
+}
+fn DownloadPage.summary(page:DownloadPage) -> str {
+    match page.data.state {
+        "Scanning"=>"Checking installed files…",
+        "Moving"=>"Moving the installation to Trash…",
+        "Failed"=>"Couldn’t check installed files. Refresh to retry.",
+        _=>{
+            if !page.data.notice.is_empty() { return page.data.notice.clone() }
+            if page.data.index.skipped==1 { return "Skipped one unverified item" }
+            if page.data.index.skipped>1 { return "Skipped ${page.data.index.skipped} unverified items" }
+            if page.data.index.items.is_empty() { return "No downloaded helpers" }
+            let total=0u64
+            for item in page.data.index.items { total+=item.bytes }
+            "${storage_size(total)} on disk"
+        },
+    }
+}
+fn DownloadPage.draw(mut page:DownloadPage,mut frame:Frame,w:f32,h:f32,c:Swatches) {
+    let head=Sheet { bounds:rect(0.0,0.0,w,39.0) }
+    head.heading(if w<430.0 { "Downloads" } else { "Downloaded resources" },c)
+    let busy=page.data.state=="Moving"
+    if !busy { head.tool(mut frame,title_slot(w-82.0,34.0,28.0),"downloads.refresh","Refresh","arrow.clockwise",c) }
+    head.tool(mut frame,title_slot(w-44.0,31.0,28.0),"downloads.back","Back to Settings","xmark",c)
+    head.fill(rect(0.0,38.5,w,0.5),c.muted.with_alpha(0.22))
+    frame.sheets.push(move head)
+    let b=rect(0.0,39.0,w,h-39.0)
+    let sh=Sheet {bounds:b}
+    let x=std.num.max(if w<520.0 { 14.0 } else { 24.0 },(w-770.0)*0.5)
+    let width=w-2.0*x
+    let compact=width<540.0
+    let row=if compact { 111.0f32 } else { 80.0f32 }
+    let tools=if compact { 235.0f32 } else { 179.0f32 }
+    let size=page.data.index.items.len()
+    page.limit=ui.nonneg_f32(62.0+size.to_f32()*row+tools-b.h)
+    page.offset=std.num.clamp(page.offset,0.0,page.limit)
+    let top=14.0-page.offset
+    sh.symbol(rect(x,top,30.0,28.0),"internaldrive",c.accent,19.0)
+    sh.text(rect(x+39.0,top+2.0,width-39.0,24.0),page.summary(),c.ink,14.0,ui.FACE_SEMIBOLD)
+    top+=39.0
+    for i in 0..size {
+        let y=top+i.to_f32()*row
+        if y>=b.h { break }
+        if y+row<=0.0 { continue }
+        let item:view DownloadItem=page.data.index.items[i]
+        let confirmed=page.confirm==item.name
+        let locked=item.current && page.enabled
+        let buttons=if confirmed { 186.0f32 } else if locked { 122.0f32 } else { 88.0f32 }
+        let left=x+13.0
+        let right=x+width-13.0
+        let rightcol=if compact { right } else { right-buttons-13.0 }
+        let usable=rightcol-left
+        let card=rect(x,y,width,row-7.0)
+        sh.fill(card,if confirmed { c.accent.with_alpha(0.11) } else { c.surface.with_alpha(0.66) },10.0)
+        if confirmed { sh.stroke(card,c.accent.with_alpha(0.55),10.0) }
+        sh.text(rect(left,y+6.0,usable-78.0,21.0),item.title(),c.ink,13.0,ui.FACE_SEMIBOLD)
+        sh.text(rect(rightcol-78.0,y+6.0,78.0,21.0),storage_size(item.bytes),c.ink,12.2,ui.FACE_MEDIUM,.Right)
+        let status=if locked { "In use  ·  turn off LTeX+ before removal" }
+            else if item.current { "Active installation  ·  ${item.date}" } else { item.date.clone() }
+        sh.text(rect(left,y+27.0,usable,18.0),status,if locked { c.accent } else { c.muted },11.6)
+        sh.service_path(mut frame,rect(left,y+45.0,usable,22.0),"downloads.copy.${item.name}",item.path,item.name,c)
+        let y0=y+if compact { 68.0f32 } else { 23.0f32 }
+        if confirmed {
+            sh.service_button(mut frame,rect(right-186.0,y0,64.0,27.0),"downloads.cancel","Cancel","",c)
+            sh.service_button(mut frame,rect(right-115.0,y0,115.0,27.0),"downloads.remove","Move to Trash",item.name,c)
+        } else if locked {
+            sh.service_button(mut frame,rect(right-buttons,y0,buttons,27.0),"downloads.disable","Turn off LTeX+",item.name,c)
+        } else { sh.service_button(mut frame,rect(right-buttons,y0,buttons,27.0),"downloads.ask.${item.name}","Remove…",item.name,c) }
+    }
+    top+=size.to_f32()*row+13.0
+    sh.fill(rect(x,top,width,0.5),c.muted.with_alpha(0.24))
+    top+=16.0
+    for i in 0..2 {
+        let first=i==0
+        let title=if first { "LTeX+ and Java" } else { "Packages and caches" }
+        let caption=if first { "Restore local archives or fetch verified copies." } else { "Manage Typst packages and Biber’s runtime cache." }
+        let room=if compact { width } else { width-269.0 }
+        sh.text(rect(x,top,room,22.0),title,c.ink,13.8,ui.FACE_SEMIBOLD)
+        sh.text(rect(x,top+22.0,room,20.0),caption,c.muted,11.5)
+        if !busy {
+            let y=top+if compact { 48.0f32 } else { 6.0f32 }
+            let left=if compact { x } else { x+width-258.0 }
+            sh.service_button(mut frame,rect(left,y,124.0,28.0),if first { "downloads.restore" } else { "downloads.packages" },
+                if first { "Restore locally" } else { "Typst packages" },"",c)
+            sh.service_button(mut frame,rect(left+132.0,y,126.0,28.0),if first { "downloads.redownload" } else { "downloads.biber" },
+                if first { "Redownload…" } else { "Biber cache…" },"",c)
+        }
+        top+=if compact { 96.0 } else { 65.0 }
+    }
+    if page.limit>0.0 {
+        let thumb=std.num.max(20.0,b.h*b.h/(b.h+page.limit))
+        sh.fill(rect(w-6.0,(b.h-thumb)*page.offset/page.limit,3.5,thumb),c.muted.with_alpha(0.5),1.75)
+    }
+    frame.sheets.push(move sh)
+}
+test "resource sizes use decimal megabytes and retain a visible small payload" {
+    assert storage_size(99)=="99 B" && storage_size(2123)=="2 KB"
+    assert storage_size(101530000)=="101.5 MB" && storage_size(3050000000)=="3.1 GB"
+}

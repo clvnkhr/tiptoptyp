@@ -308,7 +308,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "showMenu"=>if (try std.json.decode<MenuRequest>(json)) is .Ok(req) { s.open_menu(move req) },
         "settingsFont"=>s.font_menu(body,std.json.decode<Vec<FontOption>>(json) ?? []),
         "settingsTool"=>s.edit_tool(json),
+        "guideRequest"=>s.guide_request(body),
         "settingsReference"=>s.show_reference(body),
+        "downloadsOpen"|"downloadsRefresh"|"downloadsMove"|"downloadsReady"=>return s.download_page(op,json),
+        "downloadsActive"=>return if s.settings is .Some(p) && p.downloads is .Some(page) { "${page.data.epoch}" } else { "" },
         "settingsServices"|"servicesUpdated"=>s.show_services(json,op=="servicesUpdated"),
         "servicesVisible"=>return if s.settings is .Some(p) && p.services.is_some() { "yes" } else { "" },
         "toolDraft"=>{
@@ -316,7 +319,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             return ""
         },
         "settingsSyntax"=>s.edit_syntax(json),
-        "packagesOpen"|"packagesRefresh"|"packagesLocal"|"packagesRegistry"=>return s.package_message(op,integer(json,0),body),
+        "packagesOpen"|"packagesInstalled"|"packagesRefresh"|"packagesLocal"|"packagesRegistry"=>return s.package_message(op,integer(json,0),body),
         "packagesActive"=>return if s.settings is .Some(p) && p.packages is .Some(page) { "${page.epoch}" } else { "" },
         "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"|"toolFailed"=>s.settings_json(op,json,body),
         "settingsDraft"=>{

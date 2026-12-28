@@ -158,6 +158,7 @@ static BOOL secureProfile(NSString *profile) {
 
 NSString *TTGitHub(NSString *op,TTDict data,NSString *workspace) {
     static NSString *tool,*profile,*record;
+    if ([op isEqual:@"github.directory"]) return directory() ?: @"";
     if ([op isEqual:@"github.prepare"]) {
         NSString *root=directory();
         if (!root.length || !folder(root)) return @"Private GitHub storage is unavailable";

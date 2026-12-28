@@ -1,0 +1,129 @@
+namespace tiptoptyp
+
+struct DownloadPage {
+    data:DownloadDisplay
+    confirm:str=""
+    enabled:bool
+    offset:f32=0.0
+    limit:f32=0.0
+}
+fn DownloadPage.report(page:DownloadPage) -> str {
+    "{\"downloads\":${std.json.encode(page.data)},\"confirm\":${quote(page.confirm)},\"enabled\":${page.enabled},\"offset\":${page.offset},\"limit\":${page.limit}}"
+}
+fn DownloadPage.replace(mut page:DownloadPage,move next:DownloadDisplay) -> bool {
+    if page.data.epoch!=next.epoch { return false }
+    if next.state=="Moving" {
+        if page.data.state!="Ready" { return false }
+    } else {
+        if page.data.state!="Scanning" { return false }
+        if next.state=="Ready" { next.notice=page.data.notice.clone() }
+    }
+    page.confirm=""
+    page.data=move next
+    true
+}
+fn Screen.drop_downloads(mut s:Screen,mut pane:SettingsPane) {
+    if std.mem.replace(mut pane.downloads,.None) is .Some(page) {
+        s.emit("downloads.close","",0,0,page.data.epoch)
+    }
+}
+fn Screen.download_page(mut s:Screen,op:str,json:str) -> str needs { Platform,ui.WindowHost } {
+    let .Ok(data)=try std.json.decode<DownloadDisplay>(json) else { return "" }
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return "" }
+    let changed=false
+    if op=="downloadsOpen" {
+        s.abandon_detail(mut p)
+        p.stage.dismiss_menu()
+        p.fx.demo.stop()
+        p.search.highlight=.Idle
+        p.markdown.editing=false
+        p.json.page=.Form
+        p.syntax=.None
+        p.focus=true
+        p.downloads=.Some(DownloadPage {data:move data,enabled:s.prefs.ltex().enabled})
+        if s.stage.headless { s.window_focus(false) } else { p.stage.host.set_visible(true) }
+        changed=true
+    } else if std.mem.replace(mut p.downloads,.None) is .Some(page) {
+        if op=="downloadsRefresh" {
+            page.data=move data
+            page.confirm=""
+            changed=true
+        } else { changed=page.replace(move data) }
+        p.downloads=.Some(move page)
+    }
+    if changed {
+        p.stage.down=.None
+        p.draw(s.theme.swatches())
+    }
+    s.settings=.Some(move p)
+    if changed { "ok" } else { "" }
+}
+fn SettingsPane.download_pick(mut p:SettingsPane,action:str,value:str) {
+    let .Some(page)=std.mem.replace(mut p.downloads,.None) else { return }
+    p.stage.down=.None
+    p.stage.dirty=true
+    let state=page.data.state.clone()
+    let epoch=page.data.epoch
+    let command=""
+    if action=="downloads.back" {
+        p.action=.Some(.PageEvent { name:"downloads.close",value:"",epoch })
+        return
+    }
+    if state!="Moving" {
+        if action=="downloads.cancel" { page.confirm="" }
+        if action=="downloads.refresh" { command=action.clone();page.confirm="" }
+        if matches_name(action,"downloads.restore downloads.redownload downloads.packages downloads.biber") {
+            command=action.clone()
+            page.confirm=""
+        }
+        if state=="Ready" && page.data.index.items.find_index({ t=>t.name==value }) is .Some(i) {
+            let item:view DownloadItem=page.data.index.items[i]
+            if action.starts_with("downloads.copy.") {
+                p.action=.Some(.Change {name:"reference.copy",value:item.path.clone()})
+                page.data.notice="Path copied"
+            } else if item.current && page.enabled {
+                if action=="downloads.disable" { command=action.clone() }
+            } else if action.starts_with("downloads.ask.") { page.confirm=value.clone() }
+            else if action=="downloads.remove" && page.confirm==value {
+                command=action.clone()
+                page.confirm=""
+            }
+        }
+    }
+    if !command.is_empty() { p.action=.Some(.PageEvent { name:move command,value:value.clone(),epoch }) }
+    p.downloads=.Some(move page)
+}
+fn SettingsPane.download_wheel(mut p:SettingsPane,delta:f32) {
+    if std.mem.replace(mut p.downloads,.None) is .Some(page) {
+        page.offset=std.num.clamp(page.offset+delta,0.0,page.limit)
+        p.stage.down=.None
+        p.stage.dirty=true
+        p.downloads=.Some(move page)
+    }
+}
+fn SettingsPane.download_key(mut p:SettingsPane,k:Chord) {
+    if p.stage.dialog_keys.cancels(k) && p.downloads is .Some(page) && !page.confirm.is_empty() {
+        p.download_pick("downloads.cancel","")
+        return
+    }
+    if p.stage.dialog_keys.cancels(k) || k.code==119 && k.mods==1 { p.download_pick("downloads.back","");return }
+    if k.mods==1 && k.code==114 { p.download_pick("downloads.refresh","");return }
+    if k.mods!=0 { return }
+    let step=p.stage.height.to_f32()-88.0
+    match k.code {
+        63232=>p.download_wheel(-42.0),63233=>p.download_wheel(42.0),
+        63276=>p.download_wheel(-step),63277|32=>p.download_wheel(step),
+        63273=>p.download_wheel(-100000.0),63275=>p.download_wheel(100000.0),
+        _=>{},
+    }
+}
+
+test "a download page never resurrects a confirmation after refresh or a repeated reply" {
+    let page=DownloadPage {data:DownloadDisplay {epoch:9,state:"Scanning",notice:"Updated"},enabled:true}
+    assert !page.replace(DownloadDisplay {epoch:8,state:"Ready"})
+    assert page.replace(DownloadDisplay {epoch:9,state:"Ready"}) && page.data.notice=="Updated"
+    page.confirm="gh-2.106.0"
+    assert !page.replace(DownloadDisplay {epoch:9,state:"Ready"}) && page.confirm=="gh-2.106.0"
+    assert page.replace(DownloadDisplay {epoch:9,state:"Moving"}) && page.confirm.is_empty()
+    assert !page.replace(DownloadDisplay {epoch:9,state:"Moving"})
+}

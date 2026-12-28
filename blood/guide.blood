@@ -5,6 +5,7 @@ struct GuideExample { title:str,language:str,syntax:str,detail:str }
 struct GuideLink { name:str,url:str }
 struct GuideContent { reviewed:str,summary:str,examples:Vec<GuideExample>,notes:Vec<str>,links:Vec<GuideLink> }
 struct GuidePage {
+    requested:str=""
     index:Vec<GuideTool>
     active:u64
     content:GuideContent
@@ -52,7 +53,7 @@ fn GuidePage.report(page:GuidePage) -> str {
     let g=page.tool()
     let c:view GuideContent=page.content
     let count=c.examples.len()
-    "{\"reference\":${quote(g.id)},\"reviewed\":${quote(c.reviewed)},\"pin\":${quote(tool_pin(g.id))},\"examples\":$count,\"selected\":${page.selected},\"links\":${c.links.len()},\"offset\":${page.scroll},\"limit\":${page.limit},\"copied\":${std.json.encode(page.copied)}}"
+    "{\"reference\":${quote(g.id)},\"requestedURL\":${quote(page.requested)},\"reviewed\":${quote(c.reviewed)},\"pin\":${quote(tool_pin(g.id))},\"examples\":$count,\"selected\":${page.selected},\"links\":${c.links.len()},\"offset\":${page.scroll},\"limit\":${page.limit},\"copied\":${std.json.encode(page.copied)}}"
 }
 fn reference_rows(p:Preferences) -> Vec<PrefRow> {
     let rows:Vec<PrefRow>=[]
@@ -63,6 +64,15 @@ fn reference_rows(p:Preferences) -> Vec<PrefRow> {
             kind:"reference",value:"Read…",low:if custom { 1 } else { 0 } })
     }
     rows
+}
+fn Screen.guide_request(mut s:Screen,url:str) {
+    if !s.stage.headless || url.is_empty() { return }
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    if std.mem.replace(mut p.reference,.None) is .Some(page) {
+        if page.content.links.any({ link=>link.url==url }) { page.requested=url.clone() }
+        p.reference=.Some(move page)
+    }
+    s.settings=.Some(move p)
 }
 fn SettingsPane.read_reference(mut p:SettingsPane,id:str) {
     let .Some(page)=GuidePage.open(id) else { return }

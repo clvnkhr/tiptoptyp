@@ -41,6 +41,8 @@ NSString *TTWeb(NSString *op, TTDict spec, NSString *body);
 NSString *TTHistory(NSString *op, TTDict data, NSString *body);
 NSData *TTLegacyBytes(NSString *path);
 NSData *TTLegacyText(NSString *encoding, const uint8_t *raw, size_t size);
+NSFileHandle *TTResourceLease(NSArray<NSString *> *args);
+void TTMoveResource(TTContext *host, TTDict spec);
 NSString *TTFile(NSString *op, TTDict data, NSString *body);
 BOOL TTPDFReady(void);
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body);

@@ -114,6 +114,8 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     true
 }
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
+    if (try action.strip_prefix("settings.target.")) is .Ok(id) { w.reveal_setting(id);return }
+    if action=="settings.downloads" { w.open_downloads();return }
     if service_action(action) { w.inspect_services();return }
     if (try action.strip_prefix("settings.reference.")) is .Ok(id) {
         if send("settingsVisible","")!="yes" { w.settings_form("Resources") }

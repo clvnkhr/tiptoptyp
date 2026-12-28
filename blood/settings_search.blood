@@ -25,6 +25,7 @@ fn SettingsPane.responder(p:SettingsPane) -> str {
     if p.recording is .Some(r) { return "record.${r.name}" }
     if p.reference is .Some(page) { return "reference.${page.tool().id}" }
     if p.services.is_some() { return "services" }
+    if p.downloads.is_some() { return "downloads" }
     if p.tool is .Some(d) { return tool_field(d.active) }
     if p.packages is .Some(page) { return page.responder() }
     if p.syntax is .Some(e) { return if e.phase is .Edit(_) { "syntax.input" } else { "syntax.roles" } }
@@ -48,7 +49,7 @@ fn SettingsPane.search_info(p:SettingsPane) -> str {
     for row in p.data.rows {
         if (try row.name.strip_prefix("settings.profile.")) is .Ok(id) { profiles.insert(id.clone(),row.value.clone()) }
     }
-    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value)},\"selected\":${quote(label)},\"results\":$count,\"highlight\":$glow,\"focus\":${quote(p.responder())},\"profiles\":${std.json.encode(profiles)},\"json\":${p.json.report()}}"
+    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value)},\"selected\":${quote(label)},\"selectedKey\":${quote(p.search.selected)},\"results\":$count,\"highlight\":$glow,\"focus\":${quote(p.responder())},\"profiles\":${std.json.encode(profiles)},\"json\":${p.json.report()}}"
 }
 fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
     let name=f.name
@@ -70,7 +71,11 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
         "preview_preference"=>"backend typst preview backend renderer",
         "tex.embedded_diagnostics"=>"embedded TeX tools diagnostics lint dollar equations mitex",
         "tex.embedded_formatting"=>"embedded TeX tools formatting dollar equations mitex",
-        "tex.formatter"=>"tex-fmt badness tex formatter",
+        "tex.formatter"=>"tex-fmt badness tex formatter latex formatter",
+        "tex.build_engine"=>"tectonic",
+        "tex_number_hint_placement"=>"label number hints",
+        "bibliography.lint"=>"sort bibtex entries",
+        "markdown_preamble"=>"markdown pdf",
         "tex_label_prefixes"=>"tex label prefixes",
         "typst"=>"compiler typst compiler",
         "tinymist_configuration"=>"json formatterprosewrap formatterprintwidth formatterindentstyle formatterindentsize formattermode tinymist configuration inputs typstextraargs systemfonts lint exportpdf",

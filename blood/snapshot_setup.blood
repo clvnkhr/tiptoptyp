@@ -104,7 +104,7 @@ fn snapshot_table(scene:str) -> str {
 }
 fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Native } {
     let section=settings_scene(scene)
-    if scene=="packages" { w.open_packages(false,"",true);return }
+    if scene=="packages" { w.open_packages(.Sample);return }
     if scene=="typst-overrides-window" { w.syntax_page();return }
     if !section.is_empty() {
         w.settings_form(section)

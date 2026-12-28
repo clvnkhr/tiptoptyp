@@ -171,6 +171,12 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         p.stage.present(false)
         return
     }
+    if std.mem.replace(mut p.downloads,.None) is .Some(page) {
+        page.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
+        p.downloads=.Some(move page)
+        p.stage.present(false)
+        return
+    }
     if std.mem.replace(mut p.services,.None) is .Some(page) {
         page.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
         p.services=.Some(move page)

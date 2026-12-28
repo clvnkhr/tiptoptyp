@@ -64,6 +64,8 @@ def exercise(opts, group):
         s.key("cmd+,")
         s.button("Resources")
         s.button("Offline tool references")
+        catalog = (ROOT / "blood/guide_catalog.blood").read_text()
+        expected = re.findall(r'GuideLink \{ name:"[^"]+",url:"([^"]+)"', catalog)
         links = 0
         for i, key in enumerate(KEYS):
             state = page(s, key)
@@ -87,12 +89,17 @@ def exercise(opts, group):
             assert state["offset"] == state["limit"] and state["links"] > 0
             visible = [c for c in s.post("controls")["controls"] if c["name"] == "reference.link"]
             assert len(visible) == state["links"]
-            links += len(visible)
+            assert not state["requestedURL"]
+            for link in visible:
+                click(s, "settings", link)
+                actual = page(s, key)["requestedURL"]
+                assert actual == expected[links] and actual.startswith("https://"), (link, actual, expected[links])
+                links += 1
             if key == "ltex":
                 shot(s, group, "docs")
             s.key("right")
             assert settings.read_bytes() == initial and owner(s) == original
-        assert links == 25
+        assert links == len(expected) == 25 and "https://ltex-plus.github.io/ltex-plus/settings.html" in expected
         page(s, "typst")
         click(s, "settings", control(s, "LTeX+ offline reference"))
         page(s, "ltex")
@@ -103,7 +110,7 @@ def exercise(opts, group):
         s.key("cmd+w")
         page(s, None)
         assert owner(s) == original and settings.read_bytes() == initial
-        print("PASS 14 offline references, 40 exact private copies, 25 documentation links, version pins and owner", flush=True)
+        print("PASS 14 offline references, 40 exact private copies, 25 URL handoffs in isolation, version pins and owner", flush=True)
 
         search(s, "Biber offline reference")
         s.key("return")

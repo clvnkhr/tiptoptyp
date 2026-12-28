@@ -2156,3 +2156,29 @@ page is present. An automatic update leaves the active guide, focus,
 scroll position and capture receipts in place. Leaving the page drops the
 snapshot. Only requested app surfaces are captured, and only paths from
 the latest attempt can be copied. A partial save reports its actual count.
+## Blood Settings destinations and downloaded files
+
+Search resolves a stable destination ID or displayed label to a row key.
+A direct reveal clears any old query, selects the category and requests
+a transient highlight. Following a search result keeps the query for
+Cmd-F. Neither path runs a toggle or edits a command. The dedicated
+service links open the inspector. In private sessions a tested reference
+link reaches the URL validator and returns a receipt without activating
+a browser.
+
+The resources page starts one cancellable inventory scan on entry. A new
+scan or departure cancels the previous token. Only its page epoch may
+admit one completion. The page keeps a tentative selection locally until
+confirmation. Blur, Escape, refresh, provider changes and leaving the
+page discard that selection. A failed scan can be retried.
+
+A confirmed move resolves a name against the retained inventory and
+checks provider state again. The asynchronous file operation locks the
+installation, rechecks its identity, file stamps and active pointer, then
+moves only that generation or executable to Trash. Links within the Java
+runtime count as links. The file operation never traverses their targets.
+Active server processes keep a shared lease on the generation. Once the
+move starts the workspace owns it through completion even if Settings
+closes. Only the move token can publish a receipt. A visible page rescans,
+otherwise the workspace reports the outcome. Isolated sessions move files
+only inside their disposable profile.

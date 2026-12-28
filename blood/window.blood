@@ -69,6 +69,7 @@ struct Workspace {
     follow:Option<FollowEdit>=.None
     map_work:MapWork=.Idle
     printing: PrintPhase = .Idle
+    downloads:DownloadJob=.Idle
     packages:Option<PackageSession>=.None
     fonts:ProjectFonts=ProjectFonts {}
     builds: Builds = Builds {}

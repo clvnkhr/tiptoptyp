@@ -82,7 +82,10 @@ END
 | `tool` | Inspect the command page, focused field, mode, validation and save state without printing the arguments or environment |
 | `button tool.arguments`, `button tool.directory`, `button tool.environment` | Focus a command field. Choose `button Custom path` to enter a program |
 | `button tool.reset`, `button tool.apply`, `button tool.back` | Reset just the command, apply a valid draft, or return to Settings |
-| `settings` | Inspect the focused Settings category, query, selected result, responder and JSON validation and save state. The `profiles` map reports Normal, Verbose or Custom for the diagnostic presets. The report omits the draft text |
+| `setting TARGET` | Reveal one of the 90 [Settings destinations](../docs/blood-parity-inventory.md#settings-search-destinations) without editing its value. For example, `setting interface_scale`. |
+| `downloads` | Inspect the Downloaded resources page, current generation, file sizes, confirmation and refresh state. Open with `setting downloads` then `key return`. |
+| `button downloads.refresh`, `button downloads.packages` | Rescan helpers or switch to the Installed package filter. The drive session uses the disposable profile for its helper inventory. |
+| `settings` | Inspect the focused Settings category, query, selected result and `selectedKey`, responder and JSON validation and save state. The `profiles` map reports Normal, Verbose or Custom for the diagnostic presets. The report omits the draft text |
 | `button settings.json`, `button settings.json.reload`, `button settings.json.save` | Switch between form and JSON, reload the applied settings or save a valid draft. Command-F searches the current mode |
 | `button settings.comments.both.off` | Select a marker field. Use `both`, `formatting` or `diagnostics` and `off` or `on`. `button settings.comments.reset` restores defaults |
 | `button settings.markdown.preamble` | Focus the multiline Typst field after searching for Markdown preamble in Settings. Use `button settings.markdown.reset` to restore the default |

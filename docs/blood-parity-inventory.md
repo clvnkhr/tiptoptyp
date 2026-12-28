@@ -79,7 +79,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `save_conflict` | External edits, moves, disk conflicts and save performance | Partial | [reload](../blood/tests/reload.py), [undo](../blood/tests/undo.py) |
 | `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
 | `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
-| `settings_links` | Settings cross-links and project information | Partial | [settings_search](../blood/tests/settings_search.py), [help](../blood/tests/help.py), [services](../blood/tests/services.py) |
+| `settings_links` | Settings links and foreground browser activation | Native | [settings_links](../blood/tests/settings_links.py), [settings_search](../blood/tests/settings_search.py), [services](../blood/tests/services.py), [guide](../blood/tests/guide.py) |
 | `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py) |
 | `snippets` | New documents, templates, snippets and demo files | Port | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) |
 | `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
@@ -268,102 +268,102 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 
 ## Settings search destinations
 
-92 [Rust targets](../src/app.rs). The link names the closest Blood implementation. The exact query, deep link, widget type and return focus still need interaction tests for each target.
+92 [Rust targets](../src/app.rs). [Navigation checks](../blood/tests/settings_links.py) exercise 90 IDs, display labels, Return, compact deep links and the Rust search phrases. Use `setting TARGET` in a private driver session to reveal a row without changing it.
 
-| Target | Blood entry point or status |
-|---|---|
-| `appearance` | [settings_form](../blood/settings_form.blood) |
-| `typst_syntax` | [syntax_editor](../blood/syntax_editor.blood) |
-| `light_theme` | [settings_form](../blood/settings_form.blood) |
-| `dark_theme` | [settings_form](../blood/settings_form.blood) |
-| `invert_colors` | [settings_form](../blood/settings_form.blood) |
-| `hue_shift` | [settings_form](../blood/settings_form.blood) |
-| `theme_colors` | [settings_form](../blood/settings_form.blood) |
-| `page_theme` | [settings_form](../blood/settings_form.blood) |
-| `dark_images` | [settings_form](../blood/settings_form.blood) |
-| `source_reveal_animation` | [preference_fields](../blood/preference_fields.blood) |
-| `preview_reveal_animation` | [preference_fields](../blood/preference_fields.blood) |
-| `editor_effects` | [effect_settings](../blood/effect_settings.blood) |
-| `wrap_lines` | [settings_form](../blood/settings_form.blood) |
-| `vim_mode` | [preference_fields](../blood/preference_fields.blood) |
-| `vim_key_bindings` | [preference_fields](../blood/preference_fields.blood) |
-| `independent_dividers` | [layout](../blood/layout.blood) |
-| `indentation_guides` | [settings_form](../blood/settings_form.blood) |
-| `local_use_highlights` | [settings_form](../blood/settings_form.blood) |
-| `text_highlights` | [preference_fields](../blood/preference_fields.blood) |
-| `line_numbers` | [settings_form](../blood/settings_form.blood) |
-| `sticky_context_rows` | [settings_form](../blood/settings_form.blood) |
-| `auto_pair_delimiters` | [settings_form](../blood/settings_form.blood) |
-| `indentation` | [settings_form](../blood/settings_form.blood) |
-| `comment_controls` | [settings_comments](../blood/settings_comments.blood) |
-| `ascii_punctuation` | [settings_form](../blood/settings_form.blood) |
-| `english_grammar` | [dictionary](../blood/dictionary.blood) |
-| `harper_dictionary` | [dictionary](../blood/dictionary.blood) |
-| `harper_rules` | [tool_profiles](../blood/tool_profiles.blood) |
-| `harper_capitalized_names` | [dictionary](../blood/dictionary.blood) |
-| `tex_prose_rules` | [preference_fields](../blood/preference_fields.blood) |
-| `ltex` | [ltex_controls](../blood/ltex_controls.blood) |
-| `liquid_grammar` | Deferred |
-| `liquid_fix` | Deferred |
-| `autofix` | [autofix](../blood/autofix.blood) |
-| `quick_fix_keys` | [shortcut_editor](../blood/shortcut_editor.blood) |
-| `downloads` | Partial |
-| `handwriting` | [preference_fields](../blood/preference_fields.blood) |
-| `unicode_warnings` | [unicode](../blood/unicode.blood) |
-| `mitex_dollars` | [preference_fields](../blood/preference_fields.blood) |
-| `auto_format_math` | [preference_fields](../blood/preference_fields.blood) |
-| `snippets` | [library](../blood/library.blood) |
-| `templates` | [library](../blood/library.blood) |
-| `git_diff_style` | [settings_form](../blood/settings_form.blood) |
-| `rainbow_brackets` | [preference_fields](../blood/preference_fields.blood) |
-| `auto_save` | [settings_form](../blood/settings_form.blood) |
-| `auto_save_delay` | [settings_form](../blood/settings_form.blood) |
-| `park_inactive_windows` | [settings_form](../blood/settings_form.blood) |
-| `park_inactive_after_ms` | [settings_form](../blood/settings_form.blood) |
-| `keyboard_shortcuts` | [preferences_ui](../blood/preferences_ui.blood) |
-| `explorer_order` | [shelf_order](../blood/shelf_order.blood) |
-| `interface_scale` | [settings_form](../blood/settings_form.blood) |
-| `title_bar_menus` | [controls](../blood/controls.blood) |
-| `toolbar_style` | [controls](../blood/controls.blood) |
-| `compact_layout_controls` | [controls](../blood/controls.blood) |
-| `floating_status_history` | [settings_form](../blood/settings_form.blood) |
-| `status_input` | [settings_form](../blood/settings_form.blood) |
-| `fixed_tab_width` | [settings_form](../blood/settings_form.blood) |
-| `ui_font` | [font_menu](../blood/font_menu.blood) |
-| `ui_font_weight` | [preference_fields](../blood/preference_fields.blood) |
-| `code_font` | [font_menu](../blood/font_menu.blood) |
-| `code_font_weight` | [preference_fields](../blood/preference_fields.blood) |
-| `preview_jump` | [settings_form](../blood/settings_form.blood) |
-| `hover_delay` | [settings_form](../blood/settings_form.blood) |
-| `typst_compiler` | [tool_editor](../blood/tool_editor.blood) |
-| `markdown_preamble` | [markdown](../blood/markdown.blood) |
-| `tinymist_language_server` | [tool_editor](../blood/tool_editor.blood) |
-| `tinymist_configuration` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_services` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_number_hints` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_citation_summaries` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_label_counts` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_resolved_paths` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_label_prefixes` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_build_engine` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_formatter` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_diagnostics` | [preference_fields](../blood/preference_fields.blood) |
-| `embedded_tex_tools` | [embedded_tex](../blood/embedded_tex.blood) |
-| `bibtex_editor` | [preference_fields](../blood/preference_fields.blood) |
-| `biber_options` | [tool_editor](../blood/tool_editor.blood) |
-| `biber_cache` | [biber_cache](../blood/biber_cache.blood) |
-| `latexdiff_settings` | [tool_editor](../blood/tool_editor.blood) |
-| `texlab_configuration` | [preference_fields](../blood/preference_fields.blood) |
-| `badness_configuration` | [preference_fields](../blood/preference_fields.blood) |
-| `refresh_binary_status` | [service_status](../blood/service_status.blood) |
-| `browse_typst_packages` | [package_page](../blood/package_page.blood) |
-| `preview_backend` | [settings_form](../blood/settings_form.blood) |
-| `preview_zoom_snapshot` | [settings_form](../blood/settings_form.blood) |
-| `preview_follow_edits` | [settings_form](../blood/settings_form.blood) |
-| `tex_preview_follow_edits` | [settings_form](../blood/settings_form.blood) |
-| `toolchain_status` | [service_status](../blood/service_status.blood) |
-| `project_root` | [service_status](../blood/service_status.blood) |
-| `ui_screenshots` | [service_status](../blood/service_status.blood) |
+| Target | Rust title | Blood row | Implementation |
+|---|---|---|---|
+| `appearance` | Appearance | `interface_theme` | [settings_form](../blood/settings_form.blood) |
+| `typst_syntax` | Typst syntax | `typst_overrides` | [syntax_editor](../blood/syntax_editor.blood) |
+| `light_theme` | Light theme | `light_theme` | [settings_form](../blood/settings_form.blood) |
+| `dark_theme` | Dark theme | `dark_theme` | [settings_form](../blood/settings_form.blood) |
+| `invert_colors` | Invert colors | `theme_invert` | [settings_form](../blood/settings_form.blood) |
+| `hue_shift` | Hue shift | `theme_hue_shift_degrees` | [settings_form](../blood/settings_form.blood) |
+| `theme_colors` | Color adjustments | `theme_colors.luminosity` | [settings_form](../blood/settings_form.blood) |
+| `page_theme` | Page | `document_theme` | [settings_form](../blood/settings_form.blood) |
+| `dark_images` | Apply dark page appearance to images | `dark_images` | [settings_form](../blood/settings_form.blood) |
+| `source_reveal_animation` | Reveal in source | `source_reveal_animation.enabled` | [preference_fields](../blood/preference_fields.blood) |
+| `preview_reveal_animation` | Reveal in preview | `preview_reveal_animation.enabled` | [preference_fields](../blood/preference_fields.blood) |
+| `editor_effects` | Editor effects | `editor_effects` | [effect_settings](../blood/effect_settings.blood) |
+| `wrap_lines` | Wrap lines | `line_wrap` | [settings_form](../blood/settings_form.blood) |
+| `vim_mode` | Vim mode | `vim_mode` | [preference_fields](../blood/preference_fields.blood) |
+| `vim_key_bindings` | Vim key bindings | `vim_key_bindings` | [preference_fields](../blood/preference_fields.blood) |
+| `independent_dividers` | Independent main dividers | `independent_main_dividers` | [layout](../blood/layout.blood) |
+| `indentation_guides` | Indentation guides | `indentation_guides` | [settings_form](../blood/settings_form.blood) |
+| `local_use_highlights` | Highlight uses of local definitions | `highlight_local_uses` | [settings_form](../blood/settings_form.blood) |
+| `text_highlights` | Custom text highlights | `highlight_rules` | [preference_fields](../blood/preference_fields.blood) |
+| `line_numbers` | Line numbers | `line_numbers` | [settings_form](../blood/settings_form.blood) |
+| `sticky_context_rows` | Sticky context rows | `sticky_context_rows` | [settings_form](../blood/settings_form.blood) |
+| `auto_pair_delimiters` | Auto-close delimiters | `auto_pair_delimiters` | [settings_form](../blood/settings_form.blood) |
+| `indentation` | Tab inserts | `indent_spaces` | [settings_form](../blood/settings_form.blood) |
+| `comment_controls` | Comment controls | `comment_controls` | [settings_comments](../blood/settings_comments.blood) |
+| `ascii_punctuation` | Convert CJK punctuation to ASCII when typing | `ascii_punctuation` | [settings_form](../blood/settings_form.blood) |
+| `english_grammar` | Harper spelling and grammar | `english_grammar` | [dictionary](../blood/dictionary.blood) |
+| `harper_dictionary` | Personal dictionary | `harper_dictionary` | [dictionary](../blood/dictionary.blood) |
+| `harper_rules` | Harper rule overrides | `harper_rule_overrides` | [tool_profiles](../blood/tool_profiles.blood) |
+| `harper_capitalized_names` | Harper: ignore capitalized names | `harper_ignore_capitalized_names` | [dictionary](../blood/dictionary.blood) |
+| `tex_prose_rules` | TeX prose rules | `tex_prose_rules` | [preference_fields](../blood/preference_fields.blood) |
+| `ltex` | LTeX+ spelling and grammar | `ltex.enabled` | [ltex_controls](../blood/ltex_controls.blood) |
+| `liquid_grammar` | — | `—` | Deferred |
+| `liquid_fix` | — | `—` | Deferred |
+| `autofix` | TeX autofixing | `autofix` | [autofix](../blood/autofix.blood) |
+| `quick_fix_keys` | Quick Fix keys | `quick_fix_keys` | [shortcut_editor](../blood/shortcut_editor.blood) |
+| `downloads` | Downloaded resources | `settings.downloads` | [download_page](../blood/download_page.blood) |
+| `handwriting` | Handwriting recognition | `handwriting.engine` | [preference_fields](../blood/preference_fields.blood) |
+| `unicode_warnings` | Flag invisible and confusable characters | `unicode_warnings` | [unicode](../blood/unicode.blood) |
+| `mitex_dollars` | Auto-enable miTeX in compatible Typst documents | `mitex_auto_enable` | [preference_fields](../blood/preference_fields.blood) |
+| `auto_format_math` | Format after math conversion | `format_after_math_conversion` | [preference_fields](../blood/preference_fields.blood) |
+| `snippets` | Snippets | `library.snippets.new` | [library](../blood/library.blood) |
+| `templates` | Document templates | `library.templates.new` | [library](../blood/library.blood) |
+| `git_diff_style` | Git diff style | `git_diff_style` | [settings_form](../blood/settings_form.blood) |
+| `rainbow_brackets` | Rainbow brackets | `rainbow_brackets` | [preference_fields](../blood/preference_fields.blood) |
+| `auto_save` | Auto-save | `auto_save` | [settings_form](../blood/settings_form.blood) |
+| `auto_save_delay` | Auto-save delay | `auto_save_delay_ms` | [settings_form](../blood/settings_form.blood) |
+| `park_inactive_windows` | Reduce memory in inactive windows | `park_inactive_windows` | [settings_form](../blood/settings_form.blood) |
+| `park_inactive_after_ms` | Reduce memory after | `park_inactive_after_ms` | [settings_form](../blood/settings_form.blood) |
+| `keyboard_shortcuts` | Keyboard shortcuts… | `shortcut.application.settings` | [preferences_ui](../blood/preferences_ui.blood) |
+| `explorer_order` | Explorer panel order | `explorer_order.files` | [shelf_order](../blood/shelf_order.blood) |
+| `interface_scale` | Interface scale | `ui_scale_percent` | [settings_form](../blood/settings_form.blood) |
+| `title_bar_menus` | Show title-bar menus | `titlebar_menus` | [controls](../blood/controls.blood) |
+| `toolbar_style` | Toolbar buttons | `toolbar_style` | [controls](../blood/controls.blood) |
+| `compact_layout_controls` | Compact layout controls | `compact_layout_controls` | [controls](../blood/controls.blood) |
+| `floating_status_history` | Floating status history | `floating_status_history` | [settings_form](../blood/settings_form.blood) |
+| `status_input` | Show shortcuts and clicks in status history | `status_input` | [settings_form](../blood/settings_form.blood) |
+| `fixed_tab_width` | Fixed tab width | `fixed_tab_width` | [settings_form](../blood/settings_form.blood) |
+| `ui_font` | UI font | `ui_font_family` | [font_menu](../blood/font_menu.blood) |
+| `ui_font_weight` | UI font weight | `ui_font_weight` | [preference_fields](../blood/preference_fields.blood) |
+| `code_font` | Code font | `code_font_family` | [font_menu](../blood/font_menu.blood) |
+| `code_font_weight` | Code font weight | `code_font_weight` | [preference_fields](../blood/preference_fields.blood) |
+| `preview_jump` | Source → preview gesture | `source_preview_trigger` | [settings_form](../blood/settings_form.blood) |
+| `hover_delay` | Hover delay | `hover_delay_ms` | [settings_form](../blood/settings_form.blood) |
+| `typst_compiler` | Typst compiler | `typst` | [tool_editor](../blood/tool_editor.blood) |
+| `markdown_preamble` | Markdown preamble | `markdown_preamble` | [markdown](../blood/markdown.blood) |
+| `tinymist_language_server` | Tinymist (Typst language server) | `tinymist` | [tool_editor](../blood/tool_editor.blood) |
+| `tinymist_configuration` | Tinymist configuration (JSON) | `tinymist_configuration` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_services` | TeX tools | `tex.texlab_enabled` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_number_hints` | TeX reference and label numbers | `tex_number_hint_placement` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_citation_summaries` | TeX citation summaries | `tex_inline_hints.citation_summaries` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_label_counts` | TeX label usage counts | `tex_inline_hints.label_counts` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_resolved_paths` | TeX resolved file paths | `tex_inline_hints.resolved_paths` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_label_prefixes` | TeX label prefixes | `tex_label_prefixes` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_build_engine` | TeX build engine | `tex.build_engine` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_formatter` | TeX formatter | `tex.formatter` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_diagnostics` | TeX diagnostics | `tex.diagnostics` | [preference_fields](../blood/preference_fields.blood) |
+| `embedded_tex_tools` | TeX tools in auto-miTeX | `tex.embedded_diagnostics` | [embedded_tex](../blood/embedded_tex.blood) |
+| `bibtex_editor` | BibTeX editor | `bibliography.lint` | [preference_fields](../blood/preference_fields.blood) |
+| `biber_options` | Biber options | `tex.biber` | [tool_editor](../blood/tool_editor.blood) |
+| `biber_cache` | Clear Biber cache | `settings.biber.clear` | [biber_cache](../blood/biber_cache.blood) |
+| `latexdiff_settings` | LaTeXdiff settings | `latexdiff` | [tool_editor](../blood/tool_editor.blood) |
+| `texlab_configuration` | TexLab configuration (JSON) | `tex.texlab_configuration` | [preference_fields](../blood/preference_fields.blood) |
+| `badness_configuration` | Badness configuration (JSON) | `tex.badness_configuration` | [preference_fields](../blood/preference_fields.blood) |
+| `refresh_binary_status` | Refresh binary status | `settings.refresh_binary_status` | [service_status](../blood/service_status.blood) |
+| `browse_typst_packages` | Browse Typst packages… | `settings.packages` | [package_page](../blood/package_page.blood) |
+| `preview_backend` | Typst preview backend | `preview_preference` | [settings_form](../blood/settings_form.blood) |
+| `preview_zoom_snapshot` | Smooth Tinymist zoom | `preview_zoom_snapshot` | [settings_form](../blood/settings_form.blood) |
+| `preview_follow_edits` | Follow Typst edits in preview | `preview_follow_edits` | [settings_form](../blood/settings_form.blood) |
+| `tex_preview_follow_edits` | Follow TeX edits in preview | `tex_preview_follow_edits` | [settings_form](../blood/settings_form.blood) |
+| `toolchain_status` | Service status | `settings.toolchain_status` | [service_status](../blood/service_status.blood) |
+| `project_root` | Project root | `settings.project_root` | [service_status](../blood/service_status.blood) |
+| `ui_screenshots` | UI screenshots | `settings.ui_screenshots` | [service_status](../blood/service_status.blood) |
 
 ## Additional command palette operations
 

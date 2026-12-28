@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
 fn PackagePage.intent(page:PackagePage,name:str,value:str="") -> Option<PreferenceAction> {
-    .Some(.Package { name:"packages.$name",value:value.clone(),epoch:page.epoch })
+    .Some(.PageEvent { name:"packages.$name",value:value.clone(),epoch:page.epoch })
 }
 fn PackagePage.reveal(mut page:PackagePage,h:f32,expand:bool=false) {
     if page.cursor>=page.tops.len() { return }
@@ -83,7 +83,7 @@ fn SettingsPane.package_h(p:SettingsPane) -> f32 {
     package_list(p.stage.width.to_f32(),p.stage.height.to_f32()).h
 }
 fn SettingsPane.store_page(mut p:SettingsPane,move page:PackagePage,move action:Option<PreferenceAction>) {
-    let close=action is .Some(.Package { name,.. }) && name=="packages.close"
+    let close=action is .Some(.PageEvent { name,.. }) && name=="packages.close"
     p.action=move action
     p.stage.down=.None
     p.stage.dirty=true

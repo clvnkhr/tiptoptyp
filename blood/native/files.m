@@ -4,6 +4,7 @@
 #import <sys/fcntl.h>
 #import <unistd.h>
 #import <iconv.h>
+#import <fts.h>
 
 static NSString *fileStamp(NSString *path) {
     if (![path.stringByResolvingSymlinksInPath isEqual:path]) return @"";
@@ -294,6 +295,127 @@ static NSString *capturePath(void) {
     return file;
 }
 
+
+// Record directory entries without following symbolic links in the JRE.
+// This runs only in the scanner or on the file work queue. Include names,
+// inode identities and nanosecond timestamps, even for same-size edits.
+static int entryOrder(const FTSENT **a, const FTSENT **b) {
+    return strcmp((*a)->fts_name,(*b)->fts_name);
+}
+static TTDict resourceInfo(NSString *path) {
+    if (!path.isAbsolutePath || ![path.stringByResolvingSymlinksInPath isEqual:path]) return nil;
+    struct stat root;
+    if (lstat(path.fileSystemRepresentation,&root) || (!S_ISREG(root.st_mode) && !S_ISDIR(root.st_mode))
+        || root.st_uid!=getuid()) return nil;
+    char *paths[] = {(char *)path.fileSystemRepresentation,NULL};
+    FTS *tree=fts_open(paths,FTS_NOCHDIR|FTS_PHYSICAL|FTS_XDEV,entryOrder);
+    if (!tree) return nil;
+    NSMutableData *entries=[NSMutableData data];
+    uint64_t total=0, count=0;
+    BOOL ok=YES;
+    while (ok) {
+        errno=0;
+        FTSENT *e=fts_read(tree);
+        if (!e) { ok=!errno;break; }
+        if (e->fts_info==FTS_DP) continue;
+        if ((e->fts_info!=FTS_D && e->fts_info!=FTS_F && e->fts_info!=FTS_SL && e->fts_info!=FTS_SLNONE) ||
+            e->fts_level>32 || ++count>100000 || entries.length>32*1024*1024) { ok=NO;break; }
+        const struct stat *st=e->fts_statp;
+        if (st->st_dev!=root.st_dev || st->st_uid!=getuid()) { ok=NO;break; }
+        if (e->fts_info!=FTS_D) total+=st->st_size;
+        int64_t meta[]={e->fts_pathlen,st->st_mode,st->st_dev,(int64_t)st->st_ino,st->st_size,
+            st->st_mtimespec.tv_sec,st->st_mtimespec.tv_nsec,st->st_ctimespec.tv_sec,st->st_ctimespec.tv_nsec};
+        [entries appendBytes:meta length:sizeof(meta)];
+        [entries appendBytes:e->fts_path length:e->fts_pathlen];
+    }
+    if (fts_close(tree) || !ok) return nil;
+    NSString *stamp=TTDataDigest(entries);
+    if (!stamp.length) return nil;
+    NSDate *when=[NSDate dateWithTimeIntervalSince1970:root.st_mtimespec.tv_sec];
+    NSString *date=[NSDateFormatter localizedStringFromDate:when dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle];
+    return @{@"stamp":stamp,@"bytes":@(total),@"date":date};
+}
+
+static BOOL resourceName(NSString *name,BOOL ltex) {
+    NSString *pattern=ltex ? @"^ltex\\.[a-zA-Z0-9]{8}$" : @"^gh-[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$";
+    return name.length && [name rangeOfString:pattern options:NSRegularExpressionSearch].length==name.length;
+}
+
+// Keep a shared lease on the current generation while Java uses it. The
+// parent lease protects startup until an installation has a ready pointer.
+NSFileHandle *TTResourceLease(NSArray<NSString *> *args) {
+    NSString *root=[TTBase() stringByAppendingPathComponent:@"blood/out"];
+    if ([args[1] isEqual:@"serve"]) {
+        NSString *marker=[root stringByAppendingPathComponent:@"ltex-19-arm64.ready"];
+        NSString *name=[packageText(marker,64) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (resourceName(name,YES)) {
+            NSString *folder=[root stringByAppendingPathComponent:name];
+            if ([NSFileManager.defaultManager fileExistsAtPath:folder]) root=folder;
+        }
+    }
+    int fd=open(root.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_DIRECTORY|O_NOFOLLOW);
+    if (fd<0) return nil;
+    if (flock(fd,LOCK_SH|LOCK_NB)) { close(fd);return nil; }
+    return [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+}
+
+static NSString *trashResource(TTDict request,BOOL isolated) {
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSString *profile=request[@"profile"];
+    TTDict item=request[@"item"];
+    BOOL ltex=[item[@"ltex"] boolValue];
+    NSString *name=item[@"name"];
+    if (!resourceName(name,ltex)) return @"changed";
+    NSString *root=isolated ? [profile stringByAppendingPathComponent:ltex ? @"helpers" : @"GitHub"]
+        : ltex ? [TTBase() stringByAppendingPathComponent:@"blood/out"] : TTGitHub(@"github.directory",nil,nil);
+    if (!root.isAbsolutePath || ![root.stringByResolvingSymlinksInPath isEqual:root] ||
+        (isolated && (!profile.isAbsolutePath || [profile isEqual:@"/"]))) return @"changed";
+    NSString *path=[root stringByAppendingPathComponent:name];
+    if (![path isEqual:item[@"path"]]) return @"changed";
+    int parent=open(root.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_DIRECTORY|O_NOFOLLOW);
+    if (parent<0) return @"changed";
+    int target=-1;
+    @try {
+        if (flock(parent,LOCK_EX|LOCK_NB)) return @"busy";
+        target=openat(parent,name.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC|(ltex ? O_DIRECTORY : 0));
+        if (target<0) return @"changed";
+        if (flock(target,LOCK_EX|LOCK_NB)) return @"busy";
+        struct stat held,now;
+        if (fstat(target,&held) || (ltex ? !S_ISDIR(held.st_mode) : !S_ISREG(held.st_mode))) return @"changed";
+        if (![resourceInfo(path)[@"stamp"] isEqual:item[@"stamp"]]) return @"changed";
+        NSString *marker=[root stringByAppendingPathComponent:@"ltex-19-arm64.ready"];
+        if (ltex && ![fileStamp(marker) isEqual:item[@"pointer"]]) return @"changed";
+        if (fstatat(parent,name.fileSystemRepresentation,&now,AT_SYMLINK_NOFOLLOW) ||
+            now.st_dev!=held.st_dev || now.st_ino!=held.st_ino) return @"changed";
+        if (isolated) {
+            NSString *save=[profile stringByAppendingPathComponent:[@"Removed-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+            if (![fm moveItemAtPath:path toPath:save error:nil]) return @"failed";
+        } else if (![fm trashItemAtURL:[NSURL fileURLWithPath:path] resultingItemURL:nil error:nil]) return @"failed";
+        if (ltex && [item[@"current"] boolValue] && [fileStamp(marker) isEqual:item[@"pointer"]] &&
+            [packageText(marker,64) isEqual:[name stringByAppendingString:@"\n"]]) {
+            if (unlinkat(parent,"ltex-19-arm64.ready",0)) return @"pointer";
+        }
+        return @"ok";
+    } @finally {
+        if (target>=0) close(target);
+        close(parent);
+    }
+}
+
+void TTMoveResource(TTContext *host,TTDict spec) {
+    BOOL isolated=TTIsolated();
+    uint64_t token=[spec[@"token"] unsignedLongLongValue];
+    __weak TTContext *owner=host;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        @autoreleasepool {
+            NSString *status=trashResource(spec,isolated);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                TTEnqueue(owner,@"downloads.finished",status,nil,NSMakeRange(0,0),token);
+            });
+        }
+    });
+}
+
 NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     if ([op isEqual:@"finishCapture"] && [body isEqual:reservedPNG]) {
         reservedPNG = nil;
@@ -308,6 +430,8 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     if ([op isEqual:@"importTheme"]) return importTheme(body);
     if ([op isEqual:@"findScan"]) return scan(body,spec);
     NSFileManager *fm = NSFileManager.defaultManager;
+    if ([op isEqual:@"resourceInfo"]) return TTJSON(resourceInfo(body) ?: @{});
+    if ([op isEqual:@"resourceText"]) return packageText(body,256) ?: @"";
     if ([op isEqual:@"packageHome"]) return TTIsolated() ? @"" : NSHomeDirectory().stringByResolvingSymlinksInPath;
     if ([op isEqual:@"packageManifest"]) return packageText([body stringByAppendingPathComponent:@"typst.toml"],1024*1024);
     if ([op isEqual:@"packageIndex"]) return packageText(body,32*1024*1024);

@@ -1,0 +1,79 @@
+namespace tiptoptyp
+
+// Restrict the inventory to app-installed helper generations. A folder
+// with an unrelated digest or a custom server path never becomes a target.
+@derive(std.Json)
+struct DownloadRoots { helpers:str,github:str }
+@derive(std.Json)
+struct FileUsage { stamp:str,bytes:u64,date:str }
+@derive(std.Json,Eq)
+struct DownloadItem {
+    name:str
+    path:str
+    stamp:str
+    bytes:u64
+    date:str
+    ltex:bool
+    pointer:str=""
+    current:bool=false
+}
+@derive(std.Json)
+struct DownloadIndex { items:Vec<DownloadItem>=[],skipped:u64=0 }
+fn download_roots(profile:str,isolated:bool) -> DownloadRoots needs { Native } {
+    if isolated {
+        if !profile.starts_with("/") || profile=="/" { return DownloadRoots {helpers:"",github:""} }
+        return DownloadRoots { helpers:"$profile/helpers",github:"$profile/GitHub" }
+    }
+    DownloadRoots { helpers:"${send("base","")}/blood/out",github:send("github.directory","") }
+}
+fn github_release(name:str) -> bool {
+    let .Ok(version)=try name.strip_prefix("gh-") else { return false }
+    package_version(version) && version.split(".").all({ n=>n.len()<=6 })
+}
+fn DownloadRoots.scan(roots:DownloadRoots) -> DownloadIndex needs { Native } {
+    let index=DownloadIndex {}
+    for path in [roots.helpers.clone(),roots.github.clone()] {
+        if path.is_empty() || send("kind",path)!="directory" { continue }
+        if path=="/" || send("path",path)!=path { index.skipped+=1;continue }
+        let ltex=path==roots.helpers
+        let marker="$path/ltex-19-arm64.ready"
+        let pointer=if ltex { send("fileStamp",marker) } else { "" }
+        let active=if ltex { send("resourceText",marker) } else { "" }
+        if ltex && (pointer.is_empty() || pointer!="missing" && (!ltex_candidate(active.trim()) || active!="${active.trim()}\n")) {
+            index.skipped+=1
+            continue
+        }
+        let budget=0u64
+        for entry in list(path) {
+            if ltex {
+                if !entry.directory || !ltex_candidate(entry.name) { continue }
+            } else if entry.directory || !github_release(entry.name) { continue }
+            budget+=1
+            if budget>256 { index.skipped+=1;break }
+            let folder="$path/${entry.name}"
+            if ltex && send("resourceText","$folder/digest").trim()!="33f1e5306a2393b780786437e398682e8de001171cb074cdd68da028be3ac88b5a0a3b1c439897e66d0d5cba8924a8ce542d21ab6fcba78e513916d3ccaeb4f7" {
+                index.skipped+=1
+                continue
+            }
+            let .Ok(info)=try std.json.decode<FileUsage>(send("resourceInfo",folder)) else { index.skipped+=1;continue }
+            if info.stamp.is_empty() || ltex && send("fileStamp",marker)!=pointer { index.skipped+=1;continue }
+            index.items.push(DownloadItem { name:entry.name.clone(),path:move folder,stamp:info.stamp.clone(),
+                bytes:info.bytes,date:info.date.clone(),ltex,pointer:pointer.clone(),current:ltex && active.trim()==entry.name })
+        }
+    }
+    index.items.sort_by_key { t=>if t.current { 0u64 } else if t.ltex { 1u64 } else { 2u64 } }
+    move index
+}
+fn download_scan_entry() -> u8 needs { Native,std.sys.Stdio } {
+    let .Ok(input)=try std.sys.Stdio.read_all_bytes(65536) else { return 1 }
+    let .Ok(json)=try std.bytes.Bytes.into_str(move input) else { return 1 }
+    let .Ok(roots)=try std.json.decode<DownloadRoots>(json) else { return 1 }
+    print_line(std.json.encode(roots.scan()))
+    0
+}
+
+test "downloads only match managed helper generations" {
+    assert github_release("gh-2.106.0") && !github_release("gh") && !github_release("gh-0../x")
+    assert !github_release("gh-1.1.02") && !github_release("gh-1.0.1.old") && !github_release("gh-1.2345678.9")
+    assert !ltex_candidate("ltex.abcdefgh/") && !ltex_candidate("ltex-19-arm64.ready")
+}

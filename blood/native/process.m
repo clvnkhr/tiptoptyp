@@ -436,6 +436,12 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
             NSInteger passes = MIN(4, MAX(1, [self.spec[@"passes"] integerValue]));
             NSInteger status = 1;
             NSMutableArray *args = [self.spec[@"args"] mutableCopy];
+            NSFileHandle *lease=nil;
+            if ([tool isEqual:@"/bin/sh"] && args.count>=2 &&
+                [args[0] isEqual:[TTBase() stringByAppendingPathComponent:@"blood/services/ltex.sh"]]) {
+                lease=TTResourceLease(args);
+                if (!lease) { self.failure=@"LTeX+ resources are unavailable or busy."; [self finish:1];return; }
+            }
             NSString *snapshot = nil;
             if ([self.spec[@"snapshot_last"] boolValue]) {
                 snapshot = [self snapshotLast:args];
@@ -487,6 +493,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
                 dispatch_group_wait(self.group, DISPATCH_TIME_FOREVER);
                 if (status) break;
             }
+            [lease closeFile];
             if (snapshot) unlink(snapshot.fileSystemRepresentation);
             [self finish:status];
         }

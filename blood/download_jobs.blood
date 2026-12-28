@@ -1,0 +1,121 @@
+namespace tiptoptyp
+
+enum DownloadJob {
+    Idle,
+    Scanning(u64),
+    Failed(u64),
+    Ready { epoch:u64,index:DownloadIndex },
+    Moving { epoch:u64,token:u64 },
+}
+fn DownloadJob.epoch(job:DownloadJob) -> u64 {
+    match job {
+        .Idle=>0,.Scanning(id)=>id,.Failed(id)=>id,
+        .Ready {epoch,..}=>epoch,.Moving {epoch,..}=>epoch,
+    }
+}
+fn DownloadJob.removable(job:DownloadJob,epoch:u64,name:str,enabled:bool) -> Option<DownloadItem> {
+    let .Ready {epoch:active,index}=job else { return .None }
+    if active!=epoch || epoch==0 { return .None }
+    let .Some(i)=index.items.find_index({ row=>row.name==name }) else { return .None }
+    let row:view DownloadItem=index.items[i]
+    if row.current && enabled { return .None }
+    .Some(index.items[i].clone())
+}
+fn Workspace.close_downloads(mut w:Workspace) needs { Native } {
+    if w.downloads is .Moving {..} { return }
+    if w.downloads is .Scanning(id) { cancel(id) }
+    w.downloads=.Idle
+}
+@derive(std.Json)
+struct DownloadDisplay {
+    epoch:u64
+    state:str
+    notice:str=""
+    index:DownloadIndex=DownloadIndex {}
+}
+@derive(std.Json)
+struct MoveDownload { token:u64,profile:str,item:DownloadItem }
+fn Workspace.open_downloads(mut w:Workspace,refresh:bool=false,notice:str="") needs { Native } {
+    let previous=w.downloads.epoch()
+    if refresh && (previous==0 || send("downloadsActive","")!="$previous") { return }
+    w.close_downloads()
+    if send("settingsVisible","")!="yes" { w.settings_form("Resources") }
+    if w.downloads is .Moving {epoch,..} {
+        post("downloadsOpen",DownloadDisplay { epoch,state:"Moving" })
+        return
+    }
+    let epoch=w.fresh()
+    let op=if refresh { "downloadsRefresh" } else { "downloadsOpen" }
+    if ask(op,DownloadDisplay { epoch,state:"Scanning",notice:notice.clone() })!="ok" { return }
+    let roots=download_roots(w.profile,send("isolated","")=="yes")
+    let task=Process { token:epoch,tool:send("executable",""),args:["--download-scan"],seconds:20 }
+    if task.launch(std.json.encode(roots)).is_empty() { w.downloads=.Scanning(epoch);return }
+    w.downloads=.Failed(epoch)
+    post("downloadsReady",DownloadDisplay { epoch,state:"Failed" })
+}
+fn Workspace.download_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !(w.downloads is .Scanning(epoch) && epoch==e.token) { return false }
+    let epoch=e.token
+    w.downloads=.Idle
+    if send("downloadsActive","")!="$epoch" { return true }
+    let body=if e.value=="0" { string(parse(send("payload","")),"out") } else { "" }
+    if (try std.json.decode<DownloadIndex>(body)) is .Ok(index) {
+        w.downloads=.Ready { epoch,index:index.clone() }
+        post("downloadsReady",DownloadDisplay { epoch,state:"Ready",index:move index })
+    } else {
+        w.downloads=.Failed(epoch)
+        post("downloadsReady",DownloadDisplay { epoch,state:"Failed" })
+    }
+    true
+}
+fn Workspace.download_event(mut w:Workspace,e:Event) needs { Native } {
+    if e.action=="downloads.finished" {
+        let .Moving {epoch,token}=w.downloads else { return }
+        if token!=e.token { return }
+        let message=match e.value {
+            "ok"=>"Moved to Trash",
+            "changed"=>"Installation changed. Review it again.",
+            "busy"=>"The helper is busy. Try again later.",
+            "pointer"=>"Moved to Trash. Could not reset the active path.",
+            _=>"Couldn’t move the installation to Trash.",
+        }
+        if send("downloadsActive","")=="$epoch" {
+            w.downloads=.Ready { epoch,index:DownloadIndex {} }
+            w.open_downloads(true,message)
+        } else { w.downloads=.Idle;w.message(message) }
+        return
+    }
+    if w.downloads.epoch()!=e.token || e.token==0 { return }
+    if e.action=="downloads.close" { w.close_downloads();return }
+    if send("downloadsActive","")!="${e.token}" || w.downloads is .Moving {..} { return }
+    match e.action {
+        "downloads.refresh"=>w.open_downloads(true),
+        "downloads.disable"=>w.settings_patch("ltex.enabled","Off"),
+        "downloads.packages"=>w.open_packages(.Installed),
+        "downloads.biber"=>w.clear_biber(),
+        "downloads.restore"|"downloads.redownload"=>{
+            let _=w.grammar_command(if e.action=="downloads.restore" { "settings.ltex.restore" } else { "settings.ltex.redownload" })
+            w.open_downloads(true)
+        },
+        "downloads.remove"=>{
+            let .Some(item)=w.downloads.removable(e.token,e.value,w.prefs.ltex().enabled) else { return }
+            let token=w.fresh()
+            w.downloads=.Moving {epoch:e.token,token}
+            post("downloadsMove",DownloadDisplay {epoch:e.token,state:"Moving"})
+            post("resourceMove",MoveDownload { token,profile:w.profile.clone(),item:move item })
+        },
+        _=>{},
+    }
+}
+
+test "only the current inventory can authorize a single confirmed helper" {
+    let item=DownloadItem {name:"ltex.12345678",path:"/helpers",bytes:3,date:"",ltex:true,current:true,stamp:"first"}
+    let job=DownloadJob.Ready {epoch:7,index:DownloadIndex {items:[move item]}}
+    assert job.removable(7,"ltex.12345678",false).is_some()
+    assert job.removable(7,"ltex.12345678",true).is_none() && job.removable(8,"ltex.12345678",false).is_none()
+    assert job.removable(7,"not-the-selection",false).is_none()
+    job=.Moving {epoch:7,token:8}
+    assert job.epoch()==7 && job.removable(7,"ltex.12345678",false).is_none()
+    job=.Scanning(9)
+    assert job.epoch()==9 && job.removable(9,"ltex.12345678",false).is_none()
+}

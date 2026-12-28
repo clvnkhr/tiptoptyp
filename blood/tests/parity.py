@@ -262,7 +262,7 @@ Deferred|liquid_grammar liquid_fix
 unicode|unicode_warnings
 controls|toolbar_style title_bar_menus compact_layout_controls
 layout|independent_dividers
-Partial|downloads
+download_page|downloads
 shelf_order|explorer_order
 shortcut_editor|quick_fix_keys
 embedded_tex|embedded_tex_tools
@@ -339,13 +339,20 @@ def inventory_commands(out):
     targets = re.findall(r'=> "([^"]+)"', rust("app").split("settings_targets! {", 1)[1].split("\n}", 1)[0])
     target_map = mapping(TARGETS)
     assert set(targets) == set(target_map), set(targets) ^ set(target_map)
+    links = re.findall(r'destination\("([^"]+)","([^"]+)","([^"]+)"', blood("settings_links"))
+    by_key = {key: (anchor, title) for key, anchor, title in links}
+    assert set(by_key) == {k for k in targets if target_map[k] != "Deferred"}
+    assert len({anchor for _, anchor, _ in links}) == len(links) == len(by_key)
     out += ["", "## Settings search destinations", "",
-            f"{len(targets)} [Rust targets](../src/app.rs). The link names the closest Blood implementation. "
-            "The exact query, deep link, widget type and return focus still need interaction tests for each target."]
-    table(out, ["Target", "Blood entry point or status"])
+            f"{len(targets)} [Rust targets](../src/app.rs). "
+            f"[Navigation checks](../blood/tests/settings_links.py) exercise {len(links)} IDs, "
+            "display labels, Return, compact deep links and the Rust search phrases. "
+            "Use `setting TARGET` in a private driver session to reveal a row without changing it."]
+    table(out, ["Target", "Rust title", "Blood row", "Implementation"])
     for key in targets:
         name = target_map[key]
-        row(out, f"`{key}`", name if name[0].isupper() else modules(name))
+        anchor, title = by_key.get(key, ("—", "—"))
+        row(out, f"`{key}`", title, f"`{anchor}`", name if name[0].isupper() else modules(name))
 
     workspace = rust("app/palette_workspace").split("const ALL:", 1)[1].split("];", 1)[0]
     ids = [re.sub(r"\(\w+::(\w+)\)", r".\1", s) for s in re.findall(r"Self::(\w+(?:\(.+\))?),", workspace)]
@@ -468,6 +475,8 @@ def render():
                  "in the feature assessment. No claim of identical event sequences is implied."]
     table(inventory, ["Rust journey", "Area", "State", "Closest Blood checks"])
     for key, (state, title, test) in sorted(by_journey.items()):
+        if key == "settings_links":
+            title, state = "Settings links and foreground browser activation", "Native"
         row(inventory, f"`{key}`", title, state, checks(test))
     inventory_commands(inventory)
     inventory_settings(inventory)

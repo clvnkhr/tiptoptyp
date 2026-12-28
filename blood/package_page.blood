@@ -126,6 +126,7 @@ fn PackagePage.report(page:PackagePage) -> str {
     "{\"packages\":${std.json.encode(names)},\"loading\":${page.loading()},\"filter\":${quote(page.filter)},\"query\":${quote(page.query.value)},\"selected\":${quote(selected)},\"status\":${quote(page.summary())},\"confirm\":${quote(confirmed)},\"epoch\":${page.epoch},\"skipped\":${page.local.index.skipped}}"
 }
 fn Screen.abandon_detail(mut s:Screen,mut pane:SettingsPane) {
+    s.drop_downloads(mut pane)
     pane.recording=.None
     pane.reference=.None
     pane.services=.None
@@ -138,7 +139,8 @@ fn Screen.abandon_detail(mut s:Screen,mut pane:SettingsPane) {
 fn Screen.package_message(mut s:Screen,op:str,epoch:u64,body:str) -> str needs { Platform,ui.WindowHost } {
     let .Some(p)=std.mem.replace(mut s.settings,.None) else { return "" }
     let changed=false
-    if op=="packagesOpen" {
+    if op=="packagesOpen" || op=="packagesInstalled" {
+        s.drop_downloads(mut p)
         p.recording=.None
         p.reference=.None
         p.services=.None
@@ -150,7 +152,7 @@ fn Screen.package_message(mut s:Screen,op:str,epoch:u64,body:str) -> str needs {
         p.json.page=.Form
         p.syntax=.None
         p.focus=true
-        p.packages=.Some(PackagePage { epoch })
+        p.packages=.Some(PackagePage { epoch,filter:if op=="packagesInstalled" { "Installed" } else { "All" } })
         if s.stage.headless { s.window_focus(false) } else { p.stage.host.set_visible(true) }
         changed=true
     } else if std.mem.replace(mut p.packages,.None) is .Some(page) {

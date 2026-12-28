@@ -34,12 +34,15 @@ fn Workspace.package_result(mut w:Workspace,e:Event) -> bool needs { Native } {
     let _=invoke(kind.op(),"$id",data)
     true
 }
-fn Workspace.open_packages(mut w:Workspace,refresh:bool=false,notice:str="",sample:bool=false) needs { Native } {
+enum PackageStart { Browse, Installed, Sample, Refresh(str) }
+fn Workspace.open_packages(mut w:Workspace,mode:PackageStart=.Browse) needs { Native } {
     w.close_packages()
     if send("settingsVisible","")!="yes" { w.settings_form("Resources") }
     let epoch=w.fresh()
-    if invoke(if refresh { "packagesRefresh" } else { "packagesOpen" },"$epoch",notice)!="ok" { return }
-    if sample {
+    let notice=if mode is .Refresh(text) { text.clone() } else { "" }
+    let op=match mode { .Refresh(_)=>"packagesRefresh",.Installed=>"packagesInstalled",_=>"packagesOpen" }
+    if invoke(op,"$epoch",notice)!="ok" { return }
+    if mode is .Sample {
         if send("isolated","")=="yes" { package_example(epoch) }
         return
     }
@@ -66,7 +69,7 @@ fn Workspace.package_event(mut w:Workspace,e:Event) needs { Native } {
     if e.action=="packages.close" { w.close_packages();return }
     if send("packagesActive","")!="${e.token}" { return }
     match e.action {
-        "packages.refresh"=>w.open_packages(true),
+        "packages.refresh"=>w.open_packages(.Refresh("")),
         "packages.copy"=>tell("copy",e.value),
         "packages.website"=>if !web_host(e.value).is_empty() { tell("externalURL",e.value) },
         "packages.remove"=>{
@@ -78,7 +81,7 @@ fn Workspace.package_event(mut w:Workspace,e:Event) needs { Native } {
                 "changed"=>"This installation changed. Nothing was removed.",
                 _=>"Couldn’t move this installation to Trash.",
             }
-            w.open_packages(true,message)
+            w.open_packages(.Refresh(move message))
         },
         _=>{},
     }

@@ -279,6 +279,8 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
+    if a.starts_with("downloads.") { w.download_event(e);return }
+    if a=="done" && w.download_result(e) { return }
     if a.starts_with("packages.") { w.package_event(e);return }
     if a=="done" && w.packages.is_some() && w.package_result(e) { return }
     if a=="menu.cancel" || a=="menu.apply" { w.answer_menu(e);return }

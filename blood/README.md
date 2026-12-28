@@ -54,6 +54,11 @@ keep Tinymist. The shell and open document watches stay live. Returning
 to the source, changing documents or disabling the setting resumes
 the editor services. The Activity panel shows which services are active.
 
+The real-time PDFium check (`tests/reading.py --one-hour`) ran with build
+`e463083e` on 28 December 2026. The same timer was still pending 12 seconds
+before the hour. At 3,604 seconds it had released the services and a source
+edit resumed them. Baseline `903341d4` kept Tinymist loaded past the hour.
+
 ## Recent status
 
 Click the message in the bottom bar or use Command-Option-Shift-H to
@@ -140,6 +145,21 @@ Escape to return without applying. **Reset command** restores arguments,
 environment and working directory while keeping the executable. If the
 same tool changed in another window, copy anything you want to keep
 before choosing **Reload**.
+
+### Downloaded resources
+
+**Settings → Resources → Downloaded resources** shows the size and
+installation date for managed LTeX+ and Java generations and GitHub CLI
+binaries. The page scans on entry or refresh. Use **Remove…** to review a
+single installation, then **Move to Trash** to confirm. Active LTeX+ must
+be turned off first. Changing a file or the active version invalidates
+the confirmation. GitHub credentials, receipts, custom commands,
+bundled archives and shared package caches stay in place.
+
+Restore from local archives, request fresh copies, browse installed Typst
+packages or clear Biber’s runtime cache from the same page. A private drive
+session reads its own `helpers` and `GitHub` folders and stages removals
+in that profile instead of using the Mac’s Trash.
 
 ### Service status
 
@@ -338,6 +358,10 @@ python3 tests/reading.py --interactive --capture
 python3 tests/reading.py --one-hour
 python3 tests/shortcuts.py --capture
 python3 tests/shortcuts.py --interactive --capture
+python3 tests/settings_links.py --capture
+python3 tests/settings_links.py --interactive --capture
+python3 tests/downloads.py --capture
+python3 tests/downloads.py --interactive --capture
 python3 tests/services.py --capture
 python3 tests/services.py --interactive --capture
 python3 tests/guide.py --capture

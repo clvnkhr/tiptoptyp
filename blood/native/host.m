@@ -206,13 +206,16 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op hasPrefix:@"history."]) return TTHistory(op,data,body);
     if ([op hasPrefix:@"web."]) return TTWeb(op,data,body);
     if ([op hasPrefix:@"overleaf."]) return TTOverleaf(current,op,data,body);
+    if ([op isEqual:@"resourceMove"]) { TTMoveResource(current,data);return @""; }
     if ([op hasPrefix:@"github."]) return TTGitHub(op,data,body);
     if ([op isEqual:@"base"]) return TTBase();
     if ([op isEqual:@"executable"]) return NSBundle.mainBundle.executablePath;
     if ([op isEqual:@"externalURL"]) {
         NSURL *url = [NSURL URLWithString:body];
-        if (!TTIsolated() && [@[@"http",@"https"] containsObject:url.scheme.lowercaseString] && url.host.length)
+        if ([@[@"http",@"https"] containsObject:url.scheme.lowercaseString] && url.host.length) {
+            if (TTIsolated()) return url.absoluteString;
             TTOpen(@[url.absoluteString]);
+        }
         return @"";
     }
     if ([op isEqual:@"trace"]) {
