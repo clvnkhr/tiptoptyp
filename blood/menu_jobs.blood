@@ -12,7 +12,7 @@ enum MenuTask {
     Preference(str),
     LeafReview { token:u64,epoch:u64,paths:Vec<str> },
     Template(Vec<Template>),
-    Encoding(str),
+    Encoding { path:str,more:Vec<str> },
     Snippet(Vec<Suggestion>),
     Correction(Diagnostic),
     Locations(std.json.Value),
@@ -64,7 +64,7 @@ fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<C
         if catalog.is_empty() || catalog[i].disabled.is_empty() { choices.push(items[i].value.clone()) }
     }
     let job=MenuJob { ticket,key:w.current(),root:w.root.clone(),selection:w.menu_selection(),choices:move choices,task:move task }
-    let path=if job.task is .Encoding(file) { file.clone() } else { "" }
+    let path=if job.task is .Encoding { path,.. } { path.clone() } else { "" }
     let model=MenuRequest { source_path:move path,catalog:move catalog,action:if where=="palette" { "application.command_palette" } else { "workflow.$where" },title:title.clone(),items:move items,ticket,keys,back,checked:checked.clone(),project:project.clone() }
     if job.current(w) && ask("offerMenu",model)=="yes" { w.menu_job=.Some(move job) }
     else { w.abandon_menu(job.task) }
@@ -91,7 +91,10 @@ fn Workspace.answer_menu(mut w:Workspace,e:Event) needs { Native } {
         .Preference(name)=>w.settings_patch(name,e.value),
         .LeafReview { .. }=>w.request_leaf_review(e.value),
         .Template(items)=>w.template_choice(items,e.value),
-        .Encoding(path)=>w.import_copy(path),
+        .Encoding { path,more }=>{
+            w.import_copy(path)
+            w.open_batch(more)
+        },
         .Snippet(candidates)=>{
             let i=integer(e.value.strip_prefix("snippet.") ?? "",candidates.len())
             if i<candidates.len() { let _=w.use_snippet(candidates[i]) }

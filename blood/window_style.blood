@@ -293,6 +293,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.emit("pdf.zoom","",0,0,s.zoom_serial)
     }
     s.draw_tab_drag(p)
+    s.file_feedback(p)
     s.float_status(p)
     s.paint_tip(p)
     s.hint=""

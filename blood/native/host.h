@@ -3,7 +3,7 @@
 
 typedef NSDictionary<NSString *, id> *TTDict;
 
-@class TTArchive, TTFileObserver, TTTreeObserver, TTLocalWrite;
+@class TTArchive, TTFileObserver, TTTreeObserver, TTLocalWrite, TTImport;
 // Per-workspace external resources. All interface state lives in Blood.
 @interface TTContext : NSObject
 @property NSMutableDictionary *jobs;
@@ -13,6 +13,10 @@ typedef NSDictionary<NSString *, id> *TTDict;
 @property NSMutableSet<NSString *> *scratch;
 @property NSMutableDictionary<NSString *,NSTimer *> *timers;
 @property NSUInteger identifier, owner;
+@property uint64_t inputHost, dropGeneration;
+@property NSArray<NSDictionary *> *dropZones;
+@property NSUInteger dragTarget;
+@property TTImport *fileImport;
 @property NSString *shellHome;
 @property (readonly) NSUserDefaults *appearanceSource;
 @property TTArchive *archive, *assetArchive;
@@ -23,6 +27,10 @@ typedef NSDictionary<NSString *, id> *TTDict;
 @end
 
 BOOL TTIsolated(void);
+NSArray<NSString *> *TTFilePaths(NSArray<NSURL *> *urls);
+BOOL TTFileDrag(TTContext *host, NSString *phase, TTDict request);
+BOOL TTStartImport(TTContext *host, TTDict request);
+BOOL TTCancelImport(TTContext *host, uint64_t ticket);
 NSString *TTDataDigest(NSData *data);
 NSString *TTJSON(id value);
 id TTParse(NSString *text);

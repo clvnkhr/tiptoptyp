@@ -2389,3 +2389,24 @@ edit, save, menu or undo history can be reused. Each remaining item gets a
 new window. An isolated driver uses its own batches and cannot take a live
 Finder event. The window host probe, Foundation probe and external files
 journey exercise the three boundaries.
+### Blood drag destinations and imports
+
+A window publishes its visible editor and Files rectangles to Blood UI.
+Hover has a destination only while the window, tab, project and layout
+generation match. Repeated movement within one region is silent. A menu,
+modal, exit, resize or focus loss clears the highlight. The drag uses the
+pasteboard supplied by the sender. The isolated command channel goes
+through the same destination selection with its own paths.
+
+A drop over source opens regular files as tabs. If a file requires decoding,
+the choice owns the rest of that batch. Acceptance continues the batch and
+dismissal or owner departure forgets it. A Files drop starts a separate
+workspace copy job with a ticket, root, destination, connection and count.
+The active tab may change during that job. A second drop on Files while
+busy is declined. Escape or workspace departure cancels pending transfers.
+A file already published stays in the target directory. A coordinator
+serializes outside writes. The worker checks the directory identity, uses
+an exclusive temporary file and installs only at a vacant name. Only a
+matching receipt consumes the job and refreshes the tree. The hidden
+window tests hold a real write lock while editing, cancelling, replacing a
+destination folder and changing workspace.

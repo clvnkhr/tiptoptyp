@@ -97,6 +97,7 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
             let id=integer(json,0)
             let .Some(stage)=Stage.open(1512,887,"tiptoptyp",r.headless,false,true) else { return "unavailable" }
             let _=platform(op,json,body)
+            let _=platform("window.host",std.json.encode(stage.host.host_handle()),"")
             stage.captures=r.captures.clone()
             r.windows.push(Screen { id,stage:move stage })
             r.active=r.windows.len()-1
@@ -208,6 +209,10 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
                 let dirty=r.windows.any { s=>s.table.is_some() || s.chrome.tabs.any { d=>d.dirty } }
                 r.windows[index].emit(if dirty { "drive.unsaved" } else { "quit" })
             } else { r.control(note.payload) }
+            continue
+        }
+        if note.event.action=="system.drag" {
+            r.windows[index].file_drag(note.event,move note.payload)
             continue
         }
         if note.event.action=="pdf.links" { r.windows[index].receive_links(note.event.token,note.event.start,note.payload);continue }

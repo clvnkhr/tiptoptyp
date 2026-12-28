@@ -42,6 +42,7 @@ fn LeafPanel.label(p:LeafPanel) -> str {
     "Overleaf · ${state.phase}$extra"
 }
 fn Workspace.stop_leaf(mut w:Workspace) needs { Native } {
+    if w.leaf.active() { w.cancel_import() }
     if w.leaf.active() { schedule("peer.seek",0,0);schedule("leaf.warning",0,0);cancel(w.leaf.token) }
     if !w.leaf.temporary.is_empty() { tell("release",w.leaf.temporary) }
     post("collaborators",LeafOverlay { owner:0 })
@@ -309,6 +310,7 @@ fn Workspace.review_leaf(mut w:Workspace,v:std.json.Value) needs { Native } {
 fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
     if w.leaf.token!=e.token || e.token==0 || w.root!=w.leaf.root { return }
     if e.action=="done" {
+        w.cancel_import()
         w.leaf.detaching=.None
         w.leaf.token=0
         w.leaf.peers=[]

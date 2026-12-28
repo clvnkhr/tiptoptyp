@@ -28,8 +28,8 @@ def build_gate():
 
 
 @contextmanager
-def hold(path):
-    with subprocess.Popen([build_gate(), path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+def hold(path, *, writing=False):
+    with subprocess.Popen([build_gate(), path] + (["write"] if writing else []), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
         try:
             assert select.select([p.stdout], [], [], 5)[0] and p.stdout.readline() == "ready\n", "Cannot coordinate file"
             yield p

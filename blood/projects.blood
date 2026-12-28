@@ -8,6 +8,7 @@ fn Document.consume_save(mut d: Document, token: u64) -> bool {
 }
 
 fn Workspace.depart(mut w: Workspace) needs { Native } {
+    w.cancel_import()
     w.close_versions()
     w.fonts.close()
     w.refresh_bindings()

@@ -111,9 +111,19 @@ void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *body, 
 // Open With and Dock drops belong to the application. They can arrive
 // inside the creation of its first window, before a context exists.
 static NSMutableArray<NSString *> *opening;
-static id openObserver;
+static id openObserver, dragObserver;
+static BOOL dropSuspended;
 static BOOL receiveOpenURLs(NSArray<NSURL *> *urls) {
-    if (![urls isKindOfClass:NSArray.class] || !urls.count || urls.count>256) return NO;
+    NSArray<NSString *> *paths=TTFilePaths(urls);
+    if (!paths.count) return NO;
+    for (NSString *path in paths) {
+        if (current) TTEnqueue(current,@"system.open",path,nil,NSMakeRange(0,0),0);
+        else if (opening.count<256) [opening addObject:path];
+    }
+    return YES;
+}
+NSArray<NSString *> *TTFilePaths(NSArray<NSURL *> *urls) {
+    if (![urls isKindOfClass:NSArray.class] || !urls.count || urls.count>256) return @[];
     NSMutableOrderedSet<NSString *> *paths=[NSMutableOrderedSet orderedSet];
     for (NSURL *url in urls) {
         if (![url isKindOfClass:NSURL.class] || !url.isFileURL ||
@@ -122,17 +132,24 @@ static BOOL receiveOpenURLs(NSArray<NSURL *> *urls) {
         if (path.isAbsolutePath && path.length<PATH_MAX && ![path containsString:@"\0"])
             [paths addObject:path];
     }
-    if (!paths.count) return NO;
-    for (NSString *path in paths) {
-        if (current) TTEnqueue(current,@"system.open",path,nil,NSMakeRange(0,0),0);
-        else if (opening.count<256) [opening addObject:path];
-    }
-    return YES;
+    return paths.array;
 }
 static void observeOpen(void) {
     NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
     if (openObserver) [center removeObserver:openObserver];
+    if (dragObserver) [center removeObserver:dragObserver];
     opening=[NSMutableArray array];
+    if (!isolated) dragObserver=[center addObserverForName:@"BloodUIFileDrag" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            if (dropSuspended || ![n.object isKindOfClass:NSMutableDictionary.class]) return;
+            NSMutableDictionary *request=n.object;
+            uint64_t handle=[request[@"host"] unsignedLongLongValue];
+            if (!handle) return;
+            for (TTContext *w in windows.objectEnumerator) if (w.inputHost==handle) {
+                request[@"accepted"]=@(TTFileDrag(w,request[@"phase"],request));
+                break;
+            }
+        }];
     if (!isolated) openObserver=[center addObserverForName:@"BloodUIOpenFileURLs" object:nil
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { receiveOpenURLs(n.object); }];
 }
@@ -272,6 +289,24 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         startInput();
         return @"";
     }
+    if ([op isEqual:@"window.host"]) { current.inputHost=[data unsignedLongLongValue];return @""; }
+    if ([op isEqual:@"drag.suspend"]) { dropSuspended=[data boolValue];return @""; }
+    if ([op isEqual:@"drag.zones"]) {
+        current.dropGeneration=[data[@"serial"] unsignedLongLongValue];
+        current.dropZones=data[@"zones"];
+        current.dragTarget=0;
+        return @"";
+    }
+    if ([op isEqual:@"drive.drag"] && drive && !dropSuspended) {
+        NSMutableArray *urls=[NSMutableArray array];
+        for (NSString *path in data[@"paths"]) {
+            if (![path isKindOfClass:NSString.class] || !path.isAbsolutePath || [path containsString:@"\0"]) return @"invalid";
+            [urls addObject:[NSURL fileURLWithPath:path isDirectory:NO]];
+        }
+        return TTFileDrag(current,body,@{@"urls":urls,@"x":data[@"x"],@"y":data[@"y"]}) ? @"ok" : @"outside";
+    }
+    if ([op isEqual:@"import.start"]) return TTStartImport(current,data) ? @"ok" : @"busy";
+    if ([op isEqual:@"import.cancel"]) return TTCancelImport(current,[data unsignedLongLongValue]) ? @"ok" : @"idle";
     if ([op isEqual:@"drive.finder"] && drive && [data isKindOfClass:NSArray.class]) {
         NSMutableArray *urls=[NSMutableArray array];
         for (NSString *item in data) {
@@ -305,6 +340,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         for (NSTimer *timer in current.timers.allValues) [timer invalidate];
         [current watchAppearance:nil];
         TTDisconnect(current);
+        TTCancelImport(current,0);
         for (NSNumber *key in current.writes.allKeys) TTCancelWrite(current,key);
         TTObserveTree(current, nil);
         TTSetObservers(current, @[]);

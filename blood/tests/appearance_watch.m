@@ -45,7 +45,26 @@ int main(void) { @autoreleasepool {
     opened=TTParse(run("poll",""));
     assert([opened[@"action"] isEqual:@"system.open"] && [opened[@"window"] integerValue]==1);
     assert(run("poll","").length==0);
+    run("window.host","4099");
+    run("drag.zones","{\"serial\":14,\"zones\":[{\"left\":10,\"right\":60,\"top\":10,\"bottom\":35},"
+                      "{\"left\":20,\"right\":40,\"top\":17,\"bottom\":35}]}");
     run("window","2");
+    NSMutableDictionary *drag=[@{@"phase":@"hover",@"host":@4099,@"x":@21.5,@"y":@29.5} mutableCopy];
+    for (int i=0;i<50;++i) [center postNotificationName:@"BloodUIFileDrag" object:drag];
+    NSDictionary *hover=TTParse(run("poll",""));
+    assert([drag[@"accepted"] boolValue] && [hover[@"start"] intValue]==2 && [hover[@"window"] intValue]==1);
+    assert([hover[@"token"] intValue]==14 && run("poll","").length==0);
+    drag[@"phase"]=@"drop";
+    drag[@"urls"]=urls;
+    run("drag.suspend","true");
+    [center postNotificationName:@"BloodUIFileDrag" object:drag];
+    run("drag.suspend","false");
+    assert(run("poll","").length==0);
+    [center postNotificationName:@"BloodUIFileDrag" object:drag];
+    NSDictionary *dropped=TTParse(run("poll",""));
+    assert([dropped[@"value"] isEqual:@"drop"] && [dropped[@"window"] intValue]==1);
+    assert([TTParse(run("payload","")) isEqual:@[@"/tmp/one item.typ"]]);
+    assert(run("poll","").length==0);
     signalAppearance();
     run("close","");
     run("window","2");

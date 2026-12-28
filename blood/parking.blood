@@ -51,6 +51,7 @@ fn Screen.window_focus(mut s:Screen,focused:bool) {
     if s.blurred==!focused { return }
     s.blurred=!focused
     if !focused {
+        if s.files.hover!=0 { s.files.hover=0;s.stage.dirty=true }
         s.cancel_tab_drag()
         s.cancel_rail()
         s.stage.dismiss_menu()

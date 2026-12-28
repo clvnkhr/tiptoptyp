@@ -243,6 +243,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     let i=r.active
     if r.capture || i>=r.windows.len() { return "" }
     let .Some(stage)=Stage.open(dlg.width,dlg.height,dlg.title,r.headless,r.windows[i].theme.dark,false) else { return "" }
+    let _=platform("drag.suspend","true","")
     r.suspend_presses()
     let colors=r.windows[i].theme.swatches()
     stage.inherit_captures(r.windows[i].stage)
@@ -297,6 +298,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     }
     if progress && !r.headless { let _=platform("wake",std.json.encode(r.windows[i].stage.host.host_handle()),"") }
     stage.close()
+    let _=platform("drag.suspend","false","")
     r.input_cutoff=ui.WindowHost.now_ns()
     dlg.answer ?? ""
 }

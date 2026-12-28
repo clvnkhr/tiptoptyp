@@ -29,6 +29,7 @@ fn Workspace.may_follow(w:Workspace) -> bool {
 }
 fn Workspace.follow_paths(mut w:Workspace,old:str,next:str) needs { Native } {
     if old==w.root {
+        w.cancel_import()
         w.root=next.clone()
         w.expanded.clear()
         for item in mut w.closed {

@@ -5,6 +5,51 @@
 #include "shell_mac.m"
 #pragma clang diagnostic pop
 
+// Only the pasteboard passed by this drag may be read. No system clipboard.
+@interface DropProbe : NSObject
+@property NSPoint draggingLocation;
+@property NSDragOperation draggingSourceOperationMask;
+@property NSArray *files;
+@property int reads;
+@end
+@implementation DropProbe
+- (id)draggingPasteboard { return self; }
+- (NSArray *)readObjectsForClasses:(NSArray *)classes options:(NSDictionary *)options {
+    if (![classes isEqual:@[NSURL.class]] || ![options[NSPasteboardURLReadingFileURLsOnlyKey] boolValue]) return nil;
+    self.reads++;
+    return self.files;
+}
+@end
+
+static bool file_drag(uint64_t host, BOOL tabbed) {
+    BORROW_SHELL(s, host);
+    UiMetalView *view=(UiMetalView *)s->metal_view;
+    if ([view.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL]!=tabbed) return false;
+    if (!tabbed) return true;
+    DropProbe *probe=[DropProbe new];
+    probe.draggingLocation=[view convertPoint:NSMakePoint(41,134) toView:nil];
+    probe.draggingSourceOperationMask=NSDragOperationCopy;
+    probe.files=@[[NSURL fileURLWithPath:@"/tmp/Test Drop.typ"]];
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    NSMutableArray *phases=[NSMutableArray array];
+    id observer=[center addObserverForName:@"BloodUIFileDrag" object:nil queue:nil usingBlock:^(NSNotification *n) {
+        NSMutableDictionary *q=n.object;
+        if ([q[@"host"] unsignedLongLongValue]!=host || [q[@"x"] doubleValue]!=41 || [q[@"y"] doubleValue]!=134) return;
+        if ([q[@"phase"] isEqual:@"drop"] && ![q[@"urls"] isEqual:probe.files]) return;
+        [phases addObject:q[@"phase"]];
+        q[@"accepted"]=@YES;
+    }];
+    id<NSDraggingInfo> drag=(id)probe;
+    BOOL ok=[view draggingEntered:drag]==NSDragOperationCopy && [view draggingUpdated:drag]==NSDragOperationCopy &&
+        [view prepareForDragOperation:drag] && probe.reads==0 && [view performDragOperation:drag] && probe.reads==1;
+    [view draggingEnded:drag];
+    probe.draggingSourceOperationMask=NSDragOperationMove;
+    ok=ok && [view draggingEntered:drag]==NSDragOperationNone;
+    [view draggingExited:drag];
+    [center removeObserver:observer];
+    return ok && [phases isEqual:@[@"hover",@"hover",@"prepare",@"drop",@"exit",@"exit",@"exit"]];
+}
+
 static bool click(uint64_t host, NSEventType type, NSEventModifierFlags modifiers, CGFloat x, CGFloat y) {
     BORROW_SHELL(s, host);
     if (!s || s->window.visible || s->window.keyWindow || !s->metal_view) return false;
@@ -58,10 +103,11 @@ int main(void) { @autoreleasepool {
         uint64_t flags=UI_WINDOW_STANDARD|UI_WINDOW_START_HIDDEN|(i ? UI_WINDOW_TABBED : 0);
         uint64_t host=blood_ui_open(800,590,NULL,0,flags);
         if (!host) return 2;
-        bool ok=right_click(host);
+        bool ok=right_click(host) && file_drag(host,i!=0);
         blood_ui_close(host);
         if (!ok) return 3;
     }
+    puts("PASS Open With and file drag callbacks on hidden Blood UI windows, coordinate conversion, copy mask, no clipboard");
     puts("PASS right button on hidden Blood UI windows, exact modifiers, coordinates and event count");
     return 0;
 } }

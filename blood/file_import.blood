@@ -1,0 +1,92 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct FileBatch { root:str, folder:str, paths:Vec<str>, ticket:u64=0 }
+struct Importing { ticket:u64,root:str,folder:str,count:u64,link:u64 }
+fn FileBatch.valid(d:FileBatch,root:str) -> bool {
+    if d.root!=root || d.paths.is_empty() || d.paths.len()>256 ||
+        d.paths.any({ p=>!p.starts_with("/") || p.contains("\0") }) { return false }
+    d.folder.is_empty() || (!root.is_empty() && root!="/" && inside(d.folder,root) && std.path.normalize(d.folder)==d.folder)
+}
+// Only the accepted decoding choice may continue this same drop. Cancel,
+// blur or owner departure discards the rest with the menu ticket.
+fn Workspace.open_batch(mut w:Workspace,paths:Vec<str>) needs { Native } {
+    let skipped=0u64
+    for i in 0..paths.len() {
+        if send("regular",paths[i])!="yes" { skipped+=1;continue }
+        w.open(paths[i],paths,i+1)
+        if w.menu_job.is_some() { return }
+    }
+    if skipped!=0 { w.message("Skipped $skipped · Drop regular files onto the editor to open them.") }
+}
+fn Workspace.external_drop(mut w:Workspace,e:Event) needs { Native } {
+    let .Ok(batch)=try std.json.decode<FileBatch>(e.value) else { return }
+    let owner=if w.current() is .Some(k) { k.owner } else { 0u64 }
+    if !batch.valid(w.root) || owner!=e.owner || w.table.is_some() || w.menu_job.is_some() { return }
+    if batch.folder.is_empty() {
+        w.open_batch(batch.paths)
+        return
+    }
+    if w.importing.is_some() { w.message("An import is running. Press Escape to stop it.");return }
+    if !w.tree_member(batch.folder) || send("kind",batch.folder)!="directory" {
+        w.message("The destination folder changed. Drop the files again.")
+        return
+    }
+    if w.leaf.active() && (w.root!=w.leaf.root || !w.leaf.state.persistent || w.leaf.detaching.is_some()) {
+        w.message("Keep a local Overleaf copy to import files here.")
+        return
+    }
+    batch.ticket=w.fresh()
+    if ask("import.start",batch)!="ok" { w.message("Unable to start the import.");return }
+    w.importing=.Some(Importing { ticket:batch.ticket,root:batch.root.clone(),folder:batch.folder.clone(),
+        count:batch.paths.len(),link:w.leaf.token })
+    w.message("Copying to ${basename(batch.folder)}…  Esc to stop")
+}
+fn Workspace.cancel_import(mut w:Workspace) needs { Native } {
+    if std.mem.replace(mut w.importing,.None) is .Some(j) { post("import.cancel",j.ticket) }
+}
+fn Workspace.import_receipt(mut w:Workspace,e:Event) -> Option<Importing> {
+    let .Some(job)=w.importing else { return .None }
+    if e.token!=job.ticket || job.root!=w.root || job.link!=w.leaf.token ||
+        e.start>job.count || e.length!=job.count-e.start { return .None }
+    std.mem.replace(mut w.importing,.None)
+}
+fn Workspace.import_done(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(job)=w.import_receipt(e) else { return }
+    let noun=if e.start==1 { "file" } else { "files" }
+    let warning=if e.length>0 { " · ${e.length} skipped (existing name, link or unreadable file)" } else { "" }
+    w.message("Copied ${e.start} $noun to ${basename(job.folder)}$warning")
+    if e.start!=0 {
+        if job.root!=job.folder { let _=w.expanded.insert(job.folder.clone()) }
+        tell("rail.refresh","")
+        w.render_explorer()
+        w.git_refresh()
+        w.queue_directory(true)
+    }
+    w.chrome()
+}
+test "Drop targets and import receipts are bound to workspace, connection and batch, independent of the active tab" {
+    let w=Workspace { id:1,prefs:Preferences {},root:"/w" }
+    let d=FileBatch { root:"/w",folder:"/w/d",paths:["/from/a","/from/b"] }
+    assert d.valid("/w") && !d.valid("/else")
+    d.folder="/w/d/../outside"
+    assert !d.valid("/w")
+    d.folder="/ww"
+    assert !d.valid("/w")
+    d.folder=""
+    assert d.valid("/w")
+    d.paths=["relative"]
+    assert !d.valid("/w")
+    w.importing=.Some(Importing { ticket:27,root:"/w",folder:"/w/d",count:2,link:0 })
+    let e=Event {window:1,owner:19,action:"files.imported",value:"",start:1,length:1,token:20}
+    assert w.import_receipt(e).is_none()
+    e.token=27
+    w.leaf.token=2
+    assert w.import_receipt(e).is_none()
+    w.leaf.token=0
+    e.start=2
+    assert w.import_receipt(e).is_none()
+    e.start=1
+    w.add("",.Text,"draft")
+    assert w.import_receipt(e).is_some() && w.import_receipt(e).is_none()
+}

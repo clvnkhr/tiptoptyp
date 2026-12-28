@@ -629,6 +629,10 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         return ok ? path : @"";
     }
     if ([op isEqual:@"machine"]) return @TT_CPU;
+    if ([op isEqual:@"regular"]) {
+        struct stat st;
+        return !lstat(body.fileSystemRepresentation,&st) && S_ISREG(st.st_mode) ? @"yes" : @"no";
+    }
     if ([op isEqual:@"kind"]) {
         BOOL dir;
         if (![fm fileExistsAtPath:body isDirectory:&dir]) return @"missing";

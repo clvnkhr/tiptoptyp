@@ -25,8 +25,8 @@ fn commit(spec: Write, text: str) -> str needs { Native } {
     invoke("write", std.json.encode(spec), text)
 }
 
-fn Workspace.import_encoded(mut w: Workspace, path: str) needs { Native } {
-    w.offer(.Encoding(path.clone()),"Import legacy text",legacy_choices(),"encoding")
+fn Workspace.import_encoded(mut w: Workspace, path: str,move more:Vec<str>=[]) needs { Native } {
+    w.offer(.Encoding { path:path.clone(),more:move more },"Import legacy text",legacy_choices(),"encoding")
 }
 fn Workspace.import_copy(mut w:Workspace,path:str) needs { Native } {
     let text=send("payload","")
@@ -35,7 +35,7 @@ fn Workspace.import_copy(mut w:Workspace,path:str) needs { Native } {
     w.message("Imported an unsaved UTF-8 copy. Use Save As to choose a destination.")
     w.show(false)
 }
-fn Workspace.open(mut w: Workspace, path: str) needs { Native } {
+fn Workspace.open(mut w: Workspace, path: str, batch:Vec<str>=[],from:u64=0) needs { Native } {
     if path.is_empty() { return }
     let p = send("path", path)
     if w.for_path(p) is .Some(i) { w.visit(i); return }
@@ -53,7 +53,12 @@ fn Workspace.open(mut w: Workspace, path: str) needs { Native } {
         w.add(p, lang, "")
     } else {
         let result = send("read", p)
-        if result == "encoding" { w.import_encoded(p); return }
+        if result == "encoding" {
+            let more:Vec<str>=[]
+            for i in from..batch.len() { more.push(batch[i].clone()) }
+            w.import_encoded(p,move more)
+            return
+        }
         if !result.starts_with("+") { alert("Cannot open ${basename(p)}", result); return }
         w.add(p, lang, result[1..result.len()].clone())
     }

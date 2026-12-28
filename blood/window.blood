@@ -15,6 +15,7 @@ struct Workspace {
     leaf:LeafPanel=LeafPanel {}
     watches:Vec<DiskBinding>=[]
     monitoring:TreeWatch=TreeWatch {}
+    importing:Option<Importing>=.None
     saving:LocalSaves=LocalSaves {}
     catalog_job:Option<CatalogJob>=.None
     directory_jobs:DirectoryJobs=DirectoryJobs {}

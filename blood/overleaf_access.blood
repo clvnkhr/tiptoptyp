@@ -70,7 +70,7 @@ fn leaf_mutation(e:Event) -> bool {
     if a=="undo.restore" { return true }
     if a.starts_with("editor.") { return matches_name(a,"editor.convert_math editor.insert_snippet") }
     if a.starts_with("tex.") || a.starts_with("latex.") || a.starts_with("library.") { return true }
-    matches_name(a,"typed paste changed newline indent outdent backspace drop vim.text vim.key completion.accept table.apply ink.pick fold.cut writing.fix writing.choose writing.all file.save file.revert_to file.import_citation file.comment_unused_tex_labels file.unnumber_unused_tex_equations file.add_missing_tex_labels")
+    matches_name(a,"typed paste changed newline indent outdent backspace vim.text vim.key completion.accept table.apply ink.pick fold.cut writing.fix writing.choose writing.all file.save file.revert_to file.import_citation file.comment_unused_tex_labels file.unnumber_unused_tex_equations file.add_missing_tex_labels")
 }
 fn Workspace.guard_leaf(mut w:Workspace,e:Event) -> bool needs { Native } {
     if e.action=="leaf.warning" {

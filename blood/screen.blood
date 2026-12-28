@@ -61,6 +61,7 @@ struct Screen {
     find:FindPanel = FindPanel {}
     matches:Vec<Span> = []
     shelf_order:Vec<u64>=default_shelves()
+    files:FileDrag=FileDrag {}
     rail_press:Option<RailPress>=.None
     strip:TabStrip=TabStrip {}
     expanded:Vec<str> = ["Files","Git","Contents"]

@@ -76,7 +76,46 @@
 +    }
      if (gv) {
          gv.alphaValue = gop;
-@@ -1970,4 +2016,9 @@
+@@ -1435,4 +1481,38 @@
+
+ @implementation UiMetalView
++// Forward file URLs only from the drag session. The owner supplies live drop
++// regions and can decline the operation before the system offers a copy.
++- (BOOL)reportFileDrag:(id<NSDraggingInfo>)drag phase:(NSString *)phase {
++    if (!self.shellHandle) return NO;
++    BOOL canCopy = (drag.draggingSourceOperationMask & NSDragOperationCopy) != 0;
++    NSPoint pt = [self convertPoint:drag.draggingLocation fromView:nil];
++    NSMutableDictionary *request = [@{@"host":@(self.shellHandle), @"x":@(pt.x), @"y":@(pt.y),
++        @"phase":canCopy ? phase : @"exit"} mutableCopy];
++    if (canCopy && [phase isEqual:@"drop"]) {
++        NSArray *files = [drag.draggingPasteboard readObjectsForClasses:@[NSURL.class]
++            options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
++        request[@"urls"] = files ?: @[];
++    }
++    [[NSNotificationCenter defaultCenter] postNotificationName:@"BloodUIFileDrag" object:request];
++    return canCopy && [request[@"accepted"] boolValue];
++}
++- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag {
++    return [self reportFileDrag:drag phase:@"hover"] ? NSDragOperationCopy : NSDragOperationNone;
++}
++- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)drag {
++    return [self draggingEntered:drag];
++}
++- (void)draggingExited:(id<NSDraggingInfo>)drag {
++    [self reportFileDrag:drag phase:@"exit"];
++}
++- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)drag {
++    return [self reportFileDrag:drag phase:@"prepare"];
++}
++- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag {
++    return [self reportFileDrag:drag phase:@"drop"];
++}
++- (void)draggingEnded:(id<NSDraggingInfo>)drag {
++    [self reportFileDrag:drag phase:@"exit"];
++}
+ - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
+ - (BOOL)isFlipped { return YES; }
+@@ -1970,4 +2050,9 @@
 
  @implementation UiAppDelegate
 +- (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls {
@@ -86,7 +125,7 @@
 +}
  - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
      (void)sender;
-@@ -2123,26 +2174,28 @@
+@@ -2123,26 +2208,28 @@
      NSWindow *target = n ? (NSWindow *)n.object : nil;
      if (!target) return;
 -    bool wake = false;
@@ -125,13 +164,19 @@
 +    if (notify) (void)blood_ui_post_event(self.shellHandle, 207, 0, 0, 0);
  }
  - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
-@@ -2288,4 +2341,5 @@
+@@ -2288,4 +2375,5 @@
      s->vibrancy = nil;
      s->content_bg = nil;
 +    s->glass_mask = nil;
      s->glass_view = nil;
      s->frost_view = nil;
-@@ -3231,7 +3285,11 @@
+@@ -2666,4 +2754,5 @@
+         UiMetalView *mv = [[UiMetalView alloc] initWithFrame:rect];
+         mv.shellHandle = handle;
++        if (s->tabbed) [mv registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+         mv.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
+         mv.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
+@@ -3231,7 +3320,11 @@
                          NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
                              : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_sibling : &dst->middle_drag_sibling);
 -                        NSView *hit_v = (overlay_active || has_sibling) ? shell_hit_view(dst, e.locationInWindow) : nil;
@@ -145,7 +190,7 @@
 +                        if (over_overlay || (secondary && hit_v && hit_v == dst->metal_view)) {
                              *owner_ptr = 1u;
                              *sib_ptr = nil;
-@@ -3878,5 +3936,30 @@
+@@ -3878,5 +3971,30 @@
      BORROW_SHELL(s, host);
      if (!s || !knobs || count < 1) return 0;
 +    // One record is uniform. Four describe TL, TR, BL, BR in content

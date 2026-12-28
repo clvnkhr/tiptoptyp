@@ -32,6 +32,10 @@ fn Stage.suspend_press(mut stage:Stage) {
 }
 fn ShellRoot.suspend_presses(mut r:ShellRoot) {
     for s in mut r.windows {
+        s.files.serial+=1
+        s.files.zones.clear()
+        s.files.hover=0
+        s.stage.dirty=true
         s.dismiss_context()
         s.cancel_tab_drag()
         s.stage.suspend_press()

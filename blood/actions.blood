@@ -112,11 +112,6 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
             if i < w.tabs.len() && w.tabs[i].lang.compiles() { w.preview_choice=.Pinned(w.tabs[i].owner); w.message("Preview pinned") }
         },
         "preview.unpin" => { w.follow_active(); w.message("Following active source") },
-        "drop" => {
-            let base = if path.is_empty() { w.root.clone() } else { dirname(path) }
-            let insert = if inside(value, base) { std.path.relative(base, value) } else { value.clone() }
-            let _ = w.insert(insert)
-        },
         _ => w.message("Unavailable command · $action"),
     }
 }
@@ -267,6 +262,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
+    if a=="files.imported" { w.import_done(e);return }
     if a.starts_with("downloads.") { w.download_event(e);return }
     if a=="done" && w.download_result(e) { return }
     if a.starts_with("packages.") { w.package_event(e);return }
@@ -340,6 +336,13 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         return
     }
     if a=="done" && w.print_result(e) { return }
+    if a=="escape" && w.importing.is_some() {
+        w.cancel_import()
+        w.message("Import stopped. Previously copied files were kept.")
+        w.chrome()
+        w.render_explorer()
+        return
+    }
     if a=="escape" && w.printing.preparing() { w.cancel_print();w.message("Print cancelled");w.chrome();return }
     if a=="done" && w.manual_result(e) { return }
     if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
@@ -506,6 +509,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         _ if a.starts_with("preview.") && a != "preview.unpin" => w.preview_command(a),
         "overleaf.status"=>w.overleaf(),
         "explore" => w.explore(e.value),
+        "files.drop" => w.external_drop(e),
         "tree.drop" => w.tree_drop(e.value),
         _ if a.starts_with("tree.") => w.tree_action(a, e.value),
         "writing.fix"|"writing.choose"|"writing.all"|"writing.add"=>w.correct_issue(a,e.value),
@@ -529,7 +533,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         },
         "git.chunk"=>w.answer_chunk(e),
         _ if a.starts_with("git.") => w.git_action(a[4..a.len()]),
-        _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "drop" || a == "preview.unpin" => w.file_action(a, e.value),
+        _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "preview.unpin" => w.file_action(a, e.value),
         _ => w.view_action(a, e.value),
     }
     w.finish_action(current,a)
@@ -558,7 +562,7 @@ fn Workspace.finish_action(mut w:Workspace,current:Option<Key>,a:str) needs { Na
     if matches_name(a,"view.problems view.activity view.terminal view.panel view.maximize_panel") { tell("panel.focus","") }
     if matches_name(a,"workspace.refresh file.save file.save_as tree.new tree.folder tree.duplicate tree.rename tree.move tree.drop tree.trash") { tell("rail.refresh","") }
     if a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("view.") ||
-        a=="menu.apply" || a.starts_with("workspace.") || a == "explore" || a == "open" || a == "section" || a.starts_with("tree.") {
+        a=="menu.apply" || a.starts_with("workspace.") || a == "explore" || a == "open" || a == "files.drop" || a == "section" || a.starts_with("tree.") {
         w.render_explorer()
     }
 }

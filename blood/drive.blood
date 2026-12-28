@@ -81,6 +81,11 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         }
         return
     }
+    if e.action=="drive.imports" {
+        let ticket=if w.importing is .Some(j) { j.ticket } else { 0u64 }
+        tell("driveReply","{\"importing\":$ticket}")
+        return
+    }
     if e.action=="drive.saving" {
         let owner=if w.current() is .Some(key) {key.owner} else {0u64}
         let jobs=w.saving.jobs.len()

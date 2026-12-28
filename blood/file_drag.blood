@@ -1,0 +1,118 @@
+namespace tiptoptyp
+
+// A window publishes the visible destinations. Keep the receipt tied to
+// that layout so delayed host callbacks cannot select a different folder.
+@derive(Eq,std.Json)
+struct FileZone { left:f32, top:f32, right:f32, bottom:f32, folder:str }
+fn file_zone(b:ui.Rect,folder:str) -> FileZone {
+    FileZone { left:b.x,top:b.y,right:b.x+b.w,bottom:b.bottom(),folder:folder.clone() }
+}
+fn FileZone.box(z:FileZone) -> ui.Rect {
+    rect(z.left,z.top,z.right-z.left,z.bottom-z.top)
+}
+@derive(std.Json)
+struct FileDrag { serial:u64=0, owner:u64=0, root:str="", zones:Vec<FileZone>=[], hover:u64=0 }
+fn FileDrag.update(mut d:FileDrag,owner:u64,root:str,move zones:Vec<FileZone>) -> bool {
+    if d.serial!=0 && d.owner==owner && d.root==root && d.zones==zones { return false }
+    d.serial+=1
+    d.owner=owner
+    d.root=root.clone()
+    d.zones=move zones
+    d.hover=0
+    true
+}
+fn FileDrag.current(d:FileDrag,serial:u64,index:u64,owner:u64,root:str) -> bool {
+    serial!=0 && serial==d.serial && owner==d.owner && root==d.root && index<=d.zones.len()
+}
+fn Screen.accepts_files(s:Screen) -> bool {
+    s.table.is_none() && s.versions.is_none() && !s.diff.open() &&
+        s.stage.menu.is_none() && s.context_menu.is_none() && s.rail_press.is_none()
+}
+fn Screen.file_zones(s:Screen) -> Vec<FileZone> {
+    let zones:Vec<FileZone>=[]
+    if !s.accepts_files() { return zones }
+    let b=s.layout.code
+    if b.w>0.0 && b.h>0.0 { zones.push(file_zone(b,"")) }
+    let root=s.chrome.root.clone()
+    if root.is_empty() || s.layout.sidebar.w<=0.0 { return zones }
+    for h in s.stage.frame.hits {
+        if h.owner!=0 { continue }
+        if h.name=="file.change_workspace_root" || h.name=="shelf.0" || h.name=="rail.body" {
+            zones.push(file_zone(h.box,root))
+        } else if h.name=="explore" {
+            let path=h.tree_target(root)
+            if !path.is_empty() {
+                let folder=if h.value.starts_with("dir:") { path.clone() } else { dirname(path) }
+                zones.push(file_zone(h.box,folder))
+            }
+        }
+    }
+    zones
+}
+fn Screen.file_feedback(mut s:Screen,p:Swatches) needs { Platform } {
+    let zones=s.file_zones()
+    let owner=s.owner
+    let root=s.chrome.root.clone()
+    if s.files.update(owner,root,move zones) {
+        let _=platform("drag.zones",std.json.encode(s.files),"")
+    }
+    if s.files.hover==0 { return }
+    let target:view FileZone=s.files.zones[s.files.hover-1]
+    let b=target.box()
+    let source=target.folder.is_empty()
+    let sheet=Sheet { bounds:b,overlay:true }
+    let edge=if source { 5.0f32 } else { 1.0f32 }
+    let ring=rect(edge,edge,b.w-2.0*edge,b.h-2.0*edge)
+    sheet.fill(ring,p.accent.with_alpha(if source { 0.055 } else { 0.19 }),6.0)
+    sheet.stroke(ring,p.accent,6.0)
+    let k=s.scale
+    if source && b.w>=174.0*k && b.h>=82.0*k {
+        let w=132.0*k
+        let x=(b.w-w)*0.5
+        let y=b.h-56.0*k
+        let pill=rect(x,y,w,32.0*k)
+        sheet.fill(pill,p.surface,10.0*k)
+        sheet.stroke(pill,p.accent.with_alpha(0.70),10.0*k)
+        sheet.symbol(rect(x+10.0*k,y,20.0*k,pill.h),"doc.on.doc",p.accent,15.0*k)
+        sheet.text(line_box(rect(x+36.0*k,y,w-40.0*k,pill.h),13.0*k),"Open as tabs",p.ink,13.0*k,ui.FACE_MEDIUM)
+    }
+    s.stage.frame.sheets.push(move sheet)
+}
+fn Screen.file_drag(mut s:Screen,e:Event,move payload:str) {
+    if !s.files.current(e.token,e.start,s.owner,s.chrome.root) || !s.accepts_files() { return }
+    let apply=e.value=="drop" && e.start>0
+    let hover=if apply { 0u64 } else { e.start }
+    if s.files.hover!=hover { s.files.hover=hover;s.stage.dirty=true }
+    if !apply { return }
+    let .Ok(paths)=try std.json.decode<Vec<str>>(payload) else { return }
+    let drop=FileBatch { root:s.files.root.clone(),folder:s.files.zones[e.start-1].folder.clone(),paths:move paths }
+    s.emit("files.drop",std.json.encode(drop))
+}
+@derive(std.Json)
+struct DropCommand { x:f64=0.0,y:f64=0.0,paths:Vec<str>=[] }
+fn drag_command(cmd:str,args:Vec<str>) -> str needs { Platform } {
+    if cmd=="drag-files" && args.len()==2 && args[1]=="cancel" {
+        let _=platform("drive.drag",std.json.encode(DropCommand {}),"exit")
+        return "{}"
+    }
+    let request=DropCommand { x:parse(arg(args,1)).as_f64() ?? -1.0,y:parse(arg(args,2)).as_f64() ?? -1.0 }
+    if request.x<0.0 || request.y<0.0 || request.x>=1000000.0 || request.y>=1000000.0 ||
+        (cmd=="drop-files" && (args.len()<4 || args.len()>259)) || (cmd=="drag-files" && args.len()!=3) {
+        return rejected("Use drag-files X Y, drag-files cancel or drop-files X Y PATH ...")
+    }
+    for i in 3..args.len() { request.paths.push(args[i].clone()) }
+    let result=platform("drive.drag",std.json.encode(request),if cmd=="drop-files" { "drop" } else { "hover" })
+    if result=="invalid" { return rejected("Use absolute file paths") }
+    if result=="ok" { "{\"accepted\":true}" } else { "{\"accepted\":false}" }
+}
+test "File drag keeps the destination through repaint and retires it on layout or owner changes" {
+    let d=FileDrag {}
+    let first=file_zone(rect(30.0,40.0,75.0,19.0),"/root/sub")
+    assert d.update(7,"/root",[first.clone()])
+    let token=d.serial
+    d.hover=1
+    assert !d.update(7,"/root",[first.clone()]) && d.hover==1 && d.current(token,1,7,"/root")
+    assert !d.current(token,2,7,"/root") && !d.current(token,1,8,"/root") && !d.current(token,1,7,"/other")
+    assert d.update(7,"/root",[]) && d.hover==0 && !d.current(token,1,7,"/root")
+    assert d.update(8,"/root",[move first]) && !d.current(token,1,8,"/root")
+}
