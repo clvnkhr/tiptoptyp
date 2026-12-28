@@ -31,7 +31,8 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     w.closed.clear()
     w.expanded.clear()
     w.exports.clear()
-    w.builds.failure=.None
+    w.builds.log=.None
+    w.builds.underfull.clear()
     w.problems.clear()
     w.issues.clear()
     w.active = 0

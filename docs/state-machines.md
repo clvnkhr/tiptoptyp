@@ -1933,6 +1933,27 @@ sticky rows, detached paper, table or Settings pane requested before
 writing a PNG. A missing target fails the request. Interactive driver
 snapshots simply capture their current host without setting up a scene.
 
+### Blood TeX build diagnostics
+
+A successful PDF build or export must pass the same ticket, document and
+project input checks as the preview before it can publish diagnostics.
+Read the final TeX log once, falling back to the process output when a
+driver omits the log, and merge bibliography diagnostics. Inspect up to
+4 MiB of TeX log and retain at most 256 distinct notices per report.
+A warning may be navigable only when the path matches an open TeX source
+inside the build root and the line exists. The source and the target
+must both still own their revisions. Editing or retiring either drops
+their affected rows, including hidden rows. Unresolved and global rows
+carry display text only. A new result replaces the previous diagnostics
+for that entry. TexLab, Badness and the bibliography checker remain
+independent.
+
+The underfull setting moves rows between the panel and a retained list.
+Revealing a row assigns a new action ID after checking both revisions.
+This setting alone leaves service, build and PDF identities unchanged.
+The most recent compiler transcript is independent of filtering and
+addressed by build token. A clean build clears it.
+
 ### Blood Typst compiler warnings
 
 On successful compilation, only the already admitted build can update

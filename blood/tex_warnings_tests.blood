@@ -1,0 +1,82 @@
+namespace tiptoptyp
+
+test "TeX reads only the final log, with nested inputs, spaces, parent locations and global warnings" {
+    let main="Underfull \\hbox (badness 10000) detected at line 4"
+    let extra="Overfull \\hbox (9.0pt too wide) in paragraph at lines 2--7"
+    let ref="LaTeX Warning: Reference `x' on page 1 undefined on input line 8."
+    let setup="(./main.draft.tex\n(/System/base.sty\nPackage x Warning: maybe on input line 4.\n)\n$main\n"
+    let ending="\n$extra\n)\n$ref\n$ref\n)\nLaTeX Warning: There were undefined references."
+    for file in ["./extra file.tex","extra file","\"extra file.tex\""] {
+        let rows=tex_findings("$setup($file$ending","warning: old.tex:6: $main","","main.draft.tex")
+        assert rows.len()==5
+        assert rows[0].file=="/System/base.sty" && rows[0].row==4
+        assert rows[1].row==4 && rows[1].file=="main.draft.tex"
+        assert rows[2].row==2 && rows[2].file=="extra file.tex"
+        assert rows[3].row==8 && rows[3].file=="main.draft.tex"
+        assert rows[4].row==0 && rows[4].file.is_empty()
+    }
+}
+test "TeX custom compiler status, log errors and bibliography messages are deduplicated and bounded" {
+    let status="warning: ./β.tex:7: Overfull \\hbox (9.0pt too wide) in paragraph at lines 2--7\n"
+    let bib="[0] INFO - This is Biber 2.20\n[1] WARN - Missing field\n[2] ERROR - Cannot find bibliography database\nWarning--again"
+    let lines=tex_findings("","$status${status}warning: warnings were issued by the TeX engine\n",bib,"main.tex")
+    assert lines.len()==4
+    assert lines[0].file=="β.tex" && lines[0].row==2 && lines[0].severity==2
+    assert lines[1].provider=="Biber" && lines[1].severity==2
+    assert lines[2].provider=="Biber" && lines[2].severity==1
+    assert lines[3].provider=="BibTeX" && lines[3].severity==2
+    let text="main.draft.tex:2: Undefined control sequence.\nUnderfull \\vbox (badness 10000) while output is active\n"
+    for n in 0..350 { text.push("LaTeX Warning: row $n\n") }
+    let issues=tex_findings(text,"",bib,"main.draft.tex")
+    assert issues.len()==256 && issues[0].severity==1 && issues[0].row==2
+    assert issues[1].row==0 && issues[1].severity==2
+    let unknown=tex_findings("${"β".repeat(2050)}\nOverfull \\hbox at line 3","","","main.tex")
+    assert unknown.len()==1 && unknown[0].file.is_empty()
+}
+test "TeX warnings only navigate to exact open sources and respect diagnostic controls" {
+    let w=Workspace { id:1,root:"/work",prefs:Preferences {} }
+    w.add("/work/chapters/main.tex",.TeX,"Hi\n% diag:off\n  Hidden\n% diag:on\n  Kept\n")
+    w.add("/work/appendix/extra file.tex",.TeX,"β\n  Target\n")
+    let plan=build_plan(w.tabs[0],w.root,"/tmp/test",w.prefs,2,"",false)
+    assert plan.notice_path("/tmp/test/project/appendix/extra file.tex")==w.tabs[1].path
+    assert plan.notice_path("../../outside.tex").is_empty()
+    let items:Vec<TexNotice>=[]
+    for f in ["../appendix/extra file.tex","/outside/main.tex","unrelated/main.tex","","main.tex"] {
+        items.push(TexNotice { file:f.clone(),text:"Message",row:2 })
+    }
+    for row in [3u64,5u64,88u64] { items.push(TexNotice { file:plan.job.entry.clone(),text:"Message",row }) }
+    let rows=w.locate_notices(plan,items)
+    assert rows.len()==7 && rows[0].key==w.tabs[1].key() && rows[0].span.text(w.tabs[1].source)=="Target"
+    for i in [1u64,2u64,3u64,6u64] { assert !w.issue_link(rows[i]) }
+    assert w.issue_link(rows[4]) && rows[5].span.text(w.tabs[0].source)=="Kept"
+    assert w.issue_link(rows[0]) && w.issue_link(rows[5])
+    w.tabs[0].revision+=1
+    assert !w.issue_link(rows[0]) && !w.issue_link(rows[5])
+}
+test "Underfull visibility retains independent issues, rejects stale owners and never restarts the compiler" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/work/main.tex",.TeX,"Here\n")
+    w.add("/work/other.tex",.TeX,"There\n")
+    let key=w.tabs[0].key()
+    let target=w.tabs[1].key()
+    let item=Diagnostic { key:target,origin:.Some(TexOrigin { source:key }),severity:2,span:Span {},message:"Underfull \\vbox",provider:"Tectonic",id:8 }
+    w.issues.push(item.clone())
+    w.issues.push(Diagnostic { key,provider:"TexLab",severity:2,span:Span {},message:"Other" })
+    w.filter_boxes(false)
+    w.filter_boxes(false)
+    assert w.issues.len()==1 && w.builds.underfull.len()==1
+    w.filter_boxes(true)
+    w.filter_boxes(true)
+    assert w.issues.len()==2 && w.issues[1].id!=8 && w.builds.underfull.is_empty()
+    w.filter_boxes(false)
+    w.tabs[1].revision+=1
+    w.filter_boxes(true)
+    assert w.issues.len()==1 && w.builds.underfull.is_empty()
+    w.builds.underfull.push(move item)
+    assert w.retire(key) && w.builds.underfull.is_empty()
+    let p=Preferences {}
+    p.put("tex.show_underfull_box_warnings",.Bool(true))
+    assert !w.prefs.underfull_boxes() && p.underfull_boxes() && !tex_runtime_changed(p,w.prefs)
+    p.put("tex.build_engine",.Str("pdf-latex"))
+    assert tex_runtime_changed(p,w.prefs)
+}

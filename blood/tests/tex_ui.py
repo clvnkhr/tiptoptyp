@@ -52,7 +52,7 @@ exit 255
                        env={"PAR_GLOBAL_TMPDIR": tmp}) as s:
             wait_for("Biber cause", lambda: s.post("problems")["compiler"], 30)
             messages = s.post("problems")["compiler"]
-            assert len(messages) == 1 and all(k in messages[0] for k in ("Biber", "lipo", "255", "Tools")), messages
+            assert len(messages) == 1 and all(k in messages[0] for k in ("Biber", "lipo", "255", "TeX tools")), messages
             s.trigger("view.problems")
             rows = s.post("panel")["rows"]
             assert [r["row"]["label"] for r in rows if r["source"] == "Compiler"] == messages, rows

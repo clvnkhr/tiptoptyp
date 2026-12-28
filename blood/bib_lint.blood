@@ -26,7 +26,7 @@ fn Workspace.sync_biblint(mut w:Workspace) needs { Native } {
     }
     w.biblint=.Idle
     let size=w.issues.len()
-    w.issues.retain { issue=>issue.provider!="BibTeX" }
+    w.issues.retain { issue=>issue.origin.is_some() || issue.provider!="BibTeX" }
     if w.issues.len()!=size {
         w.annotations()
         if w.panel=="Problems" { w.render_panel() }

@@ -72,8 +72,9 @@ fn Setting.modify(f: Setting, current: std.json.Value) -> Option<std.json.Value>
 fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> bool needs { Native } {
     let problem = new.validate()
     if !problem.is_empty() { alert("Invalid settings", problem); return false }
+    let boxes=new.underfull_boxes()!=w.prefs.underfull_boxes()
     let restart = new.get("tinymist_configuration") != w.prefs.get("tinymist_configuration") ||
-        new.get("tex") != w.prefs.get("tex") || new.get("tinymist") != w.prefs.get("tinymist")
+        tex_runtime_changed(new,w.prefs) || new.get("tinymist") != w.prefs.get("tinymist")
     if restart || new.get("typst")!=w.prefs.get("typst") || new.get("markdown_preamble")!=w.prefs.get("markdown_preamble") { w.builds.settings+=1 }
     if restart {
         w.stop_server("tinymist")
@@ -90,6 +91,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     }
     if writing_pref_change(new,w.prefs) { w.writing_changed() }
     w.prefs = move new
+    if boxes { w.filter_boxes(w.prefs.underfull_boxes());w.annotations();w.render_panel() }
     w.settings_dirty = true
     w.settings_changed()
     if before!=w.current() {

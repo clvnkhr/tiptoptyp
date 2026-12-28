@@ -209,6 +209,7 @@ fn Workspace.tip_event(mut w:Workspace,e:Event) needs { Native } {
     let d:view Document=w.tabs[w.active]
     if e.start<d.source.len() && d.source.is_char_boundary(e.start) {
         for issue in w.issues {
+            if !w.issue_link(issue) { continue }
             if issue.key==d.key() && e.start>=issue.span.start && e.start<issue.span.end {
                 post("tip.content",TipContent { token:e.token,kind:"Diagnostic",title:issue.provider.clone(),text:issue.message.clone() })
                 return

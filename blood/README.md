@@ -294,6 +294,7 @@ python3 tests/tex.py
 python3 tests/biber.py
 python3 tests/tex_builds.py
 python3 tests/tex_ui.py
+python3 tests/tex_warnings.py --capture
 python3 tests/previews.py
 python3 tests/preview_find.py
 python3 tests/assets.py
@@ -429,10 +430,17 @@ and driver in Settings for projects without directives.
 
 Use latexmk for system TeX projects with a bibliography. Choose pdfLaTeX,
 XeLaTeX or LuaLaTeX in TeX settings and configure the separate latexmk,
-Biber and BibTeX executables and arguments under Tools. A header such as
+Biber and BibTeX executables and arguments under TeX tools. A header such as
 `% !BIB program = biber` selects the bibliography tool for system TeX.
 Direct system builds run the engine twice without a bibliography helper.
 Tectonic manages its own reruns and can use the configured Biber.
+
+Problems shows warnings from the final TeX pass and the bibliography log.
+Click a location to select its line in an open source file. Document-wide
+notices and locations without a matching open file stay read-only. Turn on
+**Show underfull box warnings** under TeX tools to include those messages.
+The change works with automatic compilation paused. **Output** keeps the
+compiler text, including filtered warnings, with a limit of 128 KiB.
 
 On macOS, the editor runs the selected Biber first. If a universal MacTeX
 Biber exits with code 255 while extracting its architecture with `lipo`,

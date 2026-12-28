@@ -1,0 +1,263 @@
+namespace tiptoptyp
+
+// TeX writes one final .log even when the driver ran several passes.
+// Keep raw output separate from the short, navigable warnings.
+struct TexNotice { file:str="",row:u64=0,text:str,provider:str="",severity:u64=2 }
+struct TexTrace { stack:Vec<str>=[],overflow:u64=0,entry:str }
+fn TexTrace.current(t:TexTrace) -> str {
+    if t.overflow>0 { return "" }
+    let i=t.stack.len()
+    while i>0 { i-=1;if !t.stack[i].is_empty() { return t.stack[i].clone() } }
+    t.entry.clone()
+}
+fn log_filename(line:str,start:u64) -> str {
+    if start>=line.len() { return "" }
+    let quoted=line.byte(start)==34
+    let left=if quoted { start+1 } else { start }
+    let right=left
+    while right<line.len() && right-left<1024 {
+        let c=line.byte(right)
+        if quoted && c==34 || !quoted && (c==40 || c==41) { break }
+        right+=1
+    }
+    if right==left || right-left>=1024 { return "" }
+    let path=line[left..right].trim()
+    let kinds="tex ltx latex sty cls clo cfg def aux bbl bib toc lof lot out fd dtx cld"
+    if !matches_name(extension(path),kinds) {
+        // Tectonic can log an include using the literal argument of
+        // input, with spaces and no extension. Never assign it to the
+        // including file. A name is only a hint for matching an open tab.
+        if (try path.split_once(" ")) is .Ok(part) && matches_name(extension(part.before),kinds) { path=part.before.clone() }
+        else if !quoted && right<line.len() { return "" }
+        else if extension(path).is_empty() && !path.is_empty() { path.push(".tex") }
+    }
+    path.strip_prefix("./") ?? path.clone()
+}
+fn TexTrace.follow(mut t:TexTrace,line:str) {
+    if !line.contains("(") && !line.contains(")") { return }
+    for n in 0..line.len() {
+        if line.byte(n)==40 {
+            if t.stack.len()>=96 { t.overflow+=1 }
+            else { t.stack.push(log_filename(line,n+1)) }
+        } else if line.byte(n)==41 {
+            if t.overflow>0 { t.overflow-=1 }
+            else if !t.stack.is_empty() { let _=t.stack.try_remove(t.stack.len()-1) }
+        }
+    }
+}
+fn warning_number(s:str) -> u64 {
+    let n=0u64
+    while n<s.len() && n<12 && is_digit(s.byte(n)) { n+=1 }
+    if n==0 { return 0 }
+    integer(s[0..n].clone(),0)
+}
+fn warning_line(s:str) -> u64 {
+    for marker in [" on input line "," at lines "," at line "," on line "] {
+        if (try s.rfind(marker)) is .Ok(at) { return warning_number(s[at+marker.len()..s.len()].clone()) }
+    }
+    0
+}
+fn tex_box(message:str) -> bool {
+    message.starts_with("Underfull \\hbox") || message.starts_with("Underfull \\vbox") ||
+        message.starts_with("Overfull \\hbox") || message.starts_with("Overfull \\vbox")
+}
+fn tex_warning(raw:str) -> bool {
+    if tex_box(raw) { return true }
+    (raw.starts_with("LaTeX ") || raw.starts_with("Package ") || raw.starts_with("Class ")) && raw.contains(" Warning:")
+}
+fn file_diagnostic(body:str,warning:bool) -> Option<TexNotice> {
+    if !body.contains(":") { return .None }
+    for i in 0..body.len() {
+        if body.byte(i)!=58 || i+1>=body.len() || !is_digit(body.byte(i+1)) { continue }
+        let .Ok(parts)=try body[i+1..body.len()].split_once(":") else { continue }
+        let row=integer(parts.before,0)
+        if row==0 { continue }
+        let text=parts.after.trim()
+        let start=warning_line(text)
+        let path=body[0..i].clone()
+        if !warning && !matches_name(extension(path),"tex latex ltx cls sty bib bbl") { continue }
+        let severity=if warning || tex_warning(text) || text.starts_with("warning:") { 2u64 } else { 1u64 }
+        return .Some(TexNotice { severity,file:path.strip_prefix("./") ?? path.clone(),row:if start>0 { start } else { row },text:move text })
+    }
+    .None
+}
+fn console_warning(raw:str) -> Option<TexNotice> {
+    let .Ok(body)=try raw.strip_prefix("warning: ") else { return file_diagnostic(raw,false) }
+    if body.starts_with("warnings were issued by the TeX engine") || body.is_empty() { return .None }
+    if file_diagnostic(body,true) is .Some(item) { return .Some(move item) }
+    .Some(TexNotice { text:body.clone() })
+}
+struct TexFindings { seen:Set<str>=Set.new<str>(),rows:Vec<TexNotice>=[] }
+fn TexFindings.add(mut result:TexFindings,move item:TexNotice) {
+    if result.rows.len()>=256 || item.text.is_empty() || item.text.len()>4096 { return }
+    if result.seen.insert("${item.file}\n${item.row}\n${item.text}") { result.rows.push(move item) }
+}
+fn tex_findings(log:str,console:str,blg:str,entry:str) -> Vec<TexNotice> {
+    let result=TexFindings {}
+    let trace=TexTrace { entry:entry.clone() }
+    // Lost file context makes a location unsafe until the next build.
+    let unknown=false
+    let start=0u64
+    while start<log.len() && result.rows.len()<256 {
+        if start>=4194304 { break }
+        let end=line_end(log,start)
+        let width=end-start
+        if width>4096 { unknown=true;start=end+1;continue }
+        let line=log[start..end].clone()
+        start=end+1
+        if line.is_empty() { continue }
+        if tex_warning(line.trim_view().to_owned()) {
+            // TeX splits its log at column 79, including in the middle
+            // of a label, a word or a line number. Keep the whitespace.
+            while width==79 && start<log.len() && line.len()<4096 {
+                let right=line_end(log,start)
+                width=right-start
+                if width==0 || width>4096 { break }
+                let extra=log[start..right].clone()
+                if tex_warning(extra) || extra.starts_with("(") || extra.starts_with(")") { break }
+                line.push(extra)
+                start=right+1
+            }
+            line=line.trim()
+            let row=warning_line(line)
+            result.add(TexNotice { file:if unknown || row==0 { "" } else { trace.current() },row,text:move line })
+        } else if file_diagnostic(line,false) is .Some(item) {
+            result.add(move item)
+        } else { trace.follow(line) }
+    }
+    // A custom compiler can omit its log. Tectonic's repeated status
+    // messages then carry filenames, while TeX Live writes unprefixed lines.
+    if log.is_empty() {
+        for line in console.lines() {
+            if result.rows.len()>=256 { break }
+            if line.len()>4096 { continue }
+            if console_warning(line) is .Some(item) {
+                result.add(move item)
+            } else if tex_warning(line) {
+                let row=warning_line(line)
+                result.add(TexNotice { file:if row>0 { trace.current() } else { "" },row,text:line.clone() })
+            } else { trace.follow(line) }
+        }
+    }
+    if !blg.is_empty() {
+        for line in bibliography_messages(blg) {
+            let value=line.strip_prefix("warning: ") ?? line.clone()
+            let .Ok(pair)=try value.split_once(" · ") else { continue }
+            let severity=if value.len()==line.len() { 1u64 } else { 2u64 }
+            result.add(TexNotice { provider:pair.before.clone(),severity,text:pair.after.clone() })
+        }
+    }
+    move result.rows
+}
+fn Preferences.underfull_boxes(p:Preferences) -> bool {
+    p.read("tex.show_underfull_box_warnings").as_bool() ?? false
+}
+fn Diagnostic.from_tex(f:Diagnostic,id:u64) -> bool {
+    f.origin is .Some(o) && (o.source.owner==id || f.key.owner==id)
+}
+fn Workspace.clear_tex_warnings(mut w:Workspace,owner:u64) -> bool {
+    let before=w.issues.len()
+    w.issues.retain { f=>!f.from_tex(owner) }
+    w.builds.underfull.retain { f=>!f.from_tex(owner) }
+    before!=w.issues.len()
+}
+fn Workspace.filter_boxes(mut w:Workspace,show:bool) {
+    if show {
+        let hidden=std.mem.replace(mut w.builds.underfull,[])
+        for f in hidden {
+            if w.issue_current(f) {
+                let item=f.clone()
+                item.id=w.fresh()
+                w.issues.push(move item)
+            }
+        }
+    } else {
+        for f in w.issues {
+            if f.origin.is_some() && f.message.starts_with("Underfull ") { w.builds.underfull.push(f.clone()) }
+        }
+        w.issues.retain { f=>f.origin.is_none() || !f.message.starts_with("Underfull ") }
+    }
+}
+fn tex_engine_title(engine:str) -> str {
+    match engine {
+        "tectonic"=>"Tectonic","pdf-latex"=>"pdfLaTeX","xe-latex"|"xelatex"=>"XeLaTeX","lua-latex"|"lualatex"=>"LuaLaTeX",
+        _=>"LaTeX",
+    }
+}
+fn Build.notice_path(b:Build,file:str) -> str {
+    if file.is_empty() { return "" }
+    let entry=b.job.entry
+    let path=if file==basename(entry) || file==entry { entry.clone() }
+        else if file.starts_with("/") {
+            if !inside(file,b.job.stage) { return "" }
+            std.path.relative(b.job.stage,file)
+        } else { std.path.join(dirname(entry),file) }
+    let full=std.path.normalize(std.path.join(b.job.mirror,path))
+    if project_source(full,b.job.mirror) { move full } else { "" }
+}
+struct NoticeSource { tab:u64,lines:Vec<Span>,guards:Guards }
+fn Workspace.locate_notices(w:Workspace,b:Build,items:Vec<TexNotice>) -> Vec<Diagnostic> {
+    let out:Vec<Diagnostic>=[]
+    let sources:Vec<NoticeSource>=[]
+    for item in items {
+        let provider=if item.provider.is_empty() { tex_engine_title(b.engine) } else { item.provider.clone() }
+        let file=b.notice_path(item.file)
+        let name=if item.file.is_empty() { basename(b.job.entry) } else { basename(item.file) }
+        let summary=if item.row==0 { name.clone() } else { "$name:${item.row}" }
+        let diag=Diagnostic { key:b.source,provider:move provider,severity:item.severity,message:item.text.clone(),span:Span {},
+            origin:.Some(TexOrigin { source:b.source,description:move summary }) }
+        let tab:Option<u64>=if !file.is_empty() { w.for_path(file) } else { .None }
+        if tab.is_none() && item.file==b.job.entry && w.index(b.source.owner) is .Some(main) && w.tabs[main].path.is_empty() {
+            tab=.Some(main)
+        }
+        if item.row>0 && tab is .Some(i) && w.tabs[i].lang==.TeX && w.tabs[i].ready() {
+            let d:view Document=w.tabs[i]
+            let index=sources.find_index({ v=>v.tab==i }) ?? sources.len()
+            if index==sources.len() {
+                sources.push(NoticeSource { tab:i,lines:source_lines(d.source),guards:source_guards(d.source,d.lang,w.prefs,false) })
+            }
+            let source:view NoticeSource=sources[index]
+            if item.row<=source.lines.len() {
+                let span:Span=source.lines[item.row-1]
+                while span.start<span.end && (d.source.byte(span.start)==32 || d.source.byte(span.start)==9) { span.start+=1 }
+                if source.guards.silences(span.start) { continue }
+                diag.span=span
+                diag.key=d.key()
+                diag.line=item.row-1
+                diag.origin=.Some(TexOrigin { source:b.source })
+            }
+        }
+        out.push(move diag)
+    }
+    move out
+}
+fn Workspace.tex_warnings(mut w:Workspace,b:Build,output:Output) needs { Native } {
+    let stem=b.pdf.strip_suffix(".pdf") ?? b.pdf.clone()
+    let raw=send("texRoot","$stem.log")
+    let blg=send("texRoot","$stem.blg")
+    let log=raw.strip_prefix("+") ?? ""
+    let bibliography=blg.strip_prefix("+") ?? ""
+    let console="${output.err}\n${output.out}"
+    let changed=w.clear_tex_warnings(b.source.owner)
+    let items=tex_findings(log,console,bibliography,b.job.entry)
+    if !items.is_empty() {
+        w.builds.log=compiler_log(b.job.token,"$console\n$log\n$bibliography")
+        let visible=w.prefs.underfull_boxes()
+        let rows=w.locate_notices(b,items)
+        for f in mut rows {
+            if !visible && f.message.starts_with("Underfull ") { w.builds.underfull.push(f.clone()) }
+            else { f.id=w.fresh();w.issues.push(f.clone());changed=true }
+        }
+    }
+    if changed { w.annotations() }
+}
+fn tex_runtime_changed(a:Preferences,b:Preferences) -> bool {
+    let left=a.get("tex")
+    let right=b.get("tex")
+    if left==right { return false }
+    let x=preferences(left.encode()) ?? Preferences {}
+    let y=preferences(right.encode()) ?? Preferences {}
+    let _=x.values.remove("show_underfull_box_warnings")
+    let _=y.values.remove("show_underfull_box_warnings")
+    parse(x.json())!=parse(y.json())
+}

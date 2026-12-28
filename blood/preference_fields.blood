@@ -108,6 +108,7 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex.biber", "Biber options", .Json("{\"executable\":\"\",\"arguments\":\"\"}")),
         setting("TeX", "tex.only_cached", "Use cached resources only", .Toggle(false)),
         setting("TeX", "tex.synctex", "SyncTeX", .Toggle(true)),
+        setting("TeX", "tex.show_underfull_box_warnings", "Show underfull box warnings", .Toggle(false)),
         setting("TeX", "tex.texlab_enabled", "TexLab language server", .Toggle(true)),
         setting("TeX", "tex.texlab", "TexLab command", .Json("{}")),
         setting("TeX", "tex.diagnostics", "TexLab diagnostics", .Toggle(true)),

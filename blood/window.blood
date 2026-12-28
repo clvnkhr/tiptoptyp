@@ -120,6 +120,7 @@ fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
         if w.closed.len() >= 20 { w.closed.drop_front(1) }
         w.closed.push(w.tabs[i].path.clone())
     }
+    let _=w.clear_tex_warnings(key.owner)
     w.issues.retain { f=>f.key.owner!=key.owner }
     let _ = w.tabs.try_remove(i)
     if w.active > 0 && (i < w.active || w.active == w.tabs.len()) { w.active -= 1 }

@@ -79,7 +79,7 @@ fn Workspace.annotations(w:Workspace) needs { Native } {
     let d:view Document=w.tabs[w.active]
     let out:Vec<Token>=[]
     for issue in w.issues {
-        if issue.key!=d.key() { continue }
+        if issue.key!=d.key() || !w.issue_link(issue) { continue }
         let role=if issue.severity==1 { "error" } else if issue.severity==2 { "warning" } else { "info" }
         out.push(Token { span:issue.span,role:move role })
     }

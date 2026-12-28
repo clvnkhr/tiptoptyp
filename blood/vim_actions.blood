@@ -96,7 +96,7 @@ fn Workspace.nearest_issue(mut w: Workspace, back: bool) needs { Native } {
     let i = w.active
     let at = w.tabs[i].selection.start
     let positions: Vec<u64> = []
-    for issue in w.issues { if issue.key == w.tabs[i].key() { positions.push(issue.span.start) } }
+    for issue in w.issues { if issue.key == w.tabs[i].key() && w.issue_link(issue) { positions.push(issue.span.start) } }
     if positions.is_empty() { w.message("No diagnostics for this file"); return }
     positions.sort_by_key { n => n }
     if back { positions.reverse() }

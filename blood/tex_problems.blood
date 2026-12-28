@@ -34,7 +34,7 @@ fn bibliography_messages(log:str) -> Vec<str> {
     let seen=Set.new<str>()
     for line in log.lines() {
         let message=if line.contains("Can't locate PAR.pm in @INC") {
-            "Biber could not load its runtime. Try Clear Biber runtime cache in Settings → Tools."
+            "Biber could not load its runtime. Try Clear Biber runtime cache in Settings → TeX tools."
         } else if (try line.split_once("ERROR - ")) is .Ok(e) {
             "Biber · ${e.after.trim()}"
         } else if (try line.split_once("WARN - ")) is .Ok(w) {
@@ -71,7 +71,7 @@ fn tex_problems(console:str,blg:str,tectonic:bool) -> Vec<str> {
             detail.starts_with("biber:") || detail.contains("/biber:")
         if detail.is_empty() { result.push("External tool exited with code ${f.code}") }
         else if biber && detail.contains("binary with lipo failed") {
-            result.push("Biber could not unpack its macOS executable with lipo (exit ${f.code}). Choose a compatible Biber in Settings → Tools.")
+            result.push("Biber could not unpack its macOS executable with lipo (exit ${f.code}). Choose a compatible Biber in Settings → TeX tools.")
         } else {
             let tool=if biber { "Biber" } else { "Tectonic" }
             result.push("$tool · $detail (exit ${f.code})")
