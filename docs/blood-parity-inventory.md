@@ -717,9 +717,9 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 | Rust launch option | Blood parser |
 |---|---|
-| `--check-runtime` | Missing |
-| `--check-settings` | Missing |
-| `--check-toolchain` | Missing |
+| `--check-runtime` | Recognized |
+| `--check-settings` | Recognized |
+| `--check-toolchain` | Recognized |
 | `--no-ui-screenshot-exit` | Recognized |
 | `--no-ui-screenshots` | Recognized |
 | `--no-ui-theme-invert` | Recognized |
@@ -735,7 +735,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `--ui-theme` | Recognized |
 | `--ui-theme-hue-shift` | Recognized |
 | `--ui-theme-invert` | Recognized |
-| `--version` | Missing |
+| `--version` | Recognized |
 
 The [Blood CLI](../blood/CLI.md) also supports compile, drive, scenes and renderer selection.
 

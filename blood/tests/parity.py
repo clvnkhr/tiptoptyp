@@ -22,7 +22,12 @@ def rust(module):
 
 
 def blood(module):
-    return read(f"blood/{module}.blood").split('\ntest "')[0]
+    # Tests can occur between declarations. Remove just their top-level
+    # blocks, leaving production code below them available to the inventory.
+    text = read(f"blood/{module}.blood")
+    code, removed = re.subn(r'(?ms)^test "[^\n]*\{.*?^}\s*$', '', text)
+    assert removed == len(re.findall(r'^test "', text, re.M)), module
+    return code
 
 
 def names(value):
@@ -440,6 +445,7 @@ def inventory_cli(out):
     flags = set(re.findall(r'"(--[a-z-]+)', rust("launch").split("if !ui_capture_steps", 1)[0]))
     flags.update(("--check-settings", "--check-runtime", "--check-toolchain", "--version"))
     live = set(re.findall(r'"(--[a-z-]+)"', blood("main") + blood("capture_options")))
+    assert {"--version", "--check-runtime", "--check-settings", "--check-toolchain"} <= live, "CLI entry point omitted"
     table(out, ["Rust launch option", "Blood parser"])
     for flag in sorted(flags):
         row(out, f"`{flag}`", "Recognized" if flag in live else "Missing")
