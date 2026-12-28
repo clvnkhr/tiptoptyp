@@ -14,6 +14,7 @@ struct TipAnchor {
 struct TipContent {
     token:u64
     kind:str="Markdown"
+    severity:u64=0
     title:str=""
     number:str=""
     text:str=""
@@ -65,6 +66,11 @@ fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
     } else if (tex || s.lang=="Typst") && possible_asset(a.value,at,tex) is .Some(path) {
         range=path
         literal=true
+    } else if a.annotations.find_index({ mark=>mark.role!="snippet" && mark.span.start<=at && at<mark.span.end }) is .Some(i) {
+        range=a.annotations[i].span
+    } else if !tex && a.value.byte(at)==35 && a.annotations.any({ mark=>mark.role!="snippet" && mark.span.start==at+1 && !mark.span.empty() }) {
+        range=Span { start:at,end:mi_name_end(a.value,at+1) }
+        source=s.tex.projection.original(Span.caret(at+1)).start
     } else {
         if keyboard && !tex && a.value.byte(at)==35 { range=Span { start:at,end:mi_name_end(a.value,at+1) } }
         else if a.value.byte(at)==92 && tex { range=Span { start:at,end:tex_name(a.value,at).end } }
@@ -78,6 +84,7 @@ fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
     let x=b.x+a.gutter-a.pan+a.offset_x(row.start,range.start)
     let y=b.y+index.to_f32()*a.height-a.scroll
     let right=b.x+a.gutter-a.pan+a.offset_x(row.start,range.end)
+    if right-x<2.0 { x-=2.0;right+=4.0 }
     if right<=b.x+a.gutter || x>b.right() || y<b.y-a.height || y>b.bottom() { return .None }
     let left=std.num.max(x,b.x+a.gutter)
     .Some(TipAnchor { token:s.tip_serial+1,range,at:source,origin:rect(left,y,std.num.min(b.right(),right)-left,a.height),keyboard,label,literal })
@@ -178,7 +185,9 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) {
     }
     let .Shown(card)=s.tip else { return }
     let r=card.box
-    let ink=if card.detail.kind=="Diagnostic" { s.theme.ink("error") } else { p.ink }
+    let ink=match card.detail.severity {
+        1=>s.theme.ink("error"),2=>s.theme.ink("warning"),_=>p.ink,
+    }
     let sheet=Sheet { bounds:r,overlay:true }
     let bounds=rect(0.0,0.0,r.w,r.h)
     sheet.fill(bounds,p.bg,6.0)
@@ -205,10 +214,12 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) {
             if y+17.0>r.h { break }
             let box=rect(10.0,y,r.w-19.0,17.0)
             if line.kind=="rule" { sheet.fill(rect(10.0,y+8.0,box.w,1.0),p.line) }
+            else if line.kind=="expand" { sheet.text(box,line.text,p.accent,12.0,ui.FACE_MEDIUM) }
             else if line.kind=="heading" { sheet.text(box,line.text,p.accent,13.0,ui.FACE_SEMIBOLD) }
             else {
                 if line.kind=="code" { sheet.fill(rect(6.0,y,r.w-12.0,17.0),p.muted.with_alpha(0.07)) }
-                sheet.text(box,line.text,ink,13.0,ui.FACE_USER)
+                let tint=if card.detail.kind=="Diagnostic" && line.text.starts_with("Hint: ") { p.ink } else { ink }
+                sheet.text(box,line.text,tint,13.0,ui.FACE_USER)
             }
             y+=17.0
         }
@@ -264,7 +275,7 @@ fn Workspace.tip_event(mut w:Workspace,e:Event) needs { Native } {
         for issue in w.issues {
             if !w.issue_link(issue) { continue }
             if issue.key==d.key() && e.start>=issue.span.start && e.start<issue.span.end {
-                post("tip.content",TipContent { token:e.token,kind:"Diagnostic",title:issue.provider.clone(),text:issue.message.clone() })
+                post("tip.content",TipContent { token:e.token,kind:"Diagnostic",severity:issue.severity,title:issue.provider.clone(),text:issue.message.clone() })
                 return
             }
         }
@@ -291,12 +302,33 @@ test "source tip requests use symbol geometry only for a single TexLab glyph" {
     assert service_tip(9,"texlab",parse("{\"contents\":\"Greek capital Gamma\"}")).kind=="Markdown"
 }
 struct TipRow { kind:str,text:str }
+// A long argument list otherwise consumes all fifteen lines before the
+// description. Keep the server text intact for expansion and the CLI.
+fn function_summary(text:str) -> Option<str> {
+    if !text.starts_with("```typc\nlet ") { return .None }
+    let .Ok(parts)=try text.split_once("\n```\n") else { return .None }
+    let signature=parts.before.lines()
+    if signature.len()<12 || !signature[1].ends_with("(") || signature[signature.len()-1]!=");" { return .None }
+    let info=parts.after.trim()
+    let body=if (try info.strip_prefix("---")) is .Ok(rest) { rest.trim() } else { move info }
+    let summary=if (try body.split_once("\n\n")) is .Ok(pair) { pair.before.trim() } else { move body }
+    if summary.is_empty() || summary.starts_with("```") || summary.starts_with("#") { return .None }
+    let preview="```typc\n${signature[1]}\n"
+    for i in 2..5 {
+        if !signature[i].ends_with(",") { break }
+        preview.push("${signature[i]}\n")
+    }
+    preview.push("  …\n);\n```\n---\n$summary")
+    .Some(move preview)
+}
 fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
     let result:Vec<TipRow>=[]
     let markdown=d.kind=="Markdown" && d.title.is_empty()
     let fenced=false
     let blank=false
-    for line in d.text.lines() {
+    let summary:Option<str>=if markdown { function_summary(d.text) } else { .None }
+    let lines=if summary is .Some(short) { short.lines() } else { d.text.lines() }
+    for line in lines {
         let value=line.clone()
         let kind="text"
         if markdown {
@@ -323,6 +355,7 @@ fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
         }
         if result.len()>=15 { break }
     }
+    if summary.is_some() && result.len()<15 { result.push(TipRow { kind:"expand",text:"Click for full documentation" }) }
     move result
 }
 
@@ -333,4 +366,13 @@ test "the hover card formats Tinymist markup and keeps literal TeX excerpts" {
     assert rows[3].text=="42pt"
     tip.title="source.tex:1"
     assert tip.rows(68)[0].text=="```typc"
+}
+test "large function signatures leave room for documentation and preserve expansion" {
+    let text="```typc\nlet example(\n  value: int,\n  a,\n  b,\n  c,\n  d,\n  e,\n  f,\n  g,\n  h,\n);\n```\n\n---\n\nComputes a result.\n\nFull documentation"
+    let card=TipContent { token:9,text:text.clone() }
+    let lines=card.rows(68)
+    assert lines[0].text=="let example(" && lines[1].text=="  value: int,"
+    assert lines.any({ l=>l.text=="Computes a result." }) && lines[lines.len()-1].kind=="expand"
+    assert card.text==text
+    assert function_summary("```typc\nlet name(\n);\n```\n").is_none()
 }

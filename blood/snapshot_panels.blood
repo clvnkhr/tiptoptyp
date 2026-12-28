@@ -26,3 +26,35 @@ fn Screen.wait_for_ink(mut s:Screen) -> bool needs { Platform,ui.WindowHost } {
     s.ink_stroke("up",r,x-2.0*scale,y+68.0*scale)
     s.drawing.working
 }
+fn source_card_scene(scene:str) -> bool { scene=="function-tooltip" || scene=="diagnostic-tooltip" }
+
+// Request documentation once per scene, only after the active source has
+// reached the server (or a real compiler error has reached the editor).
+fn CaptureRun.wait_for_card(mut run:CaptureRun,mut w:Workspace,scene:str) -> bool needs { Native } {
+    if run.requested_tip { return send("snapshot.tip","")=="wait" }
+    if w.tabs.is_empty() || w.tabs[w.active].lang!=.Typst { return false }
+    let key=w.tabs[w.active].key()
+    let at=0u64
+    if scene=="diagnostic-tooltip" {
+        let .Some(i)=w.issues.find_index({ f=>f.key==key && f.severity==1 && (f.provider=="Typst" || f.provider=="tinymist") && !f.span.empty() }) else { return true }
+        at=w.issues[i].span.start
+        w.layout=.Code
+        w.panel="Problems"
+        w.chrome()
+        w.render_panel()
+    } else {
+        let .Ok(pos)=try w.tabs[w.active].source.find("text(") else { return false }
+        at=pos+1
+        if !w.servers.any({ s=>s.name=="tinymist" && s.stable() && s.documents.any({ d=>d.key==key }) }) { return true }
+    }
+    w.select(Span.caret(at))
+    run.requested_tip=true
+    send("snapshot.tip","request")=="wait"
+}
+fn Screen.capture_tip(mut s:Screen,start:bool) -> str needs { Platform,ui.WindowHost } {
+    if start {
+        if s.stage.dirty { s.draw() }
+        s.toggle_tip(true)
+    }
+    if s.tip is .Waiting(_) | .Fetching(_) | .Loading(_) { "wait" } else { "ready" }
+}

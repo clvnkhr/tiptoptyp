@@ -274,6 +274,7 @@ struct CaptureRun {
     policy:CapturePolicy=CapturePolicy {}
     next:u64=0
     waits:u64=0
+    requested_tip:bool=false
     close:bool=false
     base:Preferences=Preferences {}
     themes:Vec<Theme>=[]
@@ -281,6 +282,7 @@ struct CaptureRun {
 fn CaptureRun.begin(mut run:CaptureRun,mut app:Desktop,path:str) -> bool needs { Native } {
     let job:view CaptureJob=run.jobs[run.next]
     run.waits=0
+    run.requested_tip=false
     app.prefs=run.base.clone()
     if !job.colors.apply(mut app.prefs,run.themes) { return false }
     if matches_name(job.scene,"pdfium-preview preview-controls pdfium-reveal tabs-pdf") { app.prefs.set("preview_preference",.Str("Pdfium")) }
@@ -291,7 +293,7 @@ fn CaptureRun.begin(mut run:CaptureRun,mut app:Desktop,path:str) -> bool needs {
     app.open(path,.None)
     if app.windows.is_empty() { return false }
     app.windows[0].setup_snapshot(job.scene,path.is_empty())
-    let preview=job.scene!="terminal-maximized" && job.scene!="terminal-icons" && !change_scene(job.scene) && app.windows[0].layout!=.Code && app.windows[0].preview_index().is_some()
+    let preview=job.scene!="diagnostic-tooltip" && job.scene!="terminal-maximized" && job.scene!="terminal-icons" && !change_scene(job.scene) && app.windows[0].layout!=.Code && app.windows[0].preview_index().is_some()
     schedule("snapshot",if preview { 6500u64 } else { 650u64 },app.windows[0].id)
     true
 }

@@ -317,7 +317,7 @@ fn Workspace.panel_controls(w: Workspace, rev: u64, width: u64) -> Controls {
     let narrow = width.to_f32()/b.scale < 600.0
     b.space(7.0)
     for name in ["Problems","Terminal","Activity"] {
-        let count = w.issues.len()+w.problems.len()
+        let count = w.issues.len()+w.problems.unlinked()
         let label = if name == "Problems" && count > 0 { "Problems ($count)" } else { name.clone() }
         let size = if narrow { 27.0 } else if label.len() > 8 { 108.0 } else { 74.0 }
         let icon = if !narrow { "" } else if name == "Problems" { "exclamationmark.triangle" } else if name == "Terminal" { "terminal" } else { "clock" }

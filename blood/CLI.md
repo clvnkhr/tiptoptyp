@@ -230,6 +230,10 @@ With a supplied file, `font-completion` places the caret at the start of
 the first quoted family in a `#set text` rule. `unicode-completion` uses
 the first `#sym.` expression and waits for Tinymist to return glyphs. Both
 require matching rows in the live window before saving a capture.
+`function-tooltip` requests the signature for the first `text(` call from
+Tinymist. `diagnostic-tooltip` opens Problems and shows the first located
+Typst error. Both use the live editor. Without a path they use an example
+document. An unsuitable source produces no image.
 
 Use repeated `--ui-screenshot VIEW[:LABEL]` for named views, or repeated
 `--ui-screenshot-step THEME,SCENE,INVERT,HUE` for a sequence of independent
@@ -652,7 +656,11 @@ reports `pending`, the displayed `card`, its `origin` and `box` in window
 points. These commands return document excerpts to the caller. UI traces
 record language requests without those excerpts. For an image or PDF,
 `card.kind` is `Image` or `PDF`. The title gives the filename and the
-text gives the bitmap dimensions. Failed decodes report `Unavailable`.
+text gives the bitmap dimensions. A `Diagnostic` card includes its severity
+and any hints supplied by the server. A long function signature is folded
+in the card. Click it to open the full text returned in `card.text`.
+The `problems` response keeps the raw compiler lines in `compiler` and
+navigable diagnostics in `issues`. The panel shows linked messages once. Failed decodes report `Unavailable`.
 The `thumbnails.py` checks verify pixels and cancellation with each renderer.
 
 ## Overleaf on localhost

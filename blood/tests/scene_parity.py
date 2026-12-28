@@ -346,12 +346,44 @@ def panels(opts):
         print("PASS", opts.renderer, "compiling status with retained paper", flush=True)
 
 
+def tooltips(opts):
+    profile = {"english_grammar": False, "ltex": {"enabled": False}, "hover_delay_ms": 80}
+    for scene, text, trigger in [
+            ("function-tooltip", "#let distance = 42pt\n#set text(size: 12pt)\n#distance", "text"),
+            ("diagnostic-tooltip", "= Diagnostic\n\n#let size = #42\n", "#42")]:
+        with workspace("Notes.typ", text, opts, profile=profile, extra=("--ui-theme", opts.theme)) as s:
+            diagnostic = scene == "diagnostic-tooltip"
+            if diagnostic:
+                wait_for("located error", lambda: len(s.post("problems")["issues"]) == 2)
+                s.trigger("view.code")
+                s.trigger("view.problems")
+                s.post("focus", "source")
+            else:
+                s.renderer(opts.renderer)
+            s.select(text.index(trigger) + (0 if diagnostic else 1))
+            p = s.post("ime")
+            s.post("hover", p["x"] + 2, p["y"] + 4)
+            wait_for(scene, lambda: s.post("tooltip")["card"])
+            tip = s.post("tooltip")
+            if diagnostic:
+                assert tip["card"]["kind"] == "Diagnostic" and tip["card"]["severity"] == 1
+                assert "is not valid in code" in tip["card"]["text"]
+                assert ("Hint: " in tip["card"]["text"]) == opts.interactive
+            else:
+                assert "let text(" in tip["card"]["text"] and "size:" in tip["card"]["text"]
+            compare(s, opts, scene, [tip["box"], tip["origin"]])
+            s.key("escape")
+            assert not s.post("tooltip")["card"] and s.source() == s.path.read_text() == text
+            print("PASS", opts.renderer, scene, "pointer and CLI card content, position and dismissal", flush=True)
+
+
 def invalid(opts):
     names = json.loads(subprocess.check_output([opts.binary, "scenes"], timeout=5))
     assert len(set(names)) == len(names) and all(t[0] in names for t in TOOLBAR)
     with workspace("NoTable.typ", "One line.", opts) as s:
         for scene, code in [("unknown-scene", 2), ("table-editor-blah", 2), ("tex-inline-math-menu", 1),
-                            ("table-editor", 1), ("sticky-context", 1), ("empty-workspace", 1)]:
+                            ("table-editor", 1), ("sticky-context", 1), ("empty-workspace", 1),
+                            ("diagnostic-tooltip", 1), ("function-tooltip", 1)]:
             p = subprocess.run([opts.binary, "--pdfium", "--ui-snapshot-scene="+scene,
                                 "--ui-screenshot-exit", s.path], text=True, capture_output=True, timeout=18)
             assert p.returncode == code and not p.stdout and scene in p.stderr, (scene, p)
@@ -361,7 +393,7 @@ def invalid(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "files": file_views, "brackets": brackets, "panels": panels, "invalid": invalid}
+    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "files": file_views, "brackets": brackets, "panels": panels, "tooltips": tooltips, "invalid": invalid}
     parser.add_argument("--only", action="append", choices=checks)
     options = configure(parser)
     options.theme = "forest-dark" if not options.interactive else "ocean-light"

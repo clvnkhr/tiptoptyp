@@ -1,0 +1,134 @@
+namespace tiptoptyp
+
+// Preserve compiler output for the CLI. A linked row appears only once in
+// Problems, even when the compiler also printed the same message twice.
+struct CompilerProblems { raw:Vec<str>=[],linked:Set<u64>=Set.new<u64>() }
+fn CompilerProblems.is_empty(p:CompilerProblems) -> bool { p.raw.is_empty() }
+fn CompilerProblems.unlinked(p:CompilerProblems) -> u64 { p.raw.len()-p.linked.len() }
+struct TypstReport { items:Vec<Diagnostic>=[],linked:Set<u64>=Set.new<u64>() }
+
+// Typst short diagnostics have one-based lines and zero-based Unicode
+// scalar columns. For an insertion at EOL anchor to the last character
+// of the same line, never the next line or a UTF-8 continuation byte.
+fn typst_range(text:str,line:Span,column:u64) -> Option<Span> {
+    if column>line.end-line.start || column>65536 || line.empty() { return .None }
+    let at=line.start
+    for _ in 0..column {
+        if at>=line.end { return .None }
+        at+=text.decode_char(at).len
+    }
+    if at==line.end { return .Some(Span { start:text.floor_char_boundary(at-1),end:at }) }
+    let b=text.byte(at)
+    let end=if b==34 { quoted_end(text,at+1,34) }
+        else if is_ident(b) { word_range(text,at).end }
+        else { at+text.decode_char(at).len }
+    .Some(Span { start:at,end:std.num.min(line.end,end) })
+}
+// Tinymist can append help to the same short compiler error. Keep the
+// linked compiler row and enrich its detail, in either arrival order.
+fn Diagnostic.typst_key(f:Diagnostic) -> str {
+    let summary=if (try f.message.split_once("\nHint: ")) is .Ok(pair) { pair.before.clone() } else { f.message.clone() }
+    "${f.severity}:${f.span.start}:$summary"
+}
+fn merge_typst(mut compiler:Vec<Diagnostic>,key:Key,mut candidates:Vec<Diagnostic>) {
+    let seen=Map.new<str,u64>()
+    for i in 0..compiler.len() {
+        let f:view Diagnostic=compiler[i]
+        if f.key==key && f.provider=="Typst" { let _=seen.insert(f.typst_key(),i) }
+    }
+    if seen.is_empty() { return }
+    for f in candidates {
+        if f.key!=key || f.provider!="tinymist" { continue }
+        let .Ok(i)=try seen.get(f.typst_key()) else { continue }
+        if f.message.len()>compiler[i].message.len() { compiler[i].message=f.message.clone() }
+    }
+    candidates.retain { f=>f.key!=key || f.provider!="tinymist" || (try seen.get(f.typst_key())) is .Err(_) }
+}
+fn typst_report(d:Document,prefs:Preferences,output:Vec<str>,entry:str) -> TypstReport {
+    let result=TypstReport {}
+    if d.lang!=.Typst || !d.ready() || output.is_empty() || entry.is_empty() { return move result }
+    let text:view str=d.canonical()
+    let lines=source_lines(text)
+    let guards=source_guards(d.source,d.lang,prefs,false)
+    let seen=Set.new<str>()
+    let prefix="$entry:"
+    for i in 0..output.len() {
+        if result.items.len()>=256 { break }
+        let .Ok(location)=try output[i].strip_prefix(prefix) else { continue }
+        let .Ok(pos)=try location.split_once(":") else { continue }
+        let .Ok(body)=try pos.after.split_once(": ") else { continue }
+        let .Ok(item)=try body.after.split_once(": ") else { continue }
+        let severity=match item.before { "warning"=>2u64,"error"=>1u64,_=>continue }
+        if item.after.is_empty() || item.after.len()>4096 { continue }
+        let row=integer(pos.before,0)
+        let column=integer(body.before,65537)
+        if row==0 || row>lines.len() { continue }
+        let .Some(at)=typst_range(text,lines[row-1],column) else { continue }
+        let span=d.unmapped(at)
+        if span.empty() || !span.valid(d.source) || guards.silences(span.start) { continue }
+        let f=Diagnostic { key:d.key(),provider:"Typst",severity,message:item.after.clone(),span,
+            line:if d.mitex.is_none() { row-1 } else { line_index(d.source,span.start) } }
+        let _=result.linked.insert(i)
+        if seen.insert(f.typst_key()) { result.items.push(move f) }
+    }
+    move result
+}
+fn Workspace.typst_messages(mut w:Workspace,b:Build,move raw:Vec<str>,failed:bool) needs { Native } {
+    let .Some(i)=w.index(b.source.owner) else { return }
+    if w.tabs[i].key()!=b.source { return }
+    // The staged entry is absolute. Typst prints a location relative to its cwd.
+    let entry=if b.job.entry.is_empty() { "<stdin>" } else { std.path.relative(b.job.cwd,std.path.join(b.job.stage,b.job.entry)) }
+    let report=typst_report(w.tabs[i],w.prefs,raw,entry)
+    let before=w.issues.len()
+    w.issues.retain { f=>f.provider!="Typst" || f.key.owner!=b.source.owner }
+    let changed=before!=w.issues.len() || !report.items.is_empty()
+    merge_typst(mut report.items,b.source,mut w.issues)
+    for f in mut report.items { f.id=w.fresh() }
+    w.issues.append_move(move report.items)
+    if failed { w.problems=CompilerProblems { raw:move raw,linked:move report.linked } }
+    if changed && i==w.active { w.annotations() }
+}
+
+test "Typst short diagnostics keep Unicode columns, severity and the exact entry" {
+    let d=Document { owner:4,lang:.Typst,source:"Title\n🚲β #text(font: \"Example Unknown Face\")[abc]\n" }
+    let warning="<stdin>:2:15: warning: unknown font family: example unknown face"
+    let report=typst_report(d,Preferences {},[warning.clone(),warning.clone(),"other.typ:1:0: warning: ignored",
+        "<stdin>:2:123: warning: invalid","<stdin>:1:0: error: invalid","help: more details"],"<stdin>")
+    assert report.linked.len()==3 && report.linked.contains(4) && report.items.len()==2
+    assert report.items[0].line==1 && report.items[0].key==d.key() && report.items[0].severity==2
+    assert report.items[0].span.text(d.source)=="\"Example Unknown Face\""
+    assert report.items[1].severity==1 && report.items[1].span.text(d.source)=="Title"
+    let name="/tmp/project: folder/entry.typ"
+    let local=typst_report(d,Preferences {},["$name:1:0: warning: heading"],name)
+    assert local.items.len()==1 && local.items[0].span.text(d.source)=="Title"
+}
+test "Typst failures anchor hash marks and EOL without losing unlocated errors" {
+    let d=Document { owner:2,lang:.Typst,source:"#let size = #42\nβ🚲\n" }
+    let output:Vec<str>=["<stdin>:1:12: error: the character # is not valid in code","<stdin>:2:2: error: end",
+        "<stdin>:2:3: error: invalid","<stdin>:3:0: error: blank","<stdin>:1:13: error: expected semicolon"]
+    let r=typst_report(d,Preferences {},output,"<stdin>")
+    assert r.items.len()==3 && r.items[0].span.text(d.source)=="#" && r.items[1].span.text(d.source)=="🚲"
+    assert r.items[2].span.text(d.source)=="42"
+    let p=CompilerProblems { raw:move output,linked:move r.linked }
+    assert !p.is_empty() && p.unlinked()==2 && !p.linked.contains(3)
+}
+test "Typst and Tinymist agree only for identical owner, revision, severity, offset and message" {
+    let d=Document { owner:2,lang:.Typst,source:"#missing" }
+    let r=typst_report(d,Preferences {},["<stdin>:1:1: error: unknown variable: missing"],"<stdin>")
+    let f=r.items[0].clone()
+    f.provider="tinymist"
+    let rows:Vec<Diagnostic>=[f.clone()]
+    rows[0].message.push("\nHint: check your spelling")
+    f.severity=2
+    rows.push(f.clone())
+    f.severity=1
+    f.key.owner+=1
+    rows.push(f.clone())
+    f.key.owner-=1
+    f.key.revision+=1
+    rows.push(f.clone())
+    merge_typst(mut r.items,d.key(),mut rows)
+    assert r.items[0].message.ends_with("check your spelling")
+    merge_typst(mut r.items,d.key(),mut rows)
+    assert rows.len()==3 && rows[0].severity==2 && rows[1].key.owner!=d.owner && rows[2].key.revision==d.revision+1
+}

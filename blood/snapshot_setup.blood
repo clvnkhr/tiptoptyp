@@ -10,7 +10,7 @@ fn snapshot_scenes() -> Vec<str> {
      "git-panel","git-editor","git-chunk","diff-reveal","source-reveal",
      "rainbow-brackets","delimiter-match","document-font-selector","font-completion","unicode-completion","sticky-context","find-sticky-context","find-replace","folding","tabs",
      "empty-workspace","workspace-chooser","terminal-panel","terminal-maximized","terminal-icons","activity-panel","problems-panel",
-     "writing-checks","mitex-dollars","draw-symbol",
+     "writing-checks","mitex-dollars","draw-symbol","function-tooltip","diagnostic-tooltip",
      "preview-window","preview-native-window","pdfium-preview","preview-controls","pdfium-reveal","preview-compiling","status-log",
      "settings-window","settings-colors","settings-tooltip","bracket-settings","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
      "typst-overrides-window","settings-editor","settings-status","settings-tools","settings-compiler","packages","shortcuts","snippets","templates",
@@ -127,7 +127,8 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
         return
     }
     if sample && scene!="empty-workspace" {
-        if scene=="writing-checks" {
+        if scene=="diagnostic-tooltip" { w.add("",.Typst,snapshot_sample().replace("#let rate = 2 * decay","#let rate = #2")) }
+        else if scene=="writing-checks" {
             w.add("",.Typst,"= Unicode review\n\nOrdinary Chinese: 普通中文\nInvisible: word\u{200b}word\nLookalike: аpple\nFull-width punctuation: ！\n")
         } else if scene=="mitex-dollars" { w.add("",.Typst,mi_example()) }
         else if bracket_scene(scene) { w.add("",.Typst,bracket_sample(scene)) }

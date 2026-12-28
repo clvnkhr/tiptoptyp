@@ -40,7 +40,7 @@ Port	Drawing and symbol recognition	handwriting	handwriting ink_canvas detypify 
 
 # Builds, checks and languages
 Port	Typst project builds, fonts and template inputs	compiler/typst	build build_inputs project_fonts preview_index	compile project_fonts template_inputs projects	-	Private mirrors, unsaved overlays, project fonts and separate compiler and Tinymist inputs.
-Port	Successful compiler warnings, failures and output	app/problems	compiler_warnings tex_warnings tex_problems	compiler_warnings tex_warnings tex_ui	diagnostics	Warnings can navigate to exact owners. Raw output, TeX final pass, hidden underfull notices, failed driver causes and clean recovery.
+Port	Successful compiler warnings, failures and output	app/problems	typst_diagnostics tex_warnings tex_problems	compiler_warnings tex_warnings tex_ui	diagnostics	Typst errors and warnings can navigate to exact owners. Hover cards retain server hints. Raw output, TeX final pass, hidden underfull notices, failed driver causes and clean recovery.
 Port	PDF publication, preview versus export and receipts	app/pdf_output	build pdf_output	pdf_output projects	pdf_output	Adjacent PDF, explicit export, overwrite, cancelled or stale work and status.
 Native	Print source or PDF	app/pdf_print	printing	printing	print_pdf	Print preparation, ranges and Save PDF are testable privately. No physical print job submitted.
 Port	Markdown preview and preamble	app/formatting	markdown build_inputs	markdown	markdown_preview	Escaped Markdown, editable and resettable preamble, project-relative content, preview and export.

@@ -135,7 +135,7 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         return
     }
     if e.action == "drive.problems" {
-        tell("driveReply","{\"issues\":${std.json.encode(w.issue_rows())},\"compiler\":${std.json.encode(w.problems)}}")
+        tell("driveReply","{\"issues\":${std.json.encode(w.issue_rows())},\"compiler\":${std.json.encode(w.problems.raw)}}")
         return
     }
     if e.value=="overleaf" {

@@ -2107,7 +2107,10 @@ A named capture is an isolated session with autosave off. The CLI checks
 the scene name before opening a host. A source path supplies the real
 document. An omitted path selects the in-memory example for the scene.
 The session waits for a painted preview or a bounded fallback timer.
-Menus use the current frame's controls. The TeX conversion flyout follows
+The tooltip scenes wait for a current entry error or a synchronized
+Tinymist document. Each requests the keyboard card once and checks the
+rendered content and kind before capture. The next step resets that
+request with the window. Menus use the current frame's controls. The TeX conversion flyout follows
 the same pointer path as a hover. The renderer checks the menu identity,
 sticky rows, detached paper, table or Settings pane requested before
 writing a PNG. A missing target fails the request. Interactive driver
@@ -2168,16 +2171,24 @@ This setting alone leaves service, build and PDF identities unchanged.
 The most recent compiler transcript is independent of filtering and
 addressed by build token. A clean build clears it.
 
-### Blood Typst compiler warnings
+### Blood Typst compiler diagnostics
 
-On successful compilation, only the already admitted build can update
-source warnings. The short diagnostic format identifies the entry by
-standard input or its path relative to the compiler's working directory.
-Line and character positions map to source ranges, including through the
-MiTeX projection. A warning in another file never selects this document.
-The same location and message from Tinymist supersede the compiler row
-regardless of arrival order. A clean build clears the previous warnings
-for its entry. Warnings leave PDF receipts and build success intact.
+An accepted live build or export can replace the diagnostics for its
+entry revision. Typst names that entry by standard input or by a path
+relative to the compiler's working directory. Convert one-based lines
+and zero-based Unicode scalar columns to byte spans, then undo the
+miTeX projection. An insertion at the end of a nonempty line points
+to the last character. An imported file or invalid position never
+selects the entry. An edit or owner departure disables the old link.
+
+The failure owns the original output lines and a set of indices already
+linked to editor findings. The CLI retains every line. Problems counts
+and displays the linked rows once and keeps unplaced errors as plain
+text. Matching severity, byte offset, message and document key merge a
+Tinymist finding with a compiler finding in either arrival order. Keep
+any extra hints on the compiler row for the hover card. A new successful
+build clears the previous failure and updates the entry's warnings.
+Warnings leave PDF receipts and build success intact.
 
 ### Blood source search
 

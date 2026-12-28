@@ -35,7 +35,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     w.exports.clear()
     w.builds.log=.None
     w.builds.underfull.clear()
-    w.problems.clear()
+    w.problems=CompilerProblems {}
     w.issues.clear()
     w.active = 0
     w.preview_choice=.Awaiting

@@ -172,10 +172,12 @@ fn Workspace.explore(mut w: Workspace, value: str) needs { Native } {
 fn Workspace.render_panel(w: Workspace) needs { Native } {
     if w.panel!="Problems" { return }
     let rows=w.issue_items()
-    for problem in w.problems {
+    for i in 0..w.problems.raw.len() {
+        if w.problems.linked.contains(i) { continue }
+        let problem:view str=w.problems.raw[i]
         if problem.trim_view().is_empty() { continue }
         let state=if problem.trim_view().starts_with("warning:") { "Warning" } else if problem.trim_view().starts_with("help:") { "Help" } else if problem.trim_view().starts_with("note:") { "Note" } else { "Error" }
-        rows.push(PanelItem { source:"Compiler",state:state.clone(),row:Choice { label:problem.clone(),value:problem.clone(),group:"$state · Compiler" } })
+        rows.push(PanelItem { source:"Compiler",state:state.clone(),row:Choice { label:problem.to_owned(),value:problem.to_owned(),group:"$state · Compiler" } })
     }
     post("events",rows)
 }

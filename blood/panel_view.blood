@@ -87,7 +87,8 @@ fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swa
         let prefix=if !l.grouped && right-x>430.0*k { 155.0*k } else { 0.0 }
         sh.text(rect(x,y,prefix-5.0,step),row.group,p.muted,11.0*k)
         let detail=if right-prefix-x>320.0*k && !row.detail.is_empty() { 148.0*k } else { 0.0 }
-        sh.text(rect(x+prefix,y,right-prefix-detail-x-4.0,step),row.label,shade,12.0*k)
+        let first=row.label.find("\n") ?? row.label.len()
+        sh.text(rect(x+prefix,y,right-prefix-detail-x-4.0,step),row.label[0..first].clone(),shade,12.0*k)
         sh.text(rect(right-detail,y,detail-6.0*k,step),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
         frame.hit(rect(b.x,b.y+y,right,step),"event",row.value,row.label,i)
         y+=step

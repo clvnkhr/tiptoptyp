@@ -98,6 +98,8 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
             "tabs"=>s.chrome.tabs.len()>=3 && s.chrome.preview_owner!=s.owner,
             "tabs-image"|"tabs-pdf"=>s.chrome.preview_owner!=s.owner && s.paper.painted && s.asset.painted &&
                 s.lang==if scene=="tabs-pdf" { "PDF" } else { "Image" },
+            "function-tooltip"=>s.tip is .Shown(c) && c.detail.kind=="Markdown" && c.detail.text.contains("let text("),
+            "diagnostic-tooltip"=>s.tip is .Shown(c) && c.detail.kind=="Diagnostic" && c.detail.severity==1,
             "asset-preview"=>s.tip is .Shown(card) && !card.image.is_none(),
             "explorer-context-menu"|"explorer-drop"|"explorer-maximized"=>s.explorer_sample(scene),
             "empty-workspace"=>s.chrome.tabs.is_empty(),

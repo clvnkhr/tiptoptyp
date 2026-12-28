@@ -142,7 +142,7 @@ fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs 
 fn Workspace.build_problem(mut w:Workspace,error:str,export:Option<Key>=.None) needs { Native } {
     if export is .Some(k) { w.pdf_failure(k) }
     w.builds.log=.None
-    w.problems=[error.clone()]
+    w.problems=CompilerProblems { raw:[error.clone()] }
     w.message(error)
     w.render_panel()
     w.chrome()
@@ -236,19 +236,20 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
             return false
         }
         if !live { w.pdf_failure(b.source) }
-        w.build_warnings(b,"")
         if b.engine!="Typst" && w.clear_tex_warnings(b.source.owner) { w.annotations() }
         w.message("${b.engine} build failed · see Problems")
         w.builds.log=compiler_log(b.job.token,errors)
-        w.problems = b.compiler_problems(errors)
-        if w.problems.is_empty() { w.problems.push("Compiler did not produce a readable PDF.") }
+        let messages=b.compiler_problems(errors)
+        if messages.is_empty() { messages.push("Compiler did not produce a readable PDF.") }
+        if b.engine=="Typst" { w.typst_messages(b,move messages,true) }
+        else { w.problems=CompilerProblems { raw:move messages } }
         tell("release", b.temp)
         if !live { w.panel = "Problems" }
         return false
     }
     w.builds.log=.None
-    w.problems.clear()
-    if b.engine=="Typst" { w.build_warnings(b,output.err) }
+    w.problems=CompilerProblems {}
+    if b.engine=="Typst" { w.typst_messages(b,output.err.lines(),false) }
     else { w.tex_warnings(b,output) }
     if !live {
         let spec = Publish { path: b.destination.clone(), force: b.force }

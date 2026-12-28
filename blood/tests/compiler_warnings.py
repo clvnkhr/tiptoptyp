@@ -1,4 +1,4 @@
-"""Successful Typst builds keep clickable warnings without publishing a failure."""
+"""Check clickable Typst diagnostics and independent raw compiler output."""
 import argparse
 from document import configure, workspace, wait_for
 from sticky import units
@@ -50,5 +50,76 @@ def exercise(opts):
         print("PASS", engine, "clickable warnings, Unicode columns, two successful exports, edit and undo")
 
 
+def hover(s, pos):
+    s.select(units(s.source()[:pos]))
+    p = s.post("ime")
+    s.post("hover", p["x"] + 2, p["y"] + 4)
+    wait_for("diagnostic card", lambda: s.post("tooltip")["card"])
+    return s.post("tooltip")["card"]
+
+
+def failures(opts):
+    profile = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False,
+               "hover_delay_ms": 75, "unicode_warnings": True}
+    engine = "Tinymist" if opts.interactive else "PDFium"
+    src = "= Syntax\n\n🚲β #let size = #42\n"
+    with workspace("Syntax.typ", src, opts, files={"clean.typ": CLEAN}, profile=profile) as s:
+        def errors():
+            rows = s.post("problems")["issues"]
+            return len(rows) == 2 and all(row["group"].startswith("Error") and "updating" not in row["group"]
+                                          and row["detail"] == "Syntax.typ:3" for row in rows)
+
+        wait_for("located errors", errors)
+        s.trigger("view.problems")
+        s.post("focus", "source")
+        at = src.index("#42")
+        first = hover(s, at)
+        assert first["severity"] == 1 and "is not valid in code" in first["text"], first
+        s.key("escape")
+        s.trigger("build.compile")
+        wait_for("failed export", lambda: s.post("problems")["compiler"])
+        assert errors()
+        raw = s.post("problems")["compiler"]
+        assert len(raw) == 2 and all("3:" in message and ": error:" in message for message in raw), raw
+        rows = s.post("panel")["rows"]
+        assert len(rows) == 2 and all(r["source"] == "Typst" for r in rows), rows
+        i = next(i for i,r in enumerate(rows) if "is not valid in code" in r["row"]["label"])
+        s.button(f"problem.{i}")
+        assert s.selection() == [units(src[:at]), 1], s.selection()
+        assert hover(s, at)["text"] == first["text"]
+        if opts.capture:
+            s.snapshot("Linked compiler error")
+        s.post("open", str(s.path.parent / "clean.typ"))
+        assert s.source() == CLEAN and not s.post("tooltip")["card"]
+        s.key("cmd+w")
+        assert s.source() == src
+        s.post("focus", "source")
+        s.replace(CLEAN)
+        assert not s.post("tooltip")["card"]
+        s.trigger("build.compile")
+        assert s.post("wait", "export", 20000)["exported"]
+        s.renderer(engine)
+        wait_for("old errors cleared", lambda: not s.post("problems")["issues"])
+        assert not s.post("problems")["compiler"]
+        s.key("cmd+z")
+        wait_for("restored errors", errors)
+        assert s.path.read_text() == s.source() == src
+        print("PASS", engine, "UTF-16 error jump, deduplicated hints, raw failure, tab switch, recovery and undo")
+
+    src = "= Unicode\n\nA\u200bword.\n"
+    with workspace("Zero.typ", src, opts, profile=profile) as s:
+        s.renderer(engine)
+        wait_for("zero-width annotation", lambda: s.post("problems")["issues"])
+        card = hover(s, src.index("\u200b"))
+        assert card["title"] == "Unicode" and "U+200B" in card["text"], card
+        s.post("text", "x")
+        assert not s.post("tooltip")["card"]
+        s.key("cmd+z")
+        assert s.source() == src
+        print("PASS", engine, "zero-width annotation has a hover target and dismisses on edit")
+
+
 if __name__ == "__main__":
-    exercise(configure(argparse.ArgumentParser()))
+    options = configure(argparse.ArgumentParser())
+    exercise(options)
+    failures(options)

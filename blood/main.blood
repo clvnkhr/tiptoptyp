@@ -235,7 +235,7 @@ fn interactive(path: str, move run: CaptureRun, can_autosave: bool, move prefs: 
         if app.capture && e.window==app.windows[0].id {
             if e.action=="pdf.painted" || e.action=="tinymist.painted" { schedule("snapshot",300,e.window) }
             if e.action=="snapshot" && e.token==e.window {
-                let job:view CaptureJob=run.jobs[run.next]
+                let job=run.jobs[run.next].clone()
                 // A painted preview can precede the first language server reply.
                 let completion=job.scene=="unicode-completion" && app.windows[0].completion is .Some(c) && !(c.phase is .Showing { .. })
                 let changes=git_scene(job.scene) && app.windows[0].git.phase.busy()
@@ -243,7 +243,8 @@ fn interactive(path: str, move run: CaptureRun, can_autosave: bool, move prefs: 
                     (asset_tab_scene(job.scene) || job.scene=="asset-preview") && send("snapshot.wait_asset",job.scene)=="wait"
                 let writing=job.scene=="writing-checks" && !(app.windows[0].unicode is .Complete { .. }) && !app.windows[0].tabs.is_empty()
                 let ink=job.scene=="draw-symbol" && send("snapshot.ink","")=="wait"
-                if (completion || changes || asset || writing || ink) && run.waits<60 {
+                let tip=source_card_scene(job.scene) && run.wait_for_card(mut app.windows[0],job.scene)
+                if (completion || changes || asset || writing || ink || tip) && run.waits<60 {
                     run.waits+=1
                     schedule("snapshot",100,e.window)
                     continue

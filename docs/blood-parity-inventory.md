@@ -630,7 +630,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-71 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+73 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -641,7 +641,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `build-menu` | Additional |
 | `commands` | Additional |
 | `delimiter-match` | Registered |
-| `diagnostic-tooltip` | Missing |
+| `diagnostic-tooltip` | Registered |
 | `diff-reveal` | Registered |
 | `document-font-selector` | Registered |
 | `draw-symbol` | Registered |
@@ -657,7 +657,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `find-sticky-context` | Registered |
 | `folding` | Registered |
 | `font-completion` | Registered |
-| `function-tooltip` | Missing |
+| `function-tooltip` | Registered |
 | `git-chunk` | Registered |
 | `git-editor` | Registered |
 | `git-panel` | Registered |
