@@ -151,6 +151,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.stage.headless { let full= !s.stage.fullscreen;s.stage.fullscreen_changed(full);s.reflow() }
             else { let _=ui.WindowHost.toggle_fullscreen(s.stage.host.host_handle()) }
         },
+        "snapshot.compact" if s.stage.headless=>{ s.stage.resize(1160,425);s.reflow() },
         "probe.size" if s.stage.headless=>s.stage.resize(850,500),
         "probe.frame" if s.stage.headless=>{ s.draw();return "" },
         "probe.verify" if s.stage.headless=>{
@@ -406,7 +407,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "findMarks"=>s.matches=std.json.decode<Vec<Span>>(json) ?? [],
         "openPath"=>s.emit("open",body),
         "tableClose"|"tableSamples"|"tableError"=>return s.table_response(op,json,body),
-        "capture" if s.table.is_some()=>return s.table_response(op,json,body),
+        "capture" if s.table.is_some() && (body.is_empty() || body.starts_with("table-editor"))=>return s.table_response(op,json,body),
         "settingsVisible"=>return if s.settings.is_some() { "yes" } else { "" },
         "capture" if !settings_scene(body).is_empty() || body.is_empty() && s.settings.is_some()=>{
             let saved=move s.settings
@@ -416,8 +417,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.settings=.Some(move p)
             return file
         },
-        "capture" if body=="document-font-selector" && s.stage.menu_title()!="Document font"=>return "",
-        "capture"=>{ if s.stage.dirty { s.draw() };return s.stage.capture() },
+        "capture"=>return s.capture_view(body),
         "versionPair"|"versionLive"|"versionBuilding"|"versionPdf"|"versionError"|"versionClose"=>return s.version_dispatch(op,json,body),
         "image"|"pdf"=>return s.preview(op,json,body),
         _ if op.starts_with("preview")=>return s.preview(op,json,body),

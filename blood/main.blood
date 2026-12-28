@@ -169,28 +169,11 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
     }
     if app.windows.is_empty() { app.open(path, .None) }
     if app.windows.is_empty() { std.sys.Stdio.eprintln("Blood UI could not open a window");return 1 }
-    if capture && path.is_empty() && scene=="document-font-selector" {
-        app.windows[0].add("",.Typst,"#set text(font: \"Georgia\", size: 12pt)\n= Document fonts\nThe quick brown fox jumps over the lazy dog.\n")
-        app.windows[0].show(false)
-        app.windows[0].sync_preview()
-    }
-    if capture && scene.starts_with("table-editor") && !app.windows[0].tabs.is_empty() {
-        let d:view Document=app.windows[0].tabs[app.windows[0].active]
-        let at=if d.lang==.TeX { d.source.find("\\begin{tabular") ?? 0 } else { d.source.find("#table(") ?? 0 }
-        app.windows[0].select(Span.caret(at))
-        app.windows[0].start_table(false)
-    }
-    if capture && scene == "terminal-panel" {
-        app.windows[0].console.fixture = true
-        tell("command","view.terminal")
-    }
     if capture {
-        let section=settings_scene(scene)
-        if scene=="typst-overrides-window" { app.windows[0].syntax_page() }
-        else if !section.is_empty() { app.windows[0].settings_form(section) }
-        if scene=="settings-font-picker" { tell("settingsFont","code_font_family") }
+        app.windows[0].setup_snapshot(scene,path.is_empty())
+        let preview=scene!="terminal-maximized" && app.windows[0].preview_index().is_some()
+        schedule("snapshot",if preview { 6500u64 } else { 650u64 },1)
     }
-    if capture { schedule("snapshot", if app.windows[0].preview_index().is_some() { 6500u64 } else { 650u64 }, 1) }
     loop {
         let wire = send("next", "")
         let .Ok(e) = try std.json.decode<Event>(wire) else {
@@ -201,11 +184,12 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
         if e.action == "snapshot" && app.capture {
             std.sys.Stdio.eprintln(send("previewInfo", ""))
             let _ = app.windows[0].console.draw()
-            if scene=="document-font-selector" { app.windows[0].capture_font_menu() }
-            let name = send("capture", scene)
+            let name=app.windows[0].capture_scene(scene)
+            app.windows[0].fonts.close()
+            app.windows[0].directory_jobs.cancel()
             app.windows[0].release_ui()
             tell("close", "")
-            if name.is_empty() { std.sys.Stdio.eprintln("Viewport capture failed"); return 1 }
+            if name.is_empty() { std.sys.Stdio.eprintln("Viewport capture failed for $scene. Check the document and selected preview engine."); return 1 }
             if (try std.sys.Stdio.write_out("$name\n")) is .Err(_) { return 1 }
             return 0
         }
@@ -239,6 +223,8 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
     let capture = false
     let literal_path = false
     let scene = "main"
+    let named=false
+    if args.len()==1 && args[0]=="scenes" { print_line(std.json.encode(snapshot_scenes()));return 0 }
     let viewer = ""
     let dark = false
     let theme = ""
@@ -290,6 +276,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
                     print_line("Read commands or JSON arrays from stdin. Type help for actions. Results are JSON lines.")
                     print_line("ttt commands [filter] | ttt compile [--data-dir DIR] INPUT NEW-PDF")
                     print_line("Usage: tiptoptyp [--data-dir DIR] [--pdfium | --interactive | --partial] [--dark] [--ui-screenshot-exit] [--] [file or workspace]")
+                    print_line("ttt scenes | ttt --ui-snapshot-scene NAME --ui-screenshot-exit [file]")
                     print_line("       tiptoptyp --compile INPUT NEW-PDF")
                     print_line("       tiptoptyp --check-settings [app.ron] | --check-toolchain | --check-runtime")
                     return 0
@@ -307,8 +294,13 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
                     storage.path = std.path.join(send("path", args[i]), "app.ron")
                     i += 1
                 },
+                _ if arg.starts_with("--ui-snapshot-scene=")=>{
+                    named=true
+                    scene=arg.strip_prefix("--ui-snapshot-scene=") ?? ""
+                },
                 "--ui-snapshot-scene" => {
-                    if i >= args.len() { return 2 }
+                    if i >= args.len() { std.sys.Stdio.eprintln("Choose a scene from ttt scenes");return 2 }
+                    named=true
                     scene = args[i].clone()
                     i += 1
                 },
@@ -328,7 +320,22 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
         else { std.sys.Stdio.eprintln("Only one startup file or folder is supported"); return 2 }
     }
     if capture && drive { std.sys.Stdio.eprintln("Use the snapshot command inside drive"); return 2 }
-    if capture { storage.path = ""; tell("isolate", "capture") }
+    if named && !snapshot_scenes().contains(scene) {
+        std.sys.Stdio.eprintln("Unknown snapshot scene '$scene'. Run ttt scenes to list supported names.")
+        return 2
+    }
+    if named && !capture { std.sys.Stdio.eprintln("Use --ui-screenshot-exit to capture a named scene");return 2 }
+    if capture {
+        if !path.is_empty() && send("kind",send("path",path))=="missing" {
+            std.sys.Stdio.eprintln("Viewport capture failed for $scene. The file or folder does not exist.")
+            return 1
+        }
+        storage.path=""
+        autosave=false
+        tell("isolate","capture")
+        if scene=="pdfium-preview" { viewer="Pdfium" }
+        if scene=="preview-native-window" { viewer="InteractivePartial" }
+    }
     if drive { tell("isolate", "drive") }
     let problem = storage.read(mut prefs)
     if !problem.is_empty() {

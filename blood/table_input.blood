@@ -112,7 +112,10 @@ fn Screen.table_response(mut s:Screen,op:str,json:str,body:str) -> str needs { P
     if op=="tableError" { p.error=body.clone();p.stage.dirty=true }
     if op=="capture" {
         if body.ends_with("narrow") { p.stage.resize(620,600);p.draw(s.theme) }
-        result=p.stage.capture()
+        if body!="table-editor-tex-merged" || p.grid.cells.any({ cell=>cell.width>1 || cell.height>1 }) {
+            if p.stage.dirty { p.draw(s.theme) }
+            result=p.stage.capture()
+        }
     }
     s.return_table(move p)
     move result

@@ -1,0 +1,200 @@
+namespace tiptoptyp
+
+// Names accepted by the isolated CLI. A scene must also verify its target
+// in the live window before saving a PNG.
+fn snapshot_scenes() -> Vec<str> {
+    ["main","file-menu","edit-menu","view-menu","help-menu","build-menu","layout-menu",
+     "commands","window-color","editor-context-menu","tex-inline-math-menu","tex-display-math-menu",
+     "document-font-selector","sticky-context","find-sticky-context","find-replace","folding","tabs",
+     "empty-workspace","terminal-panel","terminal-maximized","activity-panel","problems-panel",
+     "preview-window","preview-native-window","pdfium-preview",
+     "settings-window","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
+     "typst-overrides-window","settings-editor","settings-tools","shortcuts","snippets","templates",
+     "table-editor","table-editor-narrow","table-editor-tex","table-editor-tex-narrow","table-editor-tex-merged"]
+}
+fn snapshot_menu(scene:str) -> str {
+    match scene {
+        "file-menu"=>"menu.file","edit-menu"=>"menu.edit","view-menu"=>"menu.view","help-menu"=>"menu.help",
+        "build-menu"=>"build.options","layout-menu"=>"view.layout","commands"=>"application.command_palette",
+        "window-color"=>"window.theme","document-font-selector"=>"workflow.document_font",_=>"",
+    }
+}
+fn math_scene(scene:str) -> bool { scene=="tex-inline-math-menu" || scene=="tex-display-math-menu" }
+fn sticky_scene(scene:str) -> bool { scene=="sticky-context" || scene=="find-sticky-context" }
+fn snapshot_sample() -> str {
+    """
+    #set page(paper: "a5", margin: 15mm)
+    #set text(size: 11pt)
+
+    = Energy estimates
+    == The heat equation
+
+    #let energy(
+      initial,
+      decay: 0.5,
+    ) = [
+      Let $$u(t)$$ solve the heat equation on a bounded domain,
+      with zero boundary values. Write $$E(t)$$ for the
+      squared norm of the solution.
+
+      #let rate = 2 * decay
+      For $$E(0) = #initial$$ and first eigenvalue at least #decay,
+      $$ E(t) <= E(0) e^(-#rate t). $$
+
+      The bound depends only on the initial energy
+      and the smallest eigenvalue.
+    ]
+
+    #energy(1, decay: 0.25)
+
+    == Proof
+    Multiply the equation by $$u$$. Integration by parts
+    removes the boundary term and gives
+    $$ (dif E) / (dif t) = -2 integral abs(nabla u)^2. $$
+    Apply the Poincaré inequality and integrate in time.
+
+    == Decay over time
+
+    #let bar(t) = {
+      let ratio = calc.exp(-0.5 * t)
+      let width = ratio * 66mm
+      let pct = calc.round(100 * ratio, digits: 1)
+      (
+        [#t],
+        rect(
+          width: width,
+          height: 7pt,
+          radius: 2pt,
+          fill: rgb("#4b97ac"),
+        ),
+        [#pct%],
+      )
+    }
+
+    #align(center, table(
+      columns: (auto, 68mm, auto),
+      align: (right, left, right),
+      stroke: none,
+      inset: 4pt,
+      table.header(
+        [*Time*], [*Energy bound*], [*Share*],
+      ),
+      ..range(7).map(bar).flatten(),
+    ))
+
+    After two time units, at most 37% of the initial
+    energy remains. The estimate is sharp for an
+    initial state in the first eigenspace when the
+    first eigenvalue is exactly $$1/4$$.
+
+    == Further questions
+    - How does the bound change under a dilation?
+    - When do higher modes dominate the decay?
+    """
+}
+fn snapshot_tex() -> str {
+    "\\documentclass{article}\n\\begin{document}\n\\section{Energy estimates}\nConsider the function $$f(x) = x^2$$.\n\\[ \\int_0^1 x^2\\,dx = \\frac{1}{3} \\]\n\\end{document}\n"
+}
+fn snapshot_table(scene:str) -> str {
+    if scene.starts_with("table-editor-tex") {
+        let head=if scene.ends_with("-merged") { "\\multicolumn{2}{c}{Energy} & Rate \\\\" } else { "Time & Energy & Rate \\\\" }
+        return "\\documentclass{article}\n\\begin{document}\n\\begin{tabular}{crr}\n$head\n0 & 1.00 & 0.5 \\\\\n1 & 0.61 & 0.5 \\\\\n2 & 0.37 & 0.5 \\\\\n\\end{tabular}\n\\end{document}\n"
+    }
+    "#table(\n  columns: 3,\n  table.cell(colspan: 2)[Energy], [Rate],\n  [0], [1.00], [0.5],\n  [1], [0.61], [0.5],\n  [2], [0.37], [0.5],\n)\n"
+}
+fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Native } {
+    let section=settings_scene(scene)
+    if scene=="typst-overrides-window" { w.syntax_page();return }
+    if !section.is_empty() {
+        w.settings_form(section)
+        if scene=="settings-font-picker" { tell("settingsFont","code_font_family") }
+        return
+    }
+    if sample && scene!="empty-workspace" {
+        if scene=="document-font-selector" {
+            w.add("",.Typst,"#set text(font: \"Georgia\", size: 12pt)\n= Document fonts\nThe quick brown fox jumps over the lazy dog.\n")
+        } else if scene.starts_with("table-editor") {
+            w.add("",if scene.starts_with("table-editor-tex") { .TeX } else { .Typst },snapshot_table(scene))
+        } else if math_scene(scene) { w.add("",.TeX,snapshot_tex()) }
+        else if scene=="problems-panel" {
+            w.add("",.Typst,"#set text(font: \"Example Text Family\")\n#show heading: set text(font: \"Example Display Face\")\n\n${snapshot_sample()}")
+        } else { w.add("",.Typst,snapshot_sample()) }
+        w.show(false)
+        w.render_index()
+        w.sync_preview()
+    }
+    if sticky_scene(scene) && !w.tabs.is_empty() && w.tabs[w.active].source.count("\n")<60 { tell("snapshot.compact","") }
+    if scene.starts_with("table-editor") && !w.tabs.is_empty() {
+        let d:view Document=w.tabs[w.active]
+        if (d.lang==.TeX)!=scene.starts_with("table-editor-tex") { return }
+        let at=if d.lang==.TeX { d.source.find("\\begin{tabular") ?? 0 } else { d.source.find("#table(") ?? 0 }
+        w.select(Span.caret(at))
+        w.start_table(false)
+    } else if scene=="terminal-panel" || scene=="terminal-maximized" {
+        w.console.fixture=true
+        tell("command","view.terminal")
+        if scene=="terminal-maximized" { tell("command","view.maximize_panel") }
+    } else if scene=="activity-panel" { tell("command","view.activity") }
+    else if scene=="problems-panel" { tell("command","view.problems") }
+    else if scene=="tabs" && !w.tabs.is_empty() {
+        w.pinned=.Some(w.tabs[w.active].owner)
+        w.add("",.Markdown,"# Notes\n\nCheck the bound on the decay rate.\n")
+        w.add("",.Typst,"= Appendix\n\nWe now apply the estimate to the initial data.\n")
+        w.show(false)
+        w.render_index()
+        w.sync_preview()
+    } else if scene=="find-replace" || scene=="find-sticky-context" {
+        if w.tabs.is_empty() { return }
+        w.find_command("edit.find_replace","")
+        w.find_command("find.query",if w.tabs[w.active].source.contains("energy") { "energy" } else { "the" })
+        w.find_command("find.replacement","estimate")
+        w.find.paint(false)
+    } else if scene=="folding" {
+        if w.tabs.is_empty() { return }
+        let folds=fold_ranges(w.tabs[w.active].source,w.tabs[w.active].lang)
+        if folds.is_empty() { return }
+        w.select(Span.caret(folds[0].header))
+        if !w.tabs[w.active].fold("editor.toggle_fold") { return }
+        w.show(false)
+    } else if scene=="preview-window" || scene=="preview-native-window" { w.preview_command("preview.popout") }
+}
+fn snapshot_equation(source:str,display:bool) -> Option<u64> {
+    let index=structure(source,.TeX,lex(source,.TeX).tokens)
+    for pair in index.pairs {
+        if !math_pair(source,pair,.TeX) { continue }
+        let open=pair.left.text(source)
+        let block=open!="$$" && open!="\\(" && group_kind(source,pair)!="math"
+        if display==block { return .Some(pair.left.end) }
+    }
+    .None
+}
+fn Workspace.capture_scene(mut w:Workspace,scene:str) -> str needs { Native } {
+    let action=snapshot_menu(scene)
+    if !action.is_empty() {
+        // The anchor belongs to the currently drawn toolbar, even if this
+        // is the very first frame after a resize or font change.
+        tell("probe.frame","")
+        if scene=="document-font-selector" { w.capture_font_menu() }
+        else if scene=="commands" { command_picker(w.prefs) }
+        else if scene=="window-color" { w.theme_picker(false) }
+        else { w.view_action(action,"") }
+    } else if math_scene(scene) {
+        if w.tabs.is_empty() || w.tabs[w.active].lang!=.TeX { return "" }
+        let .Some(at)=snapshot_equation(w.tabs[w.active].source,scene=="tex-display-math-menu") else { return "" }
+        w.select(Span.caret(at))
+    } else if scene=="empty-workspace" && !w.tabs.is_empty() { return "" }
+    send("capture",scene)
+}
+
+test "named snapshots distinguish toolbar menus, ordinary context and both TeX formula kinds" {
+    let seen=Set.new<str>()
+    for name in snapshot_scenes() { assert seen.insert(name.clone()) }
+    assert snapshot_menu("edit-menu")=="menu.edit" && snapshot_menu("editor-context-menu").is_empty()
+    let text=snapshot_tex()
+    for display in [false,true] {
+        let .Some(at)=snapshot_equation(text,display) else { assert false;return }
+        let .Some(q)=equation_at(text,.TeX,at) else { assert false;return }
+        assert q.display==display
+    }
+    assert snapshot_equation("no math",true).is_none()
+}

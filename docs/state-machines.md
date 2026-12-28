@@ -1860,6 +1860,18 @@ index together. Each host rebinds only changed face groups. A source face
 change discards wrapped lines and measured positions. Scroll retains the
 shaped text positions shared by visible and pinned lines.
 
+### Blood named viewport captures
+
+A named capture is an isolated session with autosave off. The CLI checks
+the scene name before opening a host. A source path supplies the real
+document. An omitted path selects the in-memory example for the scene.
+The session waits for a painted preview or a bounded fallback timer.
+Menus use the current frame's controls. The TeX conversion flyout follows
+the same pointer path as a hover. The renderer checks the menu identity,
+sticky rows, detached paper, table or Settings pane requested before
+writing a PNG. A missing target fails the request. Interactive driver
+snapshots simply capture their current host without setting up a scene.
+
 ### Blood Typst compiler warnings
 
 On successful compilation, only the already admitted build can update

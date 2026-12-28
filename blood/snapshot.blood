@@ -34,3 +34,52 @@ fn Workspace.capture_font_menu(mut w:Workspace) needs { Native } {
     tell("probe.frame","")
     w.document_fonts(value)
 }
+fn Screen.capture_context(mut s:Screen,convert:bool) -> bool needs { Platform,ui.WindowHost } {
+    s.menu_at_caret()
+    if s.context_menu.is_none() { return false }
+    if !convert { return true }
+    s.draw()
+    let .Some(i)=s.stage.frame.hits.find_index({ h=>h.name=="context.editor.convert_math" }) else { return false }
+    let b=s.stage.frame.hits[i].box
+    let clipboard=""
+    s.pointer("move",b.x+0.5*b.w,b.y+0.5*b.h,0,mut clipboard)
+    s.context_menu is .Some(m) && m.child.is_some()
+}
+fn Screen.capture_view(mut s:Screen,scene:str) -> str needs { Platform,ui.WindowHost } {
+    if s.stage.dirty { s.draw() }
+    if scene.is_empty() || scene=="main" { return s.stage.capture() }
+    if !s.stage.headless { return "" }
+    let action=snapshot_menu(scene)
+    if !action.is_empty() {
+        if !(s.stage.menu is .Some(m) && m.model.action==action) { return "" }
+    } else if scene=="editor-context-menu" || math_scene(scene) {
+        if !s.capture_context(math_scene(scene)) { return "" }
+    } else if scene=="preview-window" || scene=="preview-native-window" {
+        if !s.paper.painted || scene=="preview-native-window" && s.paper.renderer!="Tinymist" { return "" }
+        let .Some(win)=std.mem.replace(mut s.popout,.None) else { return "" }
+        let image=win.stage.capture()
+        s.popout=.Some(move win)
+        return move image
+    } else if sticky_scene(scene) {
+        let b=s.layout.code
+        if b.h<=0.0 { return "" }
+        let dy=7.5*s.code.height-s.code.scroll
+        s.wheel(b.x+0.5*b.w,b.y+0.5*b.h,0.0,dy,0)
+        s.draw()
+        if s.code.sticky.rows.is_empty() || scene=="find-sticky-context" && !s.find.replace { return "" }
+    } else {
+        let ready=match scene {
+            "pdfium-preview"=>s.paper.painted && s.paper.renderer=="PDFium",
+            "terminal-panel"|"terminal-maximized"=>s.chrome.panel=="Terminal" && s.chrome.maximized==(scene=="terminal-maximized"),
+            "problems-panel"=>s.chrome.panel=="Problems","activity-panel"=>s.chrome.panel=="Activity",
+            "tabs"=>s.chrome.tabs.len()>=3 && s.chrome.preview_owner!=s.owner,
+            "empty-workspace"=>s.chrome.tabs.is_empty(),
+            "find-replace"=>s.find.visible && s.find.replace,
+            "folding"=>!s.code.folds.is_empty(),
+            _=>false,
+        }
+        if !ready { return "" }
+    }
+    if s.stage.dirty { s.draw() }
+    s.stage.capture()
+}

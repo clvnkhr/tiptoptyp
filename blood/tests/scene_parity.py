@@ -1,0 +1,151 @@
+"""Compare real key, wheel and hover interactions to separately rendered CLI scenes."""
+import argparse
+import json
+import subprocess
+from document import configure, workspace, wait_for
+from menus import menu, point, closed
+from context import hover
+from scenes import region, standalone
+from sticky import scroll
+from window_alignment import SOURCE, pixels
+
+TOOLBAR = [
+    ("file-menu", "menu.file", "File"),
+    ("edit-menu", "menu.edit", "Edit"),
+    ("view-menu", "menu.view", "View"),
+    ("help-menu", "menu.help", "Help"),
+    ("layout-menu", "view.layout", "Layout"),
+    ("build-menu", "build.options", "Build"),
+    ("window-color", "window.color", "Window theme"),
+    ("commands", "application.command_palette", "Commands"),
+]
+TEX = r"""\documentclass{article}
+\begin{document}
+Before $f(x)=x^2$, after.
+\[ \int_0^1 x^2\,dx = 1/3 \]
+\end{document}
+"""
+STICKY = """= Energy estimates
+
+Let $A$ generate a semigroup on $H$.
+
+== The heat equation
+
+#let energy(
+  initial,
+  decay: 0.5,
+) = [
+  Initial energy is #initial.
+  #let rate = 2 * decay
+  $ E(t) <= E(0) e^(-#rate t) $
+  The rate is #rate.
+  Next we apply this inequality to the solution.
+  The bound holds for every positive time.
+  Here we only use the energy estimate.
+]
+
+#energy(1)
+
+""" + "\n".join(f"Sample {i}." for i in range(55))
+
+
+def compare(s, opts, scene, bounds, detached=False):
+    driven = s.post("preview-window", "snapshot") if detached else s.post("snapshot")
+    cli = dict(driven, path=standalone(opts, opts.theme, scene, s.path))
+    assert cli["path"] != driven["path"]
+    left, right = pixels(opts.binary, driven), pixels(opts.binary, cli)
+    for box in bounds:
+        a, b = region(left, box), region(right, box)
+        if a != b:
+            raise AssertionError((scene, box, driven["path"], cli["path"], sum(x != y for x, y in zip(a, b))))
+    if opts.capture:
+        print("Capture", scene, cli["path"], flush=True)
+
+
+def toolbar(opts):
+    with workspace("Toolbar.typ", SOURCE, opts, extra=("--ui-theme", opts.theme)) as s:
+        s.renderer(opts.renderer)
+        for scene, key, title in TOOLBAR:
+            point(s, key)
+            drop = menu(s, title)
+            compare(s, opts, scene, [drop["bounds"]])
+            s.key("escape")
+            closed(s)
+        s.select(0)
+        s.key("shift+f10")
+        compare(s, opts, "editor-context-menu", [menu(s, "Editor actions")["bounds"]])
+        s.key("escape")
+        assert s.source() == SOURCE == s.path.read_text()
+        print("PASS", opts.renderer, "all eight toolbar menus and editor context match driven Metal frames", flush=True)
+        s.trigger("preview.popout")
+        wait_for("detached", lambda: len(s.post("windows")["windows"]) == 2)
+        wait_for("painted", lambda: s.post("preview-window", "state")["preview"]["painted"])
+        compare(s, opts, "preview-window", [(0, 0, 720, 32), (15, 60, 670, 350)], True)
+        s.post("preview-window", "close")
+        print("PASS", opts.renderer, "detached title controls and rendered page", flush=True)
+
+
+def convert(opts):
+    with workspace("Math.tex", TEX, opts, extra=("--ui-theme", opts.theme)) as s:
+        s.renderer("PDFium")
+        for scene, code in [("tex-inline-math-menu", "$"), ("tex-display-math-menu", r"\[")]:
+            s.select(TEX.index(code) + len(code))
+            s.key("shift+f10")
+            parent = menu(s, "Editor actions")
+            hover(s, "context.editor.convert_math")
+            flyout = menu(s, "Convert math")
+            compare(s, opts, scene, [parent["bounds"], flyout["bounds"]])
+            s.key("escape")
+            s.key("escape")
+            closed(s)
+            assert s.source() == TEX == s.path.read_text()
+        print("PASS PDFium inline and display TeX flyouts match hover, including shortcuts", flush=True)
+
+
+def editor(opts):
+    with workspace("Pinned.typ", STICKY, opts, extra=("--ui-theme", opts.theme)) as s:
+        s.renderer(opts.renderer)
+        h = s.post("editor")["lineHeight"]
+        for scene in ("sticky-context", "find-sticky-context"):
+            if scene.startswith("find-"):
+                s.key("cmd+alt+f")
+                s.post("text", "energy")
+                s.key("tab")
+                s.post("text", "estimate")
+                panel = s.post("find")["find"]
+                assert panel["summary"] == "1 / 5", panel
+            pinned = scroll(s, 7.5*h)
+            assert [r["line"] for r in pinned] == [1, 5, 7, 8, 9, 10], pinned
+            box = s.controls()["source"]
+            compare_boxes = [(box["x"]-box["width"]/2, box["y"]-box["height"]/2, box["width"]-12, 10*h)]
+            if scene.startswith("find-"):
+                toggle = s.controls()["edit.find_case"]
+                compare_boxes.append((toggle["x"]-15, toggle["y"]-13, 275, 26))
+            compare(s, opts, scene, compare_boxes)
+            scroll(s, 0)
+        assert s.source() == STICKY == s.path.read_text()
+        print("PASS", opts.renderer, "sticky source, stacked signature, match count and highlights match wheel and find input", flush=True)
+
+
+def invalid(opts):
+    names = json.loads(subprocess.check_output([opts.binary, "scenes"], timeout=5))
+    assert len(set(names)) == len(names) and all(t[0] in names for t in TOOLBAR)
+    with workspace("NoTable.typ", "One line.", opts) as s:
+        for scene, code in [("unknown-scene", 2), ("table-editor-blah", 2), ("tex-inline-math-menu", 1),
+                            ("table-editor", 1), ("sticky-context", 1), ("empty-workspace", 1)]:
+            p = subprocess.run([opts.binary, "--pdfium", "--ui-snapshot-scene="+scene,
+                                "--ui-screenshot-exit", s.path], text=True, capture_output=True, timeout=18)
+            assert p.returncode == code and not p.stdout and scene in p.stderr, (scene, p)
+        assert s.path.read_text() == "One line." and not s.path.with_suffix(".pdf").exists()
+        print("PASS unknown names and unsuitable sources never emit mislabeled frames", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "invalid": invalid}
+    parser.add_argument("--only", action="append", choices=checks)
+    options = configure(parser)
+    options.theme = "forest-dark" if not options.interactive else "ocean-light"
+    options.renderer = "Tinymist" if options.interactive else "PDFium"
+    for name in options.only or checks:
+        checks[name](options)

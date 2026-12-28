@@ -3,7 +3,7 @@ import argparse
 import subprocess
 from document import configure, workspace, wait_for
 from menus import closed, menu, point
-from scenes import standalone
+from scenes import region, standalone
 from sticky import units
 from window_alignment import pixels
 
@@ -16,15 +16,6 @@ A few words in the selected typeface.
 #text(font: "Georgia")[Local formatting]
 """
 OPTIONS = {"auto_save": False, "ltex": {"enabled": False}, "floating_status_history": False}
-
-
-def region(image, bounds):
-    data, w, h, scale = image
-    x, y, width, height = bounds
-    left, right = round(x * scale), round((x + width) * scale)
-    top, bottom = round(y * scale), round((y + height) * scale)
-    assert 0 <= left < right <= w and 0 <= top < bottom <= h
-    return b"".join(data[(j*w+left)*4:(j*w+right)*4] for j in range(top, bottom))
 
 
 def exercise(opts):

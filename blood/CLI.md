@@ -2,7 +2,7 @@
 
 Run `make -C blood` from the repository root. The resulting `blood/out/ttt` is
 the same executable as `blood/out/tiptoptyp`. With no subcommand it opens
-the regular editor. Use `--` before a file called `drive` or `commands`.
+the regular editor. Use `--` before a file called `drive`, `commands` or `scenes`.
 
 ```sh
 blood/out/ttt commands git
@@ -153,6 +153,41 @@ it expire when it closes. Run `make -C blood window-input` and
 `python3 blood/tests/window_input.py --binary blood/out/ttt --capture`
 to check this and the separate hidden macOS window test. It sends
 right-button events to its own process with activation prohibited.
+
+## Capture a named viewport
+
+Run `ttt scenes` for the complete JSON list. From the repository root try
+
+```sh
+blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene edit-menu --ui-screenshot-exit
+blood/out/ttt --partial --ui-theme ocean-light --ui-snapshot-scene find-sticky-context --ui-screenshot-exit
+blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene tex-inline-math-menu --ui-screenshot-exit
+```
+
+The command prints the PNG path on success. An unknown name or missing
+`--ui-screenshot-exit` exits with code 2. A missing file, wrong language,
+unsuitable source or unavailable target exits with code 1. Neither case
+prints an image path. The app uses fresh settings, disables autosave and
+renders the selected Blood UI viewport offscreen. Alpha is preserved.
+The macOS compositor, native traffic lights and desktop are outside the
+viewport. To inspect the exact current state of a drive session use
+`snapshot`, or `preview-window snapshot` for its detached preview.
+
+Without a path, document scenes use an in-memory example. Pass a file or
+folder to inspect your own content. `empty-workspace` expects no tabs.
+`sticky-context` and `find-sticky-context` scroll by 7½ lines in the editor
+and require a header that can pin. For sources shorter than 60 lines the
+app uses a compact viewport. The TeX menu scenes hover over Convert to
+at the first applicable equation. The table scenes require a compatible
+table. `preview-window` uses the selected renderer, `preview-native-window`
+chooses Tinymist and `pdfium-preview` chooses PDFium. Terminal scenes use
+the built-in sample without spawning a shell.
+
+`tests/scene_parity.py` opens the controls separately through the driver
+and compares the resulting pixels, including alpha, with the named CLI
+output. It checks menu bounds, hover, source scrolling, the match count
+and the detached page and title bar. Run once with `--interactive` and
+once without for the two preview engines.
 
 ## Capture Settings
 
