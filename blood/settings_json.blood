@@ -111,11 +111,11 @@ fn Workspace.save_settings_json(mut w:Workspace,id:u64) needs { Native } {
         w.settings_receipt=.Some(id)
     } else { post("settingsStale",id) }
 }
-fn Screen.settings_json(mut s:Screen,op:str,json:str) needs { Platform,ui.WindowHost } {
+fn Screen.settings_json(mut s:Screen,op:str,json:str,body:str) needs { Platform,ui.WindowHost } {
     let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
     if op=="settingsJson" || op=="settingsReload" {
         p.stage.dismiss_menu()
-        s.abandon_packages(mut p)
+        s.abandon_detail(mut p)
         p.syntax=.None
         p.fx.demo.stop()
         p.stage.down=.None
@@ -125,6 +125,10 @@ fn Screen.settings_json(mut s:Screen,op:str,json:str) needs { Platform,ui.Window
         let current=preferences(json) ?? s.prefs.clone()
         p.json.open(current,op=="settingsReload")
         p.draw(s.theme.swatches())
+    } else if std.mem.replace(mut p.tool,.None) is .Some(editor) {
+        let changed=editor.receipt(op,integer(json,0),s.prefs,body)
+        p.tool=.Some(move editor)
+        if changed { p.stage.down=.None;p.draw(s.theme.swatches()) }
     } else if p.json.acknowledge(integer(json,0),s.prefs,op!="settingsStale") {
         if op=="settingsUnsaved" { p.json.status=.Failed }
         p.draw(s.theme.swatches())

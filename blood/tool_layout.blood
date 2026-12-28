@@ -1,0 +1,120 @@
+namespace tiptoptyp
+
+fn ToolSpec.guidance(t:ToolSpec) -> str {
+    match t.name {
+        "typst"=>"Tiptoptyp adds the project root, source and PDF paths. Quote values that contain spaces.",
+        "tinymist"=>"Keep lsp first. Set live template inputs in Tinymist configuration.",
+        "tectonic"=>"Tiptoptyp adds SyncTeX, cache options and the output directory.",
+        "texlab"=>"Leave blank to use the server defaults. Configure diagnostics in TeX tools.",
+        "badness"=>"Keep lsp first. This command starts the language server for TeX.",
+        "tex-fmt"=>"Keep --stdin and --quiet for document formatting.",
+        "latexmk"=>"Tiptoptyp selects the engine and manages output paths and reruns.",
+        "bibtex"=>"Tiptoptyp adds the bibliography job name after these options.",
+        "biber"=>"Tiptoptyp supplies the control file and output paths for each bibliography.",
+        "system-command"=>"Options apply to the system engine, including when launched by latexmk.",
+        _=>"These options are passed to the LTeX+ server when it starts.",
+    }
+}
+fn tool_path_label(path:str,width:f32) -> str {
+    if path.is_empty() { return "Program unavailable. Choose a custom path." }
+    let max=std.num.max(16u64,(width/7.25).to_u64())
+    if path.len()<=max { return path.clone() }
+    let lead=path.floor_char_boundary(max/4)
+    let tail=path.floor_char_boundary(path.len()-(max-lead-2))
+    "${path[0..lead]}…${path[tail..path.len()]}"
+}
+fn ToolEditor.chrome(d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,b:ui.Rect) {
+    let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
+    sh.heading(d.spec.title,c)
+    sh.tool(mut frame,title_slot(79.0,32.0,28.0),"tool.back","Back to Settings","chevron.left",c)
+    sh.fill(rect(0.0,b.bottom(),w,0.5),c.muted.with_alpha(0.26))
+    let pad=if w<540.0 { 11.0f32 } else { 18.0f32 }
+    let y=h-44.0
+    sh.button(mut frame,rect(pad,y,130.0,29.0),"tool.reset","Reset command",c)
+    if d.phase is .Stale || d.enabled() || !d.problem.is_empty() {
+        sh.button(mut frame,rect(w-pad-155.0,y,75.0,29.0),"tool.revert",if d.phase is .Stale { "Reload" } else { "Revert" },c)
+    }
+    let apply=rect(w-pad-72.0,y,72.0,29.0)
+    if d.enabled() { sh.button(mut frame,apply,"tool.apply","Apply",c,true) }
+    else {
+        sh.fill(apply,c.muted.with_alpha(0.11),8.0)
+        sh.text(line_box(apply,12.0),"Apply",c.muted,12.0,ui.FACE_MEDIUM,.Center)
+    }
+    let error=!d.problem.is_empty() || d.phase is .Failed(_) | .Stale
+    let icon=if error { "exclamationmark.triangle" } else if d.phase is .Edited { "pencil" } else { "checkmark.circle" }
+    let x=if w<675.0 { pad } else { pad+145.0 }
+    let top=if w<675.0 { b.bottom()+4.0 } else { y }
+    let end=if w<675.0 { w-pad } else { w-pad-165.0 }
+    sh.symbol(rect(x,top,18.0,29.0),icon,if error { c.accent } else { c.muted },14.0)
+    sh.text(line_box(rect(x+23.0,top,end-x-23.0,29.0),12.0),d.message(),if error { c.ink } else { c.muted },12.0)
+    frame.sheets.push(move sh)
+}
+fn ToolEditor.source_row(d:ToolEditor,mut sh:Sheet,mut frame:Frame,c:Swatches,r:ui.Rect) {
+    let b=sh.bounds
+    let top=r.y-37.0
+    sh.symbol(rect(r.x,top,20.0,29.0),"terminal",c.accent,16.0)
+    sh.text(line_box(rect(r.x+26.0,top,r.w-211.0,29.0),13.5),"Program",c.ink,13.5,ui.FACE_SEMIBOLD)
+    if !(d.spec.shape is .Command) {
+        let bar=rect(r.right()-181.0,top,181.0,29.0)
+        sh.fill(bar,c.muted.with_alpha(0.13),8.0)
+        for i in 0..2 {
+            let area=rect(bar.x+2.0+88.5*i.to_f32(),bar.y+2.0,88.5,25.0)
+            let on=d.custom==(i==1)
+            let label=if i==0 { "Automatic" } else { "Custom path" }
+            if on { sh.fill(area,c.bg,6.0) }
+            sh.text(line_box(area,12.0),label,if on { accent_ink(c,0.0) } else { c.ink },12.0,ui.FACE_MEDIUM,.Center)
+            frame.setting_hit(b,area,"tool.mode",if i==0 { "auto" } else { "custom" },label,0)
+        }
+    }
+    if !d.custom {
+        sh.text(line_box(r,12.0),tool_path_label(d.automatic,r.w),if d.automatic.is_empty() { c.ink } else { c.muted },12.0,ui.FACE_USER)
+    }
+}
+fn ToolEditor.draw(mut d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool) {
+    let b=rect(0.0,40.0,w,h-if w<675.0 { 128.0 } else { 98.0 })
+    d.chrome(mut frame,w,h,c,b)
+    let sh=Sheet { bounds:b }
+    let simple=d.spec.shape is .Tex
+    let pad=std.num.max(if w<520.0 { 10.0 } else { 18.0 },(w-810.0)*0.5)
+    let x=pad+14.0
+    let width=w-2.0*x
+    let extra=if w<610.0 { 18.0f32 } else { 0.0f32 }
+    let env=std.num.clamp(b.h-363.0-extra,80.0,206.0)
+    let total=if simple { 256.0+extra } else { 363.0+extra+env }
+    let areas=[rect(x,49.0,width,30.0),rect(x,138.0,width,62.0),
+        rect(x,259.0+extra,width,31.0),rect(x,334.0+extra,width,env)]
+    if d.reveal {
+        let r=areas[d.active]
+        d.scroll=std.num.max(d.scroll,r.bottom()+10.0-b.h)
+        d.scroll=std.num.min(d.scroll,r.y-34.0)
+        d.reveal=false
+    }
+    d.scroll=std.num.clamp(d.scroll,0.0,ui.nonneg_f32(total-b.h))
+    let y= -d.scroll
+    sh.fill(rect(pad,y+4.0,w-2.0*pad,85.0),c.surface.with_alpha(0.68),13.0)
+    sh.fill(rect(pad,y+101.0,w-2.0*pad,total-116.0),c.surface.with_alpha(0.68),13.0)
+    d.boxes.clear()
+    for i in 0..(if simple { 2u64 } else { 4u64 }) {
+        let r=areas[i]
+        r.y+=y
+        d.boxes.push(rect(r.x+b.x,r.y+b.y,r.w,r.h))
+        if i==0 {
+            d.source_row(mut sh,mut frame,c,r)
+            if !d.custom { continue }
+        }
+        let name=match i { 0=>"Executable",1=>"Arguments",2=>"Working directory",_=>"Environment" }
+        let hint=match i { 0=>"Program name or absolute path",1=>"No extra arguments",2=>"Use the project’s working directory",_=>"{}" }
+        if i!=0 {
+            sh.text(rect(r.x,r.y-28.0,r.w-116.0,21.0),name,c.ink,13.0,ui.FACE_SEMIBOLD)
+            let detail=if i==3 { "JSON object" } else if i==2 { "Optional" }
+                else if argv(d.fields[1].value) is .Some(args) { if args.len()==1 { "1 argument" } else { "${args.len()} arguments" } }
+                else { "Check quotes" }
+            sh.text(rect(r.right()-110.0,r.y-28.0,110.0,21.0),detail,c.muted,11.5,ui.FACE_MEDIUM,.Right)
+        }
+        d.fields[i].paint(mut sh,r,c,d.active==i && focus,hint,tool_area(i))
+        frame.setting_hit(b,r,tool_field(i),"",name,i)
+    }
+    sh.paragraph(d.spec.guidance(),rect(x,y+206.0,width,20.0+extra),c.muted,11.5)
+    sh.syntax_scrollbar(total,d.scroll,c)
+    frame.sheets.push(move sh)
+}

@@ -45,6 +45,11 @@ fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     true
 }
 fn SettingsPane.resign(mut p:SettingsPane) {
+    if std.mem.replace(mut p.tool,.None) is .Some(d) {
+        d.fields[d.active].marked=""
+        p.tool=.Some(move d)
+        p.stage.dirty=true
+    }
     if std.mem.replace(mut p.packages,.None) is .Some(page) {
         page.confirm=.None
         page.query.marked=""

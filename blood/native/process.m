@@ -406,7 +406,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
     });
 }
 - (void)start {
-    self.usesTeX = [self.spec[@"entry"] length] && ![self.spec[@"tool"] isEqual:@"typst"];
+    self.usesTeX = [self.spec[@"tex_project"] boolValue];
     if (self.usesTeX) texTasks++;
     self.output = [NSMutableData data];
     self.errors = [NSMutableData data];

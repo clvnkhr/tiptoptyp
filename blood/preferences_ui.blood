@@ -10,7 +10,14 @@ fn Setting.display(f: Setting, v: std.json.Value) -> str {
             if text.is_empty() { "Default" }
             else if text.contains("\n") || text.len() > 42 { "Edit…" } else { text }
         },
-        .Json(_) => if v.is_null() { "Default" } else { "Custom" },
+        .Json(_) => {
+            if tool_spec(f.name) is .Some(t) {
+                let values=t.values(v)
+                if values.custom { return basename(values.program) }
+                if values==t.values(.Null) { return if t.shape is .Command { "Default" } else { "Automatic" } }
+            }
+            if v.is_null() { "Default" } else { "Custom" }
+        },
     }
 }
 fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
@@ -94,6 +101,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     true
 }
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
+    if tool_spec(action.strip_prefix("settings.") ?? "") is .Some(t) { w.open_tool(t);return }
     if action=="settings.code_font_family" || action=="settings.ui_font_family" {
         if send("settingsVisible","")!="yes" { w.settings_form("Appearance") }
         let key=action.strip_prefix("settings.") ?? ""

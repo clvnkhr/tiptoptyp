@@ -95,8 +95,8 @@ fn build_plan(d: Document, root: str, temp: str, prefs: Preferences, token: u64,
     let base = if root.is_empty() { temp.clone() } else { root.clone() }
     if d.lang != .TeX {
         let pdf = "$temp/output.pdf"
-        let job = prefs.process("typst", token, if cwd.is_empty() { base.clone() } else { cwd.clone() }, "compile --diagnostic-format short")
-        for arg in mut job.args { if arg == "watch" { arg = "compile" } }
+        let job = prefs.process("typst", token, if cwd.is_empty() { base.clone() } else { cwd.clone() }, tool_defaults("typst"))
+        if !job.args.is_empty() && job.args[0]=="watch" { job.args[0]="compile" }
         job.args.push("--root")
         job.args.push(base.clone())
         job.args.push("-")
@@ -111,7 +111,7 @@ fn build_plan(d: Document, root: str, temp: str, prefs: Preferences, token: u64,
     let name = basename(entry)
     let working = dirname(source_path)
     let sync = field(tex, "synctex").as_bool() ?? true
-    let job = prefs.process("tectonic", token, working, "--untrusted --keep-logs --keep-intermediates --color never")
+    let job = prefs.process("tectonic", token, working, tool_defaults("tectonic"))
     if engine == "tectonic" {
         job.child_tool("biber",prefs.tex_tool("biber"))
         if flag(tex, "only_cached") { job.args.push("--only-cached") }
@@ -122,6 +122,7 @@ fn build_plan(d: Document, root: str, temp: str, prefs: Preferences, token: u64,
     } else {
         job=prefs.system_tex(token,engine,working,temp,source_path,sync)
     }
+    job.tex_project = true
     job.mirror = base.clone()
     job.stage = mirror.clone()
     job.entry = entry.clone()

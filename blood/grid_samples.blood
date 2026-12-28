@@ -48,7 +48,7 @@ fn Workspace.sample_grid(w:Workspace,g:Grid,token:u64) -> Option<SampleJob> need
         job.stage="$temp/project"
         job.entry=if d.path.is_empty() { d.name() } else { std.path.relative(root,d.path) }
         let entry=std.path.join(job.stage,job.entry)
-        job.cwd=dirname(entry)
+        if string(field(w.prefs.get("typst"),"command"),"directory").is_empty() { job.cwd=dirname(entry) }
         job.args=["eval","query(<ttt-$token>).map(it => it.value)","--in",entry.clone(),"--root",job.stage.clone()]
         job.args.append_move(move options)
         job.add_fonts(w.fonts,root,send("fonts.paths",""))

@@ -306,6 +306,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="pdf.link.citation" { w.link_citation(e);return }
     if a=="status.request" { schedule("status.tick",e.start,e.token);return }
     if a=="status.tick" { post("statusTick",e.token);return }
+    if a=="settings.tool.save" { w.save_tool(e.token);return }
     if a=="settings.json.save" { w.save_settings_json(e.token);return }
     if a=="settings.highlight" { schedule("settings.expire",1800,e.token);return }
     if a=="settings.expire" { post("settingsExpire",e.token);return }

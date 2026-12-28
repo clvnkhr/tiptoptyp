@@ -191,7 +191,7 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
         token, name: name.clone(), owner, path: path.clone(), root: root.clone(), viewer: viewer.clone(),
         scratch: move scratch, settings: move settings, pages:LivePages { folder:move folder },
     }
-    let job = w.prefs.process(name, token, root, if name == "texlab" { "" } else { "lsp" })
+    let job = w.prefs.process(name, token, root, tool_defaults(name))
     job.seconds = 0
     job.lsp = true
     let initial=if name=="tinymist" { server.settings.clone() } else { "null" }

@@ -10,6 +10,7 @@ struct Process {
     retry:str=""
     bcf:str=""
     private_par:bool=false
+    tex_project:bool=false
     token: u64
     tool: str
     args: Vec<str> = []

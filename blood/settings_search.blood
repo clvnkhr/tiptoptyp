@@ -22,6 +22,7 @@ fn SettingsPane.focused_row(p:SettingsPane) -> str {
 }
 fn SettingsPane.responder(p:SettingsPane) -> str {
     if p.stage.menu.is_some() { return "menu" }
+    if p.tool is .Some(d) { return tool_field(d.active) }
     if p.packages is .Some(page) { return page.responder() }
     if p.syntax is .Some(e) { return if e.phase is .Edit(_) { "syntax.input" } else { "syntax.roles" } }
     if p.json.page is .Find { return "settings.json.find" }
@@ -67,6 +68,10 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
         _=>"",
     }
     if !keywords.is_empty() && keywords.contains(query) { return 2 }
+    if tool_spec(name) is .Some(t) {
+        let extra=if t.shape is .Tex { "" } else { "environment working directory" }
+        if "${t.title.ascii_lower_str()} ${t.name} path arguments argv command executable $extra".contains(query) { return 3 }
+    }
     if label.starts_with(query) { return 3 }
     let score=rank_choice(query,f.label,name,f.group)
     if score>=99 { return 99 }

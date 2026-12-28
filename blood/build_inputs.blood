@@ -45,7 +45,9 @@ fn Workspace.plan_project(w:Workspace,i:u64,doc:TexRoot,dir:str,token:u64,destin
         let n=plan.job.args.len()
         plan.job.args[n-3]=stage.clone()
         plan.job.args[n-2]=file.clone()
-        plan.job.cwd=dirname(file)
+        // A custom working directory belongs to the command. Only the
+        // generated project root and entry move into the private mirror.
+        if string(field(w.prefs.get("typst"),"command"),"directory").is_empty() { plan.job.cwd=dirname(file) }
         plan.job.mirror=inputs.base.clone()
         plan.job.stage=move stage
         plan.job.entry=move entry
@@ -80,7 +82,11 @@ test "pinned build inputs reject edited or closed dependencies without invalidat
     assert !w.valid_inputs(main,before)
     let p=w.plan_project(0,TexRoot { path:"/work/main.typ" },"/private/build",3,"",false)
     assert p.job.overlays.len()==1 && p.job.overlays[0].text=="after" && p.job.overlays[0].relative=="part.typ"
-    assert p.job.args.contains("/private/build/project/main.typ")
+    assert p.job.args.contains("/private/build/project/main.typ") && p.job.cwd=="/private/build/project"
+    w.prefs.set("typst",parse("{\"command\":{\"directory\":\"/other dir\"}}"))
+    let custom=w.plan_project(0,TexRoot { path:"/work/main.typ" },"/private/build",4,"",false)
+    assert custom.job.cwd=="/other dir" && !custom.job.tex_project
+    assert custom.job.args.contains("/private/build/project/main.typ")
     w.tabs[1].saved="after"
     assert w.valid_inputs(main,inputs)
     w.add("/other/part.typ",.Typst,"hello")

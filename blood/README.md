@@ -100,6 +100,26 @@ preview. Availability depends on version support on the source volume.
 
 Open Help → Help & Tips or use the question mark in Settings. Search for a topic using several words in any order. Select a command in a guide to edit its shortcut. Changes appear in the guide and the command palette.
 
+## Tool commands
+
+Open **Settings → Typst tools → Compiler path and arguments** to see
+which executable Tiptoptyp found, or choose **Custom path**. Tinymist,
+the TeX compiler, language servers, formatter and bibliography tools
+also have their own pages. Search for a tool by name. The system TeX
+engine and LTeX+ server are selected separately from their arguments.
+
+Arguments are split into literal words. Quote a value that includes spaces.
+Enter environment variables as a JSON object of strings, for example
+`{"LANG":"en_US.UTF-8"}`. Leave the directory blank to follow the current
+project or enter an existing absolute folder. The program and directory
+are checked when you apply the command. Nothing runs just from typing.
+
+Use Tab and Shift-Tab to move between fields, Command-S to apply, or
+Escape to return without applying. **Reset command** restores arguments,
+environment and working directory while keeping the executable. If the
+same tool changed in another window, copy anything you want to keep
+before choosing **Reload**.
+
 ## Typst template inputs
 
 The Tinymist preview and Typst PDF exporter have independent settings.
@@ -239,6 +259,8 @@ python3 tests/window_alignment.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
 python3 tests/settings_search.py --capture
+python3 tests/tools.py --capture
+python3 tests/tools.py --interactive --capture
 python3 tests/template_inputs.py --capture
 python3 tests/template_inputs.py --interactive --capture
 python3 tests/packages.py --capture

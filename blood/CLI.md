@@ -73,6 +73,10 @@ END
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs. `chrome.pdf` reports the preview owner's last saved revision, pending flag and output state |
 | `button build.preview` | Refresh Tinymist or save a PDF from a compiler-fed preview. Use `button build.pdf` to save from Tinymist, then `wait export` |
 | `command view.packages`, `packages` | Open the package page and inspect its query, filter, visible package names, selection, loading status, request number and pending removal |
+| `window activate settings` | Return to the current window’s existing Settings draft through the hidden host focus event |
+| `tool` | Inspect the command page, focused field, mode, validation and save state without printing the arguments or environment |
+| `button tool.arguments`, `button tool.directory`, `button tool.environment` | Focus a command field. Choose `button Custom path` to enter a program |
+| `button tool.reset`, `button tool.apply`, `button tool.back` | Reset just the command, apply a valid draft, or return to Settings |
 | `settings` | Inspect the focused Settings category, query, selected result, responder and JSON validation and save state. The report omits the draft text |
 | `button settings.json`, `button settings.json.reload`, `button settings.json.save` | Switch between form and JSON, reload the applied settings or save a valid draft. Command-F searches the current mode |
 | `button settings.comments.both.off` | Select a marker field. Use `both`, `formatting` or `diagnostics` and `off` or `on`. `button settings.comments.reset` restores defaults |
@@ -161,6 +165,7 @@ Run `ttt scenes` for the complete JSON list. From the repository root try
 
 ```sh
 blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene edit-menu --ui-screenshot-exit
+blood/out/ttt --ui-theme ocean-light --ui-snapshot-scene settings-compiler --ui-screenshot-exit
 blood/out/ttt --partial --ui-theme ocean-light --ui-snapshot-scene find-sticky-context --ui-screenshot-exit
 blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene tex-inline-math-menu --ui-screenshot-exit
 ```

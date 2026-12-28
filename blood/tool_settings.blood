@@ -1,0 +1,215 @@
+namespace tiptoptyp
+
+// The profile has three existing shapes. Keep the launcher, editor and
+// reset button on one set of defaults without rewriting other settings.
+@derive(Copy)
+enum ToolShape { Program, Command, Tex }
+struct ToolSpec { key:str,name:str,title:str,shape:ToolShape=.Program }
+fn tool_spec(key:str) -> Option<ToolSpec> {
+    let shape:ToolShape=match key {
+        "typst"|"tinymist"|"tex.tectonic"|"tex.texlab"|"tex.badness"|"tex.tex_fmt"=>ToolShape.Program,
+        "tex.latexmk"|"tex.bibtex"|"tex.biber"=>.Tex,
+        "tex.system_command"|"ltex.command"=>.Command,
+        _=>return .None,
+    }
+    let name=key.strip_prefix("tex.") ?? key.clone()
+    let title=match key {
+        "typst"=>"Typst compiler","tinymist"=>"Tinymist","tex.tectonic"=>"Tectonic",
+        "tex.texlab"=>"TexLab","tex.badness"=>"Badness","tex.tex_fmt"=>"tex-fmt",
+        "tex.latexmk"=>"latexmk","tex.bibtex"=>"BibTeX","tex.biber"=>"Biber",
+        "tex.system_command"=>"System TeX","ltex.command"=>"LTeX+",_=>return .None,
+    }
+    .Some(ToolSpec { key:key.clone(),name:name.replace("_","-"),title:move title,shape })
+}
+fn tool_defaults(name:str) -> str {
+    match name {
+        "typst"=>"compile --diagnostic-format short",
+        "tinymist"|"badness"=>"lsp",
+        "tectonic"=>"--untrusted --keep-logs --keep-intermediates --color never",
+        "tex-fmt"=>"--stdin --quiet",
+        "latexmk"=>"-quiet -bibtex-cond",
+        "bibtex"=>"-terse",
+        _=>"",
+    }
+}
+@derive(std.Json,Eq)
+struct ToolValues {
+    custom:bool=false
+    program:str=""
+    arguments:str=""
+    directory:str=""
+    environment:str="{}"
+}
+fn ToolSpec.values(t:ToolSpec,v:std.json.Value) -> ToolValues {
+    let defaults=tool_defaults(t.name)
+    if t.shape is .Tex {
+        let exe=string(v,"executable")
+        // A stored TexTool with no arguments explicitly uses an empty list.
+        let args=if v.is_null() { defaults.clone() } else { string(v,"arguments") }
+        return ToolValues { custom:!exe.trim_view().is_empty(),program:move exe,arguments:move args }
+    }
+    let cmd=if t.shape is .Command { v.clone() } else { field(v,"command") }
+    ToolValues {
+        custom:t.shape is .Program && string(v,"mode")=="Custom",
+        program:if t.shape is .Program { string(v,"custom_path") } else { "" },
+        arguments:field(cmd,"argv").as_str() ?? defaults.clone(),
+        directory:string(cmd,"directory"),environment:field(cmd,"environment").as_str() ?? "{}",
+    }
+}
+fn ToolSpec.merge(t:ToolSpec,previous:std.json.Value,values:ToolValues) -> std.json.Value {
+    let obj=preferences(previous.encode()) ?? Preferences {}
+    if t.shape is .Tex {
+        obj.set("executable",.Str(if values.custom { values.program.clone() } else { "" }))
+        obj.set("arguments",.Str(values.arguments.clone()))
+        return parse(obj.json())
+    }
+    let cmd=if t.shape is .Command { obj.clone() } else { preferences(obj.get("command").encode()) ?? Preferences {} }
+    cmd.set("argv",.Str(values.arguments.clone()))
+    cmd.set("environment",.Str(values.environment.clone()))
+    cmd.set("directory",.Str(values.directory.clone()))
+    if t.shape is .Command { return parse(cmd.json()) }
+    obj.set("mode",.Str(if values.custom { "Custom" } else { "Bundled" }))
+    obj.set("custom_path",.Str(values.program.clone()))
+    obj.set("command",parse(cmd.json()))
+    parse(obj.json())
+}
+fn typst_command_error(args:Vec<str>) -> str {
+    if args.is_empty() || !matches_name(args[0],"watch compile") { return "Start with compile or watch." }
+    let short=false
+    for i in 1..args.len() {
+        let arg:view str=args[i]
+        if arg=="--" || arg=="--root" || arg.starts_with("--root=") { return "Tiptoptyp supplies the project root and paths." }
+        if arg=="--diagnostic-format=short" || arg=="--diagnostic-format" && i+1<args.len() && args[i+1]=="short" { short=true }
+    }
+    if !short { return "Keep --diagnostic-format short for source errors." }
+    ""
+}
+fn ToolSpec.problem(t:ToolSpec,v:ToolValues) -> str {
+    if v.custom && (v.program.trim_view().is_empty() || v.program.contains("\u{0}") || v.program.contains("\n")) {
+        return "Enter a program name or absolute executable path."
+    }
+    if t.shape is .Tex {
+        let tool=TexTool { executable:v.program.clone(),arguments:v.arguments.clone() }
+        return tool.error(t.name)
+    }
+    let o=ToolOptions { argv:v.arguments.clone(),directory:v.directory.clone(),environment:v.environment.clone() }
+    let problem=o.error()
+    if !problem.is_empty() { return move problem }
+    let args=argv(v.arguments) ?? []
+    match t.name {
+        "typst"=>typst_command_error(args),
+        "tinymist"|"badness" if args.is_empty() || args[0]!="lsp"=>"Start with lsp for the language server.",
+        "tex-fmt" if !format_arguments(args)=>"Keep --stdin --quiet and remove reporting options.",
+        "system-command"=>if args.any({ a=>engine_owned(a) }) { "TeX output, job name and shell escape are managed by the app." } else { "" },
+        "tectonic"=>tectonic_command_error(args),
+        _=>"",
+    }
+}
+fn ToolSpec.validate(t:ToolSpec,raw:std.json.Value) -> str {
+    if !raw.is_object() { return "Enter a tool settings object." }
+    if t.shape is .Program {
+        if raw.get_view("mode").is_some() && !matches_name(string(raw,"mode"),"Bundled Custom") { return "Select Bundled or Custom." }
+        if raw.get_view("custom_path") is .Some(path) && path.as_str().is_none() { return "Enter an executable path as text." }
+        if raw.get_view("command") is .Some(cmd) && (try std.json.decode<ToolOptions>(cmd.encode())) is .Err(_) { return "Use text for arguments, environment and directory." }
+    }
+    t.problem(t.values(raw))
+}
+fn ToolSpec.path_error(t:ToolSpec,values:ToolValues) -> str needs { Native } {
+    // Validate at apply time. Typing never starts a process or probes a path.
+    if !values.directory.is_empty() && send("kind",values.directory)!="directory" { return "Choose an existing working directory." }
+    if values.custom {
+        let path=send("tool",values.program)
+        if path.is_empty() || send("kind",path)!="file" { return "Choose an executable file or an installed program." }
+    }
+    ""
+}
+// Accept the classic Tectonic invocation and profiles using its -X CLI.
+// The compiler adapter always adds one input, output directory and toggles.
+fn tectonic_command_error(args:Vec<str>) -> str {
+    let modern=!args.is_empty() && args[0]=="-X"
+    let compile=!modern
+    let seen:Vec<str>=[]
+    let i=if modern { 1u64 } else { 0u64 }
+    while i<args.len() {
+        let token=args[i].clone()
+        i+=1
+        if !compile && token=="compile" { compile=true;continue }
+        let at=token.find("=") ?? token.len()
+        let flag=token[0..at].clone()
+        let root=matches_name(flag,"--chatter -c --color")
+        if !compile && !root { return "Place compile after the Tectonic root options." }
+        if modern && compile && root { return "Place --color and --chatter before compile." }
+        if matches_name(flag,"-- -o --outdir --outfmt --pass --synctex --only-cached -C") { return "Tiptoptyp manages output, passes, SyncTeX and caching." }
+        if matches_name(flag,"--untrusted --keep-logs --keep-intermediates -k --print -p") {
+            if at<token.len() { return "This Tectonic switch takes no value." }
+            continue
+        }
+        if !root && !matches_name(flag,"--format -f --bundle -b --hide --makefile-rules --reruns -r -Z") {
+            return "Check the compile options. Tiptoptyp supplies the input."
+        }
+        let value=""
+        if at<token.len() { value=token[at+1..token.len()].clone() }
+        else if i<args.len() { value=args[i].clone();i+=1 }
+        if value.is_empty() || value.starts_with("-") { return "Supply a value for $flag." }
+        if root {
+            let key=if flag=="-c" { "--chatter" } else { flag.clone() }
+            if seen.contains(key) { return "Only use $key once." }
+            if key=="--chatter" && !matches_name(value,"minimal default") { return "Choose minimal or default chatter." }
+            if key=="--color" && !matches_name(value,"always auto never") { return "Choose always, auto or never for --color." }
+            seen.push(move key)
+        }
+        if matches_name(flag,"--reruns -r") && (std.num.parse_u64(value) ?? 4294967296u64)>4294967295u64 { return "Enter a nonnegative rerun count." }
+        if flag=="-Z" && matches_name(value.split("=").get(0) ?? "","help shell-escape shell-escape-cwd continue-on-errors deterministic-mode") {
+            return "Remove the -Z option that conflicts with compilation."
+        }
+    }
+    if !compile { return "Include compile after -X and the root options." }
+    ""
+}
+test "all tool command shapes round trip typed settings and preserve unknown siblings" {
+    let checked=0u64
+    for f in settings_fields() {
+        let .Some(t)=tool_spec(f.name) else { continue }
+        checked+=1
+        let defaults=t.values(.Null)
+        assert t.problem(defaults).is_empty()
+        let raw=parse("{\"future\":\"preserve\",\"command\":{\"new\":2}}")
+        let v=defaults.clone()
+        if !(t.shape is .Command) { v.custom=true;v.program="/bin/example" }
+        if !(t.shape is .Tex) { v.directory="/project";v.environment="{\"X\":\"a b\"}" }
+        let result=t.merge(raw,v)
+        assert t.values(result)==v
+        assert string(result,"future")=="preserve" && field(field(result,"command"),"new").as_u64()==.Some(2)
+        let p=Preferences {}
+        p.put(t.key,result.clone())
+        assert p.validate().is_empty()
+        if t.shape is .Program {
+            let job=p.process(t.name,13,"/fallback","")
+            assert job.tool=="/bin/example" && job.cwd=="/project" && (job.env.get("X") ?? "")=="a b"
+            assert job.args==(argv(defaults.arguments) ?? [])
+        }
+    }
+    assert checked==11
+}
+test "launcher command checks respect Typst watch, both Tectonic syntaxes and managed output" {
+    for value in ["watch --diagnostic-format=short","compile --diagnostic-format short --input x=a=b"] {
+        assert typst_command_error(argv(value) ?? []).is_empty()
+    }
+    for value in ["watch","compile --diagnostic-format human","compile --diagnostic-format short --root=/tmp","fonts --diagnostic-format short"] {
+        assert !typst_command_error(argv(value) ?? []).is_empty()
+    }
+    for value in ["-X --chatter minimal --color never compile --untrusted --keep-logs --keep-intermediates",
+        "--bundle=other","-X -c=default compile -r 2","--untrusted --color never"] {
+        assert tectonic_command_error(argv(value) ?? []).is_empty()
+    }
+    for value in ["-X","-X compile --chatter minimal","--outdir=/tmp","-o elsewhere","--synctex","-Z shell-escape",
+        "--only-cached","-X --color=auto --color=auto compile","-X compile source.tex","-X compile --reruns=-1","--format"] {
+        assert !tectonic_command_error(argv(value) ?? []).is_empty()
+    }
+    let .Some(t)=tool_spec("tinymist") else { assert false;return }
+    for invalid in ["{\"mode\":0}","{\"mode\":\"Custom\"}","{\"custom_path\":false}",
+            "{\"command\":{\"argv\":\"build\"}}","{\"command\":{\"argv\":2}}","{\"command\":{\"argv\":\"lsp '{args}'\"}}",
+            "{\"command\":{\"environment\":\"[]\"}}","{\"command\":{\"directory\":\"relative\"}}"] {
+        assert !t.validate(parse(invalid)).is_empty()
+    }
+}

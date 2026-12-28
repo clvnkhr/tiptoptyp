@@ -106,7 +106,7 @@ fn configuration(settings: std.json.Value, items: std.json.Value) -> str {
 // updates. Its standalone --font-path flag alone does not feed the preview.
 fn tinymist_font_paths(p:Preferences,settings:Preferences,project:Vec<str>,inherited:str) -> Vec<str> {
     let paths=std.json.decode<Vec<str>>(settings.get("fontPaths").encode()) ?? []
-    let tool=p.process("tinymist",0,"","lsp")
+    let tool=p.process("tinymist",0,"",tool_defaults("tinymist"))
     let args=move tool.args
     if !args.any({ a=>a=="--font-path" || a.starts_with("--font-path=") }) {
         let env=tool.env.get("TYPST_FONT_PATHS") ?? inherited.clone()

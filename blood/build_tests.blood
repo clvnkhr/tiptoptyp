@@ -11,7 +11,7 @@ test "automatic builds stay private and direct engines never enable shell escape
     let d = Document { owner: 4, lang: .TeX, path: "/w/chapters/main.tex" }
     let p = preferences("{\"tex\":{\"build_engine\":\"xe-latex\",\"build_driver\":\"direct\"}}") ?? Preferences {}
     let plan = build_plan(d, "/w", "/tmp/sample", p, 1, "", false)
-    assert plan.job.tool == "xelatex"
+    assert plan.job.tool == "xelatex" && plan.job.tex_project
     assert plan.job.cwd == "/tmp/sample/project/chapters"
     assert plan.job.passes == 2
     assert plan.job.args.contains("-no-shell-escape")

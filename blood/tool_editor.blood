@@ -1,0 +1,174 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct ToolOpen { key:str,automatic:str }
+@derive(std.Json)
+struct ToolChange { key:str,previous:std.json.Value,draft:ToolValues }
+enum ToolStage { Clean, Edited, Requested, Saving(u64), Saved, Stale, Failed(str) }
+struct ToolEditor {
+    spec:ToolSpec
+    automatic:str
+    previous:std.json.Value=.Null
+    fields:Vec<FieldEdit>=[]
+    boxes:Vec<ui.Rect>=[]
+    active:u64=1
+    custom:bool=false
+    phase:ToolStage=.Clean
+    problem:str=""
+    scroll:f32=0.0
+    reveal:bool=false
+}
+fn tool_field(index:u64) -> str {
+    match index { 0=>"tool.program",1=>"tool.arguments",2=>"tool.directory",_=>"tool.environment" }
+}
+fn ToolEditor.values(d:ToolEditor) -> ToolValues {
+    ToolValues { custom:d.custom,program:if !d.custom && d.spec.shape is .Tex { "" } else { d.fields[0].value.clone() },
+        arguments:d.fields[1].value.clone(),directory:d.fields[2].value.clone(),environment:d.fields[3].value.clone() }
+}
+fn ToolEditor.load(mut d:ToolEditor,p:Preferences) {
+    d.previous=p.read(d.spec.key)
+    let v=d.spec.values(d.previous)
+    d.custom=v.custom
+    d.fields.clear()
+    for s in [v.program.clone(),v.arguments.clone(),v.directory.clone(),v.environment.clone()] {
+        let f=FieldEdit {}
+        f.reset(s,false)
+        d.fields.push(move f)
+    }
+    d.problem=d.spec.problem(v)
+    if !d.custom { d.active=1 }
+    d.phase=.Clean
+}
+fn ToolEditor.changed(mut d:ToolEditor) {
+    let v=d.values()
+    d.problem=d.spec.problem(v)
+    if !(d.phase is .Stale) { d.phase=if v==d.spec.values(d.previous) { .Clean } else { .Edited } }
+}
+fn ToolEditor.refresh(mut d:ToolEditor,p:Preferences) -> bool {
+    if d.phase is .Saving(_) | .Requested { return false }
+    if d.previous==p.read(d.spec.key) { return false }
+    if d.phase is .Clean | .Saved { d.load(p) } else { d.phase=.Stale }
+    true
+}
+fn ToolEditor.enabled(d:ToolEditor) -> bool { d.problem.is_empty() && d.phase is .Edited | .Failed(_) }
+fn ToolEditor.submit(mut d:ToolEditor) { if d.enabled() { d.phase=.Requested } }
+fn ToolEditor.change(d:ToolEditor,id:u64) -> str {
+    if d.phase is .Saving(active) && id==active {
+        return std.json.encode(ToolChange { key:d.spec.key.clone(),previous:d.previous.clone(),draft:d.values() })
+    }
+    ""
+}
+fn ToolEditor.receipt(mut d:ToolEditor,op:str,id:u64,p:Preferences,message:str) -> bool {
+    if !(d.phase is .Saving(active) && active==id) { return false }
+    if op=="settingsStale" { d.phase=.Stale }
+    else if op=="toolFailed" { d.phase=.Failed(message.clone()) }
+    else {
+        d.load(p)
+        d.phase=if op=="settingsSaved" { .Saved } else { .Failed("Applied in this session. Could not save to disk.") }
+    }
+    true
+}
+fn ToolEditor.message(d:ToolEditor) -> str {
+    if d.phase is .Stale { return "Command changed elsewhere. Reload to continue." }
+    if !d.problem.is_empty() { return d.problem.clone() }
+    match d.phase {
+        .Clean=>"No changes",
+        .Edited=>"Unsaved changes",
+        .Requested | .Saving(_)=>"Saving…",
+        .Saved=>"Command saved",
+        .Failed(reason)=>reason.clone(),
+        .Stale=>"",
+    }
+}
+fn ToolEditor.report(d:ToolEditor) -> str {
+    let saved=d.phase is .Saved
+    let stale=d.phase is .Stale
+    let failed=d.phase is .Failed(_)
+    let edited=d.phase is .Edited
+    "{\"tool\":${quote(d.spec.key)},\"focus\":${quote(tool_field(d.active))},\"custom\":${d.custom},\"valid\":${d.problem.is_empty()},\"failed\":$failed,\"saved\":$saved,\"edited\":$edited,\"stale\":$stale,\"canSave\":${d.enabled()},\"status\":${quote(d.message())}}"
+}
+
+fn Workspace.open_tool(w:Workspace,t:ToolSpec) needs { Native } {
+    if send("settingsVisible","")!="yes" {
+        let group=if t.key.starts_with("tex.") { "TeX tools" } else if t.key=="ltex.command" { "Grammar & spelling" } else { "Typst tools" }
+        w.settings_form(group)
+    }
+    let program=if t.key=="tex.system_command" {
+        match w.prefs.read("tex.build_engine").as_str() ?? "tectonic" {
+            "xe-latex"=>"xelatex","lua-latex"=>"lualatex","pdf-latex"=>"pdflatex",_=>"",
+        }
+    } else if t.key=="ltex.command" { w.prefs.ltex().executable } else { t.name.clone() }
+    let automatic=if t.key=="ltex.command" && w.prefs.ltex().mode!="Custom" { "Bundled LTeX+ server" }
+        else if t.key=="tex.system_command" && program.is_empty() { "Select a system engine in TeX tools" }
+        else { send("tool",program) }
+    post("settingsTool",ToolOpen { key:t.key.clone(),automatic:move automatic })
+}
+fn Screen.edit_tool(mut s:Screen,json:str) needs { Platform,ui.WindowHost } {
+    let .Ok(req)=try std.json.decode<ToolOpen>(json) else { return }
+    let .Some(spec)=tool_spec(req.key) else { return }
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    s.abandon_detail(mut p)
+    p.stage.dismiss_menu()
+    p.fx.demo.stop()
+    p.search.highlight=.Idle
+    p.markdown.editing=false
+    p.json.page=.Form
+    p.syntax=.None
+    p.focus=true
+    let d=ToolEditor { spec:move spec,automatic:req.automatic.clone() }
+    d.load(s.prefs)
+    p.tool=.Some(move d)
+    if s.stage.headless { s.window_focus(false) } else { p.stage.host.set_visible(true) }
+    p.draw(s.theme.swatches())
+    s.settings=.Some(move p)
+}
+fn Workspace.save_tool(mut w:Workspace,id:u64) needs { Native } {
+    let .Ok(request)=try std.json.decode<ToolChange>(ask("toolDraft",id)) else { return }
+    let .Some(t)=tool_spec(request.key) else { return }
+    if w.prefs.read(t.key)!=request.previous { post("settingsStale",id);return }
+    let new=w.prefs.clone()
+    new.put(t.key,t.merge(request.previous,request.draft))
+    let error=new.validate()
+    if error.is_empty() { error=t.path_error(request.draft) }
+    if !error.is_empty() { let _=invoke("toolFailed","$id",error);return }
+    if w.install_preferences(move new) { w.settings_receipt=.Some(id) } else { post("settingsStale",id) }
+}
+test "command drafts ignore unrelated settings, cancel stale saves and consume only their receipt" {
+    let .Some(t)=tool_spec("typst") else { assert false;return }
+    let d=ToolEditor { spec:t.clone(),automatic:"" }
+    let p=Preferences {}
+    d.load(p)
+    assert !d.enabled() && !d.custom
+    d.fields[1].reset("watch")
+    d.changed()
+    d.submit()
+    assert !d.enabled() && !d.problem.is_empty()
+    d.custom=true
+    d.fields[0].reset("/bin/typst")
+    d.reset_command()
+    assert d.enabled() && d.custom && d.fields[0].value=="/bin/typst"
+    p.set("line_wrap",.Bool(false))
+    assert !d.refresh(p) && d.enabled()
+    p.set("typst",parse("{\"mode\":\"Bundled\"}"))
+    assert d.refresh(p) && d.phase is .Stale && !d.enabled()
+    d.reset_command()
+    assert !d.enabled() && d.fields[0].value=="/bin/typst"
+    d.load(p)
+    d.fields[1].reset("compile --diagnostic-format short --input test=1")
+    d.changed()
+    d.submit()
+    assert d.phase is .Requested
+    d.phase=.Saving(14)
+    assert d.change(13).is_empty() && !d.change(14).is_empty()
+    assert !d.receipt("settingsSaved",13,p,"")
+    d.fields[1].reset("compile --diagnostic-format short --input test=2")
+    d.changed()
+    assert d.change(14).is_empty() && !d.receipt("settingsSaved",14,p,"")
+    d.phase=.Saving(15)
+    assert d.receipt("toolFailed",15,p,"Try another path") && d.enabled()
+    assert !d.receipt("settingsSaved",15,p,"")
+    d.phase=.Saving(16)
+    p.put(t.key,t.merge(d.previous,d.values()))
+    assert d.receipt("settingsSaved",16,p,"") && d.phase is .Saved && !d.enabled()
+    assert !d.receipt("settingsSaved",16,p,"")
+}

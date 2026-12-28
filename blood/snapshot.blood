@@ -7,7 +7,7 @@ fn settings_scene(scene:str) -> str {
         "settings-window"|"settings-font-picker"|"settings-theme-picker"|"settings-dark-theme-picker"|"typst-overrides-window"=>"Appearance",
         "settings-editor"=>"Editor",
         "packages"=>"Resources",
-        "settings-tools"=>"Typst tools",
+        "settings-tools"|"settings-compiler"=>"Typst tools",
         "shortcuts"=>"Shortcuts",
         "snippets"=>"Snippets",
         "templates"=>"Templates",
@@ -16,6 +16,7 @@ fn settings_scene(scene:str) -> str {
 }
 fn SettingsPane.capture_page(mut p:SettingsPane,scene:str,c:Swatches) -> str needs { Platform,ui.WindowHost } {
     if !scene.is_empty() {
+        if scene=="settings-compiler" && !(p.tool is .Some(d) && d.spec.key=="typst") { return "" }
         if scene=="packages" && !(p.packages is .Some(page) && !page.loading() && !page.rows.is_empty()) { return "" }
         if scene=="typst-overrides-window" && p.syntax.is_none() { return "" }
         if scene=="settings-font-picker" && p.stage.menu.is_none() { return "" }

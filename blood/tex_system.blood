@@ -13,7 +13,7 @@ fn TexTool.name(o:TexTool,default_name:str) -> str {
 fn Preferences.tex_tool(p:Preferences,name:str) -> TexTool {
     let options=p.read("tex.$name")
     if !options.is_null() { return std.json.decode<TexTool>(options.encode()) ?? TexTool {} }
-    TexTool { arguments:match name { "latexmk"=>"-quiet -bibtex-cond","bibtex"=>"-terse",_=>"" } }
+    TexTool { arguments:tool_defaults(name) }
 }
 fn tex_flag(arg:str) -> str {
     let i=0u64

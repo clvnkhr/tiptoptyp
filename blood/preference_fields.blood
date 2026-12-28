@@ -101,6 +101,7 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex.build_engine", "Engine", .Select(["tectonic","pdf-latex","xe-latex","lua-latex"])),
         setting("TeX", "tex.build_driver", "System build driver", .Select(["latexmk","direct"])),
         setting("TeX", "tex.bibliography_enabled", "Build bibliography", .Toggle(true)),
+        setting("TeX", "tex.tectonic", "Tectonic command", .Json("{}")),
         setting("TeX", "tex.system_command", "System TeX engine options", .Json("{\"argv\":\"\",\"environment\":\"{}\",\"directory\":\"\"}")),
         setting("TeX", "tex.latexmk", "latexmk options", .Json("{\"executable\":\"\",\"arguments\":\"-quiet -bibtex-cond\"}")),
         setting("TeX", "tex.bibtex", "BibTeX options", .Json("{\"executable\":\"\",\"arguments\":\"-terse\"}")),
@@ -108,11 +109,13 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex.only_cached", "Use cached resources only", .Toggle(false)),
         setting("TeX", "tex.synctex", "SyncTeX", .Toggle(true)),
         setting("TeX", "tex.texlab_enabled", "TexLab language server", .Toggle(true)),
+        setting("TeX", "tex.texlab", "TexLab command", .Json("{}")),
         setting("TeX", "tex.diagnostics", "TexLab diagnostics", .Toggle(true)),
         setting("TeX", "tex.texlab_ignored_codes", "TexLab ignored codes", .Json("[]")),
         setting("TeX", "tex.badness_ignored_codes", "Badness ignored codes", .Json("[]")),
         setting("TeX", "tex.texlab_configuration", "TexLab configuration", .Json("{}")),
         setting("TeX", "tex.lint", "Badness linter", .Toggle(true)),
+        setting("TeX", "tex.badness", "Badness command", .Json("{}")),
         setting("TeX", "tex.hover", "Hover information", .Toggle(true)),
         setting("TeX", "tex.completion", "Completions", .Toggle(true)),
         setting("TeX", "tex.formatter", "Formatter", .Select(["badness","tex-fmt","disabled"])),
@@ -194,6 +197,7 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
         },
         .Json(example) => {
             if f.name=="tinymist_configuration" { return tinymist_problem(v) }
+            if tool_spec(f.name) is .Some(t) && t.shape is .Program { return t.validate(v) }
             if example == "[]" && !v.is_array() { return "Expected an array" }
             if example == "{}" && !v.is_object() { return "Expected an object" }
         },
@@ -244,10 +248,6 @@ fn Preferences.validate(p: Preferences) -> str {
         if !codes.is_null() && (try std.json.decode<Vec<str>>(codes.encode())) is .Err(_) {
             return "Expected a list of diagnostic codes for $name"
         }
-    }
-    let options=field(field(p.read("tex.tex_fmt"),"command"),"argv")
-    if !options.is_null() && !format_arguments(argv(options.as_str() ?? "") ?? []) {
-        return "tex-fmt requires --stdin --quiet without reporting options"
     }
     let fix_problem=validate_fixes(p)
     if !fix_problem.is_empty() { return fix_problem }

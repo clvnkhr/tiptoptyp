@@ -1,0 +1,103 @@
+namespace tiptoptyp
+
+fn tool_area(i:u64) -> bool { i==1 || i==3 }
+fn ToolEditor.select(mut d:ToolEditor,i:u64) {
+    d.fields[d.active].marked=""
+    d.active=i
+    d.reveal=true
+}
+fn ToolEditor.tab(mut d:ToolEditor,reverse:bool) {
+    let start=if d.custom { 0u64 } else { 1u64 }
+    let end=if d.spec.shape is .Tex { 2u64 } else { 4u64 }
+    let next=if reverse { if d.active==start { end-1 } else { d.active-1 } }
+        else if d.active+1>=end { start } else { d.active+1 }
+    d.select(next)
+    d.fields[next].anchor=0
+    d.fields[next].select(d.fields[next].value.len(),true)
+}
+fn ToolEditor.reset_command(mut d:ToolEditor) {
+    d.fields[1].reset(tool_defaults(d.spec.name),false)
+    d.fields[2].reset("",false)
+    d.fields[3].reset("{}",false)
+    d.select(1)
+    d.changed()
+}
+fn SettingsPane.tool_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    let .Some(d)=std.mem.replace(mut p.tool,.None) else { return }
+    p.stage.down=.None
+    p.stage.dirty=true
+    if k.code==27 { return }
+    if k.code==115 && k.mods==1 { d.submit() }
+    else if k.code==9 && k.mods&13u64==0 { d.tab(k.mods&2u64!=0) }
+    else if k.code==13 && !tool_area(d.active) { d.tab(false) }
+    else {
+        let i=d.active
+        let before=d.fields[i].value.clone()
+        let selection=!d.fields[i].range.empty()
+        field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+        if d.fields[i].key(k,mut clipboard,tool_area(i)) { d.reveal=true }
+        if before!=d.fields[i].value { d.changed() }
+        if selection { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true) }
+    }
+    p.tool=.Some(move d)
+}
+fn SettingsPane.tool_text(mut p:SettingsPane,s:str,marked:bool=false) {
+    let .Some(d)=std.mem.replace(mut p.tool,.None) else { return }
+    if marked { d.fields[d.active].marked=s.clone() }
+    else { d.fields[d.active].replace(s);d.changed() }
+    d.reveal=true
+    p.stage.down=.None
+    p.stage.dirty=true
+    p.tool=.Some(move d)
+}
+fn tool_input(hit:Hot) -> bool { hit.owner<4 && hit.name==tool_field(hit.owner) }
+fn SettingsPane.tool_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32,drag:bool=false) {
+    let .Some(d)=std.mem.replace(mut p.tool,.None) else { return }
+    p.stage.dirty=true
+    if tool_input(hit) {
+        let i=hit.owner
+        // A partially scrolled field has a clipped hit target. Its text
+        // coordinates still begin at the original, unclipped rectangle.
+        let at=d.fields[i].point(d.boxes[i],x,y,tool_area(i))
+        d.select(i)
+        d.reveal=false
+        d.fields[i].select(at,drag)
+    } else {
+        match hit.name {
+            "tool.back"=>return,
+            "tool.revert"=>p.action=.Some(.Edit("settings.${d.spec.key}")),
+            "tool.reset"=>d.reset_command(),
+            "tool.apply"=>d.submit(),
+            "tool.mode"=>{
+                d.custom=hit.value=="custom"
+                d.select(if d.custom { 0u64 } else { 1u64 })
+                d.scroll=0.0
+                d.reveal=false
+                d.changed()
+            },
+            _=>{},
+        }
+    }
+    p.tool=.Some(move d)
+}
+fn SettingsPane.tool_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
+    if kind=="down" {
+        let _=p.stage.press(x,y,true)
+        if p.stage.down is .Some(hit) && tool_input(hit) { p.tool_pick(hit.clone(),x,y) }
+    } else if kind=="up" {
+        if p.stage.press(x,y,false) is .Some(hit) && !tool_input(hit) { p.tool_pick(hit,x,y) }
+    } else if kind=="move" && p.stage.down is .Some(hit) && tool_input(hit) { p.tool_pick(hit.clone(),x,y,true) }
+    else { return false }
+    true
+}
+fn SettingsPane.tool_wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
+    let .Some(d)=std.mem.replace(mut p.tool,.None) else { return }
+    p.stage.down=.None
+    p.stage.dirty=true
+    let handled=false
+    if p.stage.under(x,y) is .Some(hit) && tool_input(hit) && tool_area(hit.owner) {
+        handled=d.fields[hit.owner].wheel(d.boxes[hit.owner],dy)
+    }
+    if !handled { d.scroll+=dy }
+    p.tool=.Some(move d)
+}

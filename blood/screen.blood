@@ -229,6 +229,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.prefs.bindings=std.json.decode<ProjectBindings>(body) ?? ProjectBindings {}
             if std.mem.replace(mut s.settings,.None) is .Some(p) {
                 p.json.refresh(s.prefs)
+                if std.mem.replace(mut p.tool,.None) is .Some(editor) {
+                    if editor.refresh(s.prefs) { p.stage.down=.None;p.stage.dirty=true }
+                    p.tool=.Some(move editor)
+                }
                 s.settings=.Some(move p)
             }
             s.effects.configure(s.prefs.effects(),s.stage.headless)
@@ -280,10 +284,15 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "showMenu"=>if (try std.json.decode<MenuRequest>(json)) is .Ok(req) { s.open_menu(move req) },
         "settingsFont"=>s.font_menu(body,std.json.decode<Vec<FontOption>>(json) ?? []),
+        "settingsTool"=>s.edit_tool(json),
+        "toolDraft"=>{
+            if s.settings is .Some(p) && p.tool is .Some(editor) { return editor.change(integer(json,0)) }
+            return ""
+        },
         "settingsSyntax"=>s.edit_syntax(json),
         "packagesOpen"|"packagesRefresh"|"packagesLocal"|"packagesRegistry"=>return s.package_message(op,integer(json,0),body),
         "packagesActive"=>return if s.settings is .Some(p) && p.packages is .Some(page) { "${page.epoch}" } else { "" },
-        "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"=>s.settings_json(op,json),
+        "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"|"toolFailed"=>s.settings_json(op,json,body),
         "settingsDraft"=>{
             if s.settings is .Some(p) { return p.json.change(integer(json,0)) }
             return ""

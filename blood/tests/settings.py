@@ -35,7 +35,21 @@ def main():
                              ("#let render-markdown(body) = [#body]", True)]:
             path.write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps({"markdown_preamble": preamble})}))
             check(path, ok)
+        for tool, ok in [
+            ({"mode": "Custom", "custom_path": ""}, False),
+            ({"mode": "Bundled", "custom_path": ""}, True),
+            ({"command": {"environment": {"X": "Y"}}}, False),
+            ({"command": {"argv": "watch --diagnostic-format short --input 'x=a b'"}}, True),
+            ({"command": {"argv": "compile --diagnostic-format short --root=elsewhere"}}, False),
+            ({"command": {"argv": "fonts"}}, False),
+        ]:
+            path.write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps({"typst": tool})}))
+            check(path, ok)
         for tex, ok in [
+            ({"texlab": {"command": {"directory": "relative"}}}, False),
+            ({"badness": {"command": {"argv": "check"}}}, False),
+            ({"tectonic": {"command": {"argv": "-X compile --untrusted --outdir path"}}}, False),
+            ({"tectonic": {"command": {"argv": "-X --chatter minimal compile --untrusted"}}}, True),
             ({"tex_fmt": {"command": {"argv": "--stdin --quiet"}}}, True),
             ({"tex_fmt": {"command": {"argv": "--stdin --quiet --check"}}}, False),
             ({"tex_fmt": {"command": {"argv": "--stdin --help"}}}, False),

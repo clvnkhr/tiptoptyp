@@ -1860,6 +1860,27 @@ index together. Each host rebinds only changed face groups. A source face
 change discards wrapped lines and measured positions. Scroll retains the
 shaped text positions shared by visible and pinned lines.
 
+### Blood tool commands
+
+A command draft belongs to one Settings window and one preference key.
+The baseline is that key’s complete value, including extension fields.
+Refresh updates a clean draft. A change to the same key makes an edited
+draft stale until reload. Other keys, including siblings under TeX, are
+merged from the current preferences. Leaving the page drops the draft.
+
+The editor validates literal arguments locally. Apply requests a unique
+receipt from the same per-window sequence as JSON saves. The workspace
+reads only a matching pending draft, compares the baseline, checks the
+candidate and paths, then installs and flushes once. A failed path check
+keeps the draft editable. A failed flush reports that only the session
+changed. Editing again, closing the window or replacing the page retires
+the request. Late or repeated receipts cannot affect another editor.
+Resigning, scrolling, resizing and typing cancel a held button.
+
+An explicit compiler directory survives a switch to a private mirror
+for unsaved includes. In that case only the input and root move. Cache
+protection follows TeX builds even when the user renames the executable.
+
 ### Blood Tinymist template inputs
 
 Profile loading and Settings validate literal template inputs before

@@ -184,7 +184,7 @@ fn Workspace.format_source(mut w:Workspace,intent:FormatIntent) needs { Native }
         let text=if block is .Some(b) { b.payload(w.tabs[i].source) } else { w.tabs[i].source.clone() }
         if text.trim().is_empty() { w.formatted.state="done";w.formatted.saved=save;return }
         let token=w.fresh()
-        let tool=w.prefs.process("tex-fmt",token,w.build_root(w.tabs[i].path),"--stdin --quiet")
+        let tool=w.prefs.process("tex-fmt",token,w.build_root(w.tabs[i].path),tool_defaults("tex-fmt"))
         tool.seconds=15
         tool.source_output=true
         if !format_arguments(tool.args) { w.format_failed("tex-fmt requires --stdin --quiet without reporting options");return }
