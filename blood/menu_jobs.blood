@@ -5,7 +5,7 @@ namespace tiptoptyp
 enum MenuTask {
     Quick(QuickContext),
     Convert,
-    DocumentFont(Span),
+    DocumentFont { span:Span,fonts:u64 },
     Workspaces,
     Preference(str),
     LeafReview { token:u64,epoch:u64,paths:Vec<str> },
@@ -32,7 +32,8 @@ fn MenuJob.current(job:MenuJob,w:Workspace) -> bool {
     if job.key!=w.current() || job.root!=w.root || job.selection!=w.menu_selection() || w.table.is_some() { return false }
     match job.task {
         .Quick(q)=>q.job.token==w.fixed.token && q.job.current(w) && w.leaf_lock(w.active).is_empty(),
-        .Convert | .DocumentFont(_) | .Snippet(_)=>job.key.is_some() && w.leaf_lock(w.active).is_empty(),
+        .DocumentFont { fonts,.. }=>job.key.is_some() && fonts==w.fonts.generation(w.root) && w.leaf_lock(w.active).is_empty(),
+        .Convert | .Snippet(_)=>job.key.is_some() && w.leaf_lock(w.active).is_empty(),
         .Correction(issue)=>job.key==.Some(issue.key) && w.leaf_lock(w.active).is_empty() && w.issues.contains(issue),
         .LeafReview { token,epoch,paths }=>token==w.leaf.token && epoch==w.leaf.state.epoch && paths==w.leaf.state.conflicts,
         .Git { generation,.. }=>generation==w.git.generation && !w.git.phase.busy() && !w.git_changed(),
@@ -48,7 +49,7 @@ fn Workspace.retire_menu(mut w:Workspace) needs { Native } {
     post("withdrawMenu",job.ticket)
 }
 fn option_rows(values:Vec<str>) -> Vec<Choice> { values.map { value=>item(value,value) } }
-fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<Choice>,where:str="list",keys:bool=false,back:bool=false,checked:str="") needs { Native } {
+fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<Choice>,where:str="list",keys:bool=false,back:bool=false,checked:str="",project:Vec<FontOption>=[]) needs { Native } {
     if w.menu_job.is_some() || items.is_empty() && !keys {
         w.abandon_menu(task)
         return
@@ -56,7 +57,7 @@ fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<C
     let ticket=w.fresh()
     let choices=items.map { c=>c.value.clone() }
     let job=MenuJob { ticket,key:w.current(),root:w.root.clone(),selection:w.menu_selection(),choices:move choices,task:move task }
-    let model=MenuRequest { action:"workflow.$where",title:title.clone(),items:move items,ticket,keys,back,checked:checked.clone() }
+    let model=MenuRequest { action:"workflow.$where",title:title.clone(),items:move items,ticket,keys,back,checked:checked.clone(),project:project.clone() }
     if job.current(w) && ask("offerMenu",model)=="yes" { w.menu_job=.Some(move job) }
     else { w.abandon_menu(job.task) }
 }
@@ -75,7 +76,7 @@ fn Workspace.answer_menu(mut w:Workspace,e:Event) needs { Native } {
     match move task {
         .Quick(q)=>w.answer_quick(move q,e.value),
         .Convert=>{ let _=w.convert_equation(e.value) },
-        .DocumentFont(span)=>w.set_document_font(span,e.value),
+        .DocumentFont { span,.. }=>w.set_document_font(span,e.value),
         .Workspaces=>w.recent_choice(e.value),
         .Preference(name)=>w.settings_patch(name,e.value),
         .LeafReview { .. }=>w.request_leaf_review(e.value),

@@ -26,6 +26,9 @@ fn compile_file(path: str, output: str, prefs: Preferences) -> u8 needs { Native
     post("window", w.id)
     defer tell("close", "")
     w.add(p, lang, move source)
+    if lang==.Typst || lang==.Markdown {
+        w.fonts=ProjectFonts { root:w.root.clone(),phase:.Ready,epoch:1,catalog:scan_fonts(w.root) }
+    }
     w.start_build(target, false)
     if w.builds.export.is_none() { std.sys.Stdio.eprintln(w.status); return 1 }
     loop {

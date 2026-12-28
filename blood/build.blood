@@ -1,6 +1,9 @@
 namespace tiptoptyp
 
+@derive(Copy,Eq)
+enum BuildPhase { WaitingForFonts(u64), Running }
 struct Build {
+    phase:BuildPhase=.Running
     inputs:BuildInputs=BuildInputs {}
     source: Key
     job: Process
@@ -44,12 +47,12 @@ fn Builds.output(b:Builds,ticket:str) -> Option<str> {
     if ticket=="${log.token}" { .Some(log.text.clone()) } else { .None }
 }
 fn Builds.take(mut b: Builds, token: u64) -> Option<Build> {
-    if b.live is .Some(active) && active.job.token == token {
+    if b.live is .Some(active) && active.phase==.Running && active.job.token == token {
         let work = move b.live
         b.live = .None
         return move work
     }
-    if b.export is .Some(active) && active.job.token == token {
+    if b.export is .Some(active) && active.phase==.Running && active.job.token == token {
         let work = move b.export
         b.export = .None
         return move work
@@ -66,7 +69,7 @@ fn Builds.stop(mut b: Builds, explicit: bool) needs { Native } {
     if explicit {
         b.published = .None
         if b.export is .Some(work) {
-            cancel(work.job.token)
+            if work.phase==.Running { cancel(work.job.token) }
             tell("release", work.temp)
         }
         b.export = .None
@@ -163,6 +166,15 @@ fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,for
     if dir.is_empty() { w.build_problem("Could not create private build directory",attempt); return }
     let token = w.fresh()
     let build = w.plan_project(i,doc,dir,token,destination,force)
+    if build.engine=="Typst" && w.fonts.phase is .Reading(ticket) && w.fonts.root==build.inputs.base {
+        // Automatic preview resumes from sync_preview when the catalog arrives.
+        if destination.is_empty() { tell("release",dir);return }
+        build.phase=.WaitingForFonts(ticket)
+        w.builds.export=.Some(move build)
+        w.message("Checking project fonts before export…")
+        w.chrome()
+        return
+    }
     let err = w.launch_build(mut build,i,doc)
     if !err.is_empty() { tell("release", dir); w.build_problem(err,attempt); return }
     let name = if doc.path.is_empty() { w.tabs[i].name() } else { basename(doc.path) }

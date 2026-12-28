@@ -44,6 +44,11 @@ fn Workspace.document_fonts(mut w:Workspace,value:Span) needs { Native } {
     let checked=std.json.decode<str>("\"$raw\"") ?? raw.clone()
     let rows:Vec<Choice>=[]
     let seen=Set.new<str>()
+    let project:Vec<FontOption>=if w.build_root(d.path)==w.root { w.fonts.options(400,true) } else { [] }
+    for face in project {
+        let _=seen.insert(face.family.ascii_lower_str())
+        rows.push(choice(face.family,face.family,"Project"))
+    }
     let installed=std.json.decode<Vec<str>>(send("fonts.list","")) ?? []
     for family in installed {
         if family.is_empty() || family.starts_with(".") || family.starts_with(":") { continue }
@@ -54,7 +59,8 @@ fn Workspace.document_fonts(mut w:Workspace,value:Span) needs { Native } {
     for family in ["DejaVu Sans Mono","Libertinus Serif","New Computer Modern","New Computer Modern Math"] {
         if seen.insert(family.ascii_lower_str()) { rows.push(choice(family,family,"Typst")) }
     }
-    w.offer(.DocumentFont(value),"Document font",move rows,"document_font",false,false,checked)
+    let owner=MenuTask.DocumentFont { span:value,fonts:w.fonts.generation(w.root) }
+    w.offer(move owner,"Document font",move rows,"document_font",false,false,checked,project)
 }
 fn Workspace.request_document_font(mut w:Workspace,e:Event) needs { Native } {
     if w.tabs.is_empty() { return }

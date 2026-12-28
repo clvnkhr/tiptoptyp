@@ -281,6 +281,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         error = "Enable preview first"
     } else {
         if w.builds.live.is_some() || w.builds.delayed.is_some() { return }
+        if w.fonts.phase is .Reading(_) && w.preview_index() is .Some(i) && (w.tabs[i].lang==.Typst || w.tabs[i].lang==.Markdown) { return }
         let preview = send("previewInfo","")
         let raw = parse(preview)
         if w.tabs[w.preview_index() ?? 0].lang==.Typst && w.prefs.viewer()!="Pdfium" {

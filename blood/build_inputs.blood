@@ -4,7 +4,7 @@ namespace tiptoptyp
 // without an edit leaves the revision intact. Opening or reordering clean
 // tabs should not invalidate an otherwise identical preview.
 @derive(Eq)
-struct BuildInputs { base:str="",settings:u64=0,revisions:Vec<Key>=[] }
+struct BuildInputs { base:str="",settings:u64=0,fonts:u64=0,revisions:Vec<Key>=[] }
 
 fn Workspace.build_inputs(w:Workspace,i:u64) -> BuildInputs {
     let base=w.build_root(w.tabs[i].path)
@@ -14,7 +14,8 @@ fn Workspace.build_inputs(w:Workspace,i:u64) -> BuildInputs {
         revisions.push(d.key())
     }
     revisions.sort_by_key { k=>k.owner }
-    BuildInputs { base:move base,settings:w.builds.settings,revisions:move revisions }
+    let fonts=if w.tabs[i].lang==.Typst || w.tabs[i].lang==.Markdown { w.fonts.generation(base) } else { 0u64 }
+    BuildInputs { base:move base,settings:w.builds.settings,fonts,revisions:move revisions }
 }
 fn Workspace.valid_inputs(w:Workspace,key:Key,inputs:BuildInputs) -> bool {
     let .Some(i)=w.index(key.owner) else { return false }
@@ -57,6 +58,7 @@ fn Workspace.launch_build(w:Workspace,mut build:Build,i:u64,doc:TexRoot) -> str 
     w.launch_text(mut build,i,doc,w.tabs[i].canonical().to_owned())
 }
 fn Workspace.launch_text(w:Workspace,mut build:Build,i:u64,doc:TexRoot,text:str) -> str needs { Native } {
+    if build.engine=="Typst" { build.job.add_fonts(w.fonts,build.inputs.base,send("fonts.paths","")) }
     let result=if w.tabs[i].lang==.Markdown {
         let preamble=w.prefs.preamble()
         build.job.launch(markdown_source(preamble,text))

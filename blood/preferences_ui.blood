@@ -96,7 +96,9 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
     if action=="settings.code_font_family" || action=="settings.ui_font_family" {
         if send("settingsVisible","")!="yes" { w.settings_form("Appearance") }
-        tell("settingsFont",action.strip_prefix("settings.") ?? "")
+        let key=action.strip_prefix("settings.") ?? ""
+        let request=w.prefs.font_request(if key=="code_font_family" { "code" } else { "ui" })
+        let _=invoke("settingsFont",std.json.encode(w.fonts.options(request.weight)),key)
         return
     }
     if action=="settings.typst_overrides" { w.syntax_page();return }

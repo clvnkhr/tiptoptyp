@@ -4,6 +4,7 @@ namespace tiptoptyp
 // Only a release over the same choice, or an explicit key, can submit it.
 @derive(std.Json)
 struct MenuRequest {
+    project:Vec<FontOption>=[]
     action:str
     title:str
     items:Vec<Choice>
@@ -255,7 +256,7 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches) {
     }
     if d.font is .Some(sample) {
         let box=rect(12.0,48.0,b.w-24.0,38.0)
-        if sample.builtin { sh.text(box,"Built in to Typst",c.muted,13.0,ui.FACE_MEDIUM,.Center) }
+        if !sample.caption.is_empty() { sh.text(box,sample.caption,c.muted,13.0,ui.FACE_MEDIUM,.Center) }
         else { sh.text(line_box(box,17.0),"Aa  Quick fox  0123",c.ink,17.0,sample.face,.Center,false) }
         sh.fill(rect(13.0,88.0,b.w-26.0,0.5),c.muted.with_alpha(0.23))
     }

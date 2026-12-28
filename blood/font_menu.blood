@@ -18,7 +18,7 @@ fn PrefRow.font_label(mut f:PrefRow,prefs:Preferences) {
         else if req.family.is_empty() { basename(req.path) } else { req.family.clone() }
 }
 
-fn Screen.font_menu(mut s:Screen,key:str) needs { Platform,ui.WindowHost } {
+fn Screen.font_menu(mut s:Screen,key:str,project:Vec<FontOption>) needs { Platform,ui.WindowHost } {
     let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
     if p.focus && font_field(key) {
         if p.data.rows.find_index({ row=>row.name==key }) is .Some(i) {
@@ -31,20 +31,26 @@ fn Screen.font_menu(mut s:Screen,key:str) needs { Platform,ui.WindowHost } {
             }
             let f=p.data.rows[i].clone()
             f.font_label(s.prefs)
+            let req=s.prefs.font_request(if key=="code_font_family" { "code" } else { "ui" })
+            for local in project {
+                f.choices.push(local.key.clone())
+                f.labels.push(local.family.clone())
+                if f.value!=":editor" && req.path==local.path && req.index==local.index { f.value=local.key.clone() }
+            }
             let families=std.json.decode<Vec<str>>(platform("fonts.list","","")) ?? []
             for name in families {
                 if name.is_empty() || name.starts_with(".") || name.starts_with(":") { continue }
                 f.choices.push(name.clone())
                 f.labels.push(name.clone())
             }
-            p.choose_setting(f,i)
+            p.choose_setting(f,i,.None,project)
             p.data.rows[i]=move f
             p.draw(s.theme.swatches())
         }
     }
     s.settings=.Some(move p)
 }
-fn Preferences.pick_font(mut p:Preferences,key:str,value:str) -> bool needs { Native } {
+fn Preferences.pick_font(mut p:Preferences,key:str,value:str,project:ProjectFonts) -> bool needs { Native } {
     if !font_field(key) { return false }
     let prefix=if key=="code_font_family" { "code" } else { "ui" }
     if value==":editor" {
@@ -55,7 +61,12 @@ fn Preferences.pick_font(mut p:Preferences,key:str,value:str) -> bool needs { Na
     let name:std.json.Value=.Null
     let path:std.json.Value=.Null
     let index=0u64
-    if value!=":default" {
+    if value.starts_with(":project.") {
+        let .Some(face)=project.picked(value) else { return false }
+        name=.Str(face.family.clone())
+        path=.Str(face.path.clone())
+        index=face.index
+    } else if value!=":default" {
         let request=FontRequest { family:value.clone(),weight:p.count("${prefix}_font_weight",400) }
         let matches=std.json.decode<Vec<FontMatch>>(ask("fonts.faces",request)) ?? []
         let .Some(pos)=closest_face(matches,request.weight,false) else { return false }
@@ -73,15 +84,21 @@ fn Preferences.pick_font(mut p:Preferences,key:str,value:str) -> bool needs { Na
 
 // Use one extra face for the current selection. Filtering through hundreds
 // of families does not register a list of fonts or touch the editor slots.
-struct FontSample { name:str,face:u8,builtin:bool=false }
+struct FontSample { name:str,face:u8,caption:str="" }
 fn Dropdown.sample_font(mut d:Dropdown,mut host:ui.Window) needs { ui.WindowHost,Platform } {
     if !font_picker(d.model.action) { return }
     if d.selected>=d.results.len() { d.font=.None;return }
     let name=d.model.items[d.results[d.selected]].value.clone()
     if d.font is .Some(active) && active.name==name { return }
     let face=ui.FACE_REGULAR
+    if d.model.project.find_index({ f=>f.key==name }) is .Some(i) {
+        let local:view FontOption=d.model.project[i]
+        let loaded=local.index==0 && host.font(ui.FACE_USER+8u8,local.path,0u8)
+        d.font=.Some(FontSample { name:move name,face:ui.FACE_USER+8u8,caption:if loaded { "" } else { "Project font" } })
+        return
+    }
     if d.model.items[d.results[d.selected]].detail=="Typst" {
-        d.font=.Some(FontSample { name:move name,face,builtin:true })
+        d.font=.Some(FontSample { name:move name,face,caption:"Built in to Typst" })
         return
     }
     if name==":editor" { face=ui.FACE_USER }

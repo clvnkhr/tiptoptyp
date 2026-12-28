@@ -165,7 +165,7 @@ fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Nati
         return
     }
     if font_field(key) {
-        if !new.pick_font(key,value) || !w.install_preferences(move new) { w.settings_form("") }
+        if !new.pick_font(key,value,w.fonts) || !w.install_preferences(move new) { w.settings_form("") }
         return
     }
     if key=="typst_overrides" {

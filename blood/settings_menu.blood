@@ -10,8 +10,9 @@ fn PrefRow.menu_items(f:PrefRow) -> Vec<Choice> {
     }
     move rows
 }
-fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64,source:Option<ui.Rect>=.None) {
+fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64,source:Option<ui.Rect>=.None,project:Vec<FontOption>=[]) {
     let rows=f.menu_items()
+    if !project.is_empty() { for row in mut rows { if row.value.starts_with(":project.") { row.detail="Project" } } }
     let b=p.settings_box()
     let anchor=rect(b.right()-256.0,b.y+45.0,231.0,24.0)
     for h in p.stage.frame.hits {
@@ -23,7 +24,7 @@ fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64,source:Opt
     }
     if source is .Some(target) { anchor=target }
     let title=if f.name.starts_with("shortcut.") { f.label.split("  ·  ").get(1) ?? f.label.clone() } else { f.label.clone() }
-    p.stage.show_menu(MenuRequest { action:f.name.clone(),title:move title,items:move rows,checked:f.value.clone() },index,anchor)
+    p.stage.show_menu(MenuRequest { action:f.name.clone(),title:move title,items:move rows,checked:f.value.clone(),project:project.clone() },index,anchor)
 }
 fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     if result is .Pass { return false }

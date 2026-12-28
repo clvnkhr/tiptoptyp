@@ -145,6 +145,7 @@ fn Workspace.stop_server(mut w: Workspace, name: str) needs { Native } {
     }
 }
 fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Native } {
+    if name=="tinymist" && w.fonts.phase is .Reading(_) { return }
     if !w.tabs[i].ready() {
         if w.servers.find_index({ s=>s.name==name }) is .Some(k) { w.servers[k].sync_workspace(w.tabs) }
         return
@@ -183,7 +184,9 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
             return
         }
     }
-    let settings = server_settings(w.prefs, name, path, w.paused, folder)
+    let settings = if name=="tinymist" {
+        server_settings(w.prefs,name,path,w.paused,folder,w.fonts.paths(w.build_root(w.tabs[i].path)),send("fonts.paths",""))
+    } else { server_settings(w.prefs,name,path,w.paused,folder) }
     let server = Server {
         token, name: name.clone(), owner, path: path.clone(), root: root.clone(), viewer: viewer.clone(),
         scratch: move scratch, settings: move settings, pages:LivePages { folder:move folder },

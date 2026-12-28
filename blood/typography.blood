@@ -23,24 +23,28 @@ struct FontRequest {
     index:u64=0
     weight:u64=400
 }
-@derive(std.Json)
+@derive(std.Json,Eq)
 struct FontMatch { family:str,path:str,index:u64,weight:u64,italic:bool,spec:str }
 fn Preferences.font_request(p:Preferences,prefix:str) -> FontRequest {
     FontRequest { family:p.text("${prefix}_font_family",""),path:p.text("${prefix}_font_path",""),
         index:p.count("${prefix}_font_face_index",0),weight:std.num.clamp(p.count("${prefix}_font_weight",400),1u64,1000u64) }
 }
 fn FontRequest.system(req:FontRequest) -> bool { req.family.is_empty() && req.path.is_empty() }
-fn FontRequest.faces(req:FontRequest) -> Vec<FontMatch> needs { Platform } {
+fn FontRequest.faces(req:FontRequest,local:Vec<FontMatch>) -> Vec<FontMatch> needs { Platform } {
+    if !local.is_empty() { return local.clone() }
     if req.system() { return [] }
     std.json.decode<Vec<FontMatch>>(platform("fonts.faces",std.json.encode(req),"")) ?? []
+}
+fn face_cost(face:FontMatch,weight:u64,italic:bool) -> u64 {
+    let delta=if weight>=face.weight { weight-face.weight } else { face.weight-weight }
+    delta+if face.italic==italic { 0u64 } else { 1200u64 }
 }
 fn closest_face(faces:Vec<FontMatch>,weight:u64,italic:bool) -> Option<u64> {
     let best:Option<u64>=.None
     let score=10000u64
     for i in 0..faces.len() {
         let face:view FontMatch=faces[i]
-        let delta=if weight>=face.weight { weight-face.weight } else { face.weight-weight }
-        let cost=delta+if face.italic==italic { 0u64 } else { 1200u64 }
+        let cost=face_cost(face,weight,italic)
         if cost<score { score=cost;best=.Some(i) }
     }
     best
@@ -60,6 +64,8 @@ struct FontBindings {
     code:Option<FontRequest>=.None
     interface:Option<FontRequest>=.None
     mono:bool=false
+    code_epoch:u64=0
+    interface_epoch:u64=0
     advance:f32=0.6021
     proportional:bool=false
     widths:Vec<f32>=[]
@@ -78,7 +84,7 @@ fn Stage.bind_editor(mut stage:Stage,req:FontRequest,faces:Vec<FontMatch>) needs
     }
     stage.fonts.advance=0.6021
     stage.fonts.proportional=false
-    if !faces.is_empty() {
+    {
         // Measure the bound face in this host. Search, sticky rows, hit testing,
         // folds, wrap and the caret all use this same column advance.
         let thin=stage.host.measure_text("iiiiiiii",15.0,ui.FACE_USER,"")
@@ -134,14 +140,18 @@ fn Stage.typography(mut stage:Stage,prefs:Preferences) needs { Platform,ui.Windo
         chrome.index=code.index
         chrome.path=code.path.clone()
     }
-    let change_code=!(stage.fonts.code is .Some(old) && old==code)
-    let change_ui=stage.fonts.mono!=mono || !(stage.fonts.interface is .Some(old) && old==chrome)
+    let code_epoch=if prefs.bindings.code.is_empty() { 0u64 } else { prefs.bindings.epoch }
+    let interface_epoch=if mono { code_epoch } else if prefs.bindings.chrome.is_empty() { 0u64 } else { prefs.bindings.epoch }
+    let change_code=stage.fonts.code_epoch!=code_epoch || !(stage.fonts.code is .Some(old) && old==code)
+    let change_ui=stage.fonts.interface_epoch!=interface_epoch || stage.fonts.mono!=mono || !(stage.fonts.interface is .Some(old) && old==chrome)
     if !change_code && !change_ui { return }
-    let faces=if change_code || mono { code.faces() } else { [] }
+    stage.fonts.code_epoch=code_epoch
+    stage.fonts.interface_epoch=interface_epoch
+    let faces=if change_code || mono { code.faces(prefs.bindings.code) } else { [] }
     if change_code { stage.bind_editor(code,faces) }
     if change_ui {
         if mono { stage.bind_interface(chrome,faces,true) }
-        else { stage.bind_interface(chrome,chrome.faces(),false) }
+        else { stage.bind_interface(chrome,chrome.faces(prefs.bindings.chrome),false) }
     }
 }
 

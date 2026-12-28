@@ -1,6 +1,8 @@
 namespace tiptoptyp
 
 struct Preferences {
+    // Set only in a window's renderer. Never serialized into the profile.
+    bindings:ProjectBindings=ProjectBindings {}
     values: Map<str, std.json.Value> = Map.new<str, std.json.Value>()
 }
 

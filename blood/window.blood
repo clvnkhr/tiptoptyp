@@ -65,6 +65,7 @@ struct Workspace {
     follow:Option<FollowEdit>=.None
     map_work:MapWork=.Idle
     printing: PrintPhase = .Idle
+    fonts:ProjectFonts=ProjectFonts {}
     builds: Builds = Builds {}
     exports: Set<str> = Set.new<str>()
     problems: Vec<str> = []

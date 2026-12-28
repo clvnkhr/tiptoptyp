@@ -46,9 +46,20 @@ static NSDictionary *describeFace(CTFontDescriptorRef desc, BOOL installed, NSUI
 }
 
 NSString *TTFonts(NSString *op, TTDict data) {
+    if ([op isEqual:@"fonts.paths"]) return NSProcessInfo.processInfo.environment[@"TYPST_FONT_PATHS"] ?: @"";
     if ([op isEqual:@"fonts.list"]) {
         NSArray *names = CFBridgingRelease(CTFontManagerCopyAvailableFontFamilyNames());
         return TTJSON([names sortedArrayUsingSelector:@selector(localizedStandardCompare:)]);
+    }
+    if ([op isEqual:@"fonts.file"]) {
+        NSString *path = data[@"path"];
+        NSArray *descs = fileFaces(path);
+        NSMutableArray *faces = [NSMutableArray array];
+        for (NSUInteger i = 0; i < descs.count && i < 512; i++) {
+            NSDictionary *entry = describeFace((__bridge CTFontDescriptorRef)descs[i], NO, i);
+            if (entry && [entry[@"path"] isEqual:path]) [faces addObject:entry];
+        }
+        return TTJSON(faces);
     }
     if (![op isEqual:@"fonts.faces"]) return @"";
     NSString *path = data[@"path"], *family = data[@"family"];

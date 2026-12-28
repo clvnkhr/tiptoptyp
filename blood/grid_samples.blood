@@ -51,6 +51,7 @@ fn Workspace.sample_grid(w:Workspace,g:Grid,token:u64) -> Option<SampleJob> need
         job.cwd=dirname(entry)
         job.args=["eval","query(<ttt-$token>).map(it => it.value)","--in",entry.clone(),"--root",job.stage.clone()]
         job.args.append_move(move options)
+        job.add_fonts(w.fonts,root,send("fonts.paths",""))
     }
     job.overlays=w.overlays(root,d.path)
     job.seconds=60

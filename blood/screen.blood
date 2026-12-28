@@ -207,12 +207,25 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if (try std.json.decode<TexDirectory>(json)) is .Ok(data) && data.owner==s.owner { s.show_directory(move data) }
         },
         "menus"=>s.commands=std.json.decode<Vec<Command>>(json) ?? [],
+        "project.bindings"=>{
+            let local=std.json.decode<ProjectBindings>(json) ?? ProjectBindings {}
+            if local!=s.prefs.bindings {
+                s.prefs.bindings=move local
+                s.apply_palette(s.theme.clone())
+                if std.mem.replace(mut s.settings,.None) is .Some(p) {
+                    p.stage.typography(s.prefs)
+                    p.draw(s.theme.swatches())
+                    s.settings=.Some(move p)
+                }
+            }
+        },
         "prefs"=>{
             let _=s.cancel_tip()
             s.code.seen=.None;s.before.seen=.None
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
+            s.prefs.bindings=std.json.decode<ProjectBindings>(body) ?? ProjectBindings {}
             if std.mem.replace(mut s.settings,.None) is .Some(p) {
                 p.json.refresh(s.prefs)
                 s.settings=.Some(move p)
@@ -265,7 +278,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.stage.menu is .Some(m) && m.model.ticket==integer(json,0) { s.stage.dismiss_menu() }
         },
         "showMenu"=>if (try std.json.decode<MenuRequest>(json)) is .Ok(req) { s.open_menu(move req) },
-        "settingsFont"=>s.font_menu(body),
+        "settingsFont"=>s.font_menu(body,std.json.decode<Vec<FontOption>>(json) ?? []),
         "settingsSyntax"=>s.edit_syntax(json),
         "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"=>s.settings_json(op,json),
         "settingsDraft"=>{

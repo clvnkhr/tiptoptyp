@@ -261,6 +261,7 @@ python3 tests/sticky.py --capture
 python3 tests/syntax.py --capture
 python3 tests/fonts.py --capture
 python3 tests/document_fonts.py --capture
+python3 tests/project_fonts.py --capture
 python3 tests/scenes.py --capture
 python3 tests/references.py --mactex
 python3 tests/rename.py
@@ -645,7 +646,7 @@ role or confirm a reset of the selected palette. The profile stores weights
 from 1 to 1000. With the bundled Hack faces, 600 and above renders bold.
 
 In **Typography**, open **Editor font family** or **Interface font family**
-and type to filter the installed fonts. The menu previews the selected face.
+and type to filter installed and project fonts. The menu previews the selected face.
 Use Return to accept or Escape to cancel. **Use editor font** shares the
 source family with the interface while keeping distinct weights. Choose
 **System default** for the interface or **Hack (default)** for the editor
@@ -658,6 +659,20 @@ To change the document itself, right-click the `font` argument in
 Type to filter **Document font**, then press Return. This edits only the
 family inside the quotes in one undo step. Computed values, fallback
 lists and local `#text(...)` calls keep the normal editor menu.
+
+For Typst and Markdown, the editor looks for OpenType and TrueType files
+and collections inside the workspace. **Refresh Workspace** picks up
+additions, removals and replacements. The menus, both Typst preview engines,
+table samples and PDF exports share the discovered directories. The CLI
+uses the input file's directory as its workspace. Existing font paths
+remain available. These fonts stay local to the app.
+
+Discovery skips symlinks and common caches. It stops at 100,000 entries,
+2,048 faces or 64 KiB of directory names and ignores files over 128 MiB.
+It skips the filesystem root and paths containing a colon, the path list
+separator on macOS. Typst itself searches the supplied directories
+recursively. A collection can supply multiple document families. For the
+editor and interface, Blood UI can bind the first face of each local file.
 
 The window tint is translucent by default. **Background opacity** adjusts
 the tint. For **Window effect**, choose **Soft blur** for a frosted backdrop,

@@ -1,0 +1,246 @@
+namespace tiptoptyp
+
+// Discover files in a cancellable worker. list() uses lstat and omits
+// symlinks. Core Text reads metadata without registering fonts globally.
+@derive(std.Json,Eq)
+struct ProjectFaces {
+    faces:Vec<FontMatch>=[]
+    directories:Vec<str>=[]
+    stamps:Vec<str>=[]
+}
+fn font_root(root:str) -> bool {
+    root.starts_with("/") && root!="/" && !root.contains(":")
+}
+fn font_directory(name:str) -> bool {
+    !matches_name(name,".git .tiptoptyp target node_modules .venv venv") && !name.contains(":")
+}
+fn scan_fonts(root:str) -> ProjectFaces needs { Native } {
+    let found=ProjectFaces {}
+    if !font_root(root) { return move found }
+    let dirs:Vec<str>=[root.clone()]
+    let index=0u64
+    let budget=100000u64
+    let length=0u64
+    while index<dirs.len() && budget>0 && found.faces.len()<2048 {
+        let dir=dirs[index].clone()
+        index+=1
+        let add=false
+        for entry in list(dir) {
+            if budget==0 || found.faces.len()>=2048 { break }
+            budget-=1
+            if entry.directory {
+                if font_directory(entry.name) { dirs.push(std.path.join(dir,entry.name)) }
+                continue
+            }
+            if entry.bytes==0 || entry.bytes>134217728 || !matches_name(extension(entry.name),"otf otc ttf ttc") { continue }
+            let path=std.path.join(dir,entry.name)
+            let names=std.json.decode<Vec<FontMatch>>(ask("fonts.file",FontRequest { path:path.clone() })) ?? []
+            let recorded=false
+            for face in names {
+                if face.path!=path || face.family.is_empty() || face.family.starts_with(":") || face.family.starts_with(".") { continue }
+                if !add {
+                    length+=dir.len()+1
+                    if length>65536 { return move found }
+                    found.directories.push(dir.clone())
+                    add=true
+                }
+                if !recorded {
+                    found.stamps.push(send("fileStamp",send("path",path)))
+                    recorded=true
+                }
+                found.faces.push(face.clone())
+                if found.faces.len()>=2048 { break }
+            }
+        }
+    }
+    move found
+}
+fn font_index_entry(root:str) -> u8 needs { Native, std.sys.Stdio } {
+    let result=std.json.encode(scan_fonts(root))
+    if result.len()>8388500 { return 1 }
+    print_line(result)
+    0
+}
+
+@derive(Copy,Eq)
+enum Discovery { Empty, Reading(u64), Ready }
+struct ProjectFonts {
+    root:str=""
+    phase:Discovery=.Empty
+    // A refresh has its own ticket. Builds and open menus depend only on
+    // the last accepted inventory, including replacements at the same path.
+    epoch:u64=0
+    catalog:ProjectFaces=ProjectFaces {}
+}
+fn ProjectFonts.generation(p:ProjectFonts,root:str) -> u64 {
+    if p.root==root { p.epoch } else { 0 }
+}
+fn ProjectFonts.close(mut p:ProjectFonts) needs { Native } {
+    if p.phase is .Reading(ticket) { cancel(ticket) }
+    p=ProjectFonts {}
+}
+fn ProjectFonts.accept(mut p:ProjectFonts,root:str,token:u64,move faces:Option<ProjectFaces>) -> bool {
+    if p.phase!=.Reading(token) || p.root!=root { return false }
+    if faces is .Some(found) && p.catalog!=found {
+        p.catalog=move found
+        p.epoch=token
+    }
+    p.phase=.Ready
+    true
+}
+fn ProjectFonts.paths(p:ProjectFonts,root:str) -> Vec<str> {
+    if p.root==root { p.catalog.directories.clone() } else { [] }
+}
+fn Process.add_fonts(mut job:Process,p:ProjectFonts,root:str,inherited:str="") {
+    if p.root!=root || p.catalog.directories.is_empty() { return }
+    // Typst ignores TYPST_FONT_PATHS when a --font-path is present.
+    // Keep the same precedence the user's command had before discovery.
+    let existing=if job.args.any({ a=>a=="--font-path" || a.starts_with("--font-path=") }) { "" }
+        else { job.env.get("TYPST_FONT_PATHS") ?? inherited.clone() }
+    let paths=std.text.join(p.catalog.directories,":")
+    job.args.push("--font-path")
+    job.args.push(if existing.is_empty() { move paths } else { "$existing:$paths" })
+}
+fn Workspace.scan_project_fonts(mut w:Workspace,refresh:bool=false) needs { Native } {
+    if !font_root(w.root) || !w.tabs.any({ d=>d.lang==.Typst || d.lang==.Markdown }) { return }
+    if w.fonts.root==w.root && (!refresh || w.fonts.phase is .Reading(_)) { return }
+    if w.fonts.root!=w.root {
+        w.fonts.close()
+        w.fonts.root=w.root.clone()
+    }
+    let token=w.fresh()
+    let task=Process { token,tool:send("executable",""),args:["--font-index",w.root.clone()],cwd:w.root.clone(),seconds:12 }
+    let started=task.launch("").is_empty()
+    w.fonts.phase=if started { .Reading(token) } else { .Ready }
+}
+fn Workspace.font_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if w.fonts.phase!=.Reading(e.token) { return false }
+    let raw=string(parse(send("payload","")),"out")
+    let catalog:Option<ProjectFaces>=if e.value=="0" {
+        try { .Some(std.json.decode<ProjectFaces>(raw)?) } catch { std.json.Bad { .. } => .None }
+    } else { .None }
+    let epoch=w.fonts.epoch
+    if !w.fonts.accept(w.root,e.token,move catalog) { return true }
+    if epoch!=w.fonts.epoch {
+        w.stop_server("tinymist")
+        w.refresh_bindings()
+    }
+    w.resume_font_export(e.token)
+    w.sync_preview()
+    w.chrome()
+    true
+}
+
+test "font inventories admit only the current workspace, request and first completion" {
+    let p=ProjectFonts { root:"/project",phase:.Reading(4) }
+    assert !p.accept("/elsewhere",4,.None) && !p.accept("/project",3,.None)
+    assert p.generation("/project")==0
+    let found=ProjectFaces { directories:["/project/body fonts","/project/math"],stamps:["a","b"] }
+    assert p.accept("/project",4,.Some(found.clone()))
+    assert !p.accept("/project",4,.Some(ProjectFaces {}))
+    assert p.generation("/project")==4 && p.generation("/elsewhere")==0
+    p.phase=.Reading(5)
+    assert p.generation("/project")==4 && p.paths("/project")==found.directories
+    assert p.accept("/project",5,.Some(found.clone())) && p.epoch==4
+    p.phase=.Reading(6)
+    assert p.accept("/project",6,.None) && p.epoch==4 && p.catalog==found
+    p.phase=.Reading(7)
+    found.stamps[0]="replacement"
+    assert p.accept("/project",7,.Some(move found)) && p.epoch==7
+    let job=Process { token:5,tool:"typst",args:["compile","--font-path","/explicit"] }
+    job.add_fonts(p,"/elsewhere")
+    assert job.args.len()==3
+    job.add_fonts(p,"/project","/inherited")
+    assert job.args==["compile","--font-path","/explicit","--font-path","/project/body fonts:/project/math"]
+    let inherited=Process { token:6,tool:"typst",args:["compile"] }
+    inherited.add_fonts(p,"/project","/inherited")
+    assert inherited.args[2]=="/inherited:/project/body fonts:/project/math"
+    let configured=Process { token:7,tool:"typst",args:["compile"] }
+    configured.env.insert("TYPST_FONT_PATHS","/preference")
+    configured.add_fonts(p,"/project","/inherited")
+    assert configured.args[2]=="/preference:/project/body fonts:/project/math"
+    assert !font_root("/") && !font_root("") && !font_root("/a:b") && font_root("/project with spaces")
+    for dir in [".git",".tiptoptyp","target","node_modules",".venv","venv"] { assert !font_directory(dir) }
+}
+fn Builds.font_export(mut b:Builds,token:u64) -> Option<Build> {
+    if !(b.export is .Some(j) && j.phase==.WaitingForFonts(token)) { return .None }
+    std.mem.replace(mut b.export,.None)
+}
+fn Workspace.resume_font_export(mut w:Workspace,token:u64) needs { Native } {
+    let .Some(b)=w.builds.font_export(token) else { return }
+    b.inputs.fonts=w.fonts.generation(b.inputs.base)
+    if !w.valid_inputs(b.source,b.inputs) {
+        tell("release",b.temp)
+        w.message("The document changed. Compile again to save the current revision.")
+        return
+    }
+    let .Some(i)=w.index(b.source.owner) else { tell("release",b.temp);return }
+    let doc=w.resolve_root(i)
+    b.phase=.Running
+    let err=w.launch_build(mut b,i,doc)
+    if !err.is_empty() { tell("release",b.temp);w.build_problem(err,.Some(b.source));return }
+    w.message("Typst · Compiling ${w.tabs[i].name()}…")
+    w.builds.export=.Some(move b)
+}
+@derive(std.Json)
+struct FontOption { key:str,family:str,path:str,index:u64 }
+fn ProjectFonts.settings_key(p:ProjectFonts,i:u64) -> str { ":project.${p.generation(p.root)}.$i" }
+fn ProjectFonts.picked(p:ProjectFonts,value:str) -> Option<FontMatch> {
+    let pos=integer(value.split(".").get(2) ?? "",p.catalog.faces.len())
+    if pos>=p.catalog.faces.len() || p.settings_key(pos)!=value { return .None }
+    .Some(p.catalog.faces[pos].clone())
+}
+fn ProjectFonts.options(p:ProjectFonts,weight:u64=400,document:bool=false) -> Vec<FontOption> {
+    let rows:Vec<FontOption>=[]
+    let slots=Map.new<str,u64>()
+    let scores:Vec<u64>=[]
+    for i in 0..p.catalog.faces.len() {
+        let face:view FontMatch=p.catalog.faces[i]
+        if !document && face.index!=0 { continue }
+        let name=face.family.ascii_lower_str()
+        let index=slots.get(name) ?? rows.len()
+        let score=face_cost(face,weight,false)
+        if index<rows.len() && scores[index]<=score { continue }
+        let row=FontOption { family:face.family.clone(),key:if document { face.family.clone() } else { p.settings_key(i) },
+            path:face.path.clone(),index:face.index }
+        if index<rows.len() { rows[index]=move row;scores[index]=score }
+        else { slots.insert(move name,index);rows.push(move row);scores.push(score) }
+    }
+    move rows
+}
+// Only the two families explicitly chosen by path cross to the UI hosts.
+// The bundled and installed families keep using their own face resolver.
+@derive(std.Json,Eq)
+struct ProjectBindings { epoch:u64=0,code:Vec<FontMatch>=[],chrome:Vec<FontMatch>=[] }
+fn ProjectFonts.variants(p:ProjectFonts,req:FontRequest) -> Vec<FontMatch> {
+    if req.path.is_empty() || !p.catalog.faces.any({ f=>f.path==req.path && f.index==req.index && f.family==req.family }) { return [] }
+    let result:Vec<FontMatch>=[]
+    for face in p.catalog.faces {
+        if face.family==req.family && face.index==0 { result.push(face.clone()) }
+    }
+    move result
+}
+fn Workspace.bindings(w:Workspace) -> ProjectBindings {
+    let code=w.fonts.variants(w.prefs.font_request("code"))
+    let chrome=w.fonts.variants(w.prefs.font_request("ui"))
+    if code.is_empty() && chrome.is_empty() { return ProjectBindings {} }
+    ProjectBindings { epoch:w.fonts.epoch,code:move code,chrome:move chrome }
+}
+fn Workspace.refresh_bindings(w:Workspace) needs { Native } {
+    if !w.prefs.text("code_font_path","").is_empty() || !w.prefs.text("ui_font_path","").is_empty() {
+        post("project.bindings",w.bindings())
+    }
+}
+test "workspace families require the chosen file, retain emphasis and never alias a stale picker key" {
+    let one=FontMatch { family:"Body",path:"/a/one.ttf",index:0,weight:400,italic:false,spec:"/a/one.ttf" }
+    let heavy=FontMatch { family:"Body",path:"/a/two.ttf",index:0,weight:700,italic:false,spec:"/a/two.ttf" }
+    let p=ProjectFonts { root:"/a",epoch:2,phase:.Ready,catalog:ProjectFaces { faces:[one.clone(),heavy.clone()] } }
+    assert p.variants(FontRequest { family:"Body" }).is_empty()
+    assert p.variants(FontRequest { path:"/b/one.ttf",family:"Body" }).is_empty()
+    assert p.variants(FontRequest { path:"/a/one.ttf",family:"Body" })==[one,heavy]
+    let key=p.settings_key(0)
+    assert p.picked(key).is_some()
+    p.phase=.Reading(3)
+    assert p.picked(key).is_some()
+    assert p.accept("/a",3,.Some(ProjectFaces {})) && p.picked(key).is_none()
+}

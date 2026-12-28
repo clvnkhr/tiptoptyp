@@ -1860,6 +1860,29 @@ index together. Each host rebinds only changed face groups. A source face
 change discards wrapped lines and measured positions. Scroll retains the
 shaped text positions shared by visible and pinned lines.
 
+### Blood workspace fonts
+
+A Typst or Markdown workspace owns one font discovery job. An empty
+inventory starts a bounded worker. Refresh retains the installed faces
+and their generation while the worker runs. Only a matching root and
+request can consume its first result. Departure cancels the worker. A
+failed refresh keeps the last good inventory. An identical result leaves
+preview work, PDF receipts and menu identities intact. A changed file
+stamp, face or search path advances the generation and restarts Tinymist.
+
+Automatic preview waits for discovery. Explicit export can reserve its
+private output while waiting for that request. Its source, other document
+revisions, workspace and settings must still match before the compiler
+starts. A cancelled or superseded export cannot consume another request's
+result. Only running compilers accept process completions.
+
+A project font menu choice carries the inventory generation and face
+index. The document selector additionally checks its original revision
+and literal range. Only families selected by path reach the interface as
+temporary face lists. The profile retains the existing family, path,
+index and weight fields. A file at the same path can be replaced without
+changing those preferences.
+
 ### Blood action effects
 
 An accepted edit posts one impulse only if its document still owns the

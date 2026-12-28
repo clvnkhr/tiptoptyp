@@ -28,3 +28,14 @@ test "server settings pin preview and prevent a second automatic PDF writer" {
     assert configuration(value, sections) == "[\"onType\",null]"
     assert field(value, "typstExtraArgs").at(0)?.as_str() == .Some("/p/a.typ")
 }
+test "Tinymist font paths preserve user configuration and survive preview pause" {
+    let p=Preferences {}
+    p.set("tinymist",parse("{\"command\":{\"argv\":\"lsp --font-path '/a folder:/foo' --font-path=/bar\"}}"))
+    p.set("tinymist_configuration",parse("{\"fontPaths\":[\"/foo\",\"/existing\"]}"))
+    for paused in [true,false] {
+        let settings=parse(server_settings(p,"tinymist","/project/main.typ",paused,"",["/bar","/project/fonts"]))
+        assert field(settings,"fontPaths").encode()=="[\"/foo\",\"/existing\",\"/a folder\",\"/bar\",\"/project/fonts\"]"
+    }
+    assert field(p.get("tinymist_configuration"),"fontPaths").len()==2
+    assert tinymist_font_paths(Preferences {},Preferences {},["/project"],"/one:/two")==["/one","/two","/project"]
+}

@@ -17,6 +17,7 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
     }
     if w.follow is .Some(f) && !f.current(w) { w.stop_follow() }
     w.check_map()
+    w.scan_project_fonts()
     w.sync_servers()
     let .Some(i) = w.preview_index() else {
         w.builds.stop(false)
@@ -29,6 +30,10 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
     if w.paused || w.layout == .Code || !w.tabs[i].ready() {
         w.builds.stop(false)
         for server in mut w.servers { server.cancel_pages() }
+        return
+    }
+    if (lang==.Typst || lang==.Markdown) && w.fonts.phase is .Reading(_) {
+        w.builds.stop(false)
         return
     }
     if lang == .Typst && w.prefs.viewer() != "Pdfium" {

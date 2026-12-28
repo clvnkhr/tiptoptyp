@@ -87,7 +87,7 @@ fn Desktop.quit(mut app: Desktop) -> bool needs { Native } {
         if !w.approve_all() { return false }
     }
     if !app.persist() { return false }
-    for w in mut app.windows { post("target", w.id); w.directory_jobs.cancel();w.close_versions();tell("close", "") }
+    for w in mut app.windows { post("target", w.id); w.fonts.close();w.directory_jobs.cancel();w.close_versions();tell("close", "") }
     true
 }
 
@@ -113,6 +113,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             if app.windows[i].approve_all() {
                 if app.windows.len() == 1 && !app.persist() { return true }
                 sessions.stop(app.windows[i].id,0)
+                app.windows[i].fonts.close()
                 app.windows[i].directory_jobs.cancel()
                 app.windows[i].close_versions()
                 app.windows[i].release_ui()
@@ -209,7 +210,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
             return 0
         }
         if e.action=="drive.unsaved" {
-            for w in mut app.windows { w.release_ui();post("target",w.id);w.directory_jobs.cancel();w.close_versions();tell("close","") }
+            for w in mut app.windows { w.release_ui();post("target",w.id);w.fonts.close();w.directory_jobs.cancel();w.close_versions();tell("close","") }
             std.sys.Stdio.eprintln("Input ended with unsaved changes or an open dialog.")
             return 3
         }
@@ -229,6 +230,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
     if args.len()==2 && args[0]=="--bibliography-worker" { return bibliography_entry(args[1]) }
     if args.len()==1 && args[0]=="--citation-lookup" { return citation_worker() }
     if args.len()==1 && args[0]=="--citation-plan" { return citation_plan_entry() }
+    if args.len()==2 && args[0]=="--font-index" { return font_index_entry(args[1]) }
     if args.len()==1 && args[0]=="--tex-index" { return directory_entry() }
     if args.len()==1 && args[0]=="--rename-worker" { return rename_entry() }
     if args.len() == 1 && args[0] == "--git-worker" { return git_entry() }

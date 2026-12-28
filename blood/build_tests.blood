@@ -35,3 +35,24 @@ test "compiler output belongs to its build and preserves UTF-8 around omitted te
     builds.failure=compiler_log(14," \n")
     assert builds.output("13").is_none() && builds.output("14").is_none()
 }
+test "a font-dependent export admits one result, ignores an old scan and respects cancellation and edits" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/work/main.typ",.Typst,"Title")
+    let b=w.plan_project(0,TexRoot { path:"/work/main.typ" },"/private/build",11,"/work/main.pdf",false)
+    b.phase=.WaitingForFonts(9)
+    w.builds.export=.Some(move b)
+    assert w.builds.take(11).is_none() && w.builds.font_export(8).is_none()
+    let .Some(saved)=w.builds.font_export(9) else { assert false;return }
+    assert w.builds.font_export(9).is_none()
+    w.fonts=ProjectFonts { root:"/work",phase:.Ready,epoch:9 }
+    assert !w.valid_inputs(saved.source,saved.inputs)
+    saved.inputs.fonts=w.fonts.generation(saved.inputs.base)
+    assert w.valid_inputs(saved.source,saved.inputs)
+    w.tabs[0].revision+=1
+    assert !w.valid_inputs(saved.source,saved.inputs)
+    saved.phase=.WaitingForFonts(12)
+    w.builds.export=.Some(move saved)
+    assert w.builds.font_export(9).is_none()
+    w.builds.export=.None
+    assert w.builds.font_export(12).is_none()
+}

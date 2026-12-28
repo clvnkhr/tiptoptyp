@@ -102,9 +102,31 @@ fn configuration(settings: std.json.Value, items: std.json.Value) -> str {
     }
     std.json.encode(values)
 }
-fn server_settings(p: Preferences, provider: str, path: str, paused: bool, output:str = "") -> str {
+// The Tinymist LSP reads fontPaths from initialization and configuration
+// updates. Its standalone --font-path flag alone does not feed the preview.
+fn tinymist_font_paths(p:Preferences,settings:Preferences,project:Vec<str>,inherited:str) -> Vec<str> {
+    let paths=std.json.decode<Vec<str>>(settings.get("fontPaths").encode()) ?? []
+    let tool=p.process("tinymist",0,"","lsp")
+    let args=move tool.args
+    if !args.any({ a=>a=="--font-path" || a.starts_with("--font-path=") }) {
+        let env=tool.env.get("TYPST_FONT_PATHS") ?? inherited.clone()
+        if !env.is_empty() { args.push("--font-path");args.push(move env) }
+    }
+    let next=false
+    for arg in args {
+        let raw=if next { arg.clone() } else { arg.strip_prefix("--font-path=") ?? "" }
+        next=arg=="--font-path"
+        if raw.is_empty() { continue }
+        for dir in raw.split(":") { if !dir.is_empty() && !paths.contains(dir) { paths.push(dir.clone()) } }
+    }
+    for dir in project { if !paths.contains(dir) { paths.push(dir.clone()) } }
+    move paths
+}
+fn server_settings(p: Preferences, provider: str, path: str, paused: bool, output:str = "",fonts:Vec<str>=[],inherited:str="") -> str {
     if provider == "tinymist" {
         let settings = preferences(p.get("tinymist_configuration").encode()) ?? Preferences {}
+        let paths=tinymist_font_paths(p,settings,fonts,inherited)
+        if !paths.is_empty() { settings.set("fontPaths",parse(std.json.encode(paths))) }
         if settings.get("formatterMode").is_null() { settings.set("formatterMode", .Str("typstyle")) }
         if settings.get("formatterPrintWidth").is_null() { settings.set("formatterPrintWidth", .from_u64(120)) }
         settings.set("exportPdf", .Str("never"))

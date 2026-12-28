@@ -37,7 +37,7 @@ fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
         w.vim.focus(0)
         for d in mut w.tabs { d.history.group = 0 }
     }
-    post("prefs", w.prefs.values)
+    let _=invoke("prefs",w.prefs.json(),std.json.encode(w.bindings()))
     w.apply_theme()
     post("menus", w.prefs.commands())
     if send("settingsVisible","") == "yes" { w.settings_form("") }
@@ -190,7 +190,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             tell("ink.open","")
         },
         "workspace.search" => { w.sidebar = true; w.chrome(); tell("searchExplorer", "") },
-        "workspace.refresh" => { w.check_disk(); w.git_refresh() },
+        "workspace.refresh" => { w.check_disk(); w.git_refresh();w.scan_project_fonts(true) },
         "view.contents" | "view.symbols" | "view.git" | "view.packages" | "section" => {
             w.sidebar = true
             w.explorer = match action {
@@ -236,7 +236,8 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             w.paused = !w.paused
             for s in mut w.servers {
                 if s.name == "tinymist" {
-                    s.settings = server_settings(w.prefs, s.name, s.path, w.paused, s.pages.folder)
+                    let fonts=if s.scratch.is_empty() { w.fonts.paths(s.root) } else { w.fonts.paths(w.root) }
+                    s.settings = server_settings(w.prefs, s.name, s.path, w.paused, s.pages.folder,fonts,send("fonts.paths",""))
                     if s.stable() { s.send("workspace/didChangeConfiguration", "{\"settings\":${s.settings}}", 0) }
                 }
             }
@@ -346,6 +347,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
     if a=="directory.read" { w.read_directory(e.token);return }
     if a=="directory.goto" { w.follow_directory(e);return }
+    if a=="done" && w.font_result(e) { return }
     if a=="done" && w.directory_response(e) { return }
     if a=="bib.lint" { w.request_biblint(e.token);return }
     if a=="done" && w.biblint_result(e) { return }
