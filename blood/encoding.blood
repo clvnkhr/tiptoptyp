@@ -1,0 +1,149 @@
+namespace tiptoptyp
+
+fn legacy_choices() -> Vec<Choice> {
+    [
+        item("GB18030 / GBK / GB2312","GB18030"),item("Big5","BIG5"),
+        item("Shift-JIS","CP932"),item("EUC-JP","EUC-JP"),item("ISO-2022-JP","ISO-2022-JP"),
+        item("EUC-KR","CP949"),item("Windows-1252","WINDOWS-1252"),item("Mac Roman","MACROMAN"),
+        item("ISO-8859-1","ISO-8859-1"),item("UTF-16","UTF-16"),item("UTF-16 LE","UTF-16LE"),item("UTF-16 BE","UTF-16BE"),
+    ]
+}
+enum ImportPhase { Pending, Invalid(str), Decoded(str) }
+struct LegacyImport {
+    raw:Vec<u8>
+    phase:ImportPhase=.Pending
+    press:str=""
+    first:u64=0
+    visible:u64=1
+    part:u64=0
+    parts:u64=1
+    area:TextArea=TextArea {}
+}
+fn legacy_bounds(width:f32,height:f32) -> ui.Rect {
+    let w=std.num.min(880.0f32,width-24.0)
+    let h=std.num.min(514.0f32,height-54.0)
+    rect((width-w)*0.5,40.0+ui.nonneg_f32(height-h-54.0)*0.28,w,h)
+}
+fn Stage.prepare_import(mut st:Stage) needs { Platform } {
+    if !(st.menu is .Some(active) && active.model.action=="workflow.encoding") { return }
+    let .Some(d)=std.mem.replace(mut st.menu,.None) else { return }
+    let n=Platform.invoke("encoding.read","",d.model.source_path)
+    let raw=Vec.zeroed_u8(n)
+    if n>0 { Platform.read(mut raw.view_of_mut()) }
+    d.legacy=.Some(LegacyImport { raw:move raw })
+    d.search=false
+    st.menu=.Some(move d)
+}
+fn LegacyImport.convert(mut v:LegacyImport,choice:Choice) needs { Platform } {
+    if !(v.phase is .Pending) { return }
+    if v.raw.is_empty() { v.phase=.Invalid("Could not read a regular file of up to 128 MiB.");return }
+    let n=Platform.invoke("encoding.convert",choice.value,v.raw.view_of())
+    if n>0 {
+        let bytes=Vec.zeroed_u8(n)
+        Platform.read(mut bytes.view_of_mut())
+        bytes.drop_front(1)
+        if (try Vec.into_str(move bytes)) is .Ok(text) {
+            v.parts=std.num.max(1u64,(text.len()+65535)/65536)
+            v.phase=.Decoded(move text)
+            return
+        }
+    }
+    v.phase=.Invalid("This file could not be decoded as ${choice.label} without losing text. Try another encoding.")
+}
+fn LegacyImport.report(v:LegacyImport) -> str {
+    let valid=v.phase is .Decoded(_)
+    let length=if v.phase is .Decoded(text) { text.len() } else { 0u64 }
+    "{\"valid\":$valid,\"bytes\":$length,\"first\":${v.first},\"rows\":${v.area.lines.len()},\"part\":${v.part},\"parts\":${v.parts}}"
+}
+fn LegacyImport.page(mut v:LegacyImport,page:u64) {
+    if page==v.part || page>=v.parts { return }
+    v.part=page
+    v.first=0
+    v.area=TextArea {}
+}
+fn LegacyImport.scroll(mut v:LegacyImport,down:bool,by:u64) {
+    let maximum=v.area.lines.len()-std.num.min(v.area.lines.len(),v.visible)
+    if down && v.first==maximum { v.page(v.part+1);return }
+    if !down && v.first==0 && v.part>0 { v.page(v.part-1);v.first=65537;return }
+    v.first=if down { std.num.min(maximum,v.first+by) } else { v.first-std.num.min(by,v.first) }
+}
+fn Dropdown.legacy_action(mut d:Dropdown,move v:LegacyImport,name:str) -> MenuInput {
+    v.press=""
+    let n=d.model.items.len()
+    let i=d.selected
+    if name=="encoding.cancel" { return .Close }
+    if name=="encoding.open" && v.phase is .Decoded(_) {
+        let .Decoded(text)=move v.phase else { return .Close }
+        return .Commit(MenuSelection { action:d.model.action.clone(),owner:d.owner,ticket:d.model.ticket,
+            value:d.model.items[i].value.clone(),payload:move text })
+    }
+    if name=="encoding.previous" { i=(i+n-1)%n }
+    if name=="encoding.next" { i=(i+1)%n }
+    if name=="encoding.before" && v.part>0 { v.page(v.part-1) }
+    if name=="encoding.after" { v.page(v.part+1) }
+    if name.starts_with("encoding.item.") { i=integer(name.strip_prefix("encoding.item.") ?? "",i) }
+    if i<n && i!=d.selected {
+        d.selected=i
+        v=LegacyImport { raw:move v.raw }
+    }
+    d.legacy=.Some(move v)
+    .Keep
+}
+fn Dropdown.legacy_key(mut d:Dropdown,k:Chord) -> MenuInput {
+    let .Some(v)=std.mem.replace(mut d.legacy,.None) else { return .Close }
+    if d.dialog_keys.cancels(k) || k==(Chord { code:119,mods:1 }) { return .Close }
+    if d.dialog_keys.accepts(k) { return d.legacy_action(move v,"encoding.open") }
+    if k.mods==0 || k.mods==2 {
+        match k.code {
+            63232 | 63234=>return d.legacy_action(move v,"encoding.previous"),
+            63233 | 63235=>return d.legacy_action(move v,"encoding.next"),
+            9=>return d.legacy_action(move v,if k.mods==0 { "encoding.next" } else { "encoding.previous" }),
+            63273=>{ v.page(0);v.first=0 },
+            63275=>{ v.page(v.parts-1);v.first=65537 },
+            63276 | 63277=>v.scroll(k.code==63277,v.visible),
+            _=>{},
+        }
+    }
+    d.legacy_action(move v,"")
+}
+fn Dropdown.legacy_pointer(mut d:Dropdown,kind:str,hit:Option<Hot>) -> MenuInput {
+    let .Some(v)=std.mem.replace(mut d.legacy,.None) else { return .Close }
+    let name=if hit is .Some(h) && h.name.starts_with("encoding.") { h.name.clone() } else { "" }
+    if kind=="down" { v.press=name.clone() }
+    if kind=="up" && std.mem.replace(mut v.press,"")==name { return d.legacy_action(move v,name) }
+    d.legacy=.Some(move v)
+    .Keep
+}
+fn Stage.resize_import(mut st:Stage,width:u64,height:u64) {
+    let .Some(d)=std.mem.replace(mut st.menu,.None) else { return }
+    d.width=width.to_f32()
+    d.height=height.to_f32()
+    if std.mem.replace(mut d.legacy,.None) is .Some(v) {
+        v.press=""
+        d.legacy=.Some(move v)
+    }
+    st.menu=.Some(move d)
+}
+
+test "encoding preview cannot commit a previous choice or an unmatched pointer press" {
+    let model=MenuRequest { action:"workflow.encoding",title:"Import legacy text",items:legacy_choices(),ticket:18 }
+    let d=open_dropdown(move model,4,blank(),900.0,600.0)
+    d.legacy=.Some(LegacyImport { raw:[],phase:.Decoded("old") })
+    let open=Hot { name:"encoding.open",box:blank() }
+    assert d.legacy_pointer("down",.Some(open.clone())) is .Keep
+    assert d.legacy_pointer("up",.None) is .Keep
+    assert d.legacy_pointer("up",.Some(open)) is .Keep
+    assert d.legacy_key(Chord { code:63233,mods:0 }) is .Keep
+    assert d.selected==1 && d.legacy is .Some(v) && v.phase is .Pending
+    assert d.legacy_key(Chord { code:13,mods:0 }) is .Keep
+    d.legacy=.Some(LegacyImport { raw:[],phase:.Decoded("new") })
+    assert d.legacy_key(Chord { code:13,mods:0 }) is .Commit(m) && m.ticket==18 && m.value=="BIG5" && m.payload=="new"
+}
+test "import panel stays below window controls and visible at compact sizes" {
+    for w in [640.0f32,768.0f32,1132.0f32,1800.0f32] {
+        for h in [400.0f32,480.0f32,600.0f32,1080.0f32] {
+            let b=legacy_bounds(w,h)
+            assert b.y>=38.0 && b.x>=10.0 && b.right()<=w-10.0 && b.bottom()<=h-8.0
+        }
+    }
+}

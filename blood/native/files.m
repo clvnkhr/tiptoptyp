@@ -3,6 +3,7 @@
 #import <sys/file.h>
 #import <sys/fcntl.h>
 #import <unistd.h>
+#import <iconv.h>
 
 static NSString *fileStamp(NSString *path) {
     if (![path.stringByResolvingSymlinksInPath isEqual:path]) return @"";
@@ -55,6 +56,49 @@ static NSString *readText(NSString *path, NSStringEncoding encoding) {
     NSString *text = [[NSString alloc] initWithData:bytes encoding:encoding];
     if (!text || [text rangeOfString:@"\0"].location != NSNotFound) return @"encoding";
     return [@"+" stringByAppendingString:text];
+}
+
+// A leading success byte distinguishes empty input from a failed read.
+// The Blood menu retains these bytes until it is dismissed or accepted.
+NSData *TTLegacyBytes(NSString *path) {
+    if (!path.isAbsolutePath) return nil;
+    int fd = open(path.fileSystemRepresentation,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+    if (fd<0) return nil;
+    struct stat st;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size<0 || st.st_size>128*1024*1024) {
+        close(fd);
+        return nil;
+    }
+    NSMutableData *data = [NSMutableData dataWithLength:(size_t)st.st_size+1];
+    uint8_t *bytes = data.mutableBytes;
+    bytes[0] = '+';
+    size_t used=1;
+    while (used<data.length) {
+        ssize_t count = read(fd,bytes+used,data.length-used);
+        if (count<0 && errno==EINTR) continue;
+        if (count<=0) break;
+        used+=count;
+    }
+    close(fd);
+    return used==data.length ? data : nil;
+}
+
+NSData *TTLegacyText(NSString *encoding, const uint8_t *raw, size_t size) {
+    if (!size || *raw!='+' || size>128*1024*1024+1) return nil;
+    iconv_t cd = iconv_open("UTF-8",encoding.UTF8String);
+    if (cd==(iconv_t)-1) return nil;
+    // One conversion keeps the BOM-selected byte order and any shift state
+    // intact. Restarting at an output boundary can silently swap UTF-16 words.
+    size_t left = size-1;
+    size_t space = MIN(3*left+8,128*1024*1024);
+    NSMutableData *output = [NSMutableData dataWithLength:space+1];
+    char *in = (char *)raw+1, *start=output.mutableBytes, *out=start+1;
+    *start='+';
+    size_t count=iconv(cd,&in,&left,&out,&space);
+    iconv_close(cd);
+    if (count!=0 || left || memchr(start,0,out-start)) return nil;
+    output.length=out-start;
+    return output;
 }
 
 static NSString *stageFile(NSString *tmp, NSData *data) {
@@ -393,11 +437,6 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         return readText(body, NSUTF8StringEncoding);
     }
     if ([op isEqual:@"read"]) return readText(body, NSUTF8StringEncoding);
-    if ([op isEqual:@"decode"]) {
-        CFStringEncoding enc = CFStringConvertIANACharSetNameToEncoding((__bridge CFStringRef)spec[@"encoding"]);
-        if (enc == kCFStringEncodingInvalidId) return @"Unknown encoding.";
-        return readText(body, CFStringConvertEncodingToNSStringEncoding(enc));
-    }
     if ([op isEqual:@"verifyPdf"] || [op isEqual:@"publish"] || [op isEqual:@"pageCount"]) {
         NSData *data = [NSData dataWithContentsOfFile:body];
         if (data.length < 8 || memcmp(data.bytes, "%PDF-", 5)) return @"Invalid PDF";

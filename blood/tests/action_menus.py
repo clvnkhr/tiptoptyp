@@ -79,7 +79,7 @@ def documents(opts):
         s.select(source.index("Hello"))
         initial = s.post("state")
         for action, title in (("editor.insert_snippet", "Insert snippet"), ("file.new_from_template", "New from template"),
-                              ("file.recent", "Local workspaces"), ("encoding", "Import as an unsaved copy")):
+                              ("file.recent", "Local workspaces"), ("encoding", "Import legacy text")):
             if action == "encoding":
                 s.post("open", str(s.path.with_name("old.txt")))
             else:
@@ -104,9 +104,8 @@ def documents(opts):
         s.key("cmd+w")
         wait_for("back", lambda: s.focused(s.path.name))
         s.post("open", str(s.path.with_name("old.txt")))
-        s.key("enter")
-        assert s.focused("Import old.txt")
-        s.button("Import copy")
+        s.button("Windows-1252")
+        s.button("Open converted copy")
         assert s.source() == "café"
         s.replace("")
         s.key("cmd+w")

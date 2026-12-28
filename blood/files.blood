@@ -25,23 +25,14 @@ fn commit(spec: Write, text: str) -> str needs { Native } {
     invoke("write", std.json.encode(spec), text)
 }
 
-@derive(std.Json)
-struct Encoding { encoding: str }
-
 fn Workspace.import_encoded(mut w: Workspace, path: str) needs { Native } {
-    w.offer(.Encoding(path.clone()),"Import as an unsaved copy",option_rows([
-        "windows-1252", "ISO-8859-1", "UTF-16", "UTF-16LE", "UTF-16BE", "GB18030", "GB2312", "Big5", "Shift_JIS", "EUC-KR",
-    ]))
+    w.offer(.Encoding(path.clone()),"Import legacy text",legacy_choices(),"encoding")
 }
-fn Workspace.read_encoded(mut w:Workspace,path:str,encoding:str) needs { Native } {
-    if encoding.is_empty() { return }
-    let result = invoke("decode", std.json.encode(Encoding { encoding: encoding.clone() }), path)
-    if !result.starts_with("+") { alert("Could not decode this file", "Check the selected encoding."); return }
-    let preview = result[1..result.floor_char_boundary(std.num.min(1401u64, result.len()))].clone()
-    if confirm("Import ${basename(path)} as $encoding?", preview, ["Import copy", "Cancel"]) != "Import copy" { return }
-    let lang = language(path)
-    w.add("", if lang.asset() { .Text } else { lang }, result[1..result.len()].clone())
-    w.message("Imported a new unsaved copy")
+fn Workspace.import_copy(mut w:Workspace,path:str) needs { Native } {
+    let text=send("payload","")
+    let lang=language(path)
+    w.add("",if lang.asset() { .Text } else { lang },move text)
+    w.message("Imported an unsaved UTF-8 copy. Use Save As to choose a destination.")
     w.show(false)
 }
 fn Workspace.open(mut w: Workspace, path: str) needs { Native } {

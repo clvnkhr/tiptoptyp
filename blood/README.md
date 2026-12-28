@@ -873,6 +873,16 @@ focus when you finish using the palette.
 
 Snippet insertion, templates, local workspaces, file encodings, Git actions,
 writing suggestions, definitions and TeX manuals also use inline menus.
+
+**Import text using encoding** previews a legacy file in the current window.
+Opening a file that fails UTF-8 validation also brings up this panel. Choose
+a source encoding with the pointer or arrow keys. Page Up and Page Down
+move through the read-only preview. A valid decoding can still be the wrong
+one, so check the text before pressing Return. The resulting UTF-8 copy is
+unsaved and has no path. The original bytes stay untouched. Run
+`python3 tests/encoding.py` to check all twelve choices and the shared Rust
+fixtures.
+
 Click the status bar for a scrollable history. Copy or Return copies the
 selected message and keeps the list open. Floating messages have a shadow
 around the lettering. Hover to hold them and click × to dismiss the stack.

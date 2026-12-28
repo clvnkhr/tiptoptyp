@@ -127,6 +127,7 @@ END
 | `resize WIDTH HEIGHT` | Resize the current window in points |
 | `appearance light\|dark\|system` | Simulate a system appearance change in this isolated driver process. Choose `system` to resume using the host appearance |
 | `menu` | Inspect the dropdown on the focused surface, including its anchor, bounds, selection, scroll position, match count and request ticket. A closed menu returns `null` |
+| `button encoding.open`, `button encoding.cancel` | Import the displayed copy or dismiss it. During legacy import, `menu` also returns `encoding` with validity, decoded byte count, scroll position and preview page. Select a visible encoding by label or use Up and Down. |
 | `button menu.item.view.split` | Choose a visible row by value. Use `button view.layout` to open the menu first |
 | `button form.choice.language` | Open the language dropdown in a snippet or template form. Escape leaves the draft intact |
 | `button view.status_history` | Open Recent status above the status bar. Use `status` to inspect the selected message |

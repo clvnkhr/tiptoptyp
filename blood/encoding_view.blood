@@ -1,0 +1,122 @@
+namespace tiptoptyp
+
+// Paginate the decoded value on scalar boundaries so even a huge file of
+// blank lines has bounded layout and syntax work. Import still owns all bytes.
+fn LegacyImport.layout(mut v:LegacyImport,b:ui.Rect,lang:Language,theme:Theme,prefs:Preferences) {
+    let .Decoded(text)=v.phase else { return }
+    let cols=std.num.max(5u64,(ui.nonneg_f32(b.w-54.0)/7.85).to_u64())
+    let a=std.mem.replace(mut v.area,TextArea {})
+    if a.columns==0 {
+        let start=text.floor_char_boundary(v.part*65536)
+        let end=text.floor_char_boundary(std.num.min(text.len(),(v.part+1)*65536))
+        a.value=text[start..end].clone()
+        a.width=7.85
+        a.height=19.0
+        a.gutter=44.0
+    }
+    if cols!=a.columns {
+        a.lines=visual_rows(a.value,cols,a.tab)
+        a.columns=cols
+    }
+    v.visible=std.num.max(1u64,(ui.nonneg_f32(b.h)/19.0).to_u64())
+    v.first=std.num.min(v.first,a.lines.len()-std.num.min(v.visible,a.lines.len()))
+    if !a.lines.is_empty() {
+        let first=a.lines[v.first]
+        let last=a.lines[std.num.min(a.lines.len(),v.first+v.visible)-1]
+        let range=Span { start:first.span.start,end:last.span.end }
+        if a.seen!=.Some(range) {
+            a.styles=highlight_source(a.value,lang,range,first.offset,prefs,Span {},[],theme.dark)
+            a.seen=.Some(range)
+        }
+    }
+    v.area=move a
+}
+fn LegacyImport.preview(v:LegacyImport,mut frame:Frame,b:ui.Rect,theme:Theme,p:Swatches) {
+    let sh=Sheet { bounds:b,overlay:true }
+    let a:view TextArea=v.area
+    let count=a.lines.len()
+    if v.phase is .Invalid(error) {
+        sh.symbol(rect(13.0,14.0,23.0,23.0),"exclamationmark.triangle",theme.ink("warning"),17.0,1u8)
+        sh.paragraph(error,rect(45.0,16.0,b.w-60.0,b.h-20.0),p.ink,13.0)
+    } else {
+        sh.fill(rect(34.0,0.0,0.5,b.h),p.muted.with_alpha(0.19))
+        for i in v.first..std.num.min(count,v.first+v.visible) {
+            let row=a.lines[i]
+            let y=(i-v.first).to_f32()*19.0
+            if row.first { sh.text(rect(1.0,y,26.0,19.0),"${row.line+1}",p.muted,10.5,ui.FACE_MONO,.Right) }
+            a.paint_line(mut sh,row,y,theme,12.8,a.styles.marks)
+        }
+        if count>v.visible {
+            let knob=std.num.max(16.0,b.h*v.visible.to_f32()/count.to_f32())
+            let y=(b.h-knob)*v.first.to_f32()/(count-v.visible).to_f32()
+            sh.fill(rect(b.w-4.0,y,3.0,knob),p.muted.with_alpha(0.5),1.5)
+        }
+    }
+    frame.sheets.push(move sh)
+}
+fn LegacyImport.draw(mut v:LegacyImport,mut frame:Frame,d:Dropdown,theme:Theme,p:Swatches,prefs:Preferences) needs { Platform } {
+    let b=legacy_bounds(d.width,d.height)
+    let w=b.w
+    let h=b.h
+    let sh=frame.menu_sheet(b,p)
+    let wide=w>=580.0 && h>=360.0
+    let selected:view Choice=d.model.items[d.selected]
+    v.convert(selected)
+    sh.symbol(rect(15.0,12.0,22.0,23.0),"doc.text",p.accent,15.0,1u8)
+    sh.text(line_box(rect(43.0,10.0,w-60.0,26.0),15.0),"Import legacy text",p.ink,15.0,ui.FACE_SEMIBOLD)
+    sh.text(rect(19.0,36.0,w-36.0,22.0),basename(d.model.source_path),p.muted,12.0)
+    sh.fill(rect(14.0,65.0,w-28.0,0.6),p.muted.with_alpha(0.24))
+    let x=if wide { 221.0f32 } else { 13.0f32 }
+    let y=if wide { 102.0f32 } else { 114.0f32 }
+    if wide {
+        sh.text(rect(21.0,73.0,182.0,23.0),"Source encoding",p.muted,12.0,ui.FACE_MEDIUM)
+        let pitch=std.num.min(29.0f32,(h-163.0)/d.model.items.len().to_f32())
+        for i in 0..d.model.items.len() {
+            let box=rect(11.0,y+(i.to_f32()*pitch),196.0,pitch)
+            let on=i==d.selected
+            if on {
+                sh.fill(box,p.accent.with_alpha(0.12),6.0)
+                sh.symbol(rect(box.right()-24.0,box.y,16.0,pitch),"checkmark",p.accent,11.0,2u8)
+            }
+            let label=d.model.items[i].label.clone()
+            sh.text(line_box(rect(21.0,box.y,163.0,pitch),12.5),label,if on { p.accent } else { p.ink },12.5)
+            frame.hit(rect(b.x+box.x,b.y+box.y,box.w,box.h),"encoding.item.$i","",label,i)
+        }
+        sh.text(rect(x+2.0,73.0,w-x-142.0,23.0),"UTF-8 preview",p.muted,12.0,ui.FACE_MEDIUM)
+    } else {
+        sh.button(mut frame,rect(13.0,73.0,29.0,27.0),"encoding.previous","‹",p)
+        sh.button(mut frame,rect(w-42.0,73.0,29.0,27.0),"encoding.next","›",p)
+        sh.text(line_box(rect(46.0,73.0,w-92.0,27.0),13.0),selected.label,p.ink,13.0,ui.FACE_MEDIUM,.Center)
+    }
+    let box=rect(x,y,w-x-14.0,ui.nonneg_f32(h-y-62.0))
+    sh.fill(box,p.bg.with_alpha(0.9),7.0)
+    sh.stroke(box,p.muted.with_alpha(0.22),7.0)
+    let doc=rect(b.x+x+5.0,b.y+y+7.0,box.w-10.0,ui.nonneg_f32(box.h-14.0))
+    v.layout(doc,language(d.model.source_path),theme,prefs)
+    if v.parts>1 {
+        let left=if wide { w-140.0f32 } else { 13.0f32 }
+        let top=if wide { 74.0f32 } else { h-43.0 }
+        sh.button(mut frame,rect(left,top,23.0,21.0),"encoding.before","‹",p)
+        sh.text(rect(left+25.0,top,69.0,21.0),"${v.part+1} / ${v.parts}",p.muted,11.0,ui.FACE_MEDIUM,.Center)
+        sh.button(mut frame,rect(left+96.0,top,23.0,21.0),"encoding.after","›",p)
+    }
+    if wide { sh.text(line_box(rect(19.0,h-46.0,w-285.0,29.0),12.0),"The original file stays unchanged.",p.muted,12.0) }
+    let open=rect(w-166.0,h-46.0,151.0,29.0)
+    if v.phase is .Decoded(_) { sh.button(mut frame,open,"encoding.open","Open converted copy",p,true) }
+    else {
+        sh.fill(open,p.muted.with_alpha(0.08),7.0)
+        sh.text(line_box(open,12.0),"Open converted copy",p.muted,12.0,ui.FACE_MEDIUM,.Center)
+    }
+    sh.button(mut frame,rect(w-247.0,h-46.0,73.0,29.0),"encoding.cancel","Cancel",p)
+    frame.sheets.push(move sh)
+    v.preview(mut frame,doc,theme,p)
+}
+fn Stage.draw_import(mut st:Stage,t:Theme,p:Swatches,prefs:Preferences) -> bool needs { Platform } {
+    if !(st.menu is .Some(active) && active.legacy.is_some()) { return false }
+    let .Some(d)=std.mem.replace(mut st.menu,.None) else { return false }
+    let .Some(v)=std.mem.replace(mut d.legacy,.None) else { return false }
+    v.draw(mut st.frame,d,t,p,prefs)
+    d.legacy=.Some(move v)
+    st.menu=.Some(move d)
+    true
+}

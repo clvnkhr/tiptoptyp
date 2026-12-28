@@ -1805,6 +1805,16 @@ discard the transient menu. An explicit tab, toolbar or category switch
 goes directly to its target. Other outside clicks only dismiss. No
 dropdown runs its own event loop or creates a native window.
 
+The inline legacy text importer keeps its byte snapshot through resize,
+retiring any pending pointer press. Its menu ticket binds the window,
+active source, selection and project. A changed encoding discards the
+old decoded result immediately. One strict conversion produces either
+an error or the entire UTF-8 value. The preview lays out one page of
+up to 64 KiB at a time. Confirmation transfers that same value with the
+menu reply into a new untitled tab. The original path is used only to
+choose the document language. Cancelling or changing the owner releases
+the snapshot and invalidates the request.
+
 The Typst document font picker maps the UTF-16 hit through any folded
 projection. The workspace checks the literal again in the original
 source and owns its byte span until the user commits or dismisses the

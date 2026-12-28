@@ -93,7 +93,7 @@ def workspace(path, content, opts, files=None, profile=None, extra=(), session=D
 
 
 @contextmanager
-def opened(file, opts, root, extra=(), session=Document, env=None):
+def opened(file, opts, root, extra=(), session=Document, env=None, *, initial_menu=None):
     """Start a fresh process without changing a fixture or its saved state."""
     log = EVIDENCE / f"journey-{file.name}.log"
     with log.open("w") as stream:
@@ -105,7 +105,10 @@ def opened(file, opts, root, extra=(), session=Document, env=None):
                                                            **(env or {})})
         try:
             s = session(app, file)
-            wait_for("Blood UI source window", lambda: s.focused(file.name))
+            if initial_menu:
+                wait_for("Blood UI import menu", lambda: s.menu_open(initial_menu))
+            else:
+                wait_for("Blood UI source window", lambda: s.focused(file.name))
             yield s
             s.post("quit")
             assert app.wait(timeout=8) == 0

@@ -297,6 +297,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.blurred || s.stage.menu.is_some() || s.context_menu.is_some() { return "" }
             if (try std.json.decode<MenuRequest>(json)) is .Ok(req) && req.ticket!=0 {
                 s.open_menu(move req)
+                s.stage.prepare_import()
                 if s.stage.menu.is_some() { return "yes" }
             }
             return ""

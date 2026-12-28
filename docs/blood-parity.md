@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 59 · **Partial** 10 · **Gap** 0 · **Native** 7 · **Deferred** 1
+**Port** 60 · **Partial** 9 · **Gap** 0 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -18,7 +18,6 @@ The first priorities are controls that appear functional but do nothing, editing
 
 - Tabs, drag, reopen and preview pin
 - External edits, moves, disk conflicts and save performance
-- Non UTF-8 import
 - Completions and snippet insertion
 - Palette, selection context and aliases
 - Settings cross-links and project information
@@ -52,7 +51,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [External edits, moves, disk conflicts and save performance](../src/app/saves.rs) | Partial | [files](../blood/files.blood), [observations](../blood/observations.blood) | [reload](../blood/tests/reload.py), [undo](../blood/tests/undo.py) | Reload and protect dirty text, compare, overwrite and save a copy. The save path uses synchronous file writes. Check moved folders and external changes to unopened project inputs. |
 | [Undo, redo branches and history recovery](../src/editor_history.rs) | Port | [undo](../blood/undo.blood), [undo_graph](../blood/undo_graph.blood), [history_archive](../blood/history_archive.blood), [history_worker](../blood/history_worker.blood) | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) | Grouped edits, alternate branches, history persistence, recovery and refusal of mismatched or malformed archives. |
 | [macOS version history and restoration](../src/app/version_history.rs) | Native | [versions](../blood/versions.blood), [version_pane](../blood/version_pane.blood) | [versions](../blood/tests/versions.py) | Version preview, save before restore, changed file guards and cancellation. OS retention policy belongs to the underlying volume. |
-| [Non UTF-8 import](../src/app/encoding_import.rs) | Partial | [files](../blood/files.blood) | [desktop](../blood/tests/desktop.py) | Decoding into an unsaved copy exists. Check encoding choices and live preview against the original import dialog. |
+| [Legacy text import](../src/app/encoding_import.rs) | Port | [files](../blood/files.blood), [encoding](../blood/encoding.blood), [encoding_view](../blood/encoding_view.blood) | [encoding](../blood/tests/encoding.py), [action_menus](../blood/tests/action_menus.py) | All eight Rust encodings plus Latin-1 and three UTF-16 choices. Strict preview and unsaved copy. Four matching legacy golden files. |
 | [Opened images and PDF assets](../src/asset.rs) | Port | [pictures](../blood/pictures.blood), [paper](../blood/paper.blood), [preview_geometry](../blood/preview_geometry.blood) | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) | Image decoding, size, zoom, layout, asset preview and reload. Check very large images with a matched memory workload separately. |
 
 ## Editing

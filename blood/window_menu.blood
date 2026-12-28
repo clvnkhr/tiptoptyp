@@ -33,7 +33,9 @@ fn Screen.menu_result(mut s:Screen,move result:MenuInput,mut clipboard:str) -> b
     }
     if move result is .Commit(m) {
         if m.ticket!=0 {
-            s.emit(if m.owner==s.owner && !s.blurred { "menu.apply" } else { "menu.cancel" },m.value,0,0,m.ticket)
+            let action=if m.owner==s.owner && !s.blurred { "menu.apply" } else { "menu.cancel" }
+            s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:move action,value:move m.value,
+                start:0,length:0,token:m.ticket },payload:move m.payload })
             return true
         }
         if m.owner!=s.owner || s.blurred { return true }

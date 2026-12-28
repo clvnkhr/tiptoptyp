@@ -300,6 +300,14 @@ static NSString *decode(const uint8_t *bytes, size_t n) {
 uint64_t ttt_invoke(const uint8_t *op, size_t opLen, const uint8_t *json, size_t jsonLen,
                     const uint8_t *body, size_t bodyLen) {
     @autoreleasepool {
+        if (opLen == 13 && !memcmp(op, "encoding.read", 13)) {
+            response = TTLegacyBytes(decode(body,bodyLen));
+            return response.length;
+        }
+        if (opLen == 16 && !memcmp(op, "encoding.convert", 16)) {
+            response = TTLegacyText(decode(json,jsonLen),body,bodyLen);
+            return response.length;
+        }
         if (opLen == 6 && !memcmp(op,"pixels",6)) {
             NSNumber *key = TTParse(decode(json,jsonLen));
             response = current.frames[key];

@@ -39,6 +39,8 @@ void TTSetObservers(TTContext *context, NSArray<TTDict> *specs);
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body);
 NSString *TTWeb(NSString *op, TTDict spec, NSString *body);
 NSString *TTHistory(NSString *op, TTDict data, NSString *body);
+NSData *TTLegacyBytes(NSString *path);
+NSData *TTLegacyText(NSString *encoding, const uint8_t *raw, size_t size);
 NSString *TTFile(NSString *op, TTDict data, NSString *body);
 BOOL TTPDFReady(void);
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body);

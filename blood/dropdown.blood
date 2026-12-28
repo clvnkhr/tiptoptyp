@@ -4,6 +4,7 @@ namespace tiptoptyp
 // Only a release over the same choice, or an explicit key, can submit it.
 @derive(std.Json)
 struct MenuRequest {
+    source_path:str=""
     project:Vec<FontOption>=[]
     action:str
     title:str
@@ -13,9 +14,10 @@ struct MenuRequest {
     keys:bool=false
     back:bool=false
 }
-struct MenuSelection { owner:u64, action:str, value:str, ticket:u64=0 }
+struct MenuSelection { owner:u64, action:str, value:str, ticket:u64=0, payload:str="" }
 enum MenuInput { Pass, Keep, Close, Commit(MenuSelection), Copy(str) }
 struct Dropdown {
+    legacy:Option<LegacyImport>=.None
     dialog_keys:DialogKeys=DialogKeys {}
     font:Option<FontSample>=.None
     model:MenuRequest
@@ -50,6 +52,7 @@ fn Dropdown.reader_bounds(d:Dropdown) -> ui.Rect {
     rect(11.0,d.height-35.0-h,w,h)
 }
 fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
+    if d.legacy.is_some() { return legacy_bounds(d.width,d.height) }
     if d.reader.is_some() { return d.reader_bounds() }
     let palette=d.palette()
     let width=if palette { 562.0f32 } else { 186.0f32 }
@@ -133,6 +136,7 @@ fn Dropdown.step(mut d:Dropdown,next:bool,amount:u64,wrap:bool) {
     d.track()
 }
 fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
+    if d.legacy.is_some() { return d.legacy_key(k) }
     if std.mem.replace(mut d.reader,.None) is .Some(log) {
         let answer=log.key(k)
         d.reader=.Some(move log)
@@ -176,6 +180,7 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
     .Keep
 }
 fn Dropdown.pointer(mut d:Dropdown,kind:str,x:f32,y:f32,hit:Option<Hot>) -> MenuInput {
+    if d.legacy.is_some() && (kind!="down" || covers(d.bounds(),x,y)) { return d.legacy_pointer(kind,hit) }
     if d.reader.is_some() && (kind!="down" || covers(d.bounds(),x,y)) {
         let .Some(log)=std.mem.replace(mut d.reader,.None) else { return .Close }
         let answer=log.input(kind,hit)
@@ -304,7 +309,7 @@ fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect)
     st.dismiss_menu()
     st.down=.None
     let d=open_dropdown(move model,owner,anchor,st.width.to_f32(),st.height.to_f32())
-    if d.model.keys { d.dialog_keys=st.dialog_keys.clone() }
+    if d.model.keys || d.model.action=="workflow.encoding" { d.dialog_keys=st.dialog_keys.clone() }
     st.menu=.Some(move d)
     st.dirty=true
 }
@@ -316,7 +321,7 @@ fn Stage.dismiss_menu(mut st:Stage) {
 }
 fn Stage.menu_text(mut st:Stage,value:str,marked:bool=false) -> bool {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return false }
-    if d.reader.is_some() { st.menu=.Some(move d);return true }
+    if d.reader.is_some() || d.legacy.is_some() { st.menu=.Some(move d);return true }
     if marked { d.filter.marked=value.clone();d.track() }
     else { d.filter.replace(value);d.refilter() }
     st.dirty=true
@@ -344,7 +349,11 @@ fn Stage.menu_pointer(mut st:Stage,kind:str,x:f32,y:f32) -> MenuInput {
 }
 fn Stage.menu_wheel(mut st:Stage,dy:f32,x:f32=0.0,y:f32=0.0) -> bool {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return false }
-    if std.mem.replace(mut d.reader,.None) is .Some(log) {
+    if std.mem.replace(mut d.legacy,.None) is .Some(open) {
+        open.press=""
+        if dy!=0.0 { open.scroll(dy>0.0,std.num.max(1u64,(dy.abs()/19.0).to_u64())) }
+        d.legacy=.Some(move open)
+    } else if std.mem.replace(mut d.reader,.None) is .Some(log) {
         log.press=""
         if dy!=0.0 { log.scroll(covers(log.detail,x,y),dy>0.0,std.num.max(1u64,(dy.abs()/24.0).to_u64())) }
         d.reader=.Some(move log)
@@ -369,8 +378,9 @@ fn Stage.menu_report(st:Stage) -> str {
     let count=d.results.len()
     let first=d.first
     if d.reader is .Some(log) { count=log.rows.len();first=log.first;name="status.item.${log.selected}" }
+    let legacy=if d.legacy is .Some(v) { v.report() } else { "null" }
     let a=d.anchor
-    "{\"menu\":{\"title\":${quote(d.model.title)},\"action\":${quote(d.model.action)},\"owner\":${d.owner},\"ticket\":${d.model.ticket},\"count\":$count,\"selected\":${quote(name)},\"first\":$first,\"query\":${quote(d.filter.value)},\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${a.x},${a.y},${a.w},${a.h}]}}"
+    "{\"encoding\":$legacy,\"menu\":{\"title\":${quote(d.model.title)},\"action\":${quote(d.model.action)},\"owner\":${d.owner},\"ticket\":${d.model.ticket},\"count\":$count,\"selected\":${quote(name)},\"first\":$first,\"query\":${quote(d.filter.value)},\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${a.x},${a.y},${a.w},${a.h}]}}"
 }
 test "dropdown stays below native buttons and ignores a release over another row" {
     let model=MenuRequest { action:"view.layout",title:"Layout",items:[item("Code","code"),item("Split","split")] }

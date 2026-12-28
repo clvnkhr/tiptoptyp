@@ -11,7 +11,7 @@ Port	Project contents and cross references	project_index	explorer tex_directory 
 Partial	External edits, moves, disk conflicts and save performance	app/saves	files observations	reload undo	save_conflict	Reload and protect dirty text, compare, overwrite and save a copy. The save path uses synchronous file writes. Check moved folders and external changes to unopened project inputs.
 Port	Undo, redo branches and history recovery	editor_history	undo undo_graph history_archive history_worker	undo history_archive	undo_history	Grouped edits, alternate branches, history persistence, recovery and refusal of mismatched or malformed archives.
 Native	macOS version history and restoration	app/version_history	versions version_pane	versions	file_versions	Version preview, save before restore, changed file guards and cancellation. OS retention policy belongs to the underlying volume.
-Partial	Non UTF-8 import	app/encoding_import	files	desktop	-	Decoding into an unsaved copy exists. Check encoding choices and live preview against the original import dialog.
+Port	Legacy text import	app/encoding_import	files encoding encoding_view	encoding action_menus	-	All eight Rust encodings plus Latin-1 and three UTF-16 choices. Strict preview and unsaved copy. Four matching legacy golden files.
 Port	Opened images and PDF assets	asset	pictures paper preview_geometry	assets preview_links	images pdf_layout	Image decoding, size, zoom, layout, asset preview and reload. Check very large images with a matched memory workload separately.
 
 # Editing
