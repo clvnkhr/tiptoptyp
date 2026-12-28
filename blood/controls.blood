@@ -102,6 +102,9 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
         _=>.None,
     }
     let backdrop = v.style(ui.Style {
+        // Let the window host take the tab gesture before system title-bar
+        // tracking. The gaps remain normal window drag regions.
+        overlay:b.titlebar && c.owner!=0 && c.action.starts_with("tabs."),
         radius,radii,bg:.Some(fill),hover_bg:.Some(if b.drag_owner!=0 { fill } else { p.muted.with_alpha(0.19) }),
         pressed_bg:.Some(p.accent.with_alpha(0.25)),clip_children:true,
     })

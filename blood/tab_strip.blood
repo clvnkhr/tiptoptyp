@@ -8,8 +8,14 @@ struct TabViewport { full:bool=false,anchor:u64=0 }
 struct TabSlot { owner:u64,x:f32,end:f32 }
 @derive(Copy)
 struct TabInsertion { owner:u64,after:bool }
+@derive(Copy,Eq)
+enum TabPart { Title,Eye,Close }
+fn Hot.tab_part(h:Hot) -> Option<TabPart> {
+    if h.target!=2 || h.owner==0 { return .None }
+    match h.name { "tabs.select"=>.Some(.Title),"tabs.pin"=>.Some(.Eye),"tabs.close"=>.Some(.Close),_=>.None }
+}
 @derive(Copy)
-struct TabHold { owner:u64,x:f32,y:f32,middle:bool,anchor:u64 }
+struct TabHold { owner:u64,x:f32,y:f32,part:TabPart,middle:bool,anchor:u64 }
 @derive(Copy)
 struct TabSlide { ticket:u64,right:bool }
 @derive(Copy)
@@ -27,12 +33,15 @@ struct TabStrip {
 fn TabStrip.insertion(t:TabStrip,x:f32,y:f32,b:ui.Rect,owner:u64) -> Option<TabInsertion> {
     if t.slots.is_empty() || y<b.y-18.0 || y>=b.bottom()+24.0 || x<t.slots[0].x-12.0 || x>t.slots[t.slots.len()-1].end+18.0 { return .None }
     let source=t.slots.find_index { item=>item.owner==owner }
+    let button=t.press is .Some(.Held(h)) && h.part!=.Title ||
+        t.press is .Some(.Dragging {start,..}) && start.part!=.Title
     for i in 0..t.slots.len() {
         let slot=t.slots[i]
-        // The filename precedes pin and close. Dropping on that label
-        // should cross the neighbor in either direction, even on short tabs.
+        // A press starting on a trailing button crosses the previous tab
+        // over its trailing button, without having to reach its label.
         let pivot=if source is .Some(from) && from<i { 0.22f32 }
-            else if source is .Some(from) && from>i { 0.78f32 } else { 0.5f32 }
+            else if source is .Some(from) && from>i { if button { 1.0f32 } else { 0.78f32 } }
+            else { 0.5f32 }
         if x<slot.x+(slot.end-slot.x)*pivot { return .Some(TabInsertion {owner:slot.owner,after:false}) }
     }
     .Some(TabInsertion {owner:t.slots[t.slots.len()-1].owner,after:true})
@@ -142,11 +151,12 @@ fn Screen.tab_edge(mut s:Screen,ticket:u64) {
     }
     s.strip.press=.Some(.Dragging {start,slide})
 }
-fn Screen.start_tab(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64) {
+fn Screen.start_tab(mut s:Screen,h:Hot,part:TabPart,x:f32,y:f32,mods:u64) {
     let middle=ui.engine.button_from_mods(mods.to_u32())==.Middle
     if !s.strip.slots.any({ slot=>slot.owner==h.owner }) { return }
     s.stage.down=.None
-    s.strip.press=.Some(.Held(TabHold {owner:h.owner,x,y,middle,anchor:s.strip.anchor}))
+    if part!=.Title || middle { s.strip.clicks=JumpGesture {} }
+    s.strip.press=.Some(.Held(TabHold {owner:h.owner,x,y,part,middle,anchor:s.strip.anchor}))
     s.stage.dirty=true
 }
 fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
@@ -156,8 +166,9 @@ fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:s
     if p is .Held(_) && (x-start.x).abs()<5.0 && (y-start.y).abs()<5.0 {
         if kind=="up" {
             s.strip.press=.None
-            if s.stage.under(x,y) is .Some(h) && h.name=="tabs.select" && h.owner==start.owner {
-                let action=if start.middle { "tabs.close" }
+            if s.stage.under(x,y) is .Some(h) && h.owner==start.owner && h.tab_part()==.Some(start.part) {
+                let action=if start.middle || start.part==.Close { "tabs.close" }
+                    else if start.part==.Eye { "tabs.pin" }
                     else if s.strip.clicks.record(h.owner,x,y,mods,Platform.nanos())=="DoubleClick" { "tabs.rename" }
                     else { "tabs.select" }
                 s.command(action,"${h.owner}",mut clipboard)

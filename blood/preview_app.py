@@ -43,7 +43,10 @@ def seed(home):
         shutil.copyfile(ROOT / "manual-tests/tex-preview.tex", documents / "Example.tex")
         folder = home / "Playground"
         active = str(folder / "Playground.typ")
-        layouts = [{"workspace": str(folder), "documents": [active], "active_file": active}]
+        (documents / "Notes.typ").write_text("= Notes\n\nA place for a second calculation.\n")
+        (documents / "Draft.typ").write_text("= Draft\n\n$ E(t) <= E(0) $\n")
+        tabs = [active, str(folder / "Notes.typ"), str(folder / "Draft.typ")]
+        layouts = [{"workspace": str(folder), "documents": tabs, "active_file": active, "preview_file": active}]
         settings = {"interface_theme": "System", "preview_preference": "Interactive",
                     "light_theme": {"source": "builtin", "value": "ocean-light"},
                     "dark_theme": {"source": "builtin", "value": "forest-dark"}}

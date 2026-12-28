@@ -377,6 +377,8 @@ class Session:
         self.key(0, "cmd")
         self.post("text", "first edits")
         wait_for("independent saves", lambda: other.read_text() == "other edits" and self.path.read_text() == "first edits")
+        # A coordinated replacement can precede the write receipt. Busy tabs reject close.
+        assert self.post("wait", "save", 10000)["saved"]
         self.key(48, "ctrl")
         self.key(13, "cmd")
         wait_for("return to original", lambda: self.focused(self.path.name))

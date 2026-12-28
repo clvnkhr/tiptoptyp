@@ -242,7 +242,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                 return
             }
         }
-        if hit is .Some(tab) && tab.name=="tabs.select" { s.start_tab(tab,x,y,mods);return }
+        if hit is .Some(tab) && tab.tab_part() is .Some(part) { s.start_tab(tab,part,x,y,mods);return }
         s.strip.clicks=JumpGesture {}
         s.stage.down=hit.clone()
         s.stage.input(.Down { x,y })

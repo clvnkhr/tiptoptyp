@@ -76,7 +76,15 @@
 +    }
      if (gv) {
          gv.alphaValue = gop;
-@@ -1435,4 +1481,38 @@
+@@ -1178,4 +1224,7 @@
+ }
+
++// An interactive Blood overlay can live directly on the base Metal
++// surface. Retain its press through release even if its geometry changes.
++enum { UI_DIRECT_DRAG = 3u };
+ static bool shell_overlay_has_hits(MacShell *s) {
+     if (!s) return false;
+@@ -1435,4 +1484,38 @@
 
  @implementation UiMetalView
 +// Forward file URLs only from the drag session. The owner supplies live drop
@@ -115,7 +123,7 @@
 +}
  - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
  - (BOOL)isFlipped { return YES; }
-@@ -1970,4 +2050,9 @@
+@@ -1970,4 +2053,9 @@
 
  @implementation UiAppDelegate
 +- (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls {
@@ -125,7 +133,7 @@
 +}
  - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
      (void)sender;
-@@ -2123,26 +2208,28 @@
+@@ -2123,26 +2211,28 @@
      NSWindow *target = n ? (NSWindow *)n.object : nil;
      if (!target) return;
 -    bool wake = false;
@@ -164,19 +172,27 @@
 +    if (notify) (void)blood_ui_post_event(self.shellHandle, 207, 0, 0, 0);
  }
  - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
-@@ -2288,4 +2375,5 @@
+@@ -2288,4 +2378,5 @@
      s->vibrancy = nil;
      s->content_bg = nil;
 +    s->glass_mask = nil;
      s->glass_view = nil;
      s->frost_view = nil;
-@@ -2666,4 +2754,5 @@
+@@ -2666,4 +2757,5 @@
          UiMetalView *mv = [[UiMetalView alloc] initWithFrame:rect];
          mv.shellHandle = handle;
 +        if (s->tabbed) [mv registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
          mv.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
          mv.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
-@@ -3231,7 +3320,11 @@
+@@ -3216,5 +3308,6 @@
+                             // native resize-edge tracking, titlebar hover, and cursor rects stay live
+                             // without leaking through an active overlay.
+-                            if (!dst->is_panel && !over_overlay && !sibling_drag) {
++                            if (!dst->is_panel && !over_overlay && !sibling_drag &&
++                                !(is_btn_drag && *owner_ptr == UI_DIRECT_DRAG)) {
+                                 end_shell_borrow(dst);
+                                 dst = NULL;
+@@ -3231,8 +3324,21 @@
                          NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
                              : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_sibling : &dst->middle_drag_sibling);
 -                        NSView *hit_v = (overlay_active || has_sibling) ? shell_hit_view(dst, e.locationInWindow) : nil;
@@ -184,13 +200,38 @@
 +                        // rightMouseDown. Use Blood's own direct overlay route
 +                        // for a secondary press hitting its Metal surface.
 +                        bool secondary = btn == UI_BUTTON_RIGHT && !dst->is_panel;
-+                        NSView *hit_v = (overlay_active || has_sibling || secondary) ? shell_hit_view(dst, e.locationInWindow) : nil;
++                        bool check_direct = !dst->is_panel && btn == UI_BUTTON_LEFT && !overlay_active &&
++                            dst->metal_view && shell_overlay_has_hits(dst);
++                        NSView *hit_v = (overlay_active || has_sibling || secondary || check_direct)
++                            ? shell_hit_view(dst, e.locationInWindow) : nil;
                          bool over_overlay = overlay_active && hit_v == dst->overlay_metal_view;
 -                        if (over_overlay) {
-+                        if (over_overlay || (secondary && hit_v && hit_v == dst->metal_view)) {
-                             *owner_ptr = 1u;
+-                            *owner_ptr = 1u;
++                        // With no hosted siblings the overlay is composited in the base surface.
++                        // Its live hit rectangles still own input. AppKit would otherwise start
++                        // a titlebar move on mouseDown before a Blood drag can cross a tab.
++                        bool direct = check_direct && hit_v == dst->metal_view &&
++                            shell_overlay_hits_point(dst_handle, [dst->metal_view convertPoint:e.locationInWindow fromView:nil],
++                                                     true, false, dst->metal_view.bounds);
++                        if (direct || over_overlay || (secondary && hit_v && hit_v == dst->metal_view)) {
++                            *owner_ptr = direct || over_overlay ? UI_DIRECT_DRAG : 1u;
                              *sib_ptr = nil;
-@@ -3878,5 +3971,30 @@
+                             dst->pointer_on_sibling = false;
+@@ -3245,5 +3351,5 @@
+                             NSWindow *win = dst->window;
+                             NSView *mv = dst->metal_view;
+-                            bool need_key = !dst->is_panel && btn == UI_BUTTON_LEFT && win && !win.isKeyWindow;
++                            bool need_key = !dst->is_panel && btn == UI_BUTTON_LEFT && win.isVisible && !win.isKeyWindow;
+                             bool need_resign = win && mv && win.firstResponder != mv
+                                 && [win.firstResponder isKindOfClass:[NSView class]]
+@@ -3309,5 +3415,5 @@
+                                 }
+                             }
+-                            if (!over_overlay) {
++                            if (!over_overlay && drag_owner != UI_DIRECT_DRAG) {
+                                 end_shell_borrow(dst);
+                                 dst = NULL;
+@@ -3878,5 +3984,30 @@
      BORROW_SHELL(s, host);
      if (!s || !knobs || count < 1) return 0;
 +    // One record is uniform. Four describe TL, TR, BL, BR in content

@@ -1,9 +1,11 @@
 """Window-local navigation, drag lifetime, preview identity and tab actions."""
 import argparse
+import json
+import subprocess
 from pathlib import Path
 import time
 
-from document import configure, workspace, wait_for
+from document import ROOT, configure, workspace, wait_for
 
 PREFS = {"ltex": {"enabled": False}, "fixed_tab_width": True, "floating_status_history": False}
 
@@ -133,6 +135,21 @@ def labels(opts):
 
         a, b, c = original
         src, dst = map(point, hits(s)[:2])
+        def native_drag(control="select"):
+            frame = s.post("frame")["frame"]
+            titles = hits(s)
+            buttons = hits(s, "close")
+            assert titles and frame["titleHits"]
+            for h in titles + buttons + hits(s, "pin"):
+                assert any(x <= h["x"] < x+w and y <= h["y"] < y+height
+                           for x, y, w, height in frame["titleHits"]), h
+            gap = buttons[0]["x"] + buttons[0]["width"]/2 + 2
+            pair = hits(s, control)
+            frame.update(source=round(pair[0]["x"]), target=round(pair[1]["x"]), gap=round(gap))
+            subprocess.run([ROOT / "blood/out/window-input", "--title"], input=json.dumps(frame),
+                           text=True, check=True, timeout=12)
+
+        native_drag()
         event("down", src)
         event("move", dst)
         assert shown() == [b, a, c] and order(s) == original, (shown(), order(s))
@@ -143,6 +160,7 @@ def labels(opts):
             s.snapshot("tab-labels")
         event("up", (dst[0], dst[1]+22))
         assert shown() == order(s) == [b, a, c]
+        native_drag()
         assert s.source() == "Notes" and chrome(s)["preview_owner"] == main
         src, dst = map(point, reversed(hits(s)[:2]))
         event("down", src)
@@ -155,6 +173,44 @@ def labels(opts):
         event("up", dst)
         assert shown() == order(s) == original
         assert s.source() == "Notes" and chrome(s)["preview_owner"] == main
+        for part in ("pin", "close"):
+            native_drag(part)
+            src, dst = map(point, hits(s, part)[:2])
+            event("down", dst)
+            event("move", src)
+            assert shown() == [b, a, c] and order(s) == original
+            if opts.capture:
+                s.snapshot("tabs-" + part + "-drag")
+            # A promoted gesture can never turn back into a click.
+            event("move", dst)
+            event("up", dst)
+            assert shown() == order(s) == original and chrome(s)["preview_owner"] == main
+            assert not any(t["pinned"] for t in chrome(s)["tabs"])
+            event("down", dst)
+            event("move", src)
+            event("up", src)
+            assert shown() == order(s) == [b, a, c] and chrome(s)["preview_owner"] == main
+            first, second = map(point, hits(s, part)[:2])
+            event("down", first)
+            event("move", second)
+            event("up", second)
+            assert shown() == order(s) == original and chrome(s)["preview_owner"] == main
+            assert not any(t["pinned"] for t in chrome(s)["tabs"])
+            event("down", dst)
+            event("move", src)
+            s.key("escape")
+            event("up", dst)
+            assert shown() == order(s) == original and chrome(s)["preview_owner"] == main
+            for delta in [8, 14]:
+                event("down", dst)
+                event("move", (dst[0], dst[1]+delta))
+                event("up", dst)
+                assert shown() == order(s) == original and chrome(s)["preview_owner"] == main
+        s.post("window", "click", "editor", *point(hits(s, "pin")[1]))
+        assert chrome(s)["tabs"][1]["pinned"]
+        s.post("window", "click", "editor", *point(hits(s, "close")[1]))
+        assert order(s) == [a, c] and s.source() == "Notes"
+        print("PASS eye and close drags in both directions, return-to-origin, Escape, vertical movement and fresh clicks", flush=True)
         print("PASS host filename drags, stable unequal widths, vertical slack, cancellation and preview identity", flush=True)
 
 

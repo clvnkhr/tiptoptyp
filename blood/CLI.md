@@ -176,7 +176,12 @@ button click. A modal dialog consumes its own input. Events sent behind
 it expire when it closes. Run `make -C blood window-input` and
 `python3 blood/tests/window_input.py --binary blood/out/ttt --capture`
 to check this and the separate hidden macOS window test. It sends
-right-button events to its own process with activation prohibited.
+button events to its own process with activation prohibited.
+`frame.titleHits` reports the interactive title bar rectangles staged
+for the platform, in logical points. The tab journey passes those
+rectangles to a hidden standard window and checks both sides of a drag.
+Presses starting on tabs stay in Blood until release. Presses in empty
+space reach the system window handler.
 
 ## Capture a named viewport
 

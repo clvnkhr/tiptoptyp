@@ -288,6 +288,14 @@ fn Frame.title_conflicts(f:Frame) -> u64 {
     }
     count
 }
+fn Stage.title_hits(stage:Stage) -> Vec<Vec<f32>> {
+    let rects:Vec<Vec<f32>>=[]
+    for hit in stage.host.overlay_hits {
+        let r=std.simd.f32x4.to_array(hit.rect)
+        if r[1]>=0.0 && r[1]+r[3]<=title_height() { rects.push([r[0],r[1],r[2],r[3]]) }
+    }
+    move rects
+}
 fn Stage.inspect(mut stage:Stage,cmd:str) -> str needs { Platform,ui.WindowHost } {
     let path=""
     if cmd=="snapshot" {
@@ -297,7 +305,7 @@ fn Stage.inspect(mut stage:Stage,cmd:str) -> str needs { Platform,ui.WindowHost 
     let size="[${stage.width},${stage.height}]"
     let b=stage.backdrop.displayed(stage.fullscreen)
     let conflicts=if stage.fullscreen { 0u64 } else { stage.frame.title_conflicts() }
-    "{\"path\":${quote(path)},\"frame\":{\"size\":$size,\"scale\":2,\"unifiedToolbar\":${stage.unified},\"tabbed\":${stage.tabbed},\"fullscreen\":${stage.fullscreen},\"materials\":${stage.material_count},\"conflicts\":$conflicts,\"palette\":${quote(stage.palette)},\"backdrop\":${std.json.encode(b)},\"transparent\":${b.translucent()}}}"
+    "{\"path\":${quote(path)},\"frame\":{\"size\":$size,\"scale\":2,\"unifiedToolbar\":${stage.unified},\"tabbed\":${stage.tabbed},\"fullscreen\":${stage.fullscreen},\"materials\":${stage.material_count},\"titleHits\":${std.json.encode(stage.title_hits())},\"conflicts\":$conflicts,\"palette\":${quote(stage.palette)},\"backdrop\":${std.json.encode(b)},\"transparent\":${b.translucent()}}}"
 }
 
 test "the title exclusion catches a popup title or button crossing the native controls" {
