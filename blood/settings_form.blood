@@ -144,6 +144,8 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
             value: if c.key.is_empty() { "Unassigned" } else { c.key.clone() } })
     }
     rows.push(PrefRow { name:"settings.biber.clear",label:"Clear Biber runtime cache…",group:"TeX tools",value:"Clear…" })
+    rows.push(PrefRow { name:"settings.reference.open",label:"Offline tool references",group:"Resources",value:"Browse…" })
+    rows.append_move(reference_rows(w.prefs))
     rows.push(PrefRow { name:"settings.packages",label:"Manage Typst packages",group:"Resources",value:"Open…" })
     rows.push(PrefRow { name: "settings.reset",label: "Reset shared preferences…",group: "Resources", value:"Reset…" })
     rows.push(PrefRow { name: "settings.json",label: "Edit settings JSON",group: "Resources", value:"Open…" })
@@ -158,6 +160,11 @@ fn Preferences.window_effect(mut p:Preferences,value:str) -> bool {
     true
 }
 fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
+    if key=="reference.copy" { tell("copy",value);return }
+    if key=="reference.link" {
+        if approved_guide_link(value) { tell("externalURL",value) }
+        return
+    }
     if (try key.strip_prefix("shortcut.")) is .Ok(id) { w.shortcuts(id,value);return }
     if key.starts_with("explorer_order.") { w.move_shelf(value);return }
     if key.starts_with("settings.profile.") { w.choose_profile(key,value);return }

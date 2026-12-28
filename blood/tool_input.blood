@@ -65,6 +65,10 @@ fn SettingsPane.tool_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32,drag:bool=false
     } else {
         match hit.name {
             "tool.back"=>return,
+            "tool.reference"=>{
+                let index=guide_index()
+                if index.find_index({ item=>item.setting==d.spec.key }) is .Some(i) { p.read_reference(index[i].id) }
+            },
             "tool.revert"=>p.action=.Some(.Edit("settings.${d.spec.key}")),
             "tool.reset"=>d.reset_command(),
             "tool.apply"=>d.submit(),

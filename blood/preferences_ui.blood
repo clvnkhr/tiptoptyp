@@ -32,6 +32,9 @@ fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
         rows.push(Choice { group: f.group.clone(), label: f.label.clone(), value: "settings.${f.name}",
             detail: "${f.display(p.read(f.name))}    ${f.name}" })
     }
+    for item in reference_rows(p) {
+        rows.push(choice(item.label,item.name,"Read examples and tool options"))
+    }
     for item in p.provider_controls() {
         rows.push(Choice { group:item.group.clone(),label:item.label.clone(),value:item.name.clone(),detail:item.value.clone() })
     }
@@ -107,6 +110,11 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     true
 }
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
+    if (try action.strip_prefix("settings.reference.")) is .Ok(id) {
+        if send("settingsVisible","")!="yes" { w.settings_form("Resources") }
+        tell("settingsReference",if id=="open" { "typst" } else { id })
+        return
+    }
     if tool_spec(action.strip_prefix("settings.") ?? "") is .Some(t) { w.open_tool(t);return }
     if action=="settings.code_font_family" || action=="settings.ui_font_family" {
         if send("settingsVisible","")!="yes" { w.settings_form("Appearance") }

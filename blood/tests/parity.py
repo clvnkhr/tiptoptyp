@@ -392,12 +392,19 @@ def inventory_cli(out):
     table(out, ["Rust tool", "Blood reference", "Diagnostic presets"])
     ids = re.findall(r'Self::\w+ => "([^"]+)"', rust("tool_reference").split("fn key(self)", 1)[1].split("\n}", 1)[0])
     assert len(ids) == 15
+    catalog = blood("guide_catalog")
+    guides = set(re.findall(r'GuideTool \{ id:"([^"]+)"', catalog))
+    assert guides == set(ids) - {"liquid"}
+    levels = set(re.findall(r'p\.preset_row\([^,]+,"([^"]+)","[^"]+ rule presets"', blood("ltex_controls")))
     for key in ids:
         if key == "liquid":
             row(out, key, "Deferred", "Deferred")
         else:
-            preset = "Available" if f',"{key.replace("-", "_")}","' in blood("ltex_controls") and "rule presets" in blood("ltex_controls") else "—"
-            row(out, key, "Missing", preset)
+            preset = "Available" if key.replace("-", "_") in levels else "—"
+            part = catalog.split(f'"{key}"=>.Some(GuideContent {{', 1)[1].split("\n        }),", 1)[0]
+            version = re.search(r'reviewed:"([^"]+)"', part)[1]
+            links = part.count("GuideLink {")
+            row(out, key, f"{version} · {part.count('GuideExample {')} examples · {links} {'link' if links == 1 else 'links'}", preset)
 
 
 def render():

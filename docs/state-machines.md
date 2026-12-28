@@ -1880,6 +1880,18 @@ rejects the whole draft. Filter-only changes keep valid build results.
 Each affected language service drops its old request identities before
 resynchronization.
 
+### Blood offline tool reference
+
+The Settings window owns a guide page and keeps its underlying command
+draft or form. Opening a compiled example page cancels outstanding pointer
+presses and leaves the draft, document selection and preferences alone.
+Only the guide accepts keys, text or pointer events until it closes.
+A tool change replaces example focus and the scroll extent together.
+Width changes rebuild the wrapped lines. Copy uses the original text even
+when the page displays formatted JSON. External links must be in the
+catalog and remain disabled in isolated sessions. Returning to a draft
+preserves any intervening stale notification from a different window.
+
 ### Blood tool commands
 
 A command draft belongs to one Settings window and one preference key.

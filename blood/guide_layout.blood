@@ -1,0 +1,144 @@
+namespace tiptoptyp
+
+// Cache wrapped text by the actual page width. Keep positions relative to
+// the scrolled sheet so copy and documentation targets share its clip.
+struct GuideLine { text:str,y:f32,inset:f32,code:bool,muted:bool }
+@derive(Copy)
+struct GuideBox { y:f32,h:f32 }
+struct GuideLayout {
+    width:f32=0.0
+    version:str=""
+    lines:Vec<GuideLine>=[]
+    boxes:Vec<GuideBox>=[]
+    notes:f32=0.0
+    links:f32=0.0
+    total:f32=0.0
+}
+fn GuideLayout.paragraph(mut l:GuideLayout,text:str,inset:f32=0.0,code:bool=false,muted:bool=false) {
+    let cols=std.num.max(1u64,((l.width-inset*2.0)/(if code { 7.65 } else { 7.25 })).to_u64())
+    for r in visual_rows(text,cols,2) {
+        l.lines.push(GuideLine { text:r.span.text(text),y:l.total,inset,code,muted })
+        l.total+=17.5
+    }
+}
+fn GuideLayout.measure(mut l:GuideLayout,width:f32,ver:str,g:GuideContent) {
+    if l.width==width && l.version==ver { return }
+    l=GuideLayout { width,version:ver.clone(),total:37.0 }
+    l.paragraph(ver,0.0,false,true)
+    l.total+=5.0
+    l.paragraph(g.summary)
+    l.total+=14.0
+    for sample in g.examples {
+        let top=l.total
+        l.total+=38.0
+        let code=if sample.language=="json" && sample.syntax.len().to_f32()*7.65>width-28.0 {
+            std.json.encode_pretty(parse(sample.syntax))
+        } else { sample.syntax.clone() }
+        l.paragraph(code,14.0,true)
+        l.total+=6.0
+        l.paragraph(sample.detail,14.0,false,true)
+        l.total+=11.0
+        l.boxes.push(GuideBox { y:top,h:l.total-top })
+        l.total+=11.0
+    }
+    l.notes=l.total+4.0
+    l.total+=32.0
+    for note in g.notes {
+        l.paragraph(note)
+        l.total+=9.0
+    }
+    l.links=l.total+4.0
+    l.total+=37.0+g.links.len().to_f32()*30.0+16.0
+}
+fn GuidePage.navigation(page:GuidePage,mut frame:Frame,w:f32,h:f32,side:f32,c:Swatches,draft:bool) {
+    let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
+    let t=page.tool()
+    if side>0.0 {
+        sh.fill(rect(0.0,0.0,side,h),c.surface.with_alpha(0.36))
+        sh.fill(rect(side-0.5,0.0,0.5,h),c.muted.with_alpha(0.25))
+        sh.heading("Tool reference",c)
+        let step=std.num.min(34.0,(h-62.0)/page.index.len().to_f32())
+        for i in 0..page.index.len() {
+            let item:view GuideTool=page.index[i]
+            let r=rect(8.0,47.0+i.to_f32()*step,side-16.0,step-1.5)
+            let ink=if i==page.active { accent_ink(c,0.0) } else { c.ink }
+            if i==page.active { sh.fill(r,c.accent.with_alpha(0.14),8.0) }
+            let symbol=match item.id {
+                "typst"=>"doc.text","tinymist"=>"bolt","tectonic"=>"hammer","texlab"=>"text.magnifyingglass",
+                "badness"=>"exclamationmark.triangle","tex-fmt"=>"text.alignleft","ltex"=>"character.book.closed",
+                "harper"=>"textformat.abc","tex-engine"=>"terminal","latexmk"=>"gearshape.2","bibtex"=>"books.vertical",
+                "biber"=>"text.quote","latexdiff"=>"arrow.left.arrow.right",_=>"book",
+            }
+            sh.symbol(rect(r.x+9.0,r.y,18.0,r.h),symbol,if i==page.active { ink } else { c.muted },14.0)
+            sh.text(line_box(rect(r.x+33.0,r.y,r.w-37.0,r.h),12.8),item.name,ink,12.8,ui.FACE_MEDIUM)
+            frame.hit(r,"reference.select",item.id,"${item.name} offline reference",i)
+        }
+    } else {
+        sh.tool(mut frame,title_slot(111.0,29.0,28.0),"reference.previous","Previous tool","arrow.left",c)
+        sh.tool(mut frame,title_slot(144.0,29.0,28.0),"reference.next","Next tool","arrow.right",c)
+    }
+    sh.tool(mut frame,title_slot(79.0,32.0,28.0),"reference.back","Close reference",if side>0.0 { "chevron.left" } else { "xmark" },c)
+    if draft || !t.setting.is_empty() {
+        let label=if draft { "Back to draft" } else if tool_spec(t.setting).is_some() { "Edit command" } else { "Show setting" }
+        sh.button(mut frame,title_slot(w-129.0,115.0,25.0),"reference.command",label,c)
+    }
+    sh.fill(rect(side,38.0,w-side,0.5),c.muted.with_alpha(0.2))
+    frame.sheets.push(move sh)
+}
+fn GuidePage.draw(mut page:GuidePage,mut frame:Frame,w:f32,h:f32,c:Swatches,custom:bool,draft:bool) {
+    let side=if w>=572.0 && h>=416.0 { std.num.clamp(w*0.23,149.0,184.0) } else { 0.0f32 }
+    page.navigation(mut frame,w,h,side,c,draft)
+    let b=rect(side,39.0,w-side,h-39.0)
+    let sh=Sheet { bounds:b }
+    let x=std.num.max(if b.w<435.0 { 13.0 } else { 21.0 },(b.w-750.0)*0.5)
+    let width=b.w-2.0*x
+    let t=page.tool()
+    let version=t.version(page.content.reviewed,custom)
+    page.layout.measure(width,version,page.content)
+    let l:view GuideLayout=page.layout
+    page.limit=ui.nonneg_f32(l.total-b.h)
+    if page.reveal {
+        let box:view GuideBox=l.boxes[page.selected]
+        page.scroll=std.num.max(page.scroll,box.y+box.h-b.h+10.0)
+        page.scroll=std.num.min(page.scroll,box.y-10.0)
+        page.reveal=false
+    }
+    page.scroll=std.num.clamp(page.scroll,0.0,page.limit)
+    let y= -page.scroll
+    sh.text(rect(x,y+6.0,width,28.0),t.name,c.ink,20.0,ui.FACE_SEMIBOLD)
+    for i in 0..l.boxes.len() {
+        let box:view GuideBox=l.boxes[i]
+        let top=box.y+y
+        if top+box.h<0.0 || top>=b.h { continue }
+        let r=rect(x,top,width,box.h)
+        let selected=i==page.selected
+        sh.fill(r,c.surface.with_alpha(0.67),11.0)
+        if selected { sh.stroke(r,c.accent.with_alpha(0.48),11.0) }
+        let sample:view GuideExample=page.content.examples[i]
+        sh.text(rect(x+14.0,top+7.0,width-113.0,22.0),sample.title,c.ink,13.0,ui.FACE_SEMIBOLD)
+        let button=rect(x+width-85.0,top+6.0,75.0,25.0)
+        let copied=page.copied==.Some(i)
+        let ink=accent_ink(c,0.0)
+        sh.fill(button,c.accent.with_alpha(if copied { 0.15 } else { 0.08 }),7.0)
+        sh.symbol(rect(button.x+6.0,button.y,18.0,button.h),if copied { "checkmark" } else { "doc.on.doc" },ink,13.0)
+        sh.text(rect(button.x+26.0,button.y+2.0,48.0,21.0),if copied { "Copied" } else { "Copy" },ink,12.0,ui.FACE_MEDIUM)
+        frame.setting_hit(b,button,"reference.copy","$i","Copy ${sample.title}",i)
+    }
+    for line in l.lines {
+        let area=rect(x+line.inset,y+line.y,width-2.0*line.inset,17.5)
+        if line.code { sh.text(area,line.text,accent_ink(c,0.0),12.0,ui.FACE_MONO,.Left,false) }
+        else { sh.text(area,line.text,if line.muted { c.muted } else { c.ink },if line.muted { 12.0 } else { 12.8 }) }
+    }
+    sh.text(rect(x,y+l.notes,width,22.0),"Usage notes",c.ink,14.0,ui.FACE_SEMIBOLD)
+    sh.text(rect(x,y+l.links,width,22.0),"Online documentation",c.ink,14.0,ui.FACE_SEMIBOLD)
+    let ink=accent_ink(c,0.0)
+    for i in 0..page.content.links.len() {
+        let item:view GuideLink=page.content.links[i]
+        let r=rect(x,y+l.links+27.0+30.0*i.to_f32(),width,29.0)
+        sh.symbol(rect(x,r.y,17.0,r.h),"arrow.up.right",ink,13.0)
+        sh.text(line_box(rect(x+22.0,r.y,width-24.0,r.h),12.7),item.name,ink,12.7,ui.FACE_MEDIUM)
+        frame.setting_hit(b,r,"reference.link","$i","Open ${item.name}",i)
+    }
+    sh.syntax_scrollbar(l.total,page.scroll,c)
+    frame.sheets.push(move sh)
+}

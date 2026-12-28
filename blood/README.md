@@ -129,6 +129,16 @@ environment and working directory while keeping the executable. If the
 same tool changed in another window, copy anything you want to keep
 before choosing **Reload**.
 
+### Offline tool references
+
+Use the book button above any command or open **Settings → Resources →
+Offline tool references**. Search for a name such as “Biber offline
+reference” to go straight to that page. Left and Right change tools.
+Tab selects the next example. Use Command-C or **Copy** for its exact
+text. Escape and Command-W return to the same draft or settings page.
+Opening the guide runs no commands and makes no requests. The online
+documentation links open in your browser when selected.
+
 ## Typst template inputs
 
 The Tinymist preview and Typst PDF exporter have independent settings.
@@ -294,6 +304,8 @@ python3 tests/settings_search.py --capture
 python3 tests/reading.py --capture
 python3 tests/reading.py --interactive --capture
 python3 tests/reading.py --one-hour
+python3 tests/guide.py --capture
+python3 tests/guide.py --interactive --capture
 python3 tests/tool_profiles.py --capture
 python3 tests/tool_profiles.py --interactive --capture
 python3 tests/tools.py --capture

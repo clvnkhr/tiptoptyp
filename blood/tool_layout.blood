@@ -27,6 +27,7 @@ fn ToolEditor.chrome(d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,b:ui.Re
     let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
     sh.heading(d.spec.title,c)
     sh.tool(mut frame,title_slot(79.0,32.0,28.0),"tool.back","Back to Settings","chevron.left",c)
+    sh.tool(mut frame,title_slot(w-47.0,34.0,28.0),"tool.reference","Offline tool reference","book",c)
     sh.fill(rect(0.0,b.bottom(),w,0.5),c.muted.with_alpha(0.26))
     let pad=if w<540.0 { 11.0f32 } else { 18.0f32 }
     let y=h-44.0

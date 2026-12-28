@@ -101,7 +101,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `tex_refactor` | Macros, labels, references and project renames | Port | [macros](../blood/tests/macros.py), [labels](../blood/tests/labels.py), [rename](../blood/tests/rename.py) |
 | `tex_reference_hover` | Hover, definition, references and documentation | Port | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) |
 | `tex_save` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |
-| `tool_defaults` | Provider presets and one-change diagnostics level | Port | [tool_profiles](../blood/tests/tool_profiles.py) |
+| `tool_defaults` | Provider presets and one-change diagnostics level | Port | [tool_profiles](../blood/tests/tool_profiles.py), [guide](../blood/tests/guide.py) |
 | `typing_particles` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
 | `undo_history` | Undo, redo branches and history recovery | Port | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) |
 | `vim_mode` | Vim motions, operators and remapping | Port | [desktop](../blood/tests/desktop.py) |
@@ -704,18 +704,18 @@ The command form, diagnostic preset and offline reference are separate features.
 
 | Rust tool | Blood reference | Diagnostic presets |
 |---|---|---|
-| typst | Missing | — |
-| tinymist | Missing | Available |
-| tectonic | Missing | Available |
-| texlab | Missing | Available |
-| badness | Missing | Available |
-| tex-fmt | Missing | — |
-| ltex | Missing | Available |
-| harper | Missing | Available |
+| typst | 0.15.1 · 2 examples · 2 links | — |
+| tinymist | 0.15.14 · 3 examples · 2 links | Available |
+| tectonic | 0.17.0 · 4 examples · 2 links | Available |
+| texlab | 5.26.0 · 3 examples · 2 links | Available |
+| badness | 0.32.0 · 4 examples · 3 links | Available |
+| tex-fmt | 0.5.7 · 4 examples · 1 link | — |
+| ltex | 19.0.0 / jdk-25.0.5.1+2 · 3 examples · 3 links | Available |
+| harper | 3.2.0 · 3 examples · 2 links | Available |
 | liquid | Deferred | Deferred |
-| tex-engine | Missing | Available |
-| latexmk | Missing | — |
-| bibtex | Missing | — |
-| biber | Missing | — |
-| latexdiff | Missing | — |
-| texdoc | Missing | — |
+| tex-engine | TeX Live 2025: pdfTeX 1.40.27 / XeTeX 0.999997 / LuaHBTeX 1.21.0 · 2 examples · 2 links | Available |
+| latexmk | 4.86a (TeX Live 2025) · 2 examples · 1 link | — |
+| bibtex | 0.99d (TeX Live 2025) · 2 examples · 1 link | — |
+| biber | 2.20 (TeX Live 2025) · 2 examples · 1 link | — |
+| latexdiff | 1.3.4 · 3 examples · 1 link | — |
+| texdoc | 4.1.1 (TeX Live 2025) · 3 examples · 2 links | — |

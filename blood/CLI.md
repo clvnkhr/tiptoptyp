@@ -74,6 +74,8 @@ END
 | `button build.preview` | Refresh Tinymist or save a PDF from a compiler-fed preview. Use `button build.pdf` to save from Tinymist, then `wait export` |
 | `command view.packages`, `packages` | Open the package page and inspect its query, filter, visible package names, selection, loading status, request number and pending removal |
 | `window activate settings` | Return to the current window’s existing Settings draft through the hidden host focus event |
+| `reference`, `button tool.reference`, `button reference.back` | Inspect the active offline guide, open it from a tool command or return to the same draft |
+| `button reference.next`, `key tab`, `key cmd+c` | Switch guides in a compact window, select the next example and copy its exact text to the isolated clipboard |
 | `tool` | Inspect the command page, focused field, mode, validation and save state without printing the arguments or environment |
 | `button tool.arguments`, `button tool.directory`, `button tool.environment` | Focus a command field. Choose `button Custom path` to enter a program |
 | `button tool.reset`, `button tool.apply`, `button tool.back` | Reset just the command, apply a valid draft, or return to Settings |

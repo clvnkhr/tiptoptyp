@@ -306,6 +306,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "showMenu"=>if (try std.json.decode<MenuRequest>(json)) is .Ok(req) { s.open_menu(move req) },
         "settingsFont"=>s.font_menu(body,std.json.decode<Vec<FontOption>>(json) ?? []),
         "settingsTool"=>s.edit_tool(json),
+        "settingsReference"=>s.show_reference(body),
         "toolDraft"=>{
             if s.settings is .Some(p) && p.tool is .Some(editor) { return editor.change(integer(json,0)) }
             return ""

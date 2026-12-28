@@ -1,0 +1,340 @@
+namespace tiptoptyp
+
+// Offline command and configuration examples. The reviewed versions and
+// upstream documentation accompany the examples, independently of build pins.
+fn guide_index() -> Vec<GuideTool> {
+    [
+        GuideTool { id:"typst",name:"Typst",setting:"typst" },
+        GuideTool { id:"tinymist",name:"Tinymist",setting:"tinymist" },
+        GuideTool { id:"tectonic",name:"Tectonic",setting:"tex.tectonic" },
+        GuideTool { id:"texlab",name:"TexLab",setting:"tex.texlab" },
+        GuideTool { id:"badness",name:"Badness",setting:"tex.badness" },
+        GuideTool { id:"tex-fmt",name:"tex-fmt",setting:"tex.tex_fmt" },
+        GuideTool { id:"ltex",name:"LTeX+",setting:"ltex.command" },
+        GuideTool { id:"harper",name:"Harper",setting:"harper_rule_overrides" },
+        GuideTool { id:"tex-engine",name:"System TeX",setting:"tex.system_command" },
+        GuideTool { id:"latexmk",name:"latexmk",setting:"tex.latexmk" },
+        GuideTool { id:"bibtex",name:"BibTeX",setting:"tex.bibtex" },
+        GuideTool { id:"biber",name:"Biber",setting:"tex.biber" },
+        GuideTool { id:"latexdiff",name:"LaTeXdiff",setting:"latexdiff" },
+        GuideTool { id:"texdoc",name:"TeXdoc",setting:"" },
+    ]
+}
+fn reference_content(id:str) -> Option<GuideContent> {
+    match id {
+        "typst"=>.Some(GuideContent {
+            reviewed:"0.15.1",
+            summary:"Typst writes the exported PDF. For a consistent preview, give Tinymist the same fonts and template inputs.",
+            examples:[
+                GuideExample { title:"Arguments",language:"text",
+                    syntax:"watch --diagnostic-format short --font-path /Users/me/fonts --input mode=draft",
+                    detail:"Set the font folder and read mode from sys.inputs. The app translates watch to compile for each PDF request." },
+                GuideExample { title:"Environment",language:"json",
+                    syntax:"{\"TYPST_FONT_PATHS\":\"/Users/me/fonts\",\"SOURCE_DATE_EPOCH\":\"1767225600\"}",
+                    detail:"Set a font folder and a fixed document creation time. An explicit font path takes priority." },
+            ],
+            notes:[
+                "Keep short diagnostics. Tiptoptyp supplies the project root, workspace fonts, input and PDF path.",
+                "Limit compiler parallelism with --jobs 2. Use --timings with a file path for a timing report.",
+            ],
+            links:[
+                GuideLink { name:"Versioned CLI options",url:"https://github.com/typst/typst/blob/v0.15.1/crates/typst-cli/src/args.rs" },
+                GuideLink { name:"Template inputs",url:"https://typst.app/docs/reference/foundations/sys/#definitions-inputs" },
+            ],
+        }),
+        "tinymist"=>.Some(GuideContent {
+            reviewed:"0.15.14",
+            summary:"Tinymist formats and checks Typst and draws the interactive preview.",
+            examples:[
+                GuideExample { title:"Arguments",language:"text",
+                    syntax:"lsp --font-path /Users/me/fonts",
+                    detail:"Start the language server over standard input. Keep lsp first." },
+                GuideExample { title:"Configuration JSON",language:"json",
+                    syntax:"{\"formatterMode\":\"typstyle\",\"formatterPrintWidth\":100,\"formatterProseWrap\":\"none\",\"typstExtraArgs\":[\"--input=mode=draft\"]}",
+                    detail:"Merge these fields directly into Tinymist configuration. Choose none, fill or sentence for prose wrapping." },
+                GuideExample { title:"Verbose diagnostics",language:"json",
+                    syntax:"{\"lint\":{\"enabled\":true,\"when\":\"onType\"}}",
+                    detail:"Check for lint issues as you type. The Normal preset turns off the extra checks." },
+            ],
+            notes:[
+                "Use typstExtraArgs for --input values. Tiptoptyp sets the entry document, preview connection and PDF export.",
+                "Changing the configuration restarts the server. Its Typst engine can differ from the PDF compiler.",
+            ],
+            links:[
+                GuideLink { name:"Versioned configuration",url:"https://github.com/Myriad-Dreamin/tinymist/blob/v0.15.14/crates/tinymist/src/config.rs" },
+                GuideLink { name:"CLI and logging",url:"https://myriad-dreamin.github.io/tinymist/feature/cli.html" },
+            ],
+        }),
+        "tectonic"=>.Some(GuideContent {
+            reviewed:"0.17.0",
+            summary:"Tectonic compiles TeX into a private PDF. Export saves that PDF beside the source.",
+            examples:[
+                GuideExample { title:"Default arguments",language:"text",
+                    syntax:"--untrusted --keep-logs --keep-intermediates --color never",
+                    detail:"Use the classic command with logs and intermediate files for diagnostics and navigation." },
+                GuideExample { title:"Extended command",language:"text",
+                    syntax:"-X --chatter minimal --color never compile --untrusted --keep-logs --keep-intermediates",
+                    detail:"Keep global options before compile when using the extended command." },
+                GuideExample { title:"Verbose diagnostics",language:"json",
+                    syntax:"{\"tex\":{\"show_underfull_box_warnings\":true}}",
+                    detail:"Show underfull boxes in Problems. This switch also applies to system TeX engines." },
+                GuideExample { title:"Environment",language:"json",
+                    syntax:"{\"TECTONIC_CACHE_DIR\":\"/Users/me/tectonic-cache\"}",
+                    detail:"Move downloaded resources and cached formats to a different folder." },
+            ],
+            notes:[
+                "Keep --untrusted, the log and intermediate files. Tiptoptyp supplies the input, output directory, SyncTeX option and cache policy.",
+                "Use cached resources only when the required packages are already available. Tectonic.toml applies to Tectonic’s separate project build command.",
+            ],
+            links:[
+                GuideLink { name:"Compile options",url:"https://tectonic-typesetting.github.io/book/latest/v2cli/compile.html" },
+                GuideLink { name:"Resource cache",url:"https://tectonic-typesetting.github.io/book/latest/getting-started/first-document.html#cache" },
+            ],
+        }),
+        "texlab"=>.Some(GuideContent {
+            reviewed:"5.26.0",
+            summary:"TexLab supplies LaTeX completions, references and hover information.",
+            examples:[
+                GuideExample { title:"Verbose diagnostics",language:"json",
+                    syntax:"{\"texlab\":{\"diagnostics\":{\"allowedPatterns\":[],\"ignoredPatterns\":[]}}}",
+                    detail:"Merge under the texlab key. The Verbose preset also clears ignored codes." },
+                GuideExample { title:"Configuration JSON",language:"json",
+                    syntax:"{\"texlab\":{\"build\":{\"onSave\":false,\"forwardSearchAfter\":false},\"chktex\":{\"onEdit\":false,\"onOpenAndSave\":false},\"latexFormatter\":\"none\",\"diagnosticsDelay\":300}}",
+                    detail:"Delay diagnostics by 300 ms. Tiptoptyp manages the compiler, ChkTeX and formatter separately." },
+                GuideExample { title:"Environment",language:"json",
+                    syntax:"{\"RUST_BACKTRACE\":\"1\"}",
+                    detail:"Include a backtrace in crash reports." },
+            ],
+            notes:[
+                "Use the standard input language server. Match ignored codes exactly. Other checkers have their own filters.",
+                "Custom math environments go in texlab.experimental.mathEnvironments. This version has no rootDirectory option.",
+            ],
+            links:[
+                GuideLink { name:"Versioned CLI",url:"https://github.com/latex-lsp/texlab/blob/v5.26.0/crates/texlab/src/main.rs" },
+                GuideLink { name:"Versioned configuration",url:"https://github.com/latex-lsp/texlab/blob/v5.26.0/crates/texlab/src/server/options.rs" },
+            ],
+        }),
+        "badness"=>.Some(GuideContent {
+            reviewed:"0.32.0",
+            summary:"Badness checks LaTeX and can format the source. A project badness.toml takes precedence over fallback settings.",
+            examples:[
+                GuideExample { title:"Arguments",language:"text",
+                    syntax:"lsp",
+                    detail:"Start the language server for both lint and formatting." },
+                GuideExample { title:"badness.toml",language:"toml",
+                    syntax:"[format]\nline-width = 100\nindent-width = 2\nwrap = \"preserve\"\n\n[lint]\nignore = [\"redundant-script-braces\"]",
+                    detail:"Keep existing line breaks and ignore one rule in this project." },
+                GuideExample { title:"Configuration JSON",language:"json",
+                    syntax:"{\"lineWidth\":100,\"indentWidth\":2}",
+                    detail:"Set the fallback width to 100 columns and indent by two spaces." },
+                GuideExample { title:"Environment",language:"json",
+                    syntax:"{\"BADNESS_CONFIG\":\"/Users/me/paper/badness.toml\"}",
+                    detail:"Provide a fallback configuration file." },
+            ],
+            notes:[
+                "Badness searches from each document’s directory. Version 0.32.0 ignores --config and --no-config in lsp mode.",
+                "Normal hides twelve cosmetic warning codes. Verbose clears that filter without changing formatting or process arguments.",
+            ],
+            links:[
+                GuideLink { name:"Configuration",url:"https://badness.dev/reference/configuration.html" },
+                GuideLink { name:"Versioned implementation",url:"https://github.com/jolars/badness/blob/v0.32.0/src/config.rs" },
+                GuideLink { name:"CLI reference",url:"https://badness.dev/reference/cli.html" },
+            ],
+        }),
+        "tex-fmt"=>.Some(GuideContent {
+            reviewed:"0.5.7",
+            summary:"Select tex-fmt as the TeX formatter to use these options.",
+            examples:[
+                GuideExample { title:"Arguments",language:"text",
+                    syntax:"--stdin --quiet --wraplen 100 --tabsize 2",
+                    detail:"Wrap at 100 columns and indent with two spaces. Use --nowrap to preserve long lines." },
+                GuideExample { title:"Explicit configuration",language:"text",
+                    syntax:"--stdin --quiet --config /Users/me/paper/tex-fmt.toml",
+                    detail:"Choose one file. Otherwise tex-fmt searches the working directory, repository and user settings." },
+                GuideExample { title:"Table formatting",language:"text",
+                    syntax:"--stdin --quiet --format-tables",
+                    detail:"Align table columns on ampersands. Review the results on complex tables." },
+                GuideExample { title:"Environment",language:"json",
+                    syntax:"{\"RUST_BACKTRACE\":\"1\"}",
+                    detail:"Include a backtrace if the formatter crashes." },
+            ],
+            notes:[
+                "Keep --stdin and --quiet so the app receives the formatted source. Explicit arguments override configuration files.",
+                "End one line with % tex-fmt: skip or surround a block with % tex-fmt: off and % tex-fmt: on.",
+            ],
+            links:[
+                GuideLink { name:"Versioned options and configuration",url:"https://github.com/WGUNDERWOOD/tex-fmt/blob/v0.5.7/README.md" },
+            ],
+        }),
+        "ltex"=>.Some(GuideContent {
+            reviewed:"19.0.0 / jdk-25.0.5.1+2",
+            summary:"LTeX+ checks spelling and grammar in TeX, Typst and bibliography entries. The bundled server uses its own Java runtime.",
+            examples:[
+                GuideExample { title:"Configuration JSON",language:"json",
+                    syntax:"{\"language\":\"en-US\",\"checkFrequency\":\"manual\",\"dictionary\":{\"en-US\":[\"semigroup\",\"Romito\"]},\"disabledRules\":{\"en-US\":[\"TOO_LONG_SENTENCE\"]},\"ltex-ls\":{\"logLevel\":\"warning\"}}",
+                    detail:"Merge into the existing configuration. Turn off Follow document language to force this dialect. Keep the dictionaries for other dialects." },
+                GuideExample { title:"Environment",language:"json",
+                    syntax:"{\"JAVA_OPTS\":\"-Xmx1024m\"}",
+                    detail:"Limit the Java heap to 1 GB. Overriding JAVA_HOME or JAVACMD can change the runtime." },
+                GuideExample { title:"Verbose diagnostics",language:"json",
+                    syntax:"{\"disabledRules\":{},\"enabledRules\":{},\"additionalRules\":{\"enablePickyRules\":true}}",
+                    detail:"Restore standard LanguageTool rules with picky checks for passive voice, long sentences and more." },
+            ],
+            notes:[
+                "Use standardStream and manual checking. The editor schedules checks and discards stale replies. Arguments can usually stay empty.",
+                "Rules and dictionaries are per language. The Normal preset quiets academic prose warnings. Both presets keep words, dialects and hidden false positives.",
+            ],
+            links:[
+                GuideLink { name:"Server configuration",url:"https://ltex-plus.github.io/ltex-plus/settings.html" },
+                GuideLink { name:"Launcher environment and transport",url:"https://ltex-plus.github.io/ltex-plus/ltex-ls-plus/server-usage.html" },
+                GuideLink { name:"Pinned source",url:"https://github.com/ltex-plus/ltex-ls-plus/tree/19.0.0" },
+            ],
+        }),
+        "harper"=>.Some(GuideContent {
+            reviewed:"3.2.0",
+            summary:"Harper checks English prose in the background with a local worker. Its dictionary is independent of LTeX+.",
+            examples:[
+                GuideExample { title:"Harper rule configuration",language:"json",
+                    syntax:"{\"SpellCheck\":true,\"RepeatedWords\":true,\"AnA\":true,\"LongSentences\":false}",
+                    detail:"Use exact rule names and boolean values. Merge them into the current overrides." },
+                GuideExample { title:"Harper dictionary",language:"text",
+                    syntax:"semigroup\nnonautonomous\nRomito",
+                    detail:"Enter one word per line. Accepted words affect spelling only." },
+                GuideExample { title:"Settings JSON",language:"json",
+                    syntax:"{\"writing_language\":\"auto\",\"harper_ignore_capitalized_names\":true}",
+                    detail:"Follow the document language with a UK English fallback. Filter capitalized names in spelling results." },
+            ],
+            notes:[
+                "Normal applies quieter rules for academic writing. Verbose restores Harper’s curated defaults. Both keep the language and dictionary.",
+                "Tiptoptyp has its own dictionary. Existing findings stay visible while the next check runs.",
+            ],
+            links:[
+                GuideLink { name:"Harper rule catalogue",url:"https://writewithharper.com/docs/rules" },
+                GuideLink { name:"Versioned Rust library",url:"https://docs.rs/harper-core/3.2.0/harper_core/" },
+            ],
+        }),
+        "tex-engine"=>.Some(GuideContent {
+            reviewed:"TeX Live 2025: pdfTeX 1.40.27 / XeTeX 0.999997 / LuaHBTeX 1.21.0",
+            summary:"Choose pdfLaTeX, XeLaTeX or LuaLaTeX from your TeX distribution. Run directly or let latexmk manage repeated passes.",
+            examples:[
+                GuideExample { title:"Optional engine arguments",language:"text",
+                    syntax:"-recorder",
+                    detail:"Record build dependencies in the private output directory." },
+                GuideExample { title:"Engine environment",language:"json",
+                    syntax:"{\"TEXINPUTS\":\"/Users/me/texmf//:\",\"BIBINPUTS\":\"/Users/me/bib//:\"}",
+                    detail:"On macOS, // includes subfolders. A trailing colon keeps the default TeX paths. latexmk inherits this environment." },
+            ],
+            notes:[
+                "Tiptoptyp sets the output directory, error handling, optional SyncTeX and disabled shell escape. The underfull box switch is shared with Tectonic.",
+                "Use latexmk for automatic bibliography processing. Font and package support varies by engine.",
+            ],
+            links:[
+                GuideLink { name:"TeX engine options",url:"https://tug.org/texinfohtml/web2c.html#tex-invocation" },
+                GuideLink { name:"Kpathsea search paths",url:"https://tug.org/texinfohtml/kpathsea.html#Path-expansion" },
+            ],
+        }),
+        "latexmk"=>.Some(GuideContent {
+            reviewed:"4.86a (TeX Live 2025)",
+            summary:"latexmk runs the chosen TeX engine and the bibliography processor required by the document.",
+            examples:[
+                GuideExample { title:"Normal arguments",language:"text",
+                    syntax:"-quiet -bibtex-cond",
+                    detail:"Reduce progress messages and run BibTeX when the bibliography is present." },
+                GuideExample { title:"Optional build progress",language:"text",
+                    syntax:"-verbose -bibtex-cond",
+                    detail:"Include subprocess progress in build logs." },
+            ],
+            notes:[
+                "Tiptoptyp sets the engine, output paths, repeat limit and bibliography policy. It disables automatic rc files and preview watching.",
+                "Avoid -pvc, -r, -e, viewer and cleanup switches. latexmk inherits the system engine environment and working directory.",
+            ],
+            links:[
+                GuideLink { name:"Official latexmk manual",url:"https://www.cantab.net/users/johncollins/latexmk/latexmk.txt" },
+            ],
+        }),
+        "bibtex"=>.Some(GuideContent {
+            reviewed:"0.99d (TeX Live 2025)",
+            summary:"BibTeX processes classic TeX bibliographies. The document selects its data and citation style.",
+            examples:[
+                GuideExample { title:"Normal arguments",language:"text",
+                    syntax:"-terse",
+                    detail:"Hide progress messages and keep errors. For full progress, remove -terse and latexmk’s -quiet." },
+                GuideExample { title:"Optional arguments",language:"text",
+                    syntax:"-min-crossrefs=2",
+                    detail:"Include cross-referenced entries after this many citations. The default is two." },
+            ],
+            notes:[
+                "Keep Build bibliography enabled. latexmk supplies the job name. BibLaTeX documents often require Biber.",
+                "Set BIBINPUTS and BSTINPUTS in the system engine environment.",
+            ],
+            links:[
+                GuideLink { name:"Official BibTeX documentation",url:"https://ctan.org/pkg/bibtex" },
+            ],
+        }),
+        "biber"=>.Some(GuideContent {
+            reviewed:"2.20 (TeX Live 2025)",
+            summary:"Biber processes BibLaTeX bibliographies. Keep its version compatible with the BibLaTeX package installed in your TeX distribution.",
+            examples:[
+                GuideExample { title:"Optional process logging",language:"text",
+                    syntax:"--debug",
+                    detail:"Write more detail to the .blg log. To see console output, remove -quiet from the latexmk arguments." },
+                GuideExample { title:"Optional validation",language:"text",
+                    syntax:"--validate-datamodel",
+                    detail:"Report entries that violate the bibliography data model." },
+            ],
+            notes:[
+                "Keep Build bibliography enabled. latexmk supplies the control file and output paths. Biber inherits the system engine environment.",
+                "Clear Biber runtime cache in TeX tools to rebuild the private cache on the next run. Diagnostic presets leave the cache and arguments intact.",
+            ],
+            links:[
+                GuideLink { name:"Versioned Biber manual source",url:"https://github.com/plk/biber/blob/v2.20/doc/biber.tex" },
+            ],
+        }),
+        "latexdiff"=>.Some(GuideContent {
+            reviewed:"1.3.4",
+            summary:"LaTeXdiff creates a new TeX document showing changes between two sources.",
+            examples:[
+                GuideExample { title:"Optional arguments",language:"text",
+                    syntax:"--math-markup=whole --append-textcmd=mycomment",
+                    detail:"Treat each changed formula as one unit. Omit the leading backslash from custom macro names." },
+                GuideExample { title:"Input encoding",language:"text",
+                    syntax:"--encoding=utf8",
+                    detail:"Read the selected files as UTF-8." },
+                GuideExample { title:"Environment",language:"json",
+                    syntax:"{\"LC_ALL\":\"C\"}",
+                    detail:"Override the process locale. Choose the input encoding separately." },
+            ],
+            notes:[
+                "Set flattening and markup in the comparison window. Tiptoptyp passes both input paths and saves the output in a new file.",
+                "You can include unsaved changes to the newer document. Cancelling stops the comparison and preserves both inputs.",
+            ],
+            links:[
+                GuideLink { name:"Versioned options and implementation",url:"https://github.com/ftilmann/latexdiff/blob/1.3.4/latexdiff" },
+            ],
+        }),
+        "texdoc"=>.Some(GuideContent {
+            reviewed:"4.1.1 (TeX Live 2025)",
+            summary:"TeXdoc searches installed manuals by topic and opens a chosen PDF in a tab.",
+            examples:[
+                GuideExample { title:"Command palette query",language:"text",
+                    syntax:"amsmath",
+                    detail:"Enter a package, class or topic in TeX Documentation." },
+                GuideExample { title:"User configuration",language:"text",
+                    syntax:"lang = en",
+                    detail:"Prefer English manuals in texdoc.cnf. Run texdoc --files in Terminal to find configuration paths." },
+                GuideExample { title:"Terminal diagnosis only",language:"text",
+                    syntax:"texdoc --debug --list --nointeract --machine amsmath",
+                    detail:"Run this command in Terminal to inspect manual discovery." },
+            ],
+            notes:[
+                "The app supplies listing and noninteractive options and opens the PDF. Local manuals work offline. Online manual opens a browser when you request it.",
+                "Set distribution preferences in texdoc.cnf. Tiptoptyp has no separate TeXdoc arguments or logging controls.",
+            ],
+            links:[
+                GuideLink { name:"Official Texdoc manual",url:"https://texdoc.org/serve/texdoc/0" },
+                GuideLink { name:"Official project",url:"https://tug.org/texdoc/" },
+            ],
+        }),
+        _=>.None,
+    }
+}

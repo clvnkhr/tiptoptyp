@@ -1,0 +1,180 @@
+namespace tiptoptyp
+
+struct GuideTool { id:str,name:str,setting:str }
+struct GuideExample { title:str,language:str,syntax:str,detail:str }
+struct GuideLink { name:str,url:str }
+struct GuideContent { reviewed:str,summary:str,examples:Vec<GuideExample>,notes:Vec<str>,links:Vec<GuideLink> }
+struct GuidePage {
+    index:Vec<GuideTool>
+    active:u64
+    content:GuideContent
+    scroll:f32=0.0
+    limit:f32=0.0
+    selected:u64=0
+    copied:Option<u64>=.None
+    reveal:bool=false
+    layout:GuideLayout=GuideLayout {}
+}
+
+// These versions describe the shipped dependencies. They never establish
+// which executable a custom path, environment override or search path runs.
+fn tool_pin(id:str) -> str {
+    match id {
+        "typst"=>"0.15.1","tinymist"=>"0.15.14","tectonic"=>"0.17.0",
+        "texlab"=>"5.26.0","badness"=>"0.32.0","tex-fmt"=>"0.5.7",
+        "ltex"=>"19.0.0 / jdk-25.0.5.1+2","harper"=>"3.2.0",_=>"",
+    }
+}
+fn GuideTool.version(t:GuideTool,reviewed:str,custom:bool) -> str {
+    let pin=tool_pin(t.id)
+    if custom || pin.is_empty() { return "Reviewed for $reviewed  ·  Installed version unverified" }
+    if pin!=reviewed { return "Reviewed for $reviewed  ·  Build targets $pin. Check options before use." }
+    "Reviewed for $reviewed  ·  Matches the build version"
+}
+fn example_link(url:str) -> bool {
+    let end=url.find("#") ?? url.len()
+    !web_host(url[0..end]).is_empty() && !url.contains("\n") && !url.contains("\r")
+}
+fn approved_guide_link(url:str) -> bool {
+    if !example_link(url) { return false }
+    for tool in guide_index() {
+        if reference_content(tool.id) is .Some(g) && g.links.any({ link=>link.url==url }) { return true }
+    }
+    false
+}
+fn GuidePage.open(id:str) -> Option<GuidePage> {
+    let index=guide_index()
+    let active=index.find_index({ t=>t.id==id })?
+    .Some(GuidePage { active,index:move index,content:reference_content(id)? })
+}
+fn GuidePage.tool(page:GuidePage) -> GuideTool { page.index[page.active].clone() }
+fn GuidePage.report(page:GuidePage) -> str {
+    let g=page.tool()
+    let c:view GuideContent=page.content
+    let count=c.examples.len()
+    "{\"reference\":${quote(g.id)},\"reviewed\":${quote(c.reviewed)},\"pin\":${quote(tool_pin(g.id))},\"examples\":$count,\"selected\":${page.selected},\"links\":${c.links.len()},\"offset\":${page.scroll},\"limit\":${page.limit},\"copied\":${std.json.encode(page.copied)}}"
+}
+fn reference_rows(p:Preferences) -> Vec<PrefRow> {
+    let rows:Vec<PrefRow>=[]
+    for item in guide_index() {
+        let custom=if item.id=="ltex" { p.read("ltex.mode").as_str()==.Some("Custom") }
+            else { string(p.read(item.setting),"mode")=="Custom" }
+        rows.push(PrefRow { group:"Resources",name:"settings.reference.${item.id}",label:"${item.name} offline reference",
+            kind:"reference",value:"Read…",low:if custom { 1 } else { 0 } })
+    }
+    rows
+}
+fn SettingsPane.read_reference(mut p:SettingsPane,id:str) {
+    let .Some(page)=GuidePage.open(id) else { return }
+    p.stage.dismiss_menu()
+    p.stage.down=.None
+    p.stage.dirty=true
+    p.fx.demo.stop()
+    p.markdown.editing=false
+    p.reference=.Some(move page)
+}
+fn Screen.show_reference(mut s:Screen,id:str) needs { Platform,ui.WindowHost } {
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    if p.packages.is_none() && p.syntax.is_none() && !p.json.visible() {
+        p.read_reference(id)
+        p.focus=true
+        if s.stage.headless { s.window_focus(false) } else { p.stage.host.set_visible(true) }
+        p.draw(s.theme.swatches())
+    }
+    s.settings=.Some(move p)
+}
+fn SettingsPane.reference_pick(mut p:SettingsPane,name:str,value:str) {
+    let .Some(page)=std.mem.replace(mut p.reference,.None) else { return }
+    p.stage.down=.None
+    p.stage.dirty=true
+    let t=page.tool()
+    let i=integer(value,page.selected)
+    match name {
+        "reference.back"=>return,
+        "reference.command"=>{
+            if p.tool.is_none() && !t.setting.is_empty() {
+                if tool_spec(t.setting).is_some() { p.action=.Some(.Edit("settings.${t.setting}")) }
+                else if p.data.rows.find_index({ f=>f.name==t.setting }) is .Some(n) { p.select_result(n) }
+            }
+            return
+        },
+        "reference.copy" if i<page.content.examples.len()=>{
+            page.selected=i
+            page.copied=.Some(i)
+            p.action=.Some(.Change { name:"reference.copy",value:page.content.examples[i].syntax.clone() })
+        },
+        "reference.link" if i<page.content.links.len()=>{
+            p.action=.Some(.Change { name:"reference.link",value:page.content.links[i].url.clone() })
+        },
+        "reference.select"=>{ p.read_reference(value);return },
+        "reference.next" | "reference.previous"=>{
+            let n=page.index.len()
+            let j=if name=="reference.next" { (page.active+1)%n } else { (page.active+n-1)%n }
+            p.read_reference(page.index[j].id)
+            return
+        },
+        _=>{},
+    }
+    p.reference=.Some(move page)
+}
+fn SettingsPane.reference_scroll(mut p:SettingsPane,dy:f32) {
+    if std.mem.replace(mut p.reference,.None) is .Some(page) {
+        p.stage.dirty=true
+        p.stage.down=.None
+        page.scroll=std.num.clamp(page.scroll+dy,0.0,page.limit)
+        p.reference=.Some(move page)
+    }
+}
+fn SettingsPane.reference_key(mut p:SettingsPane,k:Chord) {
+    if k.code==27 || k.code==119 && (k.mods==1 || k.mods==3) { p.reference_pick("reference.back","");return }
+    if k.code==99 && k.mods==1 || k.code==13 && k.mods==0 { p.reference_pick("reference.copy","");return }
+    if k.code==9 && k.mods&13u64==0 {
+        if std.mem.replace(mut p.reference,.None) is .Some(page) {
+            let n=page.content.examples.len()
+            page.selected=if k.mods==2 { (page.selected+n-1)%n } else { (page.selected+1)%n }
+            page.reveal=true
+            p.reference=.Some(move page)
+            p.stage.down=.None
+            p.stage.dirty=true
+        }
+        return
+    }
+    if k.mods!=0 { return }
+    let step=std.num.max(44.0,p.stage.height.to_f32()-121.0)
+    match k.code {
+        63234=>p.reference_pick("reference.previous",""),
+        63235=>p.reference_pick("reference.next",""),
+        63232=>p.reference_scroll(-34.0),63233=>p.reference_scroll(34.0),
+        63276=>p.reference_scroll(-step),63277|32=>p.reference_scroll(step),
+        63273=>p.reference_scroll(-100000.0),63275=>p.reference_scroll(100000.0),
+        _=>{},
+    }
+}
+test "The offline catalog covers each local provider, its versions, samples and documentation" {
+    let index=guide_index()
+    let ids=Set.new<str>()
+    let count=0u64
+    let links=0u64
+    for t in index {
+        assert ids.insert(t.id.clone())
+        let .Some(page)=GuidePage.open(t.id) else { assert false;return }
+        let c:view GuideContent=page.content
+        assert !c.reviewed.is_empty() && !c.summary.is_empty() && !c.examples.is_empty() && !c.notes.is_empty()
+        assert t.version(c.reviewed,true).contains("unverified")
+        assert t.version("old",false).contains(if tool_pin(t.id).is_empty() { "unverified" } else { "Check options" })
+        assert page.tool().id==t.id
+        if t.id!="texdoc" { assert settings_fields().any({ f=>f.name==t.setting }) }
+        if !matches_name(t.id,"latexdiff harper texdoc") { assert tool_spec(t.setting).is_some() }
+        for e in c.examples {
+            assert !e.title.is_empty() && !e.syntax.is_empty() && !e.detail.is_empty()
+            if e.language=="json" { assert parse(e.syntax).is_object() }
+            count+=1
+        }
+        for link in c.links {
+            assert approved_guide_link(link.url)
+            links+=1
+        }
+    }
+    assert !approved_guide_link("https://example.org") && !approved_guide_link("file:///tmp/a")
+    assert index.len()==14 && count==40 && links==25 && GuidePage.open("missing").is_none()
+}

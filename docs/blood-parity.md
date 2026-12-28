@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 55 · **Partial** 11 · **Gap** 3 · **Native** 7 · **Deferred** 1
+**Port** 56 · **Partial** 11 · **Gap** 2 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -18,7 +18,6 @@ The first priorities are controls that appear functional but do nothing, editing
 
 - Configurable dialog and TeX quick-fix keys
 - Embedded TeX language services
-- Offline tool reference
 
 **Partial**
 
@@ -131,8 +130,8 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Settings groups, search, JSON, keyboard and help](../src/app/settings_window.rs) | Port | [settings_form](../blood/settings_form.blood), [settings_search](../blood/settings_search.blood), [settings_json](../blood/settings_json.blood), [help](../blood/help.blood) | [settings_search](../blood/tests/settings_search.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py) | Shared preferences, filtering, jumping to a field, JSON changes, shortcut links and stale drafts. |
 | [Settings cross-links and project information](../src/app/settings_navigation.rs) | Partial | [settings_controls](../blood/settings_controls.blood), [settings_form](../blood/settings_form.blood) | [settings_search](../blood/tests/settings_search.py), [help](../blood/tests/help.py) | Check each search target, root and capture information, related settings and tool links against the target list. |
 | [Tool commands](../src/app/tool_drafts.rs) | Port | [tool_editor](../blood/tool_editor.blood), [tool_input](../blood/tool_input.blood), [tool_settings](../blood/tool_settings.blood) | [tools](../blood/tests/tools.py) | Executable, arguments, environment, working directory and command validation with concurrent windows. |
-| [Offline tool reference](../src/app/tool_reference.rs) | Gap | — | — | Local versioned examples, notes, sources, copy and links to the owning command are missing. |
-| [Provider presets and one-change diagnostics level](../src/tool_profiles.rs) | Port | [tool_profiles](../blood/tool_profiles.blood), [ltex_controls](../blood/ltex_controls.blood), [protocol](../blood/protocol.blood) | [tool_profiles](../blood/tests/tool_profiles.py) | Normal, Verbose and inferred Custom for Tinymist, TeX engines including Tectonic, TexLab, Badness, LTeX+ and Harper. One atomic combined control. |
+| [Offline tool reference](../src/app/tool_reference.rs) | Port | [guide](../blood/guide.blood), [guide_catalog](../blood/guide_catalog.blood), [guide_layout](../blood/guide_layout.blood) | [guide](../blood/tests/guide.py) | Local references for 14 tools include reviewed versions, 40 copyable examples, usage notes, 25 links and navigation back to the relevant setting or unsaved command. |
+| [Provider presets and one-change diagnostics level](../src/tool_profiles.rs) | Port | [tool_profiles](../blood/tool_profiles.blood), [ltex_controls](../blood/ltex_controls.blood), [protocol](../blood/protocol.blood) | [tool_profiles](../blood/tests/tool_profiles.py), [guide](../blood/tests/guide.py) | Normal, Verbose and inferred Custom for Tinymist, TeX engines including Tectonic, TexLab, Badness, LTeX+ and Harper. One atomic combined control. |
 | [Resources, tool health and repair](../src/app/settings_resources.rs) | Partial | [main](../blood/main.blood), [ltex](../blood/ltex.blood) | [runtime](../blood/tests/runtime.py), [ltex_resources](../blood/tests/ltex_resources.py) | Runtime preflight and LTeX+ resource handling exist. Audit the per-tool status, local versions, refresh and repair controls. |
 | [Typst packages](../src/app/package_browser.rs) | Port | [package_page](../blood/package_page.blood), [package_jobs](../blood/package_jobs.blood), [package_index](../blood/package_index.blood) | [packages](../blood/tests/packages.py), [package_refresh](../blood/tests/package_refresh.py) | Installed versions, local development copies, registry refresh, search, insertion and protected removal. |
 | [Harper and personal dictionary](../src/writing.rs) | Port | [writing](../blood/writing.blood), [writing_rules](../blood/writing_rules.blood), [dictionary](../blood/dictionary.blood) | [writing](../blood/tests/writing.py) | Prose regions, TeX exclusions, language, spelling, individual and batch dictionary changes. |
