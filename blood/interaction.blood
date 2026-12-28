@@ -194,7 +194,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.grip_hover(kind,hit)
     if s.chunk.is_some() && s.chunk_pointer(kind,hit) { return }
     if s.context_menu.is_some() && s.context_pointer(kind,hit,context,stage_x,mut clipboard) { return }
-    if s.hover_card(kind,x,y,s.context_menu.is_none() && s.suggestions.is_none() && hit is .Some(c) && (c.name=="source" || c.name.starts_with("editor.tex_"))) { return }
+    if s.hover_card(kind,x,y,hit) { return }
     if s.context_menu.is_none() && s.stage.down.is_none() && s.suggestions.is_none() {
         if s.layout.asset.w>0.0 && s.link_input(true,kind,x,y,hit is .Some(h) && h.name=="asset") { return }
         if s.layout.paper.w>0.0 && s.link_input(false,kind,x,y,hit is .Some(h) && h.name=="preview") { return }

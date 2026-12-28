@@ -325,7 +325,12 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         return @"";
     }
     if ([op isEqual:@"target"]) { current = windows[data]; return @""; }
-    if ([op isEqual:@"owner"]) { current.owner = [data unsignedIntegerValue]; return @""; }
+    if ([op isEqual:@"owner"]) {
+        if (current.owner != [data unsignedIntegerValue]) TTCancelThumbnail(current,0);
+        current.owner = [data unsignedIntegerValue];
+        return @"";
+    }
+    if ([op isEqual:@"thumbnail.cancel"]) { TTCancelThumbnail(current,[data unsignedLongLongValue]);return @""; }
     if ([op isEqual:@"jobs"]) return @(current.jobs.count).stringValue;
     if ([op isEqual:@"wake"]) { wakeTarget = [data unsignedLongLongValue]; return @""; }
     if ([op isEqual:@"shellPlan"]) return [current shellPlan:body];
@@ -341,6 +346,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         [current watchAppearance:nil];
         TTDisconnect(current);
         TTCancelImport(current,0);
+        TTCancelThumbnail(current,0);
         for (NSNumber *key in current.writes.allKeys) TTCancelWrite(current,key);
         TTObserveTree(current, nil);
         TTSetObservers(current, @[]);
@@ -400,6 +406,10 @@ uint64_t ttt_invoke(const uint8_t *op, size_t opLen, const uint8_t *json, size_t
         }
         if (opLen == 16 && !memcmp(op, "encoding.convert", 16)) {
             response = TTLegacyText(decode(json,jsonLen),body,bodyLen);
+            return response.length;
+        }
+        if (opLen == 16 && !memcmp(op,"thumbnail.pixels",16)) {
+            response = TTTakeThumbnail(current,[TTParse(decode(json,jsonLen)) unsignedLongLongValue]);
             return response.length;
         }
         if (opLen == 6 && !memcmp(op,"pixels",6)) {

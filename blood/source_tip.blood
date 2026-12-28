@@ -1,7 +1,8 @@
 namespace tiptoptyp
 
-@derive(Copy)
 struct TipAnchor {
+    tree:str=""
+    literal:bool=false
     token:u64
     range:Span
     at:u64
@@ -17,17 +18,20 @@ struct TipContent {
     number:str=""
     text:str=""
 }
-struct SourceCard { target:TipAnchor,detail:TipContent,box:ui.Rect,lines:Vec<TipRow>=[] }
-enum SourceTip { Idle,Waiting(TipAnchor),Fetching(TipAnchor),Shown(SourceCard) }
+struct SourceCard { target:TipAnchor,detail:TipContent,box:ui.Rect,lines:Vec<TipRow>=[],image:ui.ImageId=ui.ImageId.none() }
+enum SourceTip { Idle,Waiting(TipAnchor),Fetching(TipAnchor),Loading(TipAnchor),Shown(SourceCard) }
 
 fn SourceTip.target(t:SourceTip) -> Option<TipAnchor> {
     match t {
-        .Idle=>.None,.Waiting(anchor)=>.Some(anchor),.Fetching(anchor)=>.Some(anchor),.Shown(card)=>.Some(card.target),
+        .Idle=>.None,.Waiting(anchor)=>.Some(anchor.clone()),.Fetching(anchor)=>.Some(anchor.clone()),
+        .Loading(anchor)=>.Some(anchor.clone()),.Shown(card)=>.Some(card.target.clone()),
     }
 }
 fn Screen.cancel_tip(mut s:Screen) -> bool {
     let .Some(t)=s.tip.target() else { return false }
-    if s.tip is .Waiting(_) | .Fetching(_) { s.emit("tip.cancel","",0,0,t.token) }
+    if s.tip is .Shown(card) {
+        if !card.image.is_none() { s.retired_tips.push(card.image) }
+    } else { s.emit("tip.cancel","",0,0,t.token) }
     s.tip=.Idle
     s.stage.dirty=true
     true
@@ -54,11 +58,16 @@ fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
     let label:Option<u64>=.None
     let source=s.tex.projection.original(Span.caret(at)).start
     let range=word_range(a.value,at)
+    let literal=false
     if tex && !s.tex.provisional && s.tex.data.call_at(source) is .Some(link) {
         range=s.tex.projection.visible(link.range)
         label=.Some(link.label)
+    } else if (tex || s.lang=="Typst") && possible_asset(a.value,at,tex) is .Some(path) {
+        range=path
+        literal=true
     } else {
-        if a.value.byte(at)==92 && tex { range=Span { start:at,end:tex_name(a.value,at).end } }
+        if keyboard && !tex && a.value.byte(at)==35 { range=Span { start:at,end:mi_name_end(a.value,at+1) } }
+        else if a.value.byte(at)==92 && tex { range=Span { start:at,end:tex_name(a.value,at).end } }
         else if !is_ident(a.value.byte(at)) { return .None }
         if tex && range.start>row.start && a.value.byte(range.start-1)==92 { range.start-=1 }
         if !tex && range.start>row.start && a.value.byte(range.start-1)==35 { range.start-=1 }
@@ -71,33 +80,44 @@ fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
     let right=b.x+a.gutter-a.pan+a.offset_x(row.start,range.end)
     if right<=b.x+a.gutter || x>b.right() || y<b.y-a.height || y>b.bottom() { return .None }
     let left=std.num.max(x,b.x+a.gutter)
-    .Some(TipAnchor { token:s.tip_serial+1,range,at:source,origin:rect(left,y,std.num.min(b.right(),right)-left,a.height),keyboard,label })
+    .Some(TipAnchor { token:s.tip_serial+1,range,at:source,origin:rect(left,y,std.num.min(b.right(),right)-left,a.height),keyboard,label,literal })
 }
-fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,source:bool) -> bool {
+fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool {
     if s.tip is .Shown(card) && covers(card.box,x,y) {
         if kind=="down" { s.stage.down=.Some(Hot { name:"tip",box:card.box }) }
         if kind=="up" && s.stage.down is .Some(h) && h.name=="tip" {
             s.stage.down=.None
             let text=if card.detail.title.is_empty() { card.detail.text.clone() } else { "${card.detail.title}\n\n${card.detail.text}" }
-            s.emit("tip.expand",text)
+            if card.image.is_none() { s.emit("tip.expand",text) }
             let _=s.cancel_tip()
         }
         return true
     }
-    if kind!="move" || !source || s.blurred || s.stage.down.is_some() || s.versions.is_some() {
+    if kind!="move" || s.blurred || s.stage.down.is_some() || s.versions.is_some() || s.context_menu.is_some() || s.suggestions.is_some() {
         let _=s.cancel_tip()
         return false
     }
-    if s.tip.target() is .Some(t) && covers(rect(t.origin.x,t.origin.y,t.origin.w,t.origin.h+5.0),x,y) { return false }
-    let b=s.layout.code
-    let at=s.code.point(x-b.x-s.code.width*0.48,y-b.y)
+    if s.tip.target() is .Some(t) && covers(rect(t.origin.x,t.origin.y-3.0,t.origin.w+3.0,t.origin.h+6.0),x,y) {
+        if t.tree.is_empty() || covers(t.origin,x,y) || x>=t.origin.right() { return false }
+    }
     let _=s.cancel_tip()
-    let .Some(t)=s.tip_anchor(at,false) else { return false }
+    let .Some(h)=hit else { return false }
+    let anchor:Option<TipAnchor>=.None
+    if h.name=="source" || h.name.starts_with("editor.tex_") {
+        let b=s.layout.code
+        anchor=s.tip_anchor(s.code.point(x-b.x-s.code.width*0.48,y-b.y),false)
+    } else if h.name=="explore" && h.owner==0 && h.value.starts_with("open:") {
+        let path=h.tree_target(s.chrome.root)
+        if language(path).asset() {
+            anchor=.Some(TipAnchor { token:s.tip_serial+1,tree:move path,range:Span {},at:0,origin:h.box,keyboard:false })
+        }
+    }
+    let .Some(t)=move anchor else { return false }
     if !covers(t.origin,x,y) { return false }
     s.tip_serial=t.token
     s.tip=.Waiting(t)
     let ms=std.num.clamp(s.prefs.count("hover_delay_ms",300),1u64,2000u64)
-    s.emit("tip.delay","",ms,0,t.token)
+    s.emit("tip.delay","",ms,0,s.tip_serial)
     false
 }
 fn Screen.toggle_tip(mut s:Screen,caret:bool) {
@@ -107,12 +127,13 @@ fn Screen.toggle_tip(mut s:Screen,caret:bool) {
     let .Some(t)=s.tip_anchor(pos,true) else { return }
     s.tip_serial=t.token
     s.tip=.Waiting(t)
-    s.tip_due(t.token)
+    s.tip_due(s.tip_serial)
 }
 fn Screen.tip_due(mut s:Screen,ticket:u64) {
     if !(s.tip is .Waiting(a) && a.token==ticket) { return }
     let .Waiting(t)=std.mem.replace(mut s.tip,.Idle) else { return }
-    s.tip=.Fetching(t)
+    s.tip=.Fetching(t.clone())
+    if !t.tree.is_empty() { s.emit("tip.tree",t.tree,0,0,t.token);return }
     if t.label is .Some(i) && i<s.tex.data.labels.len() {
         let label:view TexLabel=s.tex.data.labels[i]
         if !label.duplicate && !label.excerpt.is_empty() && label.definition is .Some(site) && site.file<s.tex.data.files.len() {
@@ -123,7 +144,7 @@ fn Screen.tip_due(mut s:Screen,ticket:u64) {
             return
         }
     }
-    s.emit("tip.lookup","",t.at,0,t.token)
+    s.emit("tip.lookup",if t.keyboard { "caret" } else if t.literal { "literal" } else { "" },t.at,0,t.token)
 }
 fn Screen.show_tip(mut s:Screen,move detail:TipContent) {
     if !(s.tip is .Fetching(anchor) && anchor.token==detail.token) { return }
@@ -145,6 +166,16 @@ fn Screen.show_tip(mut s:Screen,move detail:TipContent) {
     s.stage.dirty=true
 }
 fn Screen.paint_tip(mut s:Screen,p:Swatches) {
+    if s.tip is .Loading(t) {
+        let r=thumbnail_box(t,s.stage.width.to_f32(),s.stage.height.to_f32(),170.0,22.0)
+        let waiting=Sheet { bounds:r,overlay:true }
+        let local=rect(0.0,0.0,r.w,r.h)
+        waiting.fill(local,p.bg,6.0)
+        waiting.stroke(local,p.line,6.0)
+        waiting.text(local,"Loading preview…",p.muted,12.0,ui.FACE_MEDIUM,.Center)
+        s.stage.frame.sheets.push(move waiting)
+        return
+    }
     let .Shown(card)=s.tip else { return }
     let r=card.box
     let ink=if card.detail.kind=="Diagnostic" { s.theme.ink("error") } else { p.ink }
@@ -152,7 +183,9 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) {
     let bounds=rect(0.0,0.0,r.w,r.h)
     sheet.fill(bounds,p.bg,6.0)
     sheet.stroke(bounds,p.line,6.0)
-    if card.detail.kind=="CompactSymbol" {
+    if !card.image.is_none() {
+        sheet.image(rect(6.0,6.0,r.w-12.0,r.h-12.0),card.image)
+    } else if card.detail.kind=="CompactSymbol" {
         sheet.text(bounds,card.detail.text,ink,17.0,ui.FACE_REGULAR,.Center)
     } else {
         let y=7.0f32
@@ -199,15 +232,35 @@ fn Server.cancel_tip(mut server:Server,ticket:u64) needs { Native } {
 fn Workspace.tip_event(mut w:Workspace,e:Event) needs { Native } {
     if e.action=="tip.cancel" {
         schedule("tip.due",0,0)
+        post("thumbnail.cancel",e.token)
         for server in mut w.servers { server.cancel_tip(e.token) }
         return
     }
-    if e.owner==0 || w.current().is_none() || e.owner!=w.tabs[w.active].owner { return }
     if e.action=="tip.delay" { schedule("tip.due",e.start,e.token);return }
+    if e.action=="tip.tree" {
+        if language(e.value).asset() && project_source(e.value,w.root) {
+            post("tip.preview",ThumbnailRequest { root:w.root.clone(),paths:[e.value.clone()],token:e.token,owner:e.owner })
+        } else { post("tip.content",TipContent { token:e.token }) }
+        return
+    }
+    if e.owner==0 || w.current().is_none() || e.owner!=w.tabs[w.active].owner { return }
     if e.action=="tip.expand" { alert("Documentation",e.value);return }
     if e.action!="tip.lookup" { return }
     let d:view Document=w.tabs[w.active]
     if e.start<d.source.len() && d.source.is_char_boundary(e.start) {
+        if !e.value.is_empty() && !d.path.is_empty() && !w.root.is_empty() {
+            let caret=e.value=="caret"
+            let target:Option<str>=match d.lang {
+                .Typst=>typ_asset_at(d.source,e.start,caret),.TeX=>tex_asset_at(d.source,e.start,caret),_=>.None,
+            }
+            if target is .Some(name) {
+                let paths=asset_candidates(name,d.path,w.root,d.lang==.TeX)
+                if !paths.is_empty() {
+                    post("tip.preview",ThumbnailRequest { root:w.root.clone(),paths:move paths,token:e.token,owner:e.owner })
+                    return
+                }
+            }
+        }
         for issue in w.issues {
             if !w.issue_link(issue) { continue }
             if issue.key==d.key() && e.start>=issue.span.start && e.start<issue.span.end {

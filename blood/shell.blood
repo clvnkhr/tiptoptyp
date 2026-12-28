@@ -217,6 +217,7 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
         }
         if note.event.action=="pdf.links" { r.windows[index].receive_links(note.event.token,note.event.start,note.payload);continue }
         if note.event.action=="pdf.matches" { r.windows[index].receive_matches(note.event.token,note.payload);continue }
+        if note.event.action=="thumbnail" { r.windows[index].receive_thumbnail(note.event);continue }
         if note.event.action=="raster" { r.windows[index].raster(note.event.token);continue }
         r.payload=move note.payload
         return std.json.encode(note.event)

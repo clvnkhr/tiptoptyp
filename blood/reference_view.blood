@@ -44,7 +44,9 @@ fn ReferenceView.count(v:ReferenceView,name:str) -> u64 {
     if name=="Labels" { v.labels.len() } else { v.references.len() }
 }
 fn Screen.show_directory(mut s:Screen,move d:TexDirectory) {
-    let _=s.cancel_tip()
+    // Numbering refreshes replace label indices. File thumbnails and
+    // language-server hovers have independent request identities.
+    if s.tip.target() is .Some(t) && t.label.is_some() { let _=s.cancel_tip() }
     if s.tex.provisional && d.build==s.tex.data.build { d.keep_numbers(s.tex.data) }
     s.tex.numbers.update(mut d)
     s.tex.provisional=false

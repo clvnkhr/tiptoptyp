@@ -1854,6 +1854,17 @@ match the target token. Pointer departure, typing, scrolling, dismissal
 and owner changes retire the target. A cancelled language request leaves
 the pending set, so a late response cannot reopen a card. The exact
 reference filter keeps its own prior sidebar layout and scroll offset.
+
+For an Explorer file or literal source path, the same delay leads to an
+asynchronous thumbnail request. Each window owns one request, identified
+by the current tab and the hover ticket. The reader rejects ambiguous
+matches and checks the opened file against the canonical workspace. A new
+target, owner departure or window close cancels the reader. Only the live
+ticket may consume its pixels. The next paint releases dismissed textures.
+The editor, asset tab and pinned paper retain their independent archives.
+A label refresh invalidates indexed label anchors without dropping an
+unrelated hover. Scrolling, resizing and loss of focus dismiss the card.
+
 ### Blood window appearance and capture
 
 Each `Stage` retains the resolved palette, tint endpoints, material and

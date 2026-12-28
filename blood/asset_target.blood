@@ -1,0 +1,195 @@
+namespace tiptoptyp
+
+// Mouse motion only needs an anchor. Defer parsing until the dwell timer
+// fires, then pass possible local files to the asynchronous thumbnail reader.
+fn possible_asset(s:str,at:u64,tex:bool) -> Option<Span> {
+    if at>=s.len() { return .None }
+    let left=if tex { 123u8 } else { 34u8 }
+    let right=if tex { 125u8 } else { 34u8 }
+    let start=at
+    while start>0 && at-start<=4096 && s.byte(start)!=left {
+        if s.byte(start)==10 || tex && s.byte(start)==125 { return .None }
+        start-=1
+    }
+    if s.byte(start)!=left || at-start>4096 { return .None }
+    let end=std.num.max(start+1,at)
+    while end<s.len() && end-start<=4097 && s.byte(end)!=right {
+        if s.byte(end)==10 || tex && s.byte(end)==123 { return .None }
+        end+=1
+    }
+    if end>=s.len() || end-start>4097 || end<=start+1 { return .None }
+    if tex {
+        // Do not turn ordinary prose in TeX braces into one giant word.
+        let i=start
+        while i>0 && grid_space(s.byte(i-1)) { i-=1 }
+        if i==0 { return .None }
+        if s.byte(i-1)!=93 {
+            if s.byte(i-1)==42 { i-=1 }
+            let name=i
+            while name>0 && is_alpha(s.byte(name-1)) { name-=1 }
+            if name==0 || s.byte(name-1)!=92 || !matches_name(s[name..i],"includegraphics includepdf") { return .None }
+        }
+    } else if !language(s[start+1..end]).asset() { return .None }
+    .Some(Span { start,end:end+1 })
+}
+fn asset_text(s:str,span:Span) -> Option<str> {
+    if span.end<=span.start+2 || span.end-span.start>4098 || s.byte(span.start)!=34 ||
+        mi_string_end(s,span.start)!=span.end { return .None }
+    let name=""
+    let i=span.start+1
+    while i<span.end-1 {
+        if s.byte(i)==92 {
+            let (next,part)=mi_escape(s,i,span.end-1)
+            if next==i+1 { return .None }
+            name.push(part)
+            i=next
+        } else {
+            let start=i
+            while i<span.end-1 && s.byte(i)!=92 { i+=1 }
+            name.push(s[start..i])
+        }
+    }
+    if !language(name).asset() || !simple_input(name) { return .None }
+    .Some(move name)
+}
+fn image_argument(s:str,open:u64) -> Option<(Span,u64)> {
+    let end=typ_group(s,open)?
+    let args=typ_parts(s,Span { start:open+1,end:end-1 },",")?
+    for part in args {
+        let range=typ_trim(s,part)
+        if typ_named(s,range).is_some() { continue }
+        if range.empty() || s.byte(range.start)!=34 { return .None }
+        let stop=mi_string_end(s,range.start)
+        if stop==0 || stop>range.end || mi_skip(s,stop,true)<range.end { return .None }
+        return .Some((Span { start:range.start,end:stop },end))
+    }
+    .None
+}
+fn typ_asset_call(s:str,name:str,stop:u64,at:u64,caret:bool) -> Option<str> {
+    let open=mi_skip(s,stop)
+    if open>=s.len() { return .None }
+    if name=="include" && s.byte(open)==34 {
+        let end=mi_string_end(s,open)
+        if at>=end || (!caret && at<open) { return .None }
+        let tail=mi_skip(s,end)
+        if tail<s.len() && s.byte(tail)==43 { return .None }
+        return asset_text(s,Span { start:open,end })
+    }
+    if open!=stop || s.byte(open)!=40 { return .None }
+    let (span,end)=image_argument(s,open)?
+    if at>=end || (!caret && (at<span.start || at>=span.end)) { return .None }
+    asset_text(s,span)
+}
+// Distinguish markup, content blocks and code. Plain image("x.png") and
+// a member call such as #obj.image(...) are inert.
+fn typ_asset_at(s:str,at:u64,caret:bool) -> Option<str> {
+    let stack:Vec<MiContext>=[]
+    let scope=MiContext {}
+    let i=0u64
+    let found:Option<str>=.None
+    while i<=at && i<s.len() {
+        let b=s.byte(i)
+        let code=scope.open==40 || scope.open==123 || scope.statement
+        let hash=b==35 && i+1<s.len()
+        if b==92 || b==96 || b==47 || b==34 && code {
+            let skip=typ_skip(s,i)
+            if skip>i { i=skip;continue }
+        }
+        if b==10 || b==59 { scope.statement=false }
+        if hash && s.byte(i+1)==34 {
+            let end=mi_string_end(s,i+1)
+            if end==0 { break }
+            i=end;continue
+        }
+        if hash && is_ident(s.byte(i+1)) || code && is_ident(b) {
+            let start=if hash { i+1 } else { i }
+            let stop=mi_name_end(s,start)
+            let name=s[start..stop]
+            if matches_name(name,"let for if set show while include") { scope.statement=true }
+            if (name=="image" || name=="include") && (hash || i==0 || s.byte(i-1)!=46) && at-i<16384 &&
+                typ_asset_call(s,name,stop,at,caret) is .Some(path) { found=.Some(move path) }
+            i=stop
+            if i>=s.len() || !opener(s.byte(i)) { continue }
+        } else if hash && opener(s.byte(i+1)) { i+=1 }
+        else if !code && b!=91 && b!=93 { i+=1;continue }
+        let c=s.byte(i)
+        if opener(c) {
+            if stack.len()>=256 { break }
+            stack.push(scope)
+            scope=MiContext { open:c }
+        } else if closing(c) && !stack.is_empty() && bracket(scope.open)==bracket(c) {
+            let .Ok(previous)=try stack.pop() else { break }
+            scope=previous
+        }
+        i+=1
+    }
+    move found
+}
+fn tex_asset_at(s:str,at:u64,caret:bool) -> Option<str> {
+    let i=std.num.min(at+1,s.len())
+    while i>0 && at+1-i<16384 {
+        i-=1
+        if s.byte(i)!=92 || !starts_at(s,i,"\\include") { continue }
+        let cmd=tex_name(s,i)
+        let name=cmd.text(s)
+        if name!="includegraphics" && name!="includepdf" { continue }
+        let .Some(link)=graphic_link(s,i,command_star(s,cmd.end)) else { continue }
+        if at>=link.command.end || !caret && at<link.literal.start { continue }
+        if name=="includepdf" && language(link.name)!=.Pdf { continue }
+        if !extension(link.name).is_empty() && !language(link.name).asset() { continue }
+        let regions=tex_regions(s,Preferences {})
+        if regions.definitions.silences(i) || regions.opaque.silences(i) { return .None }
+        return .Some(link.name.clone())
+    }
+    .None
+}
+
+@derive(std.Json)
+struct ThumbnailRequest { root:str,paths:Vec<str>,token:u64,owner:u64 }
+fn asset_candidates(name:str,source:str,root:str,tex:bool) -> Vec<str> {
+    let paths:Vec<str>=[]
+    if !project_source(source,root) || name.is_empty() || root.is_empty() { return paths }
+    if name.starts_with("/") && !tex {
+        if !name.starts_with("//") { paths.push(std.path.join(root,name[1..name.len()].clone())) }
+        return move paths
+    }
+    let dir=dirname(source)
+    let names:Vec<str>=[]
+    if tex && extension(name).is_empty() {
+        for ext in "pdf png jpg jpeg webp gif bmp tiff".split(" ") { names.push("$name.$ext") }
+    } else { names.push(name.clone()) }
+    for value in names {
+        if value.starts_with("/") { paths.push(value.clone());continue }
+        paths.push(std.path.join(dir,value))
+        if tex && dir!=root { paths.push(std.path.join(root,value)) }
+    }
+    move paths
+}
+test "Typst hover accepts literal assets in code and skips markup, comments and computed paths" {
+    let src="= π\n#figure(image(width: calc.min(2cm, 3cm), \"figures/α.png\", alt: \"alt.jpg\"))"
+    let at=src.find("α.png") ?? 0
+    assert typ_asset_at(src,at,false)==.Some("figures/α.png")
+    assert typ_asset_at(src,src.find("image") ?? 0,false).is_none()
+    assert typ_asset_at(src,src.find("image") ?? 0,true)==.Some("figures/α.png")
+    assert typ_asset_at(src,src.find("alt.jpg") ?? 0,false).is_none()
+    assert typ_asset_at("#include \"/pic.pdf\"",14,false)==.Some("/pic.pdf")
+    assert typ_asset_at("#let img = image(\"a.png\")",19,false)==.Some("a.png")
+    for bad in ["image(\"a.png\")","#obj.image(\"a.png\")","/* #image(\"a.png\") */","// #image(\"a.png\")",
+        "#text[image(\"a.png\")]","`#image(\"a.png\")`","#image(x,\"a.png\")","#image(..x,\"a.png\")",
+        "#image(\"a.png\"+name)","#image(\"https://example.com/a.png\")","#include \"a.png\" + suffix"] {
+        assert typ_asset_at(bad,bad.find("a.png") ?? 0,false).is_none()
+    }
+}
+test "TeX thumbnails follow a literal graphics or PDF argument and skip declarations" {
+    let src="\\includegraphics*[width={2cm}]{a}"
+    assert tex_asset_at(src,src.len()-2,false)==.Some("a")
+    assert tex_asset_at(src,3,false).is_none() && tex_asset_at(src,3,true)==.Some("a")
+    assert tex_asset_at("\\includepdf[pages=1]{p.pdf}",23,false)==.Some("p.pdf")
+    for bad in ["% \\includegraphics{a.png}","\\newcommand{\\test}{\\includegraphics{a.png}}",
+        "\\verb|\\includegraphics{a.png}|","\\includepdf{a.png}","\\includegraphics{\\macro/a.png}"] {
+        assert tex_asset_at(bad,bad.find("a.png") ?? 0,false).is_none()
+    }
+    assert asset_candidates("a","/root/ch/a.tex","/root",true).len()==16
+    assert asset_candidates("/a.png","/root/ch/a.typ","/root",false)==["/root/a.png"]
+    assert asset_candidates("a.png","/other/file.typ","/root",false).is_empty()
+}

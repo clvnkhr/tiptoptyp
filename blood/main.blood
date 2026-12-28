@@ -239,7 +239,9 @@ fn interactive(path: str, move run: CaptureRun, can_autosave: bool, move prefs: 
                 // A painted preview can precede the first language server reply.
                 let completion=job.scene=="unicode-completion" && app.windows[0].completion is .Some(c) && !(c.phase is .Showing { .. })
                 let changes=git_scene(job.scene) && app.windows[0].git.phase.busy()
-                if (completion || changes) && run.waits<60 {
+                let asset=asset_tab_scene(job.scene) && app.windows[0].prepare_asset_tab(job.scene,path.is_empty()) ||
+                    (asset_tab_scene(job.scene) || job.scene=="asset-preview") && send("snapshot.wait_asset",job.scene)=="wait"
+                if (completion || changes || asset) && run.waits<60 {
                     run.waits+=1
                     schedule("snapshot",100,e.window)
                     continue

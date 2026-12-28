@@ -501,6 +501,7 @@ python3 tests/tex_warnings.py --capture
 python3 tests/previews.py
 python3 tests/preview_find.py
 python3 tests/assets.py
+python3 tests/thumbnails.py --capture
 python3 tests/resize.py
 python3 tests/resize.py --interactive
 python3 tests/preview_follow.py
@@ -956,6 +957,13 @@ header can toggle fit width and dark colors. Opting in follows dark page
 appearance and preserves the image’s alpha channel and original file. Return the paper to the split with Dock or close the detached
 window. The CLI exposes both the active tab's `preview` and the typesetting
 document’s `documentPreview` in `state`.
+
+Hover over an image or PDF in Files for a thumbnail. The same preview
+appears over a literal path in Typst `image` or `include`, and in LaTeX
+`\includegraphics` or `\includepdf`. Command-Shift-K looks up the call
+at the caret. Hovering keeps the active file, selection and pinned preview.
+The reader stays within the workspace and limits hover reads to 32 MiB.
+It shows the first PDF page and leaves ambiguous TeX paths unresolved.
 
 Use TeX Documentation in Commands to search installed Texdoc manuals.
 Select a result to open it in a new tab. The last two actions open an online

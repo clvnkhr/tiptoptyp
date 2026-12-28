@@ -3,7 +3,7 @@
 
 typedef NSDictionary<NSString *, id> *TTDict;
 
-@class TTArchive, TTFileObserver, TTTreeObserver, TTLocalWrite, TTImport;
+@class TTArchive, TTFileObserver, TTTreeObserver, TTLocalWrite, TTImport, TTThumbnail;
 // Per-workspace external resources. All interface state lives in Blood.
 @interface TTContext : NSObject
 @property NSMutableDictionary *jobs;
@@ -20,12 +20,15 @@ typedef NSDictionary<NSString *, id> *TTDict;
 @property NSString *shellHome;
 @property (readonly) NSUserDefaults *appearanceSource;
 @property TTArchive *archive, *assetArchive;
+@property TTThumbnail *thumbnail;
 @property NSURLSession *channel;
 @property NSURLSessionWebSocketTask *navigation;
 @property uint64_t navigationToken;
 @property NSMutableDictionary<NSNumber *,NSData *> *frames;
 @end
 
+void TTCancelThumbnail(TTContext *w, uint64_t ticket);
+NSData *TTTakeThumbnail(TTContext *w, uint64_t ticket);
 BOOL TTIsolated(void);
 NSArray<NSString *> *TTFilePaths(NSArray<NSURL *> *urls);
 BOOL TTFileDrag(TTContext *host, NSString *phase, TTDict request);

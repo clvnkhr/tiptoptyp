@@ -1,5 +1,8 @@
 #import "host.h"
 #import <dlfcn.h>
+#import <fcntl.h>
+#import <sys/stat.h>
+#import <unistd.h>
 
 #import <ImageIO/ImageIO.h>
 
@@ -133,13 +136,10 @@ static void discardFrames(TTContext *ctx, BOOL asset) {
         if ((key.unsignedLongLongValue & 1) == asset) [ctx.frames removeObjectForKey:key];
 }
 
-static TTArchive *openDocument(NSString *path, BOOL image) {
-    if (![path isAbsolutePath] || !TTPDFReady()) return nil;
-    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
-    if (![attrs[NSFileType] isEqual:NSFileTypeRegular] || attrs.fileSize > 512*1024*1024) return nil;
+static TTArchive *archiveFromData(NSString *path, BOOL image, NSData *bytes, BOOL firstPageOnly) {
+    if (!bytes.length || (!image && !TTPDFReady())) return nil;
     TTArchive *a = [TTArchive new];
-    a.bytes = [NSData dataWithContentsOfFile:path];
-    if (!a.bytes.length) return nil;
+    a.bytes = bytes;
     a.image = image;
     a.source = path;
     NSMutableArray *pages = [NSMutableArray array];
@@ -160,6 +160,7 @@ static TTArchive *openDocument(NSString *path, BOOL image) {
         a.doc = pdf.open(a.bytes.bytes,a.bytes.length,NULL);
         int n = a.doc ? pdf.count(a.doc) : 0;
         if (n <= 0 || n > 100000) return;
+        if (firstPageOnly) n = 1;
         for (int i=0; i<n; i++) {
             float s[2] = {};
             if (!pdf.size(a.doc,i,s) || !isfinite(s[0]) || !isfinite(s[1]) ||
@@ -171,6 +172,13 @@ static TTArchive *openDocument(NSString *path, BOOL image) {
     });
     a.pages = pages;
     return pages.count ? a : nil;
+}
+
+static TTArchive *openDocument(NSString *path, BOOL image) {
+    if (![path isAbsolutePath] || !TTPDFReady()) return nil;
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (![attrs[NSFileType] isEqual:NSFileTypeRegular] || attrs.fileSize > 512*1024*1024) return nil;
+    return archiveFromData(path,image,[NSData dataWithContentsOfFile:path],NO);
 }
 
 // Only read a bounded batch from a private directory owned by this window.
@@ -319,6 +327,115 @@ static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
     return pixels;
 }
 
+// One outstanding image per window. The thumbnail never replaces a live
+// archive, shares its frame tokens or enumerates an entire PDF.
+@interface TTThumbnail : NSObject
+@property (atomic) BOOL cancelled;
+@property uint64_t ticket, owner;
+@property NSData *pixels;
+@end
+@implementation TTThumbnail
+@end
+
+void TTCancelThumbnail(TTContext *w, uint64_t ticket) {
+    TTThumbnail *job = w.thumbnail;
+    if (!job || (ticket && ticket != job.ticket)) return;
+    job.cancelled = YES;
+    w.thumbnail = nil;
+}
+
+NSData *TTTakeThumbnail(TTContext *w, uint64_t ticket) {
+    TTThumbnail *job = w.thumbnail;
+    if (!job || job.ticket != ticket || job.owner != w.owner) return nil;
+    w.thumbnail = nil;
+    return job.pixels;
+}
+
+// Resolve aliases before deciding whether a TeX extensionless path has
+// a unique match. Validate the opened descriptor again before reading.
+// F_GETPATH reports /private/var, even when Foundation uses /var.
+static NSString *canonicalThumbnailPath(NSString *path) {
+    char resolved[PATH_MAX];
+    return path.isAbsolutePath && realpath(path.fileSystemRepresentation,resolved) ? @(resolved) : nil;
+}
+static BOOL thumbnailPath(NSString *path, NSString *prefix) {
+    if (![path hasPrefix:prefix]) return NO;
+    for (NSString *part in path.pathComponents) {
+        if ([part.lowercaseString isEqual:@".git"] || [part.lowercaseString isEqual:@".tiptoptyp"]) return NO;
+    }
+    return YES;
+}
+static NSString *thumbnailTarget(TTDict spec, NSString *prefix) {
+    if (!prefix.isAbsolutePath || prefix.length < 2) return nil;
+    NSString *match = nil;
+    for (NSString *candidate in spec[@"paths"]) {
+        if (!candidate.isAbsolutePath || candidate.length > 8192) continue;
+        NSString *path = canonicalThumbnailPath(candidate);
+        if (!thumbnailPath(path,prefix)) continue;
+        struct stat st;
+        if (lstat(path.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode)) continue;
+        if (match && ![path isEqual:match]) return nil;
+        match = path;
+    }
+    return match;
+}
+static NSData *thumbnailBytes(NSString *path, NSString *prefix) {
+    int fd = open(path.fileSystemRepresentation,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
+    if (fd < 0) return nil;
+    char actual[PATH_MAX] = {};
+    struct stat st;
+    NSData *result = nil;
+    if (!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= 32*1024*1024 &&
+        !fcntl(fd,F_GETPATH,actual) && thumbnailPath(@(actual),prefix)) {
+        NSMutableData *bytes = [NSMutableData dataWithLength:(NSUInteger)st.st_size];
+        if (pread(fd,bytes.mutableBytes,bytes.length,0) == st.st_size) result = bytes;
+    }
+    close(fd);
+    return result;
+}
+
+static NSString *requestThumbnail(TTContext *w, TTDict spec) {
+    TTThumbnail *job = [TTThumbnail new];
+    job.ticket = [spec[@"token"] unsignedLongLongValue];
+    job.owner = [spec[@"owner"] unsignedLongLongValue];
+    if (!job.ticket || job.owner != w.owner || [spec[@"paths"] count] > 16) return @"";
+    TTCancelThumbnail(w,0);
+    w.thumbnail = job;
+    static dispatch_queue_t worker;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ worker = dispatch_queue_create("tiptoptyp.thumbnail",DISPATCH_QUEUE_SERIAL); });
+    __weak TTContext *target = w;
+    dispatch_async(worker, ^{ @autoreleasepool {
+        if (job.cancelled) return;
+        NSString *prefix = [canonicalThumbnailPath(spec[@"root"]) stringByAppendingString:@"/"];
+        NSString *path = thumbnailTarget(spec,prefix);
+        if (job.cancelled) return;
+        BOOL image = ![path.pathExtension.lowercaseString isEqual:@"pdf"];
+        NSData *data = path ? thumbnailBytes(path,prefix) : nil;
+        if (job.cancelled) return;
+        TTArchive *a = data ? archiveFromData(path,image,data,YES) : nil;
+        NSUInteger width = 0, height = 0;
+        __block NSData *pixels = nil;
+        if (a && !job.cancelled) {
+            TTDict size = a.pages.firstObject;
+            double x = [size[@"w"] doubleValue], y = [size[@"h"] doubleValue];
+            double scale = MIN(image ? 1.0 : 2.0,MIN(840.0/x,600.0/y));
+            width = MAX(1,lround(x*scale));
+            height = MAX(1,lround(y*scale));
+            TTDict params = @{@"width":@(width),@"height":@(height)};
+            if (image) pixels = raster(a,params,nil);
+            else dispatch_sync(renderer, ^{ if (!job.cancelled) pixels = raster(a,params,nil); });
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            TTContext *host = target;
+            if (job.cancelled || host.thumbnail != job || host.owner != job.owner) return;
+            job.pixels = pixels;
+            TTEnqueue(host,@"thumbnail",path.lastPathComponent,nil,NSMakeRange(width,height),job.ticket);
+        });
+    } });
+    return @"ok";
+}
+
 static void readOutline(void *doc, void *parent, int depth, NSMutableArray *items, int *remaining) {
     if (depth > 32) return;
     for (void *node = pdf.first(doc,parent); node && --*remaining >= 0; node = pdf.next(doc,node)) {
@@ -454,7 +571,7 @@ static void findPages(TTContext *context, TTArchive *owner, TTArchive *doc, uint
                 previous = pos;
                 int count = pdf.rectCount(text,pos,n);
                 if (count < 1) continue;
-                if (found.count >= 5000 || count > remaining) { capped = YES; break; }
+                if (found.count >= 5000 || (NSUInteger)count > remaining) { capped = YES; break; }
                 NSMutableArray *boxes = [NSMutableArray arrayWithCapacity:count];
                 for (int i=0; i<count; i++) {
                     double x=0,top=0,right=0,bottom=0;
@@ -529,6 +646,7 @@ static void requestPicture(TTContext *w, TTArchive *a, TTDict data) {
 }
 
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
+    if ([op isEqual:@"thumbnail"]) return requestThumbnail(w,data);
     if ([op isEqual:@"previewPages"]) return takePages(w,data,body);
     BOOL asset = [data isKindOfClass:NSDictionary.class] && [data[@"asset"] boolValue];
     if ([op isEqual:@"pdf"] || [op isEqual:@"image"] || [op isEqual:@"previewClear"]) {

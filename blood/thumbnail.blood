@@ -1,0 +1,60 @@
+namespace tiptoptyp
+
+fn Screen.check_tip_origin(mut s:Screen) {
+    let .Some(t)=s.tip.target() else { return }
+    if t.tree.is_empty() { return }
+    let b=t.origin
+    if s.stage.under(b.x+b.w*0.5,b.y+b.h*0.5) is .Some(h) && h.name=="explore" && h.box.y==b.y &&
+        h.value.starts_with("open:") && h.tree_target(s.chrome.root)==t.tree { return }
+    let _=s.cancel_tip()
+}
+fn Screen.start_thumbnail(mut s:Screen,json:str) needs { Platform } {
+    let .Ok(q)=try std.json.decode<ThumbnailRequest>(json) else { return }
+    if !(s.tip is .Fetching(a) && a.token==q.token) { return }
+    let .Fetching(t)=std.mem.replace(mut s.tip,.Idle) else { return }
+    if s.owner!=q.owner || s.chrome.root!=q.root { return }
+    if platform("thumbnail",json,"")=="ok" { s.tip=.Loading(move t) }
+}
+fn thumbnail_box(t:TipAnchor,w:f32,h:f32,source_w:f32,source_h:f32) -> ui.Rect {
+    let fit=std.num.min(1.0f32,std.num.min(std.num.min(420.0,w-24.0)/source_w,std.num.min(300.0,h-24.0)/source_h))
+    let width=std.num.max(1.0f32,std.f32.round(source_w*fit))+12.0
+    let height=std.num.max(1.0f32,std.f32.round(source_h*fit))+12.0
+    let b=t.origin
+    let x=b.x
+    let y=b.bottom()+3.0
+    if !t.tree.is_empty() && b.right()+width+8.0<=w { x=b.right()+3.0;y=b.y }
+    else if y+height+5.0>h { y=b.y-height-3.0 }
+    rect(std.num.clamp(x,5.0,std.num.max(5.0,w-width-5.0)),std.num.clamp(y,5.0,std.num.max(5.0,h-height-5.0)),width,height)
+}
+fn Screen.receive_thumbnail(mut s:Screen,e:Event) needs { Platform,ui.WindowHost } {
+    // A stale notification must never consume the next request's bytes.
+    if e.owner!=s.owner || !(s.tip is .Loading(t) && t.token==e.token) { return }
+    let .Loading(t)=std.mem.replace(mut s.tip,.Idle) else { return }
+    let n=Platform.invoke("thumbnail.pixels","${e.token}","")
+    s.stage.dirty=true
+    if e.value.is_empty() { return }
+    let image=ui.ImageId.none()
+    if e.start<=840 && e.length<=600 && n>0 && n==e.start*e.length*4 {
+        let pixels=Vec.zeroed_u8(n)
+        Platform.read(mut pixels.view_of_mut())
+        image=s.stage.host.upload_image(pixels.view_of(),e.start,e.length)
+    }
+    if image.is_none() {
+        s.tip=.Fetching(move t)
+        s.show_tip(TipContent { token:e.token,kind:"Unavailable",title:e.value.clone(),text:"Preview unavailable" })
+        return
+    }
+    let box=thumbnail_box(t,s.stage.width.to_f32(),s.stage.height.to_f32(),e.start.to_f32(),e.length.to_f32())
+    let detail=TipContent { token:e.token,kind:language(e.value).name(),title:e.value.clone(),text:"${e.start} × ${e.length}" }
+    s.tip=.Shown(SourceCard { target:move t,box,detail:move detail,image })
+}
+
+test "thumbnail cards fit the viewport and preserve image aspect ratio" {
+    let t=TipAnchor { token:1,range:Span {},keyboard:false,origin:rect(10.0,65.0,192.0,23.0),tree:"plot.png",at:0 }
+    let box=thumbnail_box(t,800.0,640.0,800.0,400.0)
+    assert box.w==432.0 && box.h==222.0 && box.x>t.origin.right()
+    t.origin=rect(505.0,387.0,120.0,15.0)
+    t.tree=""
+    let above=thumbnail_box(t,640.0,420.0,360.0,600.0)
+    assert above.w==192.0 && above.h==312.0 && above.bottom()<t.origin.y && above.right()<640.0
+}

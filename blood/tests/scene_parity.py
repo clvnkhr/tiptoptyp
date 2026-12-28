@@ -165,6 +165,45 @@ def dialogs(opts):
         print("PASS", opts.renderer, "save, overwrite, rename and GB18030 import match real workflows", flush=True)
 
 
+def file_views(opts):
+    from explorer import menu as file_actions, target
+    from tex_hints import maximize
+    from thumbnails import tree, ICON
+    from assets import page_ready
+    files = {"figure.png": ICON, "reference.pdf": b"keep this file unchanged"}
+    with workspace("appendix.typ", "= Notes\n", opts, files, extra=("--ui-theme", opts.theme)) as s:
+        s.renderer(opts.renderer)
+        tree(s, "figure.png")
+        wait_for("thumbnail", lambda: s.post("tooltip")["card"])
+        tip = s.post("tooltip")
+        assert tip["card"]["kind"] == "Image"
+        compare(s, opts, "asset-preview", [tip["box"]])
+        s.key("escape")
+        file_actions(s, "appendix.typ")
+        compare(s, opts, "explorer-context-menu", [menu(s, "File actions")["bounds"]])
+        s.key("escape")
+        s.key("cmd+2")
+        assert s.post("state")["chrome"]["layout"] == "Code"
+        file = target(s, "figure.png")
+        assert s.post("drag-files", file["x"], file["y"]+60)["accepted"]
+        compare(s, opts, "explorer-drop", [(12, 89, 201, 172)])
+        s.post("drag-files", "cancel")
+        maximize(s, "Files")
+        compare(s, opts, "explorer-maximized", [(5, 62, 215, 300)])
+        maximize(s, "Files")
+        s.key("cmd+3")
+        s.trigger("tabs.use_for_preview")
+        s.post("open", str(s.path.with_name("figure.png")))
+        page_ready(s, "assetPreview")
+        compare(s, opts, "tabs-image", [(280, 100, 540, 590)])
+        s.key("cmd+w")
+        # The standalone PDF tab is made from the compiled document in
+        # a private folder, even if a reference.pdf already exists here.
+        standalone(opts, opts.theme, "tabs-pdf", s.path)
+        assert s.path.with_name("reference.pdf").read_bytes() == files["reference.pdf"]
+        print("PASS", opts.renderer, "Explorer menu, drop, maximize, hover and asset tab match actual input", flush=True)
+
+
 def invalid(opts):
     names = json.loads(subprocess.check_output([opts.binary, "scenes"], timeout=5))
     assert len(set(names)) == len(names) and all(t[0] in names for t in TOOLBAR)
@@ -180,7 +219,7 @@ def invalid(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "invalid": invalid}
+    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "files": file_views, "invalid": invalid}
     parser.add_argument("--only", action="append", choices=checks)
     options = configure(parser)
     options.theme = "forest-dark" if not options.interactive else "ocean-light"

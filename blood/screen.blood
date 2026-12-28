@@ -9,6 +9,7 @@ struct Screen {
     tex:ReferenceView=ReferenceView {}
     tip:SourceTip=.Idle
     tip_serial:u64=0
+    retired_tips:Vec<ui.ImageId>=[]
     id:u64
     suggestions:Option<Suggestions>=.None
     drawing:Drawing=Drawing {}
@@ -180,6 +181,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.stage.headless { let full= !s.stage.fullscreen;s.stage.fullscreen_changed(full);s.reflow() }
             else { let _=ui.WindowHost.toggle_fullscreen(s.stage.host.host_handle()) }
         },
+        "snapshot.wait_asset"=>return if s.wait_for_asset(body) { "wait" } else { "ready" },
         "snapshot.compact" if s.stage.headless=>{ s.stage.resize(1160,425);s.reflow() },
         "probe.size" if s.stage.headless=>s.stage.resize(850,500),
         "probe.frame" if s.stage.headless=>{ s.draw();return "" },
@@ -204,6 +206,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     if s.panel_active() || s.terminal_active() { s.focus="source" }
                     if s.context_menu is .Some(m) && !m.facet.is_empty() { s.context_menu=.None }
                 }
+                if s.chrome.root!=c.root || s.chrome.sidebar!=c.sidebar || s.chrome.layout!=c.layout { let _=s.cancel_tip() }
                 if s.chrome.root!=c.root {
                     s.tree_choice=""
                     s.stage.dismiss_menu()
@@ -234,6 +237,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "info"=>s.chrome.info=body.clone(),
         "tip.toggle"=>s.toggle_tip(json=="true"),
         "tip.due"=>s.tip_due(integer(json,0)),
+        "tip.preview"=>s.start_thumbnail(json),
         "tip.content"=>{
             if (try std.json.decode<TipContent>(json)) is .Ok(detail) { s.show_tip(move detail) }
         },

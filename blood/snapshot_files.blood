@@ -1,0 +1,79 @@
+namespace tiptoptyp
+
+fn explorer_scene(scene:str) -> bool {
+    matches_name(scene,"explorer-context-menu explorer-drop explorer-maximized asset-preview")
+}
+fn asset_tab_scene(scene:str) -> bool { scene=="tabs-image" || scene=="tabs-pdf" }
+fn snapshot_icon() -> str needs { Native } { "${send("base","")}/assets/icons/tiptoptyp-256.png" }
+fn Workspace.prepare_explorer_scene(mut w:Workspace,scene:str,sample:bool) needs { Native } {
+    w.sidebar=true
+    if scene=="explorer-drop" || scene=="explorer-maximized" { w.layout=.Code }
+    if !sample { w.chrome();return }
+    let parent=send("scratch","")
+    if parent.is_empty() { return }
+    let dir="$parent/Energy estimates"
+    if send("mkdir",dir)!="ok" { return }
+    let document="$dir/notes.typ"
+    let figure="= Energy estimates\n\n#figure(\n  image(\"figure.png\", width: 24%),\n  caption: [An image from this workspace.],\n)"
+    let source=snapshot_sample().replace("= Energy estimates",figure)
+    if invoke("duplicateFile",std.json.encode(FromPath { from:snapshot_icon() }),"$dir/figure.png")!="ok" ||
+        commit(Write { path:document.clone() },source)!="ok" ||
+        commit(Write { path:"$dir/appendix.typ" },"= Appendix\n")!="ok" ||
+        commit(Write { path:"$dir/references.bib" },"@book{reference, title={Notes}}\n")!="ok" { return }
+    w.open_first(document)
+}
+fn Workspace.prepare_asset_tab(mut w:Workspace,scene:str,sample:bool) -> bool needs { Native } {
+    if w.tabs.is_empty() || w.tabs[w.active].lang.asset() { return false }
+    let .Some(i)=w.preview_index() else { return false }
+    let path=if sample { "${w.root}/figure.png" } else { snapshot_icon() }
+    if scene=="tabs-pdf" {
+        let .Some(a)=w.builds.retained else { return false }
+        if a.source!=w.tabs[i].key() { return false }
+        // A caller-supplied workspace stays read-only.
+        let dir=if sample { w.root.clone() } else { send("scratch","") }
+        if dir.is_empty() { return false }
+        path="$dir/reference.pdf"
+        if invoke("duplicateFile",std.json.encode(FromPath { from:a.pdf.clone() }),path)!="ok" { return false }
+    }
+    if send("kind",path)!="file" { return false }
+    w.preview_choice=.Pinned(w.tabs[i].owner)
+    w.open(path)
+    w.render_explorer()
+    w.sync_preview()
+    true
+}
+
+fn Screen.explorer_sample(mut s:Screen,scene:str) -> bool needs { Platform,ui.WindowHost } {
+    if !s.chrome.sidebar || s.chrome.root.is_empty() { return false }
+    if scene=="explorer-maximized" {
+        if s.previous_shelves.is_none() { s.maximize_shelf("Files") }
+        return s.expanded==["Files"] && s.previous_shelves.is_some()
+    }
+    if scene=="explorer-drop" {
+        let .Some(i)=s.files.zones.find_index({ z=>z.folder==s.chrome.root && z.top>s.layout.title.bottom() && z.bottom-z.top>55.0 }) else { return false }
+        s.file_drag(Event { action:"system.drag",window:s.id,owner:s.owner,value:"hover",start:i+1,length:0,token:s.files.serial },"")
+        return s.files.hover==i+1
+    }
+    let asset=scene=="asset-preview"
+    let .Some(i)=s.stage.frame.hits.find_index({ h=>h.name=="explore" && h.owner==0 && h.value.starts_with("open:") &&
+        (!asset || language(h.value).asset()) }) else { return false }
+    let box=s.stage.frame.hits[i].box
+    let x=box.x+box.w*0.5
+    let y=box.y+box.h*0.5
+    let clipboard=""
+    if asset {
+        s.pointer("move",x,y,0,mut clipboard)
+        return s.tip.target().is_some()
+    }
+    s.pointer("down",x,y,8,mut clipboard)
+    s.pointer("up",x,y,8,mut clipboard)
+    s.context_menu is .Some(m) && !m.path.is_empty()
+}
+fn Screen.wait_for_asset(mut s:Screen,scene:str) -> bool needs { Platform,ui.WindowHost } {
+    if s.stage.dirty { s.draw() }
+    if scene=="asset-preview" {
+        if s.tip is .Idle { return s.explorer_sample(scene) }
+        return !(s.tip is .Shown(_))
+    }
+    asset_tab_scene(scene) && (!s.paper.painted || !s.asset.painted)
+}

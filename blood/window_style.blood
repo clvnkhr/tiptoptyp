@@ -286,6 +286,8 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
 }
 
 fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
+    for image in s.retired_tips { s.stage.host.release_image(image) }
+    s.retired_tips.clear()
     if s.parking.reuse(mut s.stage.frame) {
         if s.stage.headless { s.frames.reused+=1 }
     } else { s.draw_panes() }
@@ -305,6 +307,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.draw_tab_drag()
     s.file_feedback(p)
     s.float_status(p)
+    s.check_tip_origin()
     s.paint_tip(p)
     s.hint=""
     if s.hover_status && s.chrome.linked && s.stage.frame.hits.any({ h=>h.name=="overleaf.status" && covers(h.box,s.stage.x,s.stage.y) }) {

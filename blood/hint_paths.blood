@@ -31,7 +31,7 @@ fn graphic_link(s:str,start:u64,end:u64) -> Option<SourceLink> {
     let name=group.text(s).trim()
     if name.len()>2 && name.starts_with("\"") && name.ends_with("\"") { name=name[1..name.len()-1].clone() }
     if !simple_input(name) { return .None }
-    .Some(SourceLink { name:move name,lang:.Image,command:Span { start,end:group.end+1 } })
+    .Some(SourceLink { name:move name,lang:.Image,command:Span { start,end:group.end+1 },literal:group })
 }
 fn graphic_path(full:str,root:str) -> Option<str> needs { Native } {
     let choices="pdf png jpg jpeg eps mps jbig2 jb2"

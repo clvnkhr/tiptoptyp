@@ -267,7 +267,7 @@ Environment defaults use the `TIPTOPTYP_UI_` prefix with
 `SCREENSHOT_LATEST`, `SCREENSHOT_EXIT`, `SNAPSHOT_SCENE`, `THEME`,
 `THEME_INVERT` and `THEME_HUE_SHIFT`. Command-line options follow these defaults.
 
-Without a path, document scenes use an in-memory example. Pass a file or
+Without a path, document scenes use built-in examples. Pass a file or
 folder to inspect your own content. `empty-workspace` expects no tabs.
 `sticky-context` and `find-sticky-context` scroll by 7½ lines in the editor
 and require a header that can pin. For sources shorter than 60 lines the
@@ -276,6 +276,15 @@ at the first applicable equation. The table scenes require a compatible
 table. `preview-window` uses the selected renderer, `preview-native-window`
 chooses Tinymist and `pdfium-preview` chooses PDFium. Terminal scenes use
 the built-in sample without spawning a shell.
+
+The `asset-preview`, `explorer-context-menu`, `explorer-drop` and
+`explorer-maximized` scenes use a disposable project when no path is given.
+For your own project, keep an image or PDF visible in Files for
+`asset-preview`. The drag scene shows a proposed destination without
+copying any files. `tabs-image` opens a real PNG beside the source preview.
+`tabs-pdf` uses PDFium and opens a private copy of the compiled PDF.
+Run `python3 -B blood/tests/scene_parity.py --only files --capture`
+to compare the CLI scenes with the corresponding interactions.
 
 The `save-dialog`, `overwrite-dialog`, `alert-dialog`, `rename-dialog` and
 `latexdiff` scenes render the real child window without submitting a form.
@@ -622,7 +631,10 @@ Use `hover X Y` to move the private pointer to a source word or
 `key cmd+shift+k` to request the caret tooltip. The `tooltip` response
 reports `pending`, the displayed `card`, its `origin` and `box` in window
 points. These commands return document excerpts to the caller. UI traces
-record language requests without those excerpts.
+record language requests without those excerpts. For an image or PDF,
+`card.kind` is `Image` or `PDF`. The title gives the filename and the
+text gives the bitmap dimensions. Failed decodes report `Unavailable`.
+The `thumbnails.py` checks verify pixels and cancellation with each renderer.
 
 ## Overleaf on localhost
 

@@ -630,13 +630,13 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-55 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+61 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
 | `activity-panel` | Registered |
 | `alert-dialog` | Registered |
-| `asset-preview` | Missing |
+| `asset-preview` | Registered |
 | `bracket-settings` | Registered |
 | `build-menu` | Additional |
 | `commands` | Additional |
@@ -649,9 +649,9 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `editor-context-menu` | Registered |
 | `empty-workspace` | Registered |
 | `encoding-import` | Registered |
-| `explorer-context-menu` | Missing |
-| `explorer-drop` | Missing |
-| `explorer-maximized` | Missing |
+| `explorer-context-menu` | Registered |
+| `explorer-drop` | Registered |
+| `explorer-maximized` | Registered |
 | `file-menu` | Registered |
 | `find-replace` | Registered |
 | `find-sticky-context` | Registered |
@@ -700,8 +700,8 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `table-editor-tex-merged` | Registered |
 | `table-editor-tex-narrow` | Registered |
 | `tabs` | Registered |
-| `tabs-image` | Missing |
-| `tabs-pdf` | Missing |
+| `tabs-image` | Registered |
+| `tabs-pdf` | Registered |
 | `templates` | Registered |
 | `terminal-icons` | Missing |
 | `terminal-maximized` | Registered |

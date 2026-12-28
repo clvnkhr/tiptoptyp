@@ -5,7 +5,7 @@ enum RefKind { Label, Citation }
 @derive(std.Json)
 struct RefTarget { kind:RefKind,key:str }
 struct KeyLocation { kind:RefKind,span:Span,command:Span,declaration:bool=false }
-struct SourceLink { name:str,lang:Language,command:Span }
+struct SourceLink { name:str,lang:Language,command:Span,literal:Span=Span {} }
 @derive(Eq,Copy)
 enum IndexMode { Rename, Hints }
 struct KeyIndex { headings:Vec<HeadingCall>=[],graphics_settings:Vec<u64>=[],keys:Vec<KeyLocation>=[],links:Vec<SourceLink>=[],error:str="" }
