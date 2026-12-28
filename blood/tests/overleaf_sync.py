@@ -17,13 +17,14 @@ def digest(text):
 
 
 class Sync:
-    def __init__(self, options, root, url="", online=False):
+    def __init__(self, options, root, url="", online=False, *, destination=None, additions=""):
         self.child = subprocess.Popen([options.binary, "--overleaf-worker"], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, bufsize=0)
         self.root = root
         self.input = b""
         self.pages = None
-        self.send(root=str(root), url=url, data=str(root.parent), isolated=True, online=online)
+        self.send(root=str(root), url=url, data=str(root.parent), isolated=True, online=online,
+                  destination=str(destination) if destination else "", additions=additions)
 
     def send(self, **data):
         packet = json.dumps(data).encode()

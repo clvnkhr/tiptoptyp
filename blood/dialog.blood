@@ -10,6 +10,7 @@ enum DialogType {
     Define,
     Diff(DiffState),
     Leaf(LeafForm),
+    Link(LinkDialog),
     Prompt { multiline:bool },
     Form,
     Files { mode:str, directory:str, entries:Vec<FileEntry> },
@@ -40,6 +41,10 @@ fn files_at(dir:str) -> Vec<FileEntry> needs { Platform } {
 fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform } {
     let d=match op {
         "citation.query"|"citation.review"|"citation.done"=>citation_dialog(op,json)?,
+        "overleaf.link"=>{
+            let .Ok(job)=try std.json.decode<LinkPrompt>(json) else { return .None }
+            Dialog {title:"Compare with Overleaf",width:996,height:606,kind:.Link(LinkDialog {job:move job})}
+        },
         "overleaf"=>{
             let .Ok(q)=try std.json.decode<LeafRequest>(json) else { return .None }
             let form=leaf_dialog(move q.form)
@@ -123,7 +128,10 @@ fn Dialog.navigate(mut d:Dialog,path:str) needs { Platform } {
     d.first=0;d.selected=0
 }
 fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
-    if tag=="Cancel" || tag=="cancel" { d.answer=.Some("");return }
+    if tag=="Cancel" || tag=="cancel" {
+        if d.kind is .Link(_) { d.link_pick(tag,value) } else { d.answer=.Some("") }
+        return
+    }
     if tag=="field" || tag.starts_with("form.choice.") {
         let at=integer(value,d.inputs.len())
         if at>=d.inputs.len() { return }
@@ -137,6 +145,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
     }
     match d.kind {
         .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }=>d.citation_pick(tag),
+        .Link(_)=>d.link_pick(tag,value),
         .Review(_)=>d.review_pick(tag),
         .Define=>d.define_action(tag),
         .Diff(_)=>d.diff_pick(tag),
@@ -177,6 +186,7 @@ fn Dialog.shift(mut d:Dialog,down:bool) {
     if n>0 { d.active=(d.active+if down { 1u64 } else { n-1 })%n }
 }
 fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
+    if d.kind is .Link(_) { return }
     let i=d.active
     if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" {
         if text.char_count()==1 {
@@ -197,6 +207,7 @@ fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
     if d.kind is .CiteSearch { .. } | .CiteReview { .. } { d.citation_change(i) }
 }
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
+    if d.kind is .Link(_) { d.link_key(k);return }
     if d.keys.cancels(k) || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
     let accept=d.keys.accepts(k)
     let back=d.keys.returns(k)

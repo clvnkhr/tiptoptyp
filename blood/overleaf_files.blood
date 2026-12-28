@@ -120,7 +120,7 @@ fn LeafBook.relocate(mut b:LeafBook,job:LeafFile,evidence:str,next:LeafTree) -> 
     ""
 }
 
-fn LeafSync.request_file(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+fn LeafSync.request_file(mut s:LeafSync,v:std.json.Value,move approved:Option<LeafDiskItem>=.None) -> str needs { Native } {
     if number(v,"epoch")!=s.pipe.token || number(v,"generation")!=s.pipe.generation || string(v,"tree")!=s.book.tree_hash {
         return "The project changed. Reopen the menu before continuing."
     }
@@ -140,7 +140,10 @@ fn LeafSync.request_file(mut s:LeafSync,v:std.json.Value) -> str needs { Native 
         if job.action=="duplicate" && s.book.tree.entries[i].kind!="doc" { return "Only editable Overleaf documents can be duplicated." }
     }
     let destination=job.destination()
-    if !destination.is_empty() && (s.book.by_path.contains(destination) || leaf_digest(destination)!="missing") {
+    if approved is .Some(item) {
+        if !job.creates() || item.path!=destination || s.book.by_path.contains(destination) { return "Overleaf already has this item." }
+        if !item.folder && leaf_digest(item.path)!=item.hash { return "A local file changed before upload · ${item.path}" }
+    } else if !destination.is_empty() && (s.book.by_path.contains(destination) || leaf_digest(destination)!="missing") {
         return "An item already exists at the requested destination."
     }
     let evidence=s.book.file_evidence(job)
@@ -150,7 +153,9 @@ fn LeafSync.request_file(mut s:LeafSync,v:std.json.Value) -> str needs { Native 
     if op.job.action=="upload" {
         let source=string(v,"source")
         if basename(source)!=op.job.name { return "Choose the original attachment again." }
-        let length=integer(send("overleaf.upload",source),52428801)
+        let result=if approved is .Some(item) { invoke("overleaf.link.upload","{\"hash\":${quote(item.hash)}}",item.path) }
+            else { send("overleaf.upload",source) }
+        let length=integer(result,52428801)
         if length>52428800 { return "Choose a regular attachment up to 50 MiB." }
         op.upload=.Some(LeafUpload { length })
         if !s.pipe.upload(mut op) { return "Cannot read this attachment." }
@@ -158,6 +163,7 @@ fn LeafSync.request_file(mut s:LeafSync,v:std.json.Value) -> str needs { Native 
         let raw=std.json.encode(op.job)
         s.pipe.command("fileaction",",${raw[1..raw.len()-1]}")
     }
+    s.importing=move approved
     s.files=.Sent(move op)
     s.report("")
     ""
@@ -232,6 +238,7 @@ fn LeafSync.receipt(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
 }
 fn LeafSync.finish_file(mut s:LeafSync) needs { Native } {
     let .Verifying(job)=std.mem.replace(mut s.files,.Idle) else { return }
+    if std.mem.replace(mut s.importing,.None).is_some() { s.pages();return }
     let target=job.destination()
     leaf_emit("{\"event\":\"file\",\"action\":${quote(job.action)},\"path\":${quote(job.path)},\"target\":${quote(target)}}")
 }

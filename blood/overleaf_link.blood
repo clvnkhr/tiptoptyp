@@ -1,0 +1,171 @@
+namespace tiptoptyp
+
+// Compare only against a complete, private download. The plan retains
+// unchanged files too, so a change outside the visible rows expires it.
+@derive(std.Json,Eq)
+struct LinkDifference {
+    path:str
+    choice:str
+    text:bool=false
+    folder:bool=false
+    local:u64=0
+    remote:u64=0
+}
+@derive(std.Json)
+struct LinkSheet { ticket:u64,project:str,rows:Vec<LinkDifference>,matched:u64 }
+struct LinkPlan {
+    ticket:u64
+    epoch:u64
+    generation:u64
+    tree:str
+    local:Vec<LeafDiskItem>=[]
+    cloud:Vec<LeafDiskItem>=[]
+    rows:Vec<LinkDifference>=[]
+    matched:u64=0
+}
+enum LeafComparison { Idle,Fetching,Review(LinkPlan),Failed }
+fn link_decision(row:LinkDifference,choice:str) -> bool {
+    if row.choice!="decide" { return choice==row.choice }
+    matches_name(choice,"remote both") || choice=="local" && row.text
+}
+fn local_sibling(path:str) -> str {
+    let name=basename(path)
+    let ext=std.path.extension(name) ?? ""
+    let file=if ext.is_empty() { "$name-local" } else { "${name[0..name.len()-ext.len()-1]}-local.$ext" }
+    leaf_join(leaf_parent(path),file)
+}
+fn link_job(item:LeafDiskItem) -> LeafFile {
+    LeafFile {name:basename(item.path),parent:leaf_parent(item.path),
+        action:if item.folder { "createfolder" } else if item.text { "createfile" } else { "upload" }}
+}
+fn LinkPlan.describe(mut plan:LinkPlan) -> str needs { Native } {
+    let present=Map.new<str,u64>()
+    let seen=Set.new<str>()
+    for i in 0..plan.local.len() {
+        let item:view LeafDiskItem=plan.local[i]
+        if !seen.insert(send("overleaf.key",item.path)) { return "Two local names differ only in case or Unicode spelling." }
+        present.insert(item.path.clone(),i)
+    }
+    let decisions:Vec<LinkDifference>=[]
+    let others:Vec<LinkDifference>=[]
+    for entry in plan.cloud {
+        let row=LinkDifference {path:entry.path.clone(),folder:entry.folder,text:entry.text,remote:entry.length,choice:"download"}
+        if (try present.get(entry.path)) is .Ok(idx) {
+            let here:view LeafDiskItem=plan.local[idx]
+            if here.folder!=entry.folder { return "A file and folder have the same name · ${entry.path}" }
+            let _=present.remove(entry.path)
+            if here.hash==entry.hash { plan.matched+=1;continue }
+            row.choice="decide"
+            row.local=here.length
+            row.text=entry.text && here.text
+            decisions.push(move row)
+        } else {
+            if seen.contains(send("overleaf.key",entry.path)) { return "A local name differs only in case or Unicode spelling · ${entry.path}" }
+            if !entry.folder {
+                let raw=send("overleaf.link.probe",entry.path)
+                if raw!="-" {
+                    if (try std.json.decode<LeafFingerprint>(raw)) is .Ok(file) && file.hash==entry.hash { plan.matched+=1;continue }
+                    return "An ignored file, link or folder blocks ${entry.path}. Move it before syncing."
+                }
+            }
+            others.push(move row)
+        }
+    }
+    for item in plan.local {
+        if !present.contains(item.path) { continue }
+        if !link_job(item).valid() { return "Check the name before uploading · ${item.path}" }
+        others.push(LinkDifference {path:item.path.clone(),text:item.text,folder:item.folder,local:item.length,choice:"upload"})
+    }
+    others.sort_by_key { item=>item.path.clone() }
+    decisions.append_move(move others)
+    plan.rows=move decisions
+    ""
+}
+fn LinkPlan.collect(mut plan:LinkPlan,s:LeafSync) -> str needs { Native,std.sys.Process } {
+    let listing=LeafListing {}
+    let error=listing.scan(s.config.destination)
+    if !error.is_empty() { return error.clone() }
+    for item in mut listing.files {
+        if !item.inspect() { return "Cannot read ${item.path}. Check its permissions and the 50 MiB file limit." }
+    }
+    plan.local=move listing.files
+    for entry in s.book.tree.entries {
+        let item=LeafDiskItem {path:entry.path.clone(),folder:entry.kind=="folder"}
+        if !item.inspect(true) { return "Could not verify the private download of ${entry.path}." }
+        if entry.kind!="doc" { item.text=false }
+        plan.cloud.push(move item)
+    }
+    plan.cloud.sort_by_key { item=>item.path.clone() }
+    plan.describe()
+}
+fn LeafSync.link_plan(s:LeafSync,ticket:u64) -> LinkPlan {
+    LinkPlan {ticket,epoch:s.pipe.token,generation:s.pipe.generation,tree:s.book.tree_hash.clone()}
+}
+fn LinkPlan.current(plan:LinkPlan,s:LeafSync) -> bool {
+    plan.ticket!=0 && plan.epoch==s.pipe.token && plan.generation==s.pipe.generation && plan.tree==s.book.tree_hash &&
+        s.pipe.phase is .Ready && !s.files.active() && s.book.queued.is_empty() && s.book.conflicts.is_empty()
+}
+fn LinkPlan.matches(a:LinkPlan,b:LinkPlan) -> bool {
+    a.local==b.local && a.cloud==b.cloud && a.rows==b.rows && a.epoch==b.epoch && a.generation==b.generation && a.tree==b.tree
+}
+fn LeafSync.link_ready(mut s:LeafSync) -> str needs { Native,std.sys.Process } {
+    if !(s.comparison is .Fetching) || !(s.pipe.phase is .Ready) { return "" }
+    let ticket=s.fresh()
+    let plan=s.link_plan(ticket)
+    let error=plan.collect(s)
+    if !error.is_empty() { return error.clone() }
+    let data=LinkSheet {ticket,project:s.book.tree.name.clone(),rows:plan.rows.clone(),matched:plan.matched}
+    let raw=std.json.encode(data)
+    if raw.len()>12582912 { return "The file comparison is too large to review." }
+    s.comparison=.Review(move plan)
+    leaf_emit("{\"event\":\"link.review\",\"sheet\":$raw}")
+    ""
+}
+fn local_review_bytes(path:str,hash:str) -> Option<str> needs { Native } {
+    let raw=invoke("overleaf.link.read","{\"hash\":${quote(hash)}}",path)
+    if raw.starts_with("+") { return .Some(raw[1..raw.len()].clone()) }
+    .None
+}
+fn LeafSync.link_preview(s:LeafSync,index:u64) -> str needs { Native } {
+    let .Review(plan)=s.comparison else { return "" }
+    if index>=plan.rows.len() || !plan.rows[index].text || !plan.current(s) { return "Reopen the comparison to review the new project." }
+    let path=plan.rows[index].path.clone()
+    let left=""
+    let right=""
+    if plan.local.find_index({ f=>f.path==path }) is .Some(i) {
+        let .Some(bytes)=local_review_bytes(path,plan.local[i].hash) else { return "The local version changed. Compare again." }
+        left=move bytes
+    }
+    if plan.cloud.find_index({ f=>f.path==path }) is .Some(i) {
+        let .Some(bytes)=leaf_read(path,4194304) else { return "The private download changed. Compare again." }
+        if bytes.hash!=plan.cloud[i].hash { return "The remote version changed. Compare again." }
+        right=move bytes.text
+    }
+    // Bound preview traffic and line layout, even for large generated sources.
+    let limit=131072u64
+    let clipped=left.len()>limit || right.len()>limit
+    if left.len()>limit { left=left[0..left.floor_char_boundary(limit)].clone() }
+    if right.len()>limit { right=right[0..right.floor_char_boundary(limit)].clone() }
+    leaf_emit("{\"event\":\"link.preview\",\"ticket\":${plan.ticket},\"index\":$index,\"local\":${quote(left)},\"remote\":${quote(right)},\"clipped\":${std.json.encode(clipped)}}")
+    ""
+}
+
+test "a folder review retains unseen inputs and requires a valid decision for every conflict" {
+    let a=LinkPlan {ticket:7,epoch:2,generation:3,tree:"list",
+        cloud:[LeafDiskItem {path:"same.tex",hash:"first"}]}
+    let b=a.clone()
+    assert a.matches(b)
+    b.cloud[0].hash="second"
+    assert !a.matches(b)
+    b=a.clone()
+    b.generation+=1
+    assert !a.matches(b)
+    let row=LinkDifference {path:"p/main.tex",choice:"decide"}
+    assert !link_decision(row,"local") && !link_decision(row,"decide")
+    assert link_decision(row,"both") && link_decision(row,"remote")
+    row.text=true
+    assert link_decision(row,"local")
+    row.choice="download"
+    assert !link_decision(row,"local") && link_decision(row,"download")
+    assert local_sibling(row.path)=="p/main-local.tex" && local_sibling("README")=="README-local"
+}

@@ -66,11 +66,11 @@ static BOOL component(NSString *part) {
         [part rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location == NSNotFound &&
         ![part containsString:@"\\"] && ![part containsString:@":"];
 }
-static int parent(NSString *path, BOOL create) {
+static int parentAt(int base, NSString *path, BOOL create) {
     if (!validRoot() || !path.length || path.length > 4096 || path.isAbsolutePath) { errno = EINVAL; return -1; }
     NSArray *parts = [path componentsSeparatedByString:@"/"];
     for (NSString *item in parts) if (!component(item)) { errno = EINVAL; return -1; }
-    int fd = dup(root);
+    int fd = dup(base);
     for (NSUInteger i=0; fd>=0 && i+1<parts.count; i++) {
         const char *name = [parts[i] fileSystemRepresentation];
         if (create && mkdirat(fd,name,0700) && errno != EEXIST) { close(fd); return -1; }
@@ -82,6 +82,7 @@ static int parent(NSString *path, BOOL create) {
     }
     return fd;
 }
+static int parent(NSString *path, BOOL create) { return parentAt(root,path,create); }
 static NSData *readBytes(int dir, const char *name, NSUInteger limit, BOOL *ok) {
     *ok = NO;
     int fd = openat(dir,name,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
@@ -119,19 +120,23 @@ static BOOL writeBytes(int dir, const char *name, NSData *data, NSString *expect
     if (!ok || prior) unlinkat(dir,tmp,0);
     return ok;
 }
-static BOOL lockWorkspace(void) {
-    if (lease >= 0) return NO;
-    int dir = parent(@".tiptoptyp/overleaf-sync.lock",YES);
-    if (dir < 0) return NO;
+static int acquireWorkspace(int base) {
+    int dir = parentAt(base,@".tiptoptyp/overleaf-sync.lock",YES);
+    if (dir < 0) return -1;
     int fd = openat(dir,"overleaf-sync.lock",O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
     close(dir);
     struct stat st;
-    if (fd < 0) return NO;
-    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_nlink != 1) { close(fd); return NO; }
-    if (flock(fd,LOCK_EX|LOCK_NB)) { close(fd); return NO; }
-    lease = fd;
-    return YES;
+    if (fd < 0) return -1;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 || flock(fd,LOCK_EX|LOCK_NB)) {
+        close(fd); return -1;
+    }
+    return fd;
 }
+static BOOL lockWorkspace(void) {
+    return lease < 0 && (lease = acquireWorkspace(root)) >= 0;
+}
+
+#include "overleaf_link.h"
 
 static NSString *address(NSString *raw, BOOL localOnly) {
     if (!raw.length || raw.length > 4096 || [raw containsString:@"\\"] || [raw containsString:@"%"]) return @"";
@@ -264,7 +269,18 @@ NSString *TTOverleaf(TTContext *w, NSString *op, TTDict spec, NSString *body) {
         rootPath = [body copy];
         return validRoot() && lockWorkspace() ? @"ok" : @"";
     }
+    if ([op isEqual:@"overleaf.link.stop"]) { stopLocalAdditions(); return @""; }
     if (lease < 0 || !validRoot()) return @"";
+    if ([op isEqual:@"overleaf.link.watch"]) return observeLocalAdditions(w,[spec[@"token"] unsignedLongLongValue]);
+    if ([op isEqual:@"overleaf.link.identity"]) return linkedDirectoryIdentity();
+    if ([op isEqual:@"overleaf.link.upload"]) {
+        BOOL ok=NO;
+        NSData *data=linkBytes(root,body,52428800,&ok);
+        if (!ok || !data || ![spec[@"hash"] isEqual:digest(data)]) return @"";
+        sending=data;
+        return @(data.length).stringValue;
+    }
+    if ([op hasPrefix:@"overleaf.link."]) return linkOperation(op,spec,body);
     if ([op isEqual:@"overleaf.move"]) return relocate(spec,body);
     if ([op isEqual:@"overleaf.upload"]) return beginUpload(body);
     if ([op isEqual:@"overleaf.chunk"]) {

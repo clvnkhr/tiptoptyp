@@ -56,7 +56,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `markdown_preview` | Markdown preview and preamble | Port | [markdown](../blood/tests/markdown.py) |
 | `math_grids` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
 | `overleaf` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
-| `overleaf_link` | Overleaf two-way linking and removal | Partial | [overleaf_detach](../blood/tests/overleaf_detach.py), [overleaf](../blood/tests/overleaf.py) |
+| `overleaf_link` | Overleaf two-way linking and removal | Port | [overleaf_link_ui](../blood/tests/overleaf_link_ui.py), [overleaf_link](../blood/tests/overleaf_link.py), [overleaf_detach](../blood/tests/overleaf_detach.py) |
 | `overleaf_local_files` | Overleaf file sync, conflicts, offline work and peers | Port | [overleaf_files](../blood/tests/overleaf_files.py), [overleaf_remote](../blood/tests/overleaf_remote.py), [overleaf_sync](../blood/tests/overleaf_sync.py), [overleaf_queue](../blood/tests/overleaf_queue.py), [presence](../blood/tests/presence.py) |
 | `overleaf_session` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
 | `panels` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |

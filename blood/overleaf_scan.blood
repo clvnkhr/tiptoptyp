@@ -1,0 +1,124 @@
+namespace tiptoptyp
+
+// Working-copy scans run in the Overleaf worker. The file bridge retains
+// both directories and opens components without following symbolic links.
+@derive(std.Json)
+struct LocalName { name:str,folder:bool }
+@derive(std.Json,Eq)
+struct LeafFingerprint { hash:str="",length:u64=0,text:bool=false }
+@derive(std.Json,Eq)
+struct LeafDiskItem { path:str,folder:bool=false,hash:str="",length:u64=0,text:bool=false }
+struct LeafListing {
+    files:Vec<LeafDiskItem>=[]
+    ignore:bool=false
+    repository:bool=false
+}
+fn leaf_excluded(name:str,siblings:Set<str>) -> bool {
+    let lower=name.ascii_lower_str()
+    if lower.starts_with(".") || lower.starts_with("~") || lower.ends_with("~") || lower.starts_with("ttt-upload-") ||
+        matches_name(lower,"target node_modules __pycache__ id_rsa id_ed25519") { return true }
+    for ext in [".app",".dsym",".aux",".log",".fls",".fdb_latexmk",".synctex",".synctex.gz",".bcf",".bbl",".blg",
+        ".out",".toc",".lof",".lot",".run.xml",".nav",".snm",".vrb",".swp",".tmp",".part",".crdownload",".pem",".key",".p12"] {
+        if lower.ends_with(ext) { return true }
+    }
+    if lower.ends_with(".pdf") {
+        let base=lower[0..lower.len()-4]
+        for ext in ["tex","typ","md"] { if siblings.contains("$base.$ext") { return true } }
+    }
+    false
+}
+fn LeafListing.walk(mut listing:LeafListing,path:str,depth:u64) -> str needs { Native } {
+    if depth>64 { return "Overleaf folders can be at most 64 levels deep." }
+    let raw=send("overleaf.link.list",path)
+    let .Ok(items)=try std.json.decode<Vec<LocalName>>(raw) else { return "Cannot safely list this folder. Check the folder and its permissions." }
+    let names=Set.new<str>()
+    for item in items {
+        if item.name==".gitignore" { listing.ignore=true }
+        if path.is_empty() && item.name==".git" { listing.repository=true }
+        if !item.folder { let _=names.insert(item.name.ascii_lower_str()) }
+    }
+    for item in items {
+        if leaf_excluded(item.name,names) { continue }
+        let child=leaf_join(path,item.name)
+        if !leaf_path(child) { return "Unsupported file name in this folder." }
+        if listing.files.len()>=10000 { return "Overleaf projects can have at most 10,000 entries." }
+        listing.files.push(LeafDiskItem {path:child.clone(),folder:item.folder})
+        if item.folder {
+            let reason=listing.walk(child,depth+1)
+            if !reason.is_empty() { return reason.clone() }
+        }
+    }
+    ""
+}
+// check-ignore accepts literal relative names. Leaf paths have no control
+// characters, backslashes or colons. Git double-quotes names with quotes.
+fn checked_ignores(root:str,move args:Vec<str>,mut skipped:Set<str>) -> bool needs { std.sys.Process } {
+    let cmd=std.sys.command("git")
+    cmd.cwd=root.clone()
+    cmd.args=move args
+    cmd.timeout_ns=15000000000
+    let .Ok(out)=try std.sys.run_bytes(cmd,131072) else { return false }
+    if out.timed_out || out.truncated || !(out.status is .Code {code:0} | .Code {code:1}) { return false }
+    let .Ok(raw)=try Vec.into_str(move out.stdout) else { return false }
+    for line in raw.lines() {
+        if line.is_empty() { continue }
+        let name=if line.starts_with("\"") { std.json.decode<str>(line) ?? "" } else { line.clone() }
+        if name.is_empty() { return false }
+        let _=skipped.insert(name.strip_suffix("/") ?? name.clone())
+    }
+    true
+}
+fn LeafListing.filter(mut listing:LeafListing,root:str) -> bool needs { Native,std.sys.Process } {
+    if listing.files.is_empty() || !listing.repository && !listing.ignore { return true }
+    let prefix:Vec<str>=["--no-optional-locks","-c","core.fsmonitor=false","-c","core.quotePath=false"]
+    let temp=if listing.repository { "" } else { send("scratch","") }
+    defer { if !temp.is_empty() { tell("release",temp) } }
+    if !listing.repository {
+        if temp.is_empty() || git_run(root,["init","-q","--bare",temp.clone()]).code!=0 { return false }
+        prefix.push("--git-dir=$temp")
+        prefix.push("--work-tree=$root")
+    }
+    prefix.push("check-ignore")
+    prefix.push("--")
+    let skipped=Set.new<str>()
+    let args=prefix.clone()
+    let length=0u64
+    for item in listing.files {
+        if length>24576 {
+            if !checked_ignores(root,move args,mut skipped) { return false }
+            args=prefix.clone()
+            length=0
+        }
+        args.push(if item.folder { "${item.path}/" } else { item.path.clone() })
+        length+=item.path.len()+2
+    }
+    if !checked_ignores(root,move args,mut skipped) { return false }
+    listing.files.retain { row=> !skipped.contains(row.path) }
+    true
+}
+fn LeafListing.scan(mut listing:LeafListing,root:str) -> str needs { Native,std.sys.Process } {
+    let error=listing.walk("",0)
+    if !error.is_empty() { return error.clone() }
+    if !listing.filter(root) { return "Could not check Git ignore rules. No files were uploaded." }
+    listing.files.sort_by_key { entry=>entry.path.clone() }
+    ""
+}
+fn LeafDiskItem.inspect(mut local:LeafDiskItem,cloud:bool=false) -> bool needs { Native } {
+    if local.folder { return true }
+    let raw=send(if cloud { "overleaf.link.cloud" } else { "overleaf.link.probe" },local.path)
+    let .Ok(probe)=try std.json.decode<LeafFingerprint>(raw) else { return false }
+    if probe.hash.len()!=64 { return false }
+    local.hash=probe.hash.clone()
+    local.length=probe.length
+    local.text=probe.text
+    true
+}
+
+test "Overleaf folder review skips transient, private and generated files" {
+    let siblings=Set.new<str>()
+    let _=siblings.insert("paper.tex")
+    for name in [".tiptoptyp",".env","cache/secret.pem","paper.pdf","id_rsa","node_modules","~old","output.synctex.gz","a.run.xml","work.app","temp~"] {
+        assert leaf_excluded(name,siblings)
+    }
+    for name in ["figure.pdf","paper.tex","plot.png","α.typ","notes.bib"] { assert !leaf_excluded(name,siblings) }
+}

@@ -48,10 +48,10 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     tell("previewClear", "")
     tell("resetSearch", "")
 }
-fn Workspace.switch_workspace(mut w: Workspace, root: str) needs { Native } {
+fn Workspace.switch_workspace(mut w: Workspace, root: str, approved:bool=false) needs { Native } {
     if root.is_empty() || send("kind", root) != "directory" { return }
     if root != w.root {
-        if !w.approve_all() { return }
+        if !approved && !w.approve_all() { return }
         w.depart()
         w.root = root.clone()
         let previous = string(w.prefs.get("last_opened_files"), root)

@@ -45,6 +45,7 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     }
     let top=if d.hint.is_empty() { 48.0 } else { 88.0 }
     if cite { d.cite_draw(mut stage.frame,mut sheet,p,w,h) }
+    else if d.kind is .Link(_) { d.link_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Leaf(_) { d.leaf_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Diff(_) { d.diff_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Review(_) { d.review_draw(mut stage.frame,mut sheet,p,w,h) }
@@ -114,6 +115,10 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
     let third=arg(args,2)
     match cmd {
         "menu"=>return stage.menu_report(),
+        "overleaf" if d.kind is .Link(_)=>{
+            let .Link(v)=d.kind else { return "{}" }
+            return "{\"overleaf\":${v.report()}}"
+        },
         "overleaf" if d.kind is .Leaf(_)=>return "{\"overleaf\":${std.json.encode(d.leaf_answer("").form)}}",
         "latexdiff" if d.kind is .Diff(_)=>return "{\"latexdiff\":${std.json.encode(d.diff_form())}}",
         "citation"=>return d.citation_state(),
@@ -151,6 +156,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
             let _=d.field_point(hit,(parse(args[3]).as_f64() ?? 0.0).to_f32(),(parse(args[4]).as_f64() ?? 0.0).to_f32(),true)
         },
         "wheel" if stage.menu.is_some()=>{ let _=stage.menu_wheel((parse(third).as_f64() ?? 0.0).to_f32()) },
+        "wheel" if d.kind is .Link(_)=>d.link_scroll((parse(arg(args,3)).as_f64() ?? 10000.0).to_f32(),(parse(third).as_f64() ?? 0.0).to_f32()),
         "wheel"=>d.scroll_rows((parse(third).as_f64() ?? 0.0).to_f32()),
         "button"|"click"=>{
             let .Some(b)=stage.control_at(args) else { return rejected("No matching control in dialog") }
@@ -180,7 +186,7 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
     if stage.window_event(event) { return }
     if secondary_event(event) { stage.dismiss_menu();stage.down=.None;return }
     if event.kind==12u32 { stage.dismiss_menu();stage.down=.None;return }
-    if event.kind==10u32 { d.answer=.Some("");return }
+    if event.kind==10u32 { d.pick("cancel","");return }
     if event.kind==7u32 {
         let k=Chord { code:event.a,mods:event.mods.to_u64()&15u64 }
         if d.menu_key(mut stage,k,mut clipboard) { return }
@@ -215,7 +221,7 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
             },
             .Wheel { dy,.. }=>{
                 if stage.menu_wheel(dy) { return }
-                d.scroll_rows(dy)
+                if d.kind is .Link(_) { d.link_scroll(stage.x,dy) } else { d.scroll_rows(dy) }
             },
             .Resize { width,height }=>stage.resize(width.to_u64(),height.to_u64()),
             _=>return,
@@ -231,7 +237,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     let colors=r.windows[i].theme.swatches()
     stage.style(r.windows[i].theme,r.windows[i].stage.backdrop,r.windows[i].prefs)
     dlg.keys=stage.dialog_keys.clone()
-    let progress=dlg.kind is .Progress(_)
+    let progress=dlg.kind is .Progress(_) | .Link(_)
     if r.windows[i].chrome.panel=="Activity" && r.windows[i].stage.dirty { r.windows[i].draw() }
     if !r.headless {
         if progress { let _=platform("wake",std.json.encode(stage.host.host_handle()),"") }
@@ -246,6 +252,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
                 r.windows[i].emit("drive.unsaved")
                 break
             }
+            if dlg.link_note(note) { stage.dirty=true;continue }
             if progress && dlg.finish_work(note) { break }
             if note.event.action!="control" {
                 r.pending.push(move note)
@@ -263,10 +270,16 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
         } else {
             if progress {
                 while receive(false) is .Some(note) {
+                    if dlg.link_note(note) {
+                        stage.dirty=true
+                        if dlg.answer.is_some() { break }
+                        continue
+                    }
                     if dlg.finish_work(note) { break }
                     r.pending.push(move note)
                 }
                 if dlg.answer.is_some() { break }
+                if stage.dirty { continue }
             }
             if stage.host.poll(60000,mut buffer.view_of_mut())>0 { dlg.live(mut stage,buffer[0],mut r.clipboard) }
         }

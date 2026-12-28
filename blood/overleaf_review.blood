@@ -1,0 +1,151 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct LinkPrompt { window:u64,token:u64,folder:str }
+enum LinkPhase { Reading(str),Choosing(LinkChoices),Writing(u64),Failed(str) }
+struct LinkDialog { job:LinkPrompt,state:LinkPhase=.Reading("Connecting to Overleaf…") }
+struct LinkChoices {
+    sheet:LinkSheet
+    answers:Vec<str>
+    index:u64=0
+    first:u64=0
+    page:u64=1
+    preview:Option<ReviewView>=.None
+    offset:u64=0
+    lines:u64=1
+    clipped:bool=false
+    undecided:u64=0
+}
+fn LinkDialog.report(v:LinkDialog) -> str {
+    match v.state {
+        .Reading(msg)=>"{\"phase\":\"reading\",\"message\":${quote(msg)}}",
+        .Failed(msg)=>"{\"phase\":\"failed\",\"message\":${quote(msg)}}",
+        .Writing(ticket)=>"{\"phase\":\"writing\",\"ticket\":$ticket}",
+        .Choosing(c)=>"{\"phase\":\"review\",\"ticket\":${c.sheet.ticket},\"index\":${c.index},\"first\":${c.first},\"offset\":${c.offset},\"answers\":${std.json.encode(c.answers)},\"ready\":${std.json.encode(c.undecided==0)},\"preview\":${std.json.encode(c.preview.is_some())}}",
+    }
+}
+fn LinkChoices.show(mut c:LinkChoices,token:u64,index:u64) needs { Platform } {
+    if index>=c.answers.len() { return }
+    c.index=index
+    c.offset=0
+    c.clipped=false
+    c.preview=.None
+    if index<c.first { c.first=index }
+    if index>=c.first+c.page { c.first=index+1-c.page }
+    if c.sheet.rows[index].text {
+        let _=platform("rpc","$token","{\"command\":\"link.preview\",\"ticket\":${c.sheet.ticket},\"index\":$index}")
+    }
+}
+fn LinkChoices.receive(mut c:LinkChoices,v:std.json.Value) {
+    if number(v,"ticket")!=c.sheet.ticket || number(v,"index")!=c.index || c.index>=c.sheet.rows.len() ||
+        !c.sheet.rows[c.index].text || c.preview.is_some() { return }
+    let text=ReviewText {title:"",caption:"",original:string(v,"local"),proposal:string(v,"remote"),split:true}
+    let diff=compare_lines(text.original,text.proposal)
+    c.preview=.Some(ReviewView {text:move text,diff:move diff})
+    c.clipped=flag(v,"clipped")
+}
+fn LinkDialog.reduce(mut model:LinkDialog,value:std.json.Value) -> bool needs { Platform } {
+    let event=string(value,"event")
+    if model.state is .Failed(_) { return false }
+    if event=="failure" { model.state=.Failed(string(value,"message"));return false }
+    if model.state is .Writing(ticket) { return event=="link.accepted" && number(value,"ticket")==ticket }
+    if event=="status" {
+        let phase=string(value,"phase")
+        let msg=string(value,"message")
+        if phase=="Offline" && !msg.is_empty() { model.state=.Failed(move msg) }
+        else if model.state is .Reading(_) {
+            model.state=.Reading(if !msg.is_empty() { msg.clone() } else if phase=="Connecting" { "Connecting to Overleaf…" }
+                else { "Comparing a private copy of the project…" })
+        }
+    } else if event=="link.review" && model.state is .Reading(_) {
+        let .Ok(sheet)=try std.json.decode<LinkSheet>(field(value,"sheet").encode()) else {
+            model.state=.Failed("The comparison could not be read.");return false
+        }
+        let answers=sheet.rows.map { row=>row.choice.clone() }
+        let undecided=0u64
+        for answer in answers { if answer=="decide" { undecided+=1 } }
+        let c=LinkChoices {sheet:move sheet,answers:move answers,undecided}
+        c.show(model.job.token,0)
+        model.state=.Choosing(move c)
+    } else if event=="link.preview" && model.state is .Choosing(_) {
+        let .Choosing(c)=std.mem.replace(mut model.state,.Reading("")) else { return false }
+        c.receive(value)
+        model.state=.Choosing(move c)
+    }
+    false
+}
+// The next status and page messages after link.accepted belong to the
+// workspace. Keep unrelated events in their normal queues during review.
+fn Dialog.link_note(mut d:Dialog,note:Note) -> bool needs { Platform } {
+    let e:view Event=note.event
+    if !(d.kind is .Link(v) && v.job.window==e.window && v.job.token==e.token && matches_name(e.action,"rpc done")) { return false }
+    let .Link(dialogue)=std.mem.replace(mut d.kind,.Confirm) else { return false }
+    if e.action=="done" {
+        if !(dialogue.state is .Failed(_)) { dialogue.state=.Failed("The Overleaf connection closed. Compare the project again.") }
+    } else if dialogue.reduce(parse(note.payload)) { d.answer=.Some("linked") }
+    d.kind=.Link(move dialogue)
+    true
+}
+fn Dialog.link_pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
+    let .Link(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    if tag=="cancel" || tag=="Cancel" || tag=="overleaf.link.cancel" {
+        if !(v.state is .Writing(_)) { d.answer=.Some("") }
+    } else if v.state is .Choosing(_) {
+        let .Choosing(c)=std.mem.replace(mut v.state,.Reading("")) else { return }
+        let n=c.answers.len()
+        if tag=="overleaf.link.accept" && c.undecided==0 {
+            let ticket=c.sheet.ticket
+            v.state=.Writing(ticket)
+            let _=platform("rpc","${v.job.token}","{\"command\":\"link.accept\",\"ticket\":$ticket,\"answers\":${std.json.encode(c.answers)}}")
+        } else {
+            if c.index<n {
+                let at=match tag {
+                    "overleaf.link.row"=>integer(value,n),
+                    "overleaf.link.next"=>(c.index+1)%n,
+                    "overleaf.link.previous"=>(c.index+n-1)%n,
+                    _=>c.index,
+                }
+                if at!=c.index { c.show(v.job.token,at) }
+                else if tag.starts_with("overleaf.link.") && value=="${c.index}" && c.sheet.rows[c.index].choice=="decide" {
+                    let choice=tag[14..tag.len()].clone()
+                    if link_decision(c.sheet.rows[c.index],choice) {
+                        if c.answers[c.index]=="decide" { c.undecided-=1 }
+                        c.answers[c.index]=move choice
+                    }
+                }
+            }
+            v.state=.Choosing(move c)
+        }
+    }
+    d.kind=.Link(move v)
+}
+fn Dialog.link_key(mut d:Dialog,k:Chord) needs { Platform } {
+    if d.keys.cancels(k) || (k.code==119 && k.mods==1) { d.link_pick("cancel","");return }
+    if d.keys.accepts(k) { d.link_pick("overleaf.link.accept","");return }
+    match k.code {
+        63232=>d.link_pick("overleaf.link.previous",""),
+        63233=>d.link_pick("overleaf.link.next",""),
+        63276=>d.link_scroll(10000.0,-275.0),
+        63277=>d.link_scroll(10000.0,275.0),
+        _=>{},
+    }
+}
+fn link_list_width(width:f32) -> f32 {
+    if width<655.0 { return 0.0 }
+    std.num.min(294.0,std.num.max(164.0,width*0.31))
+}
+fn Dialog.link_scroll(mut d:Dialog,x:f32,dy:f32) {
+    if !(d.kind is .Link(v) && v.state is .Choosing(_)) { return }
+    let .Link(review)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    let .Choosing(c)=std.mem.replace(mut review.state,.Reading("")) else { return }
+    let shift=std.num.max(1u64,(dy.abs()/25.0).to_u64())
+    if x<link_list_width(d.width.to_f32()) {
+        let n=c.answers.len()
+        c.first=if dy>0.0 { std.num.min(c.first+shift,n-std.num.min(n,c.page)) } else { c.first-std.num.min(c.first,shift) }
+    } else if c.preview is .Some(p) {
+        let n=p.rows.len()
+        c.offset=if dy>0.0 { std.num.min(c.offset+shift,n-std.num.min(n,c.lines)) } else { c.offset-std.num.min(c.offset,shift) }
+    }
+    review.state=.Choosing(move c)
+    d.kind=.Link(move review)
+}

@@ -1,0 +1,161 @@
+namespace tiptoptyp
+
+fn link_instruction(answer:str) -> str {
+    match answer {
+        "decide"=>"Choose a version",
+        "upload"=>"Upload to Overleaf",
+        "download"=>"Add to this folder",
+        "local"=>"Use local",
+        "remote"=>"Use Overleaf",
+        "both"=>"Keep both",
+        _=>"",
+    }
+}
+fn LinkChoices.draw_files(mut c:LinkChoices,mut frame:Frame,mut sh:Sheet,p:Swatches,b:ui.Rect,folder:str) {
+    sh.fill(b,p.surface.with_alpha(0.54),12.0)
+    sh.symbol(rect(b.x+11.0,b.y+6.0,22.0,28.0),"folder",p.accent,16.0)
+    sh.text(rect(b.x+39.0,b.y+11.0,b.w-53.0,21.0),folder,p.ink,13.0,ui.FACE_SEMIBOLD)
+    let n=c.answers.len()
+    let pitch=49.0f32
+    c.page=std.num.max(1u64,(ui.nonneg_f32(b.h-47.0)/pitch).to_u64())
+    c.first=std.num.min(c.first,n-std.num.min(n,c.page))
+    for i in c.first..std.num.min(n,c.first+c.page) {
+        let at=rect(b.x+7.0,b.y+40.0+(i-c.first).to_f32()*pitch,b.w-14.0,pitch-2.0)
+        let selected=c.index==i
+        let a=c.answers[i].clone()
+        let row:view LinkDifference=c.sheet.rows[i]
+        let icon=match a {
+            "upload" | "local"=>"arrow.up",
+            "download" | "remote"=>"arrow.down",
+            "both"=>"doc.on.doc",
+            _=>"arrow.triangle.branch",
+        }
+        if selected { sh.fill(at,p.accent.with_alpha(0.15),8.0) }
+        sh.symbol(rect(at.x+7.0,at.y,22.0,at.h),icon,if selected || a=="decide" { p.accent } else { p.muted },14.0,2u8)
+        sh.text(rect(at.x+35.0,at.y+4.0,at.w-42.0,20.0),row.path,p.ink,12.5,ui.FACE_MEDIUM)
+        sh.text(rect(at.x+35.0,at.y+24.0,at.w-42.0,18.0),link_instruction(a),if a=="decide" { p.accent } else { p.muted },11.5)
+        frame.hit(at,"overleaf.link.row","$i",row.path)
+    }
+    if c.page<n {
+        let track=b.h-51.0
+        let thumb=std.num.max(12.0,track*c.page.to_f32()/n.to_f32())
+        sh.fill(rect(b.right()-5.0,b.y+41.0+(track-thumb)*c.first.to_f32()/(n-c.page).to_f32(),3.0,thumb),p.muted.with_alpha(0.54),1.5)
+    }
+}
+fn LinkChoices.draw_preview(mut c:LinkChoices,mut sh:Sheet,p:Swatches,b:ui.Rect) {
+    let row:view LinkDifference=c.sheet.rows[c.index]
+    sh.fill(b,p.surface.with_alpha(0.32),10.0)
+    sh.stroke(b,p.line.with_alpha(0.28),10.0)
+    let box=rect(b.x+1.0,b.y+35.0,b.w-2.0,b.h-42.0)
+    let split=box.w>=430.0
+    let local=if row.choice=="download" { "Local  ·  New" } else { "Local  ·  ${storage_size(row.local)}" }
+    let remote=if row.choice=="upload" { "Overleaf  ·  New" } else { "Overleaf  ·  ${storage_size(row.remote)}" }
+    sh.text(rect(b.x+13.0,b.y+7.0,b.w*0.5-18.0,19.0),local,p.muted,11.5,ui.FACE_MEDIUM)
+    sh.text(rect(b.x+b.w*0.5+13.0,b.y+7.0,b.w*0.5-18.0,19.0),remote,p.muted,11.5,ui.FACE_MEDIUM)
+    sh.fill(rect(b.x,b.y+31.0,b.w,1.0),p.line.with_alpha(0.25))
+    if !row.text || c.preview.is_none() {
+        let label=if row.folder { "Folder" } else if !row.text { "Binary file" } else { "Preparing preview…" }
+        if box.h>60.0 { sh.symbol(rect(box.x,box.y+box.h*0.5-35.0,box.w,34.0),if row.folder { "folder" } else { "doc" },p.muted,24.0) }
+        sh.text(rect(box.x,box.y+box.h*0.5,box.w,22.0),label,p.muted,13.0,ui.FACE_MEDIUM,.Center)
+        return
+    }
+    if split { sh.fill(rect(b.x+b.w*0.5,b.y,1.0,b.h),p.line.with_alpha(0.23)) }
+    let .Some(v)=std.mem.replace(mut c.preview,.None) else { return }
+    if v.layout(box.w,430.0) && !v.blocks.is_empty() { c.offset=v.blocks[0]-std.num.min(3u64,v.blocks[0]) }
+    c.lines=std.num.max(1u64,(box.h/19.0).to_u64())
+    let n=v.rows.len()
+    c.offset=std.num.min(c.offset,n-std.num.min(c.lines,n))
+    v.draw_rows(mut sh,p,box,c.offset,c.lines)
+    c.preview=.Some(move v)
+}
+fn LinkChoices.draw_decision(c:LinkChoices,mut frame:Frame,mut sh:Sheet,p:Swatches,b:ui.Rect) {
+    let row:view LinkDifference=c.sheet.rows[c.index]
+    let current=c.answers[c.index].clone()
+    if row.choice!="decide" {
+        sh.text(line_box(b,13.0),link_instruction(current),p.accent,13.0,ui.FACE_MEDIUM)
+        return
+    }
+    let count=if row.text { 3.0f32 } else { 2.0f32 }
+    let width=std.num.min(123.0,(b.w+7.0)/count-7.0)
+    let x=b.x
+    for name in ["local","remote","both"] {
+        if name=="local" && !row.text { continue }
+        sh.button(mut frame,rect(x,b.y,width,b.h),"overleaf.link.$name",link_instruction(name),p,name==current,"${c.index}")
+        x+=width+7.0
+    }
+    if b.right()-x>158.0 && current=="both" {
+        sh.text(line_box(rect(x+3.0,b.y,b.right()-x-3.0,b.h),11.0),"Also creates ${local_sibling(row.path)}",p.muted,11.0)
+    }
+}
+fn LinkChoices.draw(mut c:LinkChoices,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32,folder:str) {
+    let left=link_list_width(w)
+    let n=c.answers.len()
+    let compact=h<335.0
+    let top=if compact { 39.0f32 } else { 81.0f32 }
+    if !compact {
+        let count=if n==1 { "1 difference" } else { "$n differences" }
+        let msg="$count   ·   ${c.sheet.matched} identical"
+        let summary=if left==0.0 { msg.clone() } else { "${c.sheet.project}     ·     $msg" }
+        sh.text(rect(19.0,47.0,w-38.0,24.0),summary,p.ink,14.0,ui.FACE_SEMIBOLD)
+    }
+    if left>0.0 && n>0 && h-top>171.0 { c.draw_files(mut frame,mut sh,p,rect(13.0,top,left-13.0,h-top-68.0),folder) }
+    if n==0 {
+        sh.symbol(rect(0.0,h*0.5-52.0,w,38.0),"checkmark.circle",p.accent,30.0)
+        sh.text(rect(12.0,h*0.5,w-24.0,24.0),"The folders already match.",p.ink,15.0,ui.FACE_MEDIUM,.Center)
+    } else {
+        let x=left+17.0
+        let width=w-x-17.0
+        let label=c.sheet.rows[c.index].path.clone()
+        sh.text(rect(x,top+3.0,width-124.0,22.0),label,p.ink,14.0,ui.FACE_SEMIBOLD)
+        sh.text(rect(w-139.0,top+4.0,53.0,20.0),"${c.index+1} / $n",p.muted,11.5,ui.FACE_MEDIUM,.Right)
+        sh.button(mut frame,rect(w-78.0,top,28.0,27.0),"overleaf.link.previous","↑",p)
+        sh.button(mut frame,rect(w-45.0,top,28.0,27.0),"overleaf.link.next","↓",p)
+        if !compact {
+            let note=if c.clipped { "Preview limited to 128 KB. The entire file will be synced." }
+                else if c.sheet.rows[c.index].choice=="decide" { "Choose which version to keep. Replaced local files are backed up." }
+                else { "This file is present in only one folder." }
+            sh.text(rect(x,top+34.0,width,20.0),note,p.muted,12.0)
+        }
+        let y=top+if compact { 33.0 } else { 64.0 }
+        let box=rect(x,y,width,h-y-117.0)
+        if box.h>=66.0 { c.draw_preview(mut sh,p,box) }
+        c.draw_decision(mut frame,mut sh,p,rect(x,h-99.0,width,30.0))
+    }
+    sh.fill(rect(0.0,h-55.0,w,1.0),p.line.with_alpha(0.27))
+    if w>437.0 {
+        let note=if w<622.0 && c.undecided==0 { "New files will also sync." }
+            else if w<622.0 { "Choose versions to continue." }
+            else if c.undecided==1 { "Choose a version for 1 file to continue." }
+            else if c.undecided>1 { "Choose versions for ${c.undecided} files to continue." }
+            else { "New project files added here will also sync to Overleaf." }
+        sh.text(line_box(rect(18.0,h-43.0,w-259.0,30.0),12.0),note,p.muted,12.0)
+    }
+    let ok=rect(w-137.0,h-43.0,120.0,30.0)
+    if c.undecided==0 { sh.button(mut frame,ok,"overleaf.link.accept","Link and sync",p,true) }
+    else {
+        sh.fill(ok,p.surface.with_alpha(0.6),8.0)
+        sh.text(line_box(ok,12.0),"Link and sync",p.muted,12.0,ui.FACE_MEDIUM,.Center)
+    }
+}
+fn Dialog.link_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+    let .Link(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    d.width=w.to_u64()
+    let choosing=v.state is .Choosing(_)
+    let failed=v.state is .Failed(_)
+    if choosing {
+        let .Choosing(c)=std.mem.replace(mut v.state,.Reading("")) else { return }
+        c.draw(mut frame,mut sh,p,w,h,v.job.folder)
+        v.state=.Choosing(move c)
+    } else {
+        let msg=match v.state { .Reading(m) | .Failed(m)=>m.clone(),_=>"Checking the files and linking your folder…" }
+        let symbol=if failed { "exclamationmark.triangle" } else { "arrow.triangle.2.circlepath" }
+        let y=std.num.max(40.0,h*0.5-70.0)
+        sh.symbol(rect(18.0,y,w-36.0,39.0),symbol,p.accent,30.0)
+        sh.text(rect(16.0,y+47.0,w-32.0,24.0),if failed { "Couldn’t link this folder" } else { v.job.folder.clone() },p.ink,16.0,ui.FACE_SEMIBOLD,.Center)
+        sh.text(rect(18.0,y+78.0,w-36.0,h-y-130.0),msg,p.muted,13.0,ui.FACE_REGULAR,.Center)
+    }
+    if !(v.state is .Writing(_)) {
+        sh.button(mut frame,rect(if choosing { w-230.0 } else { w-102.0 },h-43.0,84.0,30.0),"overleaf.link.cancel",if failed { "Close" } else { "Cancel" },p)
+    }
+    d.kind=.Link(move v)
+}

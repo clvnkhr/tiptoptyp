@@ -1,0 +1,114 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct LinkCopy { path:str,hash:str }
+@derive(std.Json)
+struct LinkPublish { path:str,hash:str="",keep:str="" }
+@derive(std.Json)
+struct LinkInstall {
+    copies:Vec<LinkCopy>=[]
+    publish:Vec<LinkPublish>=[]
+    folders:Vec<str>=[]
+    local:Vec<LeafDiskItem>=[]
+}
+fn LeafSync.link_install(mut s:LeafSync,plan:LinkPlan,answers:Vec<str>) -> str needs { Native } {
+    let install=LinkInstall {local:plan.local.clone()}
+    let incoming:Vec<LeafDiskItem>=[]
+    let disk=Map.new<str,u64>()
+    let remote=Map.new<str,u64>()
+    let names=Set.new<str>()
+    for i in 0..plan.local.len() {
+        disk.insert(plan.local[i].path.clone(),i)
+        let _=names.insert(send("overleaf.key",plan.local[i].path))
+    }
+    for i in 0..plan.cloud.len() {
+        remote.insert(plan.cloud[i].path.clone(),i)
+        let _=names.insert(send("overleaf.key",plan.cloud[i].path))
+    }
+    for i in 0..plan.rows.len() {
+        let row:view LinkDifference=plan.rows[i]
+        let choice=answers[i]
+        let path=row.path.clone()
+        if choice=="upload" || choice=="local" {
+            let .Ok(k)=try disk.get(path) else { return "Recheck local files." }
+            let item=plan.local[k].clone()
+            if choice=="upload" { incoming.push(move item);continue }
+            let .Ok(n)=try s.book.by_path.get(path) else { return "The remote file changed." }
+            let entry=s.book.tree.entries[n].clone()
+            let .Some(input)=s.book.input(entry) else { return "The shared file changed." }
+            let .Some(text)=local_review_bytes(path,item.hash) else { return "The local text changed." }
+            // Journal an approved local version against the exact downloaded
+            // baseline. No publication is allowed while comparing folders.
+            let doc=leaf_draft(input.disk.text,text,true)
+            if !s.book.checkpoint(entry,input,doc) { return "Could not prepare the local version of $path." }
+            continue
+        }
+        if row.folder { install.folders.push(path.clone());continue }
+        let transfer=LinkPublish {path:path.clone()}
+        if (try disk.get(path)) is .Ok(j) {
+            transfer.hash=plan.local[j].hash.clone()
+            if choice=="both" {
+                transfer.keep=local_sibling(path)
+                if !names.insert(send("overleaf.key",transfer.keep)) { return "Choose a different name for ${transfer.keep} before keeping both." }
+                let extra=plan.local[j].clone()
+                extra.path=transfer.keep.clone()
+                if !link_job(extra).valid() { return "Check the name ${transfer.keep}." }
+                incoming.push(move extra)
+            }
+        }
+        let .Ok(k)=try remote.get(path) else { return "The remote listing changed." }
+        install.copies.push(LinkCopy {path:path.clone(),hash:plan.cloud[k].hash.clone()})
+        install.publish.push(move transfer)
+    }
+    for entry in s.book.tree.entries {
+        if entry.kind=="folder" { continue }
+        let .Ok(hash)=try s.book.checked.get(entry.id) else { return "Missing checkpoint for ${entry.path}." }
+        install.copies.push(LinkCopy {path:if entry.kind=="doc" { leaf_journal(entry.id) } else { leaf_asset(entry.id) },hash:hash.clone()})
+    }
+    let marker=".tiptoptyp/overleaf-project.json"
+    install.copies.push(LinkCopy {path:".tiptoptyp/overleaf-sync/tree.json",hash:s.book.tree_hash.clone()})
+    install.copies.push(LinkCopy {path:".tiptoptyp/overleaf-session.json",hash:s.book.session_hash.clone()})
+    install.copies.push(LinkCopy {path:marker.clone(),hash:leaf_digest(marker)})
+    let result=ask("overleaf.link.adopt",install)
+    if result!="ok" { return if result.is_empty() { "The selected folder changed." } else { result.clone() } }
+    s.config.root=std.mem.replace(mut s.config.destination,"")
+    s.comparison=.Idle
+    s.config.additions=s.folder_key()
+    incoming.sort_by_key { item=>item.path.clone() }
+    s.imports=move incoming
+    leaf_emit("{\"event\":\"link.accepted\",\"ticket\":${plan.ticket}}")
+    s.sent=""
+    s.pages()
+    s.advance()
+}
+fn LeafSync.link_command(mut s:LeafSync,v:std.json.Value) -> str needs { Native,std.sys.Process } {
+    let action=string(v,"command")
+    if !(s.comparison is .Review(p) && number(v,"ticket")==p.ticket) { return "" }
+    if action=="link.preview" { return s.link_preview(number(v,"index")) }
+    if action!="link.accept" { return "" }
+    let .Review(plan)=std.mem.replace(mut s.comparison,.Failed) else { return "" }
+    let .Ok(answers)=try std.json.decode<Vec<str>>(field(v,"answers").encode()) else { return "Missing review choices." }
+    if answers.len()!=plan.rows.len() { return "Review all files before syncing." }
+    for i in 0..answers.len() {
+        if !link_decision(plan.rows[i],answers[i]) { return "Choose a version for every difference." }
+        if !s.pipe.writable && matches_name(answers[i],"upload local both") { return "Overleaf has not granted permission to upload to this project." }
+    }
+    let stale="Files changed during review. Compare the folders again."
+    if !plan.current(s) { return stale.clone() }
+    let fresh=s.link_plan(plan.ticket)
+    let error=fresh.collect(s)
+    if !error.is_empty() { return error.clone() }
+    if !fresh.matches(plan) { return stale.clone() }
+    s.link_install(plan,answers)
+}
+fn LeafSync.import_next(mut s:LeafSync) -> str needs { Native } {
+    if !s.config.destination.is_empty() || !(s.pipe.phase is .Ready) || s.files.active() ||
+        !s.book.queued.is_empty() || s.imports.is_empty() { return "" }
+    if !s.pipe.writable { return "Reconnect with write access to finish uploading the reviewed files." }
+    if !s.additions_current() { return "The local folder association changed. Reopen the project before uploading." }
+    let .Some(item)=s.imports.try_remove(0) else { return "" }
+    let job=link_job(item)
+    if s.book.by_path.contains(item.path) { return "A new file appeared on Overleaf · ${item.path}" }
+    let packet="{\"epoch\":${s.pipe.token},\"generation\":${s.pipe.generation},\"tree\":${quote(s.book.tree_hash)},\"job\":${std.json.encode(job)},\"source\":${quote(std.path.join(s.config.root,item.path))}}"
+    s.request_file(parse(packet),.Some(move item))
+}

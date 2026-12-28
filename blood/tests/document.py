@@ -117,7 +117,13 @@ def opened(file, opts, root, extra=(), session=Document, env=None, *, initial_me
                 assert not any(os.path.lexists(p / "SingletonLock") for p in browser.iterdir()), "Browser retained a private profile lock on exit"
         finally:
             if app.poll() is None:
-                app.terminate()
-                app.wait(timeout=5)
+                # A failed assertion can leave a dialog and a project worker
+                # open. EOF takes the same bounded teardown path as drive exit.
+                try:
+                    app.stdin.close()
+                    app.wait(timeout=8)
+                except (BrokenPipeError, subprocess.TimeoutExpired):
+                    app.terminate()
+                    app.wait(timeout=5)
             if app.returncode != 0:
                 print("See", log, flush=True)

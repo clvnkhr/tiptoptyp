@@ -2213,3 +2213,33 @@ moves if a rename fails. An error keeps the project linked. Success ends
 the worker and records the detached folder only for the matching window,
 worker and ticket. A later confirmed connection clears that exclusion.
 Local source, remote files and the unrelated browser profile stay intact.
+### Blood two-way Overleaf comparison
+
+A first link for a populated folder starts a private download. The editor
+retains the original workspace and gives the review one window and worker
+identity. The worker retains the destination directory without modifying
+it. Fetching becomes a review only after the browser has acknowledged the
+listing and all downloads. The plan owns a ticket, connection epoch, tree
+generation, sorted paths, types and hashes on both sides, including matching
+files. Text previews are bounded and apply only to the same ticket and row.
+A cancel during fetching or review retires the worker and its temporary copy.
+
+Acceptance moves the dialog to Writing, disables repeated actions and checks
+all decisions and both listings again. Publication takes a second lease,
+stages copies on the destination volume, backs up displaced files and installs
+the project marker last. A failure reverses completed moves and keeps recovery
+material if reversal fails. A matching receipt transfers that worker and its
+lease to the workspace. Further comparison commands have expired. Only the
+live worker can then upload the approved local changes. A transport failure
+after installation leaves a linked local copy for reconnection.
+
+The local profile records permission for new additions against the project,
+browser identity, directory and lease. A copied folder cannot authorize
+itself. Each authorized writable connection owns a recursive event stream.
+An event replaces any outstanding settling timer. The worker waits for idle
+file and edit queues, then compares two snapshots of eligible additions.
+Only matching samples of the same listing and generation can enter the
+upload queue. Directory, marker, session, tree and file content are checked
+at dispatch. Disconnect retires the stream, timer and staged samples.
+Reconnecting starts a fresh scan. Remote deletions retained for recovery,
+ignored paths, symlinks, generated output and private metadata stay local.

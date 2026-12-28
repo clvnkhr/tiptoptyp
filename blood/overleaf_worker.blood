@@ -6,6 +6,10 @@ enum LeafPhase { Closed,Opening,Login,Listing,Receiving(LeafDownloads),Ready,Sav
 struct LeafPipe { token:u64=0,generation:u64=0,phase:LeafPhase=.Closed,writable:bool=false }
 struct LeafSync {
     config:LeafStart
+    comparison:LeafComparison=.Idle
+    additions:Additions=.Off
+    imports:Vec<LeafDiskItem>=[]
+    importing:Option<LeafDiskItem>=.None
     book:LeafBook=LeafBook {}
     pipe:LeafPipe=LeafPipe {}
     files:LeafMutation=.Idle
@@ -18,6 +22,7 @@ struct LeafSync {
 @derive(std.Json)
 struct LeafStatus {
     event:str="status"
+    additions:str=""
     url:str=""
     name:str=""
     phase:str="Offline"
@@ -44,9 +49,9 @@ fn LeafSync.report(mut s:LeafSync,note:str) needs { Native } {
         .Receiving(batch)=>{remaining=batch.wanted.len();"Downloading"},
         .Ready=>"Connected",.Saving(_)=>"Saving",
     }
-    if s.files.active() { phase="Updating files" }
+    if s.files.active() || !s.imports.is_empty() && s.pipe.phase is .Ready { phase="Updating files" }
     let offer=s.offer()
-    let state=LeafStatus { file_changes:s.book.session.file_changes.len(),proposal:move offer,tree:s.book.tree_hash.clone(),url:s.config.url.clone(),name:s.book.tree.name.clone(),phase:move phase,
+    let state=LeafStatus { additions:s.config.additions.clone(),file_changes:s.book.session.file_changes.len(),proposal:move offer,tree:s.book.tree_hash.clone(),url:s.config.url.clone(),name:s.book.tree.name.clone(),phase:move phase,
         message:note.clone(),files:s.book.tree.entries.len(),remaining,queued:s.book.queued.len(),
         conflicts:s.book.conflicts.clone(),persistent:s.config.persistent,writable:s.pipe.writable,
         generation:s.pipe.generation,epoch:s.pipe.token }
@@ -98,7 +103,10 @@ fn LeafSync.leave(mut s:LeafSync,message:str,retry:bool) needs { Native } {
     schedule("leaf.retry",0,0)
     s.retry=0
     if s.pipe.token!=0 { cancel(s.pipe.token) }
+    s.stop_additions()
     s.pipe=LeafPipe {}
+    s.importing=.None
+    s.imports.clear()
     s.files=.Idle
     tell("overleaf.reset","")
     if retry && !s.book.session.offline {
@@ -141,6 +149,9 @@ fn LeafSync.advance(mut s:LeafSync) -> str needs { Native } {
         s.pages()
     }
     if s.files is .Verifying(_) { s.finish_file() }
+    if !s.config.destination.is_empty() { s.report("");return "" }
+    let upload=s.import_next()
+    if !upload.is_empty() { return upload.clone() }
     let error=s.publish()
     if !error.is_empty() { return error.clone() }
     s.report("")
@@ -149,6 +160,10 @@ fn LeafSync.advance(mut s:LeafSync) -> str needs { Native } {
 fn LeafSync.restore(mut s:LeafSync) -> str needs { Native } {
     let error=s.book.open(mut s.config)
     if !error.is_empty() { return error.clone() }
+    if !s.config.destination.is_empty() {
+        if send("overleaf.link.open",s.config.destination)!="ok" { return "Cannot read the selected local project." }
+        s.comparison=.Fetching
+    }
     let used=0u64
     for e in s.book.tree.entries {
         if e.kind=="folder" { continue }
@@ -221,6 +236,9 @@ fn LeafSync.document(mut s:LeafSync,e:LeafEntry,v:std.json.Value) -> str needs {
                 message:"Overleaf could not confirm this edit. Check both versions." })
         }
         s.pipe.phase=.Ready
+    } else if s.importing is .Some(item) && item.path==e.path && input.previous.is_none() && source.is_empty() {
+        if input.disk.hash!=item.hash { return "The new document changed locally before upload." }
+        next=leaf_draft(source,input.disk.text,!input.disk.text.is_empty())
     } else if input.disk.exists() { next=leaf_reconcile(previous,input.disk.text,source) }
     if !s.book.session.file_changes.is_empty() { s.queue.pending=.None }
     if !s.book.checkpoint(e,input,next) { return "Cannot safely update ${e.path}. A local edit may have arrived." }
@@ -323,12 +341,15 @@ fn LeafSync.saved(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
 }
 fn LeafSync.client(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
     match string(v,"command") {
+        // A late input from the retired comparison owns no live operation.
+        "link.accept" | "link.preview"=>return "",
         "disconnect"=>{
             s.book.session.offline=true
             s.leave("Local changes will be checked on reconnect.",false)
             if !s.book.save_session() { return "Cannot save the offline preference." }
         },
         "reconnect"=>{
+            s.stop_additions()
             s.book.session.offline=false
             if !s.book.save_session() { return "Cannot save the connection preference." }
             if s.pipe.token==0 { s.begin() }
@@ -356,7 +377,7 @@ fn LeafSync.client(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
     }
     ""
 }
-fn leaf_worker() -> u8 needs { Native,Platform } {
+fn leaf_worker() -> u8 needs { Native,Platform,std.sys.Process } {
     tell("isolate","sync")
     tell("start","")
     let _=platform("window","1","")
@@ -379,7 +400,9 @@ fn leaf_worker() -> u8 needs { Native,Platform } {
         if e.action=="client" {
             let v=parse(platform("payload","",""))
             if string(v,"command")=="close" { return 0 }
-            if string(v,"command")=="detach" {
+            if !s.config.destination.is_empty() {
+                failure=s.link_command(v)
+            } else if string(v,"command")=="detach" {
                 if (try std.json.decode<LeafDetach>(field(v,"request").encode())) is .Ok(request) {
                     let problem=s.detach(request)
                     leaf_emit("{\"event\":\"detached\",\"ticket\":${request.ticket},\"error\":${quote(problem)}}")
@@ -394,6 +417,12 @@ fn leaf_worker() -> u8 needs { Native,Platform } {
                 s.leave(if err.contains("not installed") { "Install Node.js to connect to Overleaf." } else { "The Overleaf browser stopped. Reconnect to resume." },false)
             } else if e.action=="rpc" { failure=s.browser(parse(platform("payload","",""))) }
         }
+        if failure.is_empty() && s.comparison is .Fetching && s.pipe.phase is .Ready { failure=s.link_ready() }
+        if !failure.is_empty() && !s.config.destination.is_empty() {
+            leaf_emit("{\"event\":\"failure\",\"message\":${quote(failure)}}")
+            return 1
+        }
+        if failure.is_empty() && !s.config.additions.is_empty() { failure=s.additions_event(e) }
         if !failure.is_empty() { s.leave(failure,false) }
     }
 }

@@ -355,6 +355,8 @@ python3 tests/overleaf_bridge.py
 python3 tests/overleaf_sync.py
 python3 tests/overleaf.py
 python3 tests/overleaf_detach.py
+python3 tests/overleaf_link.py
+python3 tests/overleaf_link_ui.py --capture
 python3 tests/overleaf_files.py
 python3 tests/presence.py
 python3 tests/overleaf_auth.py
@@ -495,6 +497,23 @@ The dot beside the project name shows its current status on hover. Temporary
 copies are read-only during sign-in, disconnection and incomplete downloads.
 A verified file in a persistent copy remains editable offline. Conflicts
 require a review before editing or saving the affected file.
+
+Use **Sync workspace with Overleaf** for an existing local folder. The
+editor downloads a private copy for review. Select a file to compare its
+contents, then choose **Use local**, **Use Overleaf** or **Keep both**.
+Local replacement of an existing binary is unavailable. **Keep both**
+preserves the local version with a `-local` suffix. **Use Overleaf**
+backs up the previous file under `.tiptoptyp/before-link-…`. A change to
+either listing or any reviewed input requires a fresh comparison.
+
+**Link and sync** also authorizes uploads of new files in that folder.
+When the project has write access, adding a file in Finder or saving a
+new file there in another program will upload it. Do not store private
+files in a linked folder. The editor skips hidden entries, symlinks, nested
+repositories, ignored paths, common keys, build products, and generated
+PDFs beside the source. Wait for sync to finish before leaving. New files
+added offline are checked after reconnecting. A copied directory needs a
+new authorization to upload additions.
 
 In Commands, search for **Forget Overleaf sync** to unlink a saved
 working copy. Finish pending edits first. After confirmation the worker

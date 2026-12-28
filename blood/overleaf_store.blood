@@ -35,6 +35,8 @@ fn leaf_asset(id:str) -> str needs { Native } {
 @derive(std.Json)
 struct LeafStart {
     root:str
+    destination:str=""
+    additions:str=""
     url:str=""
     data:str=""
     isolated:bool=true

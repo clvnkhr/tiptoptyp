@@ -51,14 +51,49 @@ fn Workspace.leaf_directory(mut w:Workspace) -> str needs { Native } {
     if w.profile.is_empty() { w.profile=send("scratch","") }
     send("overleaf.profile",w.profile)
 }
+fn Workspace.start_leaf(mut w:Workspace,config:LeafStart) -> (u64,str) needs { Native } {
+    let token=w.fresh()
+    let job=Process { token,tool:send("executable",""),args:["--overleaf-worker"],seconds:0,lsp:true,close_stream_ms:3600 }
+    (token,job.launch(frame(std.json.encode(config))))
+}
+fn Workspace.link_folder(mut w:Workspace,url:str,root:str) -> str needs { Native } {
+    if w.tabs.any({ d=>inside(d.path,root) && d.dirty() }) { return "Save your edits in this folder before comparing with Overleaf." }
+    if w.root!=root && !w.approve_all() { return "" }
+    let data=w.leaf_directory()
+    if data.is_empty() { return "Overleaf requires a settings folder." }
+    let scratch=send("scratch","")
+    if scratch.is_empty() { return "Cannot prepare a private comparison folder." }
+    defer tell("release",scratch)
+    let config=LeafStart { root:scratch.clone(),destination:root.clone(),url:url.clone(),data:data.clone(),
+        isolated:send("isolated","")=="yes",online:true,resume:false,persistent:true }
+    let (token,error)=w.start_leaf(config)
+    if !error.is_empty() { return error.clone() }
+    let answer=ask("overleaf.link",LinkPrompt {window:w.id,token,folder:basename(root)})
+    if answer!="linked" { cancel(token);return "" }
+    // Transfer this live connection only after the complete review is installed.
+    if w.root!=root { w.switch_workspace(root,true) }
+    if w.root!=root { cancel(token);return "The linked folder moved. Reopen the project to connect." }
+    w.leaf=LeafPanel {token,requested:true,root:root.clone(),profile:move data,
+        state:LeafStatus {phase:"Connecting",url:url.clone(),persistent:true} }
+    w.refresh_access()
+    // Replaced local text is a new remote baseline, including background tabs.
+    for i in 0..w.tabs.len() {
+        let path=w.tabs[i].path.clone()
+        if path.is_empty() || !inside(path,root) || w.tabs[i].lang.asset() { continue }
+        if file_text(path) is .Some(bytes) && w.tabs[i].admit_disk(bytes.clone(),true) is .Reloaded && i==w.active { w.show(false) }
+    }
+    w.render_explorer()
+    w.chrome()
+    ""
+}
 fn Workspace.launch_leaf(mut w:Workspace,url:str,online:bool,resume:bool,keep:bool) needs { Native } {
     let data=w.leaf_directory()
     if data.is_empty() { w.message("Overleaf requires a settings folder.");return }
     let isolated=send("isolated","")=="yes"
-    let config=LeafStart { root:w.root.clone(),url:url.clone(),data:data.clone(),isolated,online,resume,persistent:keep }
-    let token=w.fresh()
-    let job=Process { token,tool:send("executable",""),args:["--overleaf-worker"],seconds:0,lsp:true,close_stream_ms:3600 }
-    let error=job.launch(frame(std.json.encode(config)))
+    let prior=field(w.prefs.get("overleaf_storage"),url)
+    let additions=if keep && string(prior,"directory")==w.root { string(prior,"sync_new_files") } else { "" }
+    let config=LeafStart { root:w.root.clone(),url:url.clone(),data:data.clone(),isolated,online,resume,persistent:keep,additions:move additions }
+    let (token,error)=w.start_leaf(config)
     if !error.is_empty() { w.message(error);return }
     w.leaf=LeafPanel { token,requested:online,root:w.root.clone(),profile:move data,
         temporary:if keep { "" } else { w.root.clone() },
@@ -84,7 +119,8 @@ fn Workspace.record_leaf(mut w:Workspace) {
     previous.retain { p=>p!=url }
     let recent:Vec<str>=[url.clone()]
     for p in previous { if recent.len()<20 { recent.push(p.clone()) } }
-    let choice=parse("{\"keep_local_copy\":true,\"directory\":${quote(w.root)}}")
+    let grant=if w.leaf.state.additions.is_empty() { "" } else { ",\"sync_new_files\":${quote(w.leaf.state.additions)}" }
+    let choice=parse("{\"keep_local_copy\":true,\"directory\":${quote(w.root)}$grant}")
     storage.insert(url,move choice)
     w.prefs.set("overleaf_storage",parse(std.json.encode(storage)))
     w.prefs.set("overleaf_projects",parse(std.json.encode(recent)))
@@ -134,9 +170,7 @@ fn Workspace.leaf_connect(mut w:Workspace,q:LeafForm) -> str needs { Native } {
     root=send("path",root)
     if send("kind",root)!="directory" || root==w.profile || inside(w.profile,root) { return "Keep project files separate from your browser profile." }
     if w.leaf.active() && w.leaf.root==root { return "Another project is using this folder." }
-    if send("overleaf.metadata",root)!="yes" && !list(root).is_empty() {
-        if confirm("Link this folder to Overleaf?","Overleaf will download files here. Different versions of existing text files will be held for review.",["Cancel","Link folder"])!="Link folder" { return "" }
-    }
+    if q.keep && send("overleaf.metadata",root)!="yes" && !list(root).is_empty() { return w.link_folder(url,root) }
     if w.root!=root { w.switch_workspace(root) }
     if w.root==root { w.launch_leaf(url,true,false,q.keep) }
     else if !q.keep { tell("release",root) }
