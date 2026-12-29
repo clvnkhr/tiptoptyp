@@ -1,11 +1,34 @@
 namespace tiptoptyp
 
-// Source positions and hints still use logical columns. For proportional
-// fonts project them to the caret stops of the very same shaped runs as
+// Source positions and hints still use logical columns. Proportional text
+// and directional rows use the caret stops of the same shaped runs as
 // the painter. Only the viewport and the pinned rows own these arrays.
 struct RowAdvances {
     start:u64
     x:Vec<f32>=[0.0f32]
+    runs:Vec<VisualRun>=[]
+    reversed:Vec<Span>=[]
+}
+// The start and end of each syntax fragment are the paint origin and the
+// pen for the next span. For a right-to-left paragraph the two carets use
+// those same coordinates in the opposite order.
+fn RowAdvances.reverse_index(row:RowAdvances,col:u64) -> u64 {
+    let lo=0u64
+    let hi=row.reversed.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if row.reversed[mid].end<col { lo=mid+1 } else { hi=mid }
+    }
+    lo
+}
+fn RowAdvances.caret(row:RowAdvances,col:u64) -> f32 {
+    let lo=row.reverse_index(col)
+    if lo<row.reversed.len() {
+        let span=row.reversed[lo]
+        if col==span.start { return row.x[span.end] }
+        if col==span.end { return row.x[span.start] }
+    }
+    row.x[col]
 }
 fn RowAdvances.last_x(row:RowAdvances) -> f32 { row.x[row.x.len()-1] }
 fn RowAdvances.pad(mut row:RowAdvances,cells:u64,advance:f32) {
@@ -19,13 +42,29 @@ fn RowAdvances.shape(mut row:RowAdvances,text:str,face:u8,host:u64,pt:f32,advanc
     let offsets:Vec<f32>=[]
     let count=ui.host_field_offsets(host,std.bytes.of_str(text),pt,face.to_u64(),bytes,mut offsets)
     let left=row.last_x()
+    let first=row.x.len()-1
+    let _=align_stops(mut offsets)
+    let bidi=count==bytes.len() && descending(offsets)
+    let columns:Vec<u64>=[]
+    if bidi { columns.push(first) }
     for i in 1..bytes.len() {
         let cells=cell_count(text,bytes[i-1],0,1)
-        if cells==0 { continue }
-        if count!=bytes.len() { row.pad(cells,advance);continue }
-        let right=left+offsets[i]
-        if cells==2 { row.x.push((row.last_x()+right)*0.5) }
-        row.x.push(right)
+        if cells!=0 {
+            if count!=bytes.len() { row.pad(cells,advance);continue }
+            let right=left+offsets[i]
+            if cells==2 { row.x.push((row.last_x()+right)*0.5) }
+            row.x.push(right)
+        }
+        if bidi { columns.push(row.x.len()-1) }
+    }
+    if !bidi { return }
+    if offsets[0]>offsets[count-1] {
+        row.reversed.push(Span { start:first,end:row.x.len()-1 })
+        row.x[row.x.len()-1]=left+offsets[0]
+    }
+    for run in visual_runs(text,bytes,offsets) {
+        let logical=Span { start:columns[run.logical.start],end:columns[run.logical.end] }
+        if !logical.empty() { row.runs.push(VisualRun { logical,leading:left+run.leading,trailing:left+run.trailing }) }
     }
 }
 fn RowAdvances.run(mut row:RowAdvances,a:TextArea,first:u64,end:u64,face:u8,host:u64,pt:f32) needs { ui.WindowHost } {
@@ -67,6 +106,8 @@ fn TextArea.shape_row(a:TextArea,row:ScreenRow,marks:Vec<Mark>,host:u64,pt:f32) 
     let u=row.offset
     for m in marks {
         if m.start>=end || m.end<=row.offset || m.overlay() { continue }
+        // A color change must not start a fresh directional paragraph.
+        if row.rtl && m.ink.face(m.role)==ui.FACE_USER { continue }
         let .Some(run)=m.fragment(line,pos,u) else { continue }
         result.run(a,row.span.start+pos,row.span.start+run.start,ui.FACE_USER,host,pt)
         result.run(a,row.span.start+run.start,row.span.start+run.end,m.ink.face(m.role),host,pt)
@@ -77,25 +118,27 @@ fn TextArea.shape_row(a:TextArea,row:ScreenRow,marks:Vec<Mark>,host:u64,pt:f32) 
     result
 }
 fn TextArea.shape_visible(mut a:TextArea,host:u64,pt:f32,b:ui.Rect) needs { ui.WindowHost } {
-    if !a.proportional || a.lines.is_empty() { return }
+    if !a.proportional && !a.directional || a.lines.is_empty() { return }
     let lo=a.first()
     let hi=a.last(b.h)
     let zone=Span {start:lo,end:hi}
     if !a.shapes.is_empty() && a.shape_zone==zone && a.sticky.rows.all({ p=>
-        a.shapes.any({ r=>r.start==a.lines[p.first].span.start }) && a.shapes.any({ r=>r.start==a.lines[p.last].span.start }) }) { return }
+        (!a.measure_row(a.lines[p.first]) || a.shapes.any({ r=>r.start==a.lines[p.first].span.start })) &&
+        (!a.measure_row(a.lines[p.last]) || a.shapes.any({ r=>r.start==a.lines[p.last].span.start })) }) { return }
     a.shape_zone=zone
     let old=std.mem.replace(mut a.shapes,[])
     let rows:Vec<RowAdvances>=[]
     for pin in a.sticky.rows {
         for i in pin.first..pin.last+1 {
             let r=a.lines[i]
+            if !a.measure_row(r) { continue }
             if old.find_index({ m=>m.start==r.span.start }) is .Some(index) && (try old.swap_remove(index)) is .Ok(saved) { rows.push(move saved) }
             else { rows.push(a.shape_row(r,a.sticky.marks,host,pt)) }
         }
     }
     for i in lo..hi {
         let r=a.lines[i]
-        if r.spacer || rows.any({ m=>m.start==r.span.start }) { continue }
+        if !a.measure_row(r) || rows.any({ m=>m.start==r.span.start }) { continue }
         if old.find_index({ m=>m.start==r.span.start }) is .Some(index) && (try old.swap_remove(index)) is .Ok(saved) { rows.push(move saved) }
         else { rows.push(a.shape_row(r,a.styles.marks,host,pt)) }
     }
@@ -106,8 +149,11 @@ fn TextArea.shape_visible(mut a:TextArea,host:u64,pt:f32,b:ui.Rect) needs { ui.W
         a.pan=std.num.clamp(a.pan,ui.nonneg_f32(x-b.w+a.gutter+5.0),x)
     }
 }
+fn TextArea.measure_row(a:TextArea,row:ScreenRow) -> bool {
+    !row.spacer && (a.proportional || row.rtl && row.span.end-row.span.start<=65536)
+}
 fn TextArea.shape_index(a:TextArea,start:u64) -> Option<u64> {
-    if a.proportional { a.shapes.find_index({ r=>r.start==start }) } else { .None }
+    if !a.shapes.is_empty() { a.shapes.find_index({ r=>r.start==start }) } else { .None }
 }
 fn TextArea.column_x(a:TextArea,index:Option<u64>,col:u64) -> f32 {
     if index is .Some(i) && col<a.shapes[i].x.len() { a.shapes[i].x[col] }
@@ -117,7 +163,9 @@ fn TextArea.advance(a:TextArea,start:u64,col:u64) -> f32 {
     a.column_x(a.shape_index(start),col)
 }
 fn TextArea.offset_x(a:TextArea,start:u64,end:u64) -> f32 {
-    a.advance(start,a.distance(start,end))
+    let col=a.distance(start,end)
+    if a.shape_index(start) is .Some(i) && col<a.shapes[i].x.len() { a.shapes[i].caret(col) }
+    else { col.to_f32()*a.width }
 }
 
 test "measured wrapping retains byte and UTF-16 positions while fixed-width fonts keep their grid" {

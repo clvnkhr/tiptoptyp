@@ -384,7 +384,11 @@ In a drive session enter `key cmd+shift+p`, `text code_font_family` and
 `key return` to open the editor font selector. Use `text Menlo`, `menu`
 and `key return` to inspect and select it. For a proportional editor font,
 `cellWidth` is the tab and hint unit. Use `ime` after `select` to get the
-measured position of a specific offset.
+measured position of a specific offset. Mixed-direction lines can have
+decreasing x coordinates as the logical offset advances. `select` and
+`ime.selection` use UTF-16 units, including for text with emoji.
+`preedit` takes the UTF-8 byte offset within the proposed text. Escape
+or a click at a different insertion point dismisses the proposal.
 
 To inspect the Typst document font picker use
 

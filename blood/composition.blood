@@ -1,15 +1,89 @@
 namespace tiptoptyp
 
+// An input method owns an uncommitted projection over one source selection.
+// It has no effect on the document, local undo or language services.
+struct SourceMark {
+    selection:Span
+    clause:u64
+    text:str
+    rendered:Option<MarkedLine>=.None
+}
+@derive(Copy,Eq)
+enum MarkContext { Row { span:Span,tab:u64 }, Separate }
+struct MarkedLine { context:MarkContext,line:FieldLine }
+@derive(Copy)
+struct MarkLayout { bounds:ui.Rect,scroll:f32,caret:f32 }
+fn SourceMark.make(text:str,clause:u64,selection:Span) -> SourceMark {
+    let at=ui.doc.boundary(text,std.num.min(clause,text.len()),.Before)
+    SourceMark { selection,clause:at,text:text.clone() }
+}
+fn TextArea.mark_context(a:TextArea) -> MarkContext {
+    let r=a.lines[a.row(a.selection.start)].span
+    if a.selection.start<r.start || a.selection.end>r.end || r.end-r.start>4096 { return .Separate }
+    .Row { span:r,tab:a.tab }
+}
+fn TextArea.prepare_mark(mut a:TextArea,host:u64,pt:f32) needs { ui.WindowHost } {
+    let .Some(m)=a.marked else { return }
+    if a.selection!=m.selection || a.lines.is_empty() { a.marked=.None;return }
+    let font=FieldMetrics { host,face:ui.FACE_USER,pt,fonts:a.font_generation }
+    let context=a.mark_context()
+    if m.rendered is .Some(saved) && saved.context==context && saved.line.font==font { return }
+    let .Some(mark)=std.mem.replace(mut a.marked,.None) else { return }
+    let line=FieldLine { rev:0,font }
+    let selected=ui.doc.Selection { anchor:0,caret:0 }
+    let source=""
+    if context is .Row { span,tab } {
+        let prefix=span.start
+        let cells=0u64
+        while prefix<span.end {
+            if prefix<=mark.selection.start { selected.anchor=source.len() }
+            if prefix<=mark.selection.end { selected.caret=source.len() }
+            let count=cell_count(a.value,prefix,cells,tab)
+            let end=cell_end(a.value,prefix)
+            if a.value.byte(prefix)==9 { for _ in 0..count { source.push(" ") } }
+            else { source.push(a.value[prefix..end]) }
+            cells+=count
+            prefix=end
+        }
+        if mark.selection.start==span.end { selected.anchor=source.len() }
+        if mark.selection.end==span.end { selected.caret=source.len() }
+    }
+    line.project(source,selected,.Marked { text:mark.text.clone(),clause:mark.clause })
+    line.measure()
+    mark.rendered=.Some(MarkedLine { context,line:move line })
+    a.marked=.Some(move mark)
+}
+fn TextArea.inline_mark(a:TextArea,span:Span) -> bool {
+    a.marked is .Some(m) && m.rendered is .Some(r) && r.context is .Row {span:line,..} && line==span
+}
+fn TextArea.insertion(a:TextArea,b:ui.Rect) -> ui.Rect {
+    let pos=if a.marked.is_some() { a.selection.start } else { a.caret() }
+    let row=a.row(pos)
+    let span=a.lines[row].span
+    let advance=a.offset_x(span.start,std.num.min(span.end,pos))
+    let left=std.num.clamp(a.gutter+advance-a.pan,0.0,ui.nonneg_f32(b.w-1.5))
+    let top=std.num.clamp(row.to_f32()*a.height-a.scroll,0.0,ui.nonneg_f32(b.h-a.height))
+    rect(b.x+left,b.y+top,1.5,a.height)
+}
+fn TextArea.mark_layout(a:TextArea,b:ui.Rect,base:ui.Rect) -> Option<MarkLayout> {
+    let .Some(mark)=a.marked else { return .None }
+    let .Some(r)=mark.rendered else { return .None }
+    if r.line.x.is_empty() || b.w<a.gutter+6.0 { return .None }
+    let separate=r.context is .Separate
+    let w=if separate { std.num.min(b.w-a.gutter,r.line.width+4.0) } else { b.w-a.gutter }
+    let x=if separate { std.num.min(base.x,b.right()-w) } else { b.x+a.gutter }
+    let y=if !separate { base.y } else if base.y>=b.y+a.height { base.y-a.height }
+        else { std.num.min(base.y+a.height,std.num.max(b.y,b.bottom()-a.height)) }
+    let point=r.line.caret_x(mark.clause)
+    let scroll=std.num.clamp(if separate { 0.0f32 } else { a.pan },ui.nonneg_f32(point-w+4.0),point)
+    .Some(MarkLayout { bounds:rect(x,y,w,base.h),scroll,caret:point-scroll })
+}
 fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
     if a.lines.is_empty() || b.w<1.0 || b.h<1.0 { return ui.ImeCursor.inactive() }
-    let row=a.row(a.caret())
-    let span=a.lines[row].span
-    let marked=a.preedit.floor_char_boundary(std.num.min(a.preedit.len(),a.clause))
-    let advance=a.offset_x(span.start,std.num.min(span.end,a.caret()))+display_width(a.preedit[0..marked],a.tab).to_f32()*a.width
+    let caret=a.insertion(b)
+    if a.mark_layout(b,caret) is .Some(layout) { caret.x=layout.bounds.x+layout.caret;caret.y=layout.bounds.y }
     let sel=a.selection.utf16(a.value)
-    let left=std.num.clamp(a.gutter+advance-a.pan,0.0,b.w)
-    let top=std.num.clamp(row.to_f32()*a.height-a.scroll,0.0,ui.nonneg_f32(b.h-a.height))
-    ui.ImeCursor.at(rect(b.x+left,b.y+top,1.5,a.height),sel.start.to_u32(),sel.end.to_u32())
+    ui.ImeCursor.at(caret,sel.start.to_u32(),sel.end.to_u32())
 }
 // Candidate geometry belongs to the visible field in the frame that was
 // actually presented. An overlaid menu takes precedence over the editor.
@@ -23,18 +97,27 @@ fn Screen.locate_input(mut s:Screen) {
     if s.blurred || s.context_menu.is_some() || s.stage.menu.is_some() {
         s.stage.frame.input=InputLocation {}
     } else if s.focus==.Source && s.versions.is_none() && s.owner>0 {
-        s.stage.frame.input=InputLocation { cursor:s.code.ime(s.layout.code),composing:!s.code.preedit.is_empty() }
+        s.stage.frame.input=InputLocation { cursor:s.code.ime(s.layout.code),composing:s.code.marked.is_some() }
     }
 }
 fn Stage.publish_input(mut stage:Stage) needs { ui.WindowHost } {
-    let cursor=stage.frame.input.cursor
-    if cursor!=stage.ime_cursor {
-        if stage.host.set_ime_cursor(cursor) || stage.headless { stage.ime_cursor=cursor }
+    let next=stage.frame.input
+    // Two different responders can both accept text. Cancel a still-live
+    // native preedit before admitting the next responder, even when its
+    // caret coordinates happen to be identical.
+    if stage.published.composing && !next.composing && next.cursor.active!=0u32 {
+        let probe:[u8;1]=[0u8;1]
+        if stage.host.ime_preedit(mut probe)>0 && stage.host.set_ime_cursor(ui.ImeCursor.inactive()) {
+            stage.published=InputLocation {}
+        }
+    }
+    if next.cursor==stage.published.cursor || stage.host.set_ime_cursor(next.cursor) || stage.headless {
+        stage.published=next
     }
 }
 fn Stage.ime_report(stage:Stage) -> str {
-    let c=stage.ime_cursor
-    "{\"composing\":${stage.frame.input.composing},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"height\":${c.h},\"selection\":[${c.sel_start},${c.sel_end}]}"
+    let c=stage.published.cursor
+    "{\"composing\":${stage.published.composing},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"height\":${c.h},\"selection\":[${c.sel_start},${c.sel_end}]}"
 }
 fn Screen.compose(mut s:Screen,text:str,clause:u64) {
     if s.blurred || s.context_menu.is_some() { return }
@@ -50,26 +133,31 @@ fn Screen.compose(mut s:Screen,text:str,clause:u64) {
     if s.focus is .Preview(part) { s.viewer_text(s.reading_asset(),part,text,true,clause);return }
     if s.terminal_active() { s.emit("terminal.ime",text,clause,0,s.terminal);return }
     if s.versions.is_some() || s.focus!=.Source { return }
-    s.code.preedit=text.clone()
-    s.code.clause=text.floor_char_boundary(std.num.min(text.len(),clause))
+    s.code.marked=if text.is_empty() { .None } else { .Some(SourceMark.make(text,clause,s.code.selection)) }
     s.stage.dirty=true
 }
 fn Screen.commit_text(mut s:Screen,text:str) needs { Platform } {
-    s.code.preedit=""
-    s.code.clause=0
+    s.code.marked=.None
     s.stage.dirty=true
     if !s.blurred && s.context_menu.is_none() && !text.is_empty() { s.insert_text(text) }
 }
 fn TextArea.composition(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32) {
-    if a.preedit.is_empty() || a.lines.is_empty() { return }
-    let c=a.ime(b)
-    let w=std.num.min(b.w,display_width(a.preedit,a.tab).to_f32()*a.width+4.0)
-    let left=display_width(a.preedit[0..std.num.min(a.preedit.len(),a.clause)],a.tab).to_f32()*a.width
-    let overlay=Sheet { bounds:rect(std.num.clamp(c.x-left,b.x,b.right()-w),c.y,w,a.height),overlay:true }
+    let .Some(mark)=a.marked else { return }
+    let .Some(r)=mark.rendered else { return }
+    if a.lines.is_empty() { return }
+    let .Some(layout)=a.mark_layout(b,a.insertion(b)) else { return }
+    let .Some(stops)=r.line.mark else { return }
     let p=theme.swatches()
-    overlay.fill(rect(0.0,0.0,w,a.height),p.surface)
-    overlay.fill(rect(0.0,a.height-1.5,w,1.5),p.accent)
-    overlay.fill(rect(left,0.0,1.0,a.height),p.accent)
-    overlay.text(rect(0.0,0.0,w,a.height),a.preedit,p.ink,pt,ui.FACE_USER)
+    let overlay=Sheet { bounds:layout.bounds,overlay:true }
+    let y=0.0f32
+    if r.context is .Row { .. } {
+        let top=a.sticky.bottom()
+        overlay.bounds=rect(layout.bounds.x,b.y+top,layout.bounds.w,b.h-top)
+        y=a.row(mark.selection.start).to_f32()*a.height-a.scroll-top
+        if y>=overlay.bounds.h || y+a.height<=0.0 { return }
+    } else { overlay.fill(rect(0.0,0.0,layout.bounds.w,a.height),p.surface,3.0) }
+    overlay.visual_selection(r.line.x,r.line.runs,stops.first,stops.last,-layout.scroll,y+a.height-1.5,1.5,p.accent)
+    overlay.fill(rect(layout.caret,y,1.25,a.height),p.accent)
+    overlay.text(rect(r.line.inset-layout.scroll,y,r.line.width+4.0,a.height),r.line.text,p.ink,pt,ui.FACE_USER)
     frame.sheets.push(move overlay)
 }

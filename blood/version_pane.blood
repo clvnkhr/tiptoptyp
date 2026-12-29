@@ -29,7 +29,7 @@ fn Screen.version_dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs {
         let diff=compare_lines(text.original,text.proposal)
         s.versions=.Some(VersionPane { info:move info,view:ReviewView { text:move text,diff:move diff } })
         s.set_focus(.Versions)
-        s.code.preedit=""
+        s.code.marked=.None
         s.suggestions=.None
         s.context_menu=.None
         s.reflow()

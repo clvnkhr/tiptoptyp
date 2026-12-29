@@ -22,9 +22,11 @@ struct FieldLine {
     font:FieldMetrics
     text:str=""
     source:Vec<u64>=[]
+    runs:Vec<VisualRun>=[]
     bytes:Vec<u64>=[0u64]
     x:Vec<f32>=[]
     ordered:bool=true
+    inset:f32=0.0
     width:f32=0.0
     scroll:f32=0.0
     viewport:ui.Rect=blank()
@@ -88,10 +90,12 @@ fn FieldLine.measure(mut line:FieldLine) needs { ui.WindowHost } {
             line.x.push(line.x[i-1]+cells.to_f32()*f.pt*0.56)
         }
     }
+    line.inset=align_stops(mut line.x)
     for x in line.x {
         if x<line.width { line.ordered=false }
         line.width=std.num.max(line.width,x)
     }
+    if !line.ordered { line.runs=visual_runs(line.text,line.bytes,line.x) }
 }
 fn FieldLine.index(line:FieldLine,byte:u64) -> u64 {
     let lo=0u64
@@ -119,8 +123,14 @@ fn FieldLine.hit(line:FieldLine,x:f32) -> u64 {
     line.source[lo]
 }
 fn FieldLine.caret_x(line:FieldLine,byte:u64) -> f32 {
-    let i=if line.mark is .Some(m) { m.caret } else { line.index(byte) }
-    line.x[i]-line.scroll
+    if line.mark is .Some(m) {
+        for run in line.runs {
+            if m.caret==m.first && m.first==run.logical.start { return run.leading-line.scroll }
+            if m.caret==m.last && m.last==run.logical.end { return run.trailing-line.scroll }
+        }
+        return line.x[m.caret]-line.scroll
+    }
+    line.x[line.index(byte)]-line.scroll
 }
 fn FieldLine.reveal(mut line:FieldLine,viewport:ui.Rect,at:u64) {
     line.viewport=viewport
@@ -133,9 +143,7 @@ fn FieldLine.reveal(mut line:FieldLine,viewport:ui.Rect,at:u64) {
 }
 fn FieldLine.highlight(line:FieldLine,mut sh:Sheet,lo:u64,hi:u64,y:f32,h:f32,ink:ui.Color) {
     if hi<=lo { return }
-    let start=line.x[lo]-line.scroll
-    let end=line.x[hi]-line.scroll
-    sh.fill(rect(std.num.min(start,end),y,std.f32.abs(end-start),h),ink)
+    sh.visual_selection(line.x,line.runs,lo,hi,-line.scroll,y,h,ink)
 }
 fn FieldLine.paint(line:FieldLine,mut frame:Frame,p:Swatches,sel:ui.doc.Selection,focused:bool,hint:str,overlay:bool) {
     let b=line.viewport
@@ -144,7 +152,7 @@ fn FieldLine.paint(line:FieldLine,mut frame:Frame,p:Swatches,sel:ui.doc.Selectio
     if line.text.is_empty() {
         sh.text(rect(0.0,0.0,b.w,b.h),hint,p.muted,line.font.pt,line.font.face,.Left,false)
     } else {
-        sh.text(rect(-line.scroll,0.0,line.width+4.0,b.h),line.text,p.ink,line.font.pt,line.font.face,.Left,false)
+        sh.text(rect(line.inset-line.scroll,0.0,line.width+4.0,b.h),line.text,p.ink,line.font.pt,line.font.face,.Left,false)
     }
     if focused {
         if line.mark is .Some(m) { line.highlight(mut sh,m.first,m.last,b.h-1.5,1.5,p.accent) }

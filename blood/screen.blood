@@ -124,7 +124,6 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         let _=s.cancel_tip()
     }
     s.context_menu=.None
-    s.code.preedit=""
     if switched {
         s.stage.dismiss_menu()
         s.prefix=.None

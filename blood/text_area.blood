@@ -10,6 +10,7 @@ struct ScreenRow {
     first:bool
     cells:u64
     spacer:bool = false
+    rtl:bool = false
 }
 struct TextArea {
     grammar:SourceSyntax=SourceSyntax {}
@@ -34,6 +35,7 @@ struct TextArea {
     scroll:f32 = 0.0
     pan:f32 = 0.0
     proportional:bool=false
+    directional:bool=false
     shapes:Vec<RowAdvances>=[]
     shape_zone:Span=Span {}
     font_generation:u64=0
@@ -45,8 +47,7 @@ struct TextArea {
     seek:Option<u64>=.None
     reveal_row:Option<u64>=.None
     carets:Vec<LeafCaret>=[]
-    preedit:str = ""
-    clause:u64=0
+    marked:Option<SourceMark>=.None
 }
 fn TextArea.set(mut a:TextArea,text:str) {
     let sticky=StickyState {}
@@ -71,11 +72,12 @@ fn TextArea.set(mut a:TextArea,text:str) {
     a.seen=.None
     a.annotations.clear()
     a.islands.clear()
-    a.preedit=""
+    a.marked=.None
 }
 fn TextArea.select(mut a:TextArea,r:Span,reveal:bool) {
     if r.end<r.start { return }
     let .Some(range)=native_span(a.value,r.start,r.end-r.start) else { return }
+    if a.selection!=range { a.marked=.None }
     a.selection=range
     a.anchor=range.start
     a.reveal=a.reveal || reveal
@@ -83,6 +85,7 @@ fn TextArea.select(mut a:TextArea,r:Span,reveal:bool) {
 fn TextArea.caret(a:TextArea) -> u64 { if a.selection.start==a.anchor { a.selection.end } else { a.selection.start } }
 fn TextArea.highlight(mut a:TextArea,at:u64,extend:bool) {
     if at>a.value.len() || !a.value.is_char_boundary(at) { return }
+    a.marked=.None
     if !extend { a.anchor=at }
     a.selection=Span { start:std.num.min(at,a.anchor),end:std.num.max(at,a.anchor) }
     a.reveal=true
@@ -122,6 +125,7 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec
             let j=at
             let index=hint_after(hints,at)
             let width=0u64
+            let rtl=false
             let measured=0.0f32
             let split=at
             let fit=0u64
@@ -144,12 +148,13 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec
                     if split>at { j=split;width=fit }
                     break
                 }
+                if !rtl && source.byte(j)>=0xd6 && has_rtl(source.decode_char(j).c) { rtl=true }
                 let blank=source.byte(j)==32 || source.byte(j)==9
                 width+=n
                 j=next
                 if blank { split=j;fit=width }
             }
-            rows.push(ScreenRow { span:Span { start:at,end:j },line,offset,first,cells:width })
+            rows.push(ScreenRow { span:Span { start:at,end:j },line,offset,first,cells:width,rtl })
             first=false
             offset+=units(source[at..j])
             at=j
@@ -219,6 +224,7 @@ fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,f
         a.paired=false
         a.stripes.clear()
         a.lines=visual_rows(a.value,cols,tab,a.hints,fonts.widths)
+        a.directional=a.lines.any({ r=>r.rtl })
     }
 }
 fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
@@ -254,14 +260,22 @@ fn TextArea.point(a:TextArea,x:f32,y:f32) -> u64 {
     let at=row.span.start
     let hint=hint_after(a.hints,at)
     let n=0u64
-    while at<row.span.end {
+    let nearest=at
+    let distance=0.0f32
+    let unordered=shape is .Some(i) && !a.shapes[i].runs.is_empty()
+    loop {
+        if unordered && shape is .Some(i) && n<a.shapes[i].x.len() {
+            let delta=std.f32.abs(a.shapes[i].caret(n)-col)
+            if at==row.span.start || delta<distance { nearest=at;distance=delta }
+        }
+        if at>=row.span.end { break }
         let width=cell_count(a.value,at,n,a.tab)
-        if (a.column_x(shape,n)+a.column_x(shape,n+width))*0.5>col { break }
+        if !unordered && (a.column_x(shape,n)+a.column_x(shape,n+width))*0.5>col { break }
         n+=width
         at=cell_end(a.value,at)
         while hint<a.hints.len() && a.hints[hint].at<=at { n+=a.hints[hint].cells;hint+=1 }
     }
-    at
+    if unordered { nearest } else { at }
 }
 fn TextArea.page(mut a:TextArea,op:str,h:f32) -> str {
     let y=a.row(a.caret()).to_f32()*a.height

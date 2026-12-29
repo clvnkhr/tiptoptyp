@@ -150,6 +150,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     let mods=flags&15u64
     let code=if raw>=65 && raw<=90 { raw+32 } else { raw }
     if code<=0 { return false }
+    if code==27 && s.code.marked.is_some() { s.code.marked=.None;s.stage.dirty=true;return true }
     s.field_pointer.clear()
     if s.stage.capture_key==.Some(Chord { code,mods }) { s.emit("developer.capture_ui");return true }
     if s.strip.press.is_some() { s.cancel_tab_drag();if code==27 { return true } }

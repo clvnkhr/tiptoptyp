@@ -2263,6 +2263,30 @@ selection unit and last pointer position. An editor uses its document
 and responder, while a dropdown uses its menu ticket. A new owner or an
 interrupted gesture cannot consume the old release.
 
+### Blood directional text and source composition
+
+`CodeView` separates the editable source, a working comparison and a
+read-only original. The first two carry their caret mode. The original
+can receive a selection and focus. The renderer shapes directional source
+rows and proportional fonts using Blood's host caret map. Color changes
+within the same typeface keep their paragraph order. `ui.tokens`
+resolves the ordering of grapheme runs, so one logical selection can
+produce separate highlights. Source hints and tabs keep their own widths.
+Only visible and sticky rows retain these measurements. A fixed-width
+unwrapped row longer than 64 KiB retains the normal cell grid.
+
+A source mark holds the original selection, proposed text and clause.
+Its projection is keyed to the displayed row, tab size and font metrics.
+A short single-row proposal appears in place. A selection across rows
+or a source row longer than 4096 bytes uses a separate composition line.
+Neither path edits the document. A commit replaces the selection through
+the normal text path. Escape, selection movement, document departure and
+focus loss clear the mark. When the next text responder is also active,
+the stage discards any remaining host preedit before binding its cursor.
+`tests/directional.py` compares pixels across mixed selections, checks
+clicks at the reported caret, and exercises resize, dismissal, commit
+and undo with both preview renderers.
+
 ### Blood preview controls
 
 The viewer owns its query, page entry, outline and history. `ViewerLayout`

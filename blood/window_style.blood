@@ -264,17 +264,19 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.code.arrange(place.code)
         s.code.style_document(mut s.grammars,lang,place.code.h,s.prefs,s.theme.dark)
         s.code.shape_visible(s.stage.host.host_handle(),pt,place.code)
+        s.code.prepare_mark(s.stage.host.host_handle(),pt)
         if s.diff.open() {
             s.before.scroll=s.code.scroll
             s.before.arrange(place.before)
             if s.focus==.Comparison { s.code.scroll=s.before.scroll }
             s.before.style_document(mut s.grammars,lang,place.before.h,s.prefs,s.theme.dark)
             s.before.shape_visible(s.stage.host.host_handle(),pt,place.before)
-            s.before.paint(mut s.stage.frame,place.before,s.theme,pt,s.focus==.Comparison,true,[],[],true,false)
+            s.before.paint(mut s.stage.frame,place.before,s.theme,pt,.Original { focused:s.focus==.Comparison },[],[])
         }
         let layer=s.stage.frame.sheets.len()
-        if s.diff.mode is .Disk { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus==.Source,false,[],s.matches,true,s.chrome.vim=="NORMAL") }
-        else { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus==.Source,false,s.markers,s.matches,s.diff.open(),s.chrome.vim=="NORMAL") }
+        let mode=s.source_view()
+        if s.diff.mode is .Disk { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,mode,[],s.matches) }
+        else { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,mode,s.markers,s.matches) }
         s.paint_effects(layer,p)
         if s.diff.open() { s.paint_diff_overview(p) }
         if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }

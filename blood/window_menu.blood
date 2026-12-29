@@ -3,7 +3,7 @@ namespace tiptoptyp
 fn Screen.open_menu(mut s:Screen,move model:MenuRequest) {
     if s.blurred || model.items.is_empty() && !model.keys { return }
     s.context_menu=.None
-    s.code.preedit=""
+    s.code.marked=.None
     s.hover_control=""
     s.hint=""
     s.hide_suggestions()

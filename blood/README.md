@@ -554,6 +554,8 @@ python3 tests/compiler_warnings.py --capture
 python3 tests/find.py --capture
 python3 tests/filters.py --capture
 python3 tests/fonts.py --capture
+python3 tests/directional.py --capture
+python3 tests/directional.py --capture --interactive
 python3 tests/document_fonts.py --capture
 python3 tests/project_fonts.py --capture
 python3 tests/capture_options.py

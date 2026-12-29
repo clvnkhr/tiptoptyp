@@ -6,9 +6,17 @@ fn Sheet.highlight(mut s:Sheet,a:TextArea,row:ScreenRow,y:f32,start:u64,end:u64,
     let left=if start<=row.offset { 0u64 } else { byte_at(line,start-row.offset) ?? line.len() }
     let right=byte_at(line,end-row.offset) ?? line.len()
     if left>=right { return }
-    let x=a.gutter-a.pan+a.offset_x(row.span.start,row.span.start+left)
-    let w=a.offset_x(row.span.start,row.span.start+right)-a.offset_x(row.span.start,row.span.start+left)
-    s.fill(rect(x,if underline { y+a.height-2.0 } else { y },w,if underline { 1.5 } else { a.height }),ink)
+    let top=if underline { y+a.height-2.0 } else { y }
+    let h=if underline { 1.5 } else { a.height }
+    let lo=a.distance(row.span.start,row.span.start+left)
+    let hi=a.distance(row.span.start,row.span.start+right)
+    s.column_band(a,row,lo,hi,top,h,ink)
+}
+fn Sheet.column_band(mut s:Sheet,a:TextArea,row:ScreenRow,lo:u64,hi:u64,top:f32,h:f32,ink:ui.Color) {
+    let origin=a.gutter-a.pan
+    if a.shape_index(row.span.start) is .Some(i) && hi<a.shapes[i].x.len() {
+        s.visual_selection(a.shapes[i].x,a.shapes[i].runs,lo,hi,origin,top,h,ink)
+    } else { s.band(origin,lo.to_f32()*a.width,hi.to_f32()*a.width,top,h,ink) }
 }
 fn display_run(mut sheet:Sheet,a:TextArea,row:ScreenRow,line:str,from:u64,end:u64,col:u64,y:f32,ink:ui.Color,pt:f32,face:u8) -> u64 {
     if end<=from || end>line.len() { return col }
@@ -18,6 +26,10 @@ fn display_run(mut sheet:Sheet,a:TextArea,row:ScreenRow,line:str,from:u64,end:u6
     let cells=col
     let left=a.gutter-a.pan
     let shape=a.shape_index(row.span.start)
+    if shape is .Some(i) && !a.shapes[i].runs.is_empty() {
+        let style=RunStyle { origin:left,y,height:a.height,ink,pt,face }
+        return a.shapes[i].draw_tokens(mut sheet,line,Span { start:from,end },col,a.tab,style)
+    }
     while pos<end {
         let tabs=line.byte(pos)==9
         let width=cell_count(line,pos,cells,a.tab)
@@ -26,7 +38,8 @@ fn display_run(mut sheet:Sheet,a:TextArea,row:ScreenRow,line:str,from:u64,end:u6
         if tabs || left+a.column_x(shape,cells)< -a.width {
             if tabs && begin<pos {
                 let x=left+a.column_x(shape,start)
-                sheet.text(rect(x,y,sheet.bounds.w-x,a.height),line[begin..pos].clone(),ink,pt,face)
+                let w=sheet.bounds.w-x
+                sheet.text(rect(x,y,w,a.height),line[begin..pos].clone(),ink,pt,face)
             }
             begin=next
             start=cells+width
@@ -37,7 +50,8 @@ fn display_run(mut sheet:Sheet,a:TextArea,row:ScreenRow,line:str,from:u64,end:u6
     }
     if pos>begin {
         let x=left+a.column_x(shape,start)
-        sheet.text(rect(x,y,sheet.bounds.w-x,a.height),line[begin..pos].clone(),ink,pt,face)
+        let w=sheet.bounds.w-x
+        sheet.text(rect(x,y,w,a.height),line[begin..pos].clone(),ink,pt,face)
     }
     cells
 }
@@ -76,13 +90,11 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         let right=run.end
         col=hinted_run(mut sheet,a,row,t,pos,left,col,y,normal,pt,ui.FACE_USER)
         let ink=mark.ink.fg ?? if mark.ink.accent { theme.ink("accent") } else { a.styles.syntax.ink(theme,role) }
-        let x=a.gutter+a.advance(row.span.start,col)-a.pan
         let start=col
         col=hinted_run(mut sheet,a,row,t,left,right,col,y,ink,pt,mark.ink.face(role))
-        let w=a.advance(row.span.start,col)-a.advance(row.span.start,start)
-        if mark.ink.bg is .Some(color) { sheet.fill(rect(x,y,w,a.height),color) }
-        if mark.ink.underline { sheet.fill(rect(x,y+a.height-2.0,w,1.0),ink) }
-        if mark.ink.strike { sheet.fill(rect(x,y+a.height*0.52,w,1.0),ink) }
+        if mark.ink.bg is .Some(color) { sheet.column_band(a,row,start,col,y,a.height,color) }
+        if mark.ink.underline { sheet.column_band(a,row,start,col,y+a.height-2.0,1.0,ink) }
+        if mark.ink.strike { sheet.column_band(a,row,start,col,y+a.height*0.52,1.0,ink) }
         pos=right
         u=mark.end
     }
@@ -96,11 +108,28 @@ fn TextArea.code_sheet(a:TextArea,b:ui.Rect,p:Swatches) -> Sheet {
     move sheet
 }
 
+// The comparison's original side has no editable caret. Only the
+// stand-alone source pane can fold lines or use the document scrollbar.
+@derive(Copy)
+enum SourceCaret { Inactive, Insert, Block }
+@derive(Copy)
+enum CodeView { Source(SourceCaret), Working(SourceCaret), Original { focused:bool } }
+fn CodeView.focused(v:CodeView) -> bool {
+    match v { .Source(c)|.Working(c)=>!(c is .Inactive),.Original { focused }=>focused }
+}
+fn Screen.source_view(s:Screen) -> CodeView {
+    let caret=if s.focus!=.Source { SourceCaret.Inactive } else if s.chrome.vim=="NORMAL" { SourceCaret.Block } else { SourceCaret.Insert }
+    if s.diff.open() { .Working(caret) } else { .Source(caret) }
+}
+
 // Both scrollable and pinned lines use the same text runs, highlights,
 // gutter, indentation guides and inlay geometry. Only the hit targets differ.
 fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pinned:bool,theme:Theme,p:Swatches,
-                      pt:f32,focused:bool,old:bool,markers:Vec<Marker>,matches:Vec<Span>,comparing:bool,block:bool,
+                      pt:f32,mode:CodeView,markers:Vec<Marker>,matches:Vec<Span>,
                       active:u64,paired:Option<DelimiterPair>,selection:Span) {
+    let old=mode is .Original { .. }
+    let focused=mode.focused()
+    let comparing=!(mode is .Source(_))
     let row=a.lines[i]
     let b=sheet.bounds
     if row.spacer {
@@ -145,21 +174,25 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pin
             if !pinned { frame.hit(rect(b.x+4.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}") }
         }
     }
+    if focused && !old && !pinned && b.w>=a.gutter+6.0 && a.inline_mark(r) { return }
     for hit in matches { sheet.highlight(a,row,y,hit.start,hit.end,theme.ink("warning").with_alpha(0.27)) }
     if !old || focused { sheet.highlight(a,row,y,selection.start,selection.end,theme.ink("selection").with_alpha(0.38)) }
     if !pinned && !old && focused && i==active {
         let x=a.gutter+a.offset_x(r.start,std.num.min(r.end,a.caret()))-a.pan
-        if selection.empty() {
+        if selection.empty() && a.marked.is_none() {
             let ink=theme.ink("caret")
+            let block=mode is .Source(.Block) | .Working(.Block)
             sheet.fill(rect(x,y,if block { a.width } else { 1.5 },a.height),if block { ink.with_alpha(0.45) } else { ink })
         }
     }
     a.paint_line(mut sheet,row,y,theme,pt,marks)
     if !a.hints.is_empty() { a.paint_hints(mut sheet,mut frame,row,y,theme,pt,pinned) }
 }
-fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focused:bool,old:bool,markers:Vec<Marker>,
-                  matches:Vec<Span>,comparing:bool,block:bool) {
+fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,mode:CodeView,markers:Vec<Marker>,matches:Vec<Span>) {
     if b.w<8.0 || b.h<8.0 { return }
+    let old=mode is .Original { .. }
+    let focused=mode.focused()
+    let comparing=!(mode is .Source(_))
     let p=theme.swatches()
     let active=a.row(a.caret())
     let paired:Option<DelimiterPair>=if old { .None } else { a.matching() }
@@ -173,18 +206,18 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
         let y=i.to_f32()*a.height-a.scroll-top
         if y>=sheet.bounds.h { break }
         if y+a.height<=0.0 { continue }
-        a.paint_row(mut frame,mut sheet,i,y,false,theme,p,pt,focused,old,markers,matches,comparing,block,active,paired,selection)
+        a.paint_row(mut frame,mut sheet,i,y,false,theme,p,pt,mode,markers,matches,active,paired,selection)
     }
     if top>0.0 { sheet.fill(rect(0.0,0.0,b.w,0.5),p.muted.with_alpha(0.42)) }
     frame.sheets.push(move sheet)
-    if focused && !old && !a.preedit.is_empty() && a.ime(b).y>=b.y+top { a.composition(mut frame,b,theme,pt) }
+    if focused && !old && a.marked.is_some() && !a.lines.is_empty() { a.composition(mut frame,b,theme,pt) }
     for n in 0..a.sticky.rows.len() {
         let row=a.sticky.rows[n]
         let bar=a.code_sheet(rect(b.x,b.y+row.clip,b.w,row.height),p)
         for i in row.first..row.last+1 {
             let y=row.y-row.clip+(i-row.first).to_f32()*a.height
             if y+a.height<=0.0 { continue }
-            a.paint_row(mut frame,mut bar,i,y,true,theme,p,pt,focused,old,markers,matches,comparing,block,active,paired,selection)
+            a.paint_row(mut frame,mut bar,i,y,true,theme,p,pt,mode,markers,matches,active,paired,selection)
         }
         if !old {
             let id=if n+1==a.sticky.rows.len() { "editor.sticky" } else { "editor.sticky.${row.line}" }

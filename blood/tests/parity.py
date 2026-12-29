@@ -534,7 +534,7 @@ def render():
              "There is also a deployment difference. The [Blood application](../blood/native/macos.version) targets macOS 14.4 "
              "and the [Rust bundle](../Cargo.toml) declares macOS 12.", "",
              "Native rows describe what still needs a real desktop, service, printer or second Mac. "
-             "Narrower checks remain for mixed-direction text, very large images, live citation providers, "
+             "Narrower checks remain for explicit bidirectional embeddings, very large images, live citation providers, "
              "browser activation and actual Finder and Trash operations.",
              "", "## Open items"]
     for state in ("Gap", "Partial", "Native"):

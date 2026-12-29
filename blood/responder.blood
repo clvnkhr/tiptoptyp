@@ -91,7 +91,7 @@ fn Screen.leave_focus(mut s:Screen) {
     // Transient composition and a partial Vim chord belong to this focus.
     // Committed text and field history stay with their owning draft.
     match s.focus {
-        .Source=>{ s.code.preedit="";s.code.clause=0 },
+        .Source=>s.code.marked=.None,
         .Find(.Query)=>s.query.leave(),
         .Find(.Replacement)=>s.replacement.leave(),
         .PanelQuery(p)=>s.lists[p.index()].query.leave(),

@@ -211,7 +211,7 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 }
 
 struct Stage {
-    ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
+    published:InputLocation=InputLocation {}
     captures:CapturePolicy=CapturePolicy {}
     capture_name:str="main"
     capture_key:Option<Chord>=.None

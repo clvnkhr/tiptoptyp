@@ -1,0 +1,159 @@
+namespace tiptoptyp
+
+// Primary caret positions are enough to point at a character. A logical
+// selection, however, can occupy several separate pieces of a shaped line.
+// The ends of a directional run can use different edges from the primary
+// caret at exactly the same byte.
+@derive(Copy)
+struct VisualRun { logical:Span,leading:f32,trailing:f32 }
+fn has_rtl(cp:u32) -> bool {
+    if cp<ui.tokens.BIDI_RTL_MIN_CP { return false }
+    let cls=ui.bidi_class(cp)
+    cls==ui.tokens.BIDI_R || cls==ui.tokens.BIDI_AL || cls==ui.tokens.BIDI_AN
+}
+// Core Text places the trailing whitespace of an RTL paragraph before
+// its drawing origin. Translate the complete map, including negative
+// stops, back into the left-aligned viewport used by the scene.
+fn align_stops(mut x:Vec<f32>) -> f32 {
+    if x.is_empty() { return 0.0 }
+    let shift=ui.nonneg_f32(-x[x.len()-1])
+    if shift>0.0 { for v in mut x { v+=shift } }
+    shift
+}
+fn descending(xs:Vec<f32>) -> bool {
+    for i in 1..xs.len() { if xs[i]<xs[i-1] { return true } }
+    false
+}
+fn visual_runs(text:str,bytes:Vec<u64>,x:Vec<f32>) -> Vec<VisualRun> {
+    if bytes.len()<2 || bytes.len()!=x.len() { return [] }
+    let levels:Vec<u8>=[]
+    for i in 1..bytes.len() {
+        let cl=ui.tokens.BidiCluster.new()
+        let at=bytes[i-1]
+        while at<bytes[i] {
+            let cp=text.decode_char(at)
+            cl.push(cp.c)
+            at+=cp.len
+        }
+        levels.push(cl.finish())
+    }
+    ui.tokens.bidi_resolve_implicit_in_place(mut levels,x[0]>x[x.len()-1])
+    let order:Vec<ui.tokens.BidiRun>=[]
+    ui.tokens.bidi_coalesce_and_reorder(levels.view_of(),mut order)
+    // The host gives one stop per grapheme edge, in logical order. Order
+    // the nonnegative coordinates to recover the two visual edges of each
+    // run without measuring fragments or losing contextual shaping.
+    let edges=x.clone()
+    edges.sort_by_key { n=>ui.nonneg_f32(n).to_bits().to_u64() }
+    let runs:Vec<VisualRun>=[]
+    let pos=0u64
+    for run in order {
+        let a=edges[pos]
+        pos+=run.len
+        let b=edges[pos]
+        runs.push(VisualRun { logical:Span { start:run.start,end:run.start+run.len },
+            leading:if run.is_rtl() { b } else { a },trailing:if run.is_rtl() { a } else { b } })
+    }
+    runs.sort_by_key { r=>r.logical.start }
+    move runs
+}
+fn Sheet.band(mut sh:Sheet,origin:f32,a:f32,b:f32,y:f32,h:f32,ink:ui.Color) {
+    if a!=b { sh.fill(rect(origin+std.num.min(a,b),y,std.f32.abs(b-a),h),ink) }
+}
+fn Sheet.visual_selection(mut sh:Sheet,stops:Vec<f32>,runs:Vec<VisualRun>,from:u64,to:u64,origin:f32,y:f32,h:f32,ink:ui.Color) {
+    if to<=from || to>=stops.len() { return }
+    let at=from
+    for idx in run_after(runs,from)..runs.len() {
+        let run=runs[idx]
+        let r=run.logical
+        if r.end<=at { continue }
+        if r.start>=to { break }
+        if r.start>at { sh.band(origin,stops[at],stops[r.start],y,h,ink) }
+        let a=if at<=r.start { run.leading } else { stops[at] }
+        let b=if to>=r.end { run.trailing } else { stops[to] }
+        sh.band(origin,a,b,y,h,ink)
+        at=r.end
+        if at>=to { return }
+    }
+    if at<to { sh.band(origin,stops[at],stops[to],y,h,ink) }
+}
+test "a mixed selection paints only its two logical parts, including one inner RTL boundary" {
+    let bytes:Vec<u64>=[0,1,2,3,4,6,8,10,11,12,13,14]
+    let x:Vec<f32>=[0.0,10.0,20.0,30.0,40.0,60.0,50.0,70.0,80.0,90.0,100.0,110.0]
+    let runs=visual_runs("abc אבג xyz",bytes,x)
+    assert runs.len()==3 && runs[1].leading==70.0 && runs[1].trailing==40.0
+    let sheet=Sheet { bounds:rect(0.0,0.0,200.0,40.0) }
+    sheet.visual_selection(x,runs,1,6,8.0,10.0,16.0,ui.Color.clear())
+    assert sheet.fills.len()==2
+    assert sheet.fills[0].at.x==18.0 && sheet.fills[0].at.w==30.0
+    assert sheet.fills[1].at.x==58.0 && sheet.fills[1].at.w==20.0
+}
+test "a right-to-left row keeps its paint origin but reverses both edge carets" {
+    let text="אבג"
+    let x:Vec<f32>=[30.0,20.0,10.0,0.0]
+    let runs=visual_runs(text,[0u64,2,4,6],x)
+    let shape=RowAdvances { start:0,x:[0.0f32,20.0,10.0,30.0],runs:move runs,reversed:[Span { start:0,end:3 }] }
+    let a=TextArea { gutter:0.0,value:text.clone(),lines:visual_rows(text,80,2),shapes:[move shape] }
+    assert a.lines[0].rtl && !a.proportional && a.advance(0,0)==0.0 && a.advance(0,3)==30.0
+    for i in 0..4 {
+        assert a.offset_x(0,i*2)==x[i] && a.point(x[i],5.0)==i*2
+    }
+    assert !visual_rows("漢字 emoji 🍎",80,2)[0].rtl
+    assert visual_rows("في النص",80,2)[0].rtl
+}
+test "a trailing space stays between an RTL phrase and its next colored token" {
+    let native:Vec<f32>=[27.0f32,18.0,9.0,0.0,-9.0,-18.0]
+    assert align_stops(mut native)==18.0
+    assert native==[45.0f32,36.0,27.0,18.0,9.0,0.0]
+    assert align_stops(mut native)==0.0
+}
+fn run_after(runs:Vec<VisualRun>,col:u64) -> u64 {
+    let lo=0u64
+    let hi=runs.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if runs[mid].logical.end<=col { lo=mid+1 } else { hi=mid }
+    }
+    lo
+}
+struct RunStyle { origin:f32,y:f32,height:f32,ink:ui.Color,pt:f32,face:u8 }
+
+// Paint the intersections of syntax and direction runs in the paragraph's
+// visual order. Whitespace already has a measured advance. Leaving edge
+// spaces out of each substring avoids changing an RTL run's origin twice.
+fn RowAdvances.draw_tokens(r:RowAdvances,mut sh:Sheet,line:str,span:Span,col:u64,tab:u64,style:RunStyle) -> u64 {
+    let pos=span.start
+    let n=col
+    let i=run_after(r.runs,n)
+    while pos<span.end {
+        if line.byte(pos)==9 { pos+=1;n+=tab-n%tab;continue }
+        while i<r.runs.len() && r.runs[i].logical.end<=n { i+=1 }
+        let inside=i<r.runs.len() && r.runs[i].logical.start<=n
+        let limit=if inside { r.runs[i].logical.end } else if i<r.runs.len() { r.runs[i].logical.start } else { std.u64.MAX }
+        let first=pos
+        let last=pos
+        let left=n
+        let right=n
+        while pos<span.end && line.byte(pos)!=9 && n<limit {
+            let next=cell_end(line,pos)
+            if next>span.end { return n }
+            let width=cell_count(line,pos,n,tab)
+            if line.byte(pos)!=32 {
+                if last==first { first=pos;left=n }
+                last=next
+                right=n+width
+            }
+            pos=next
+            n+=width
+        }
+        if last<=first || right>=r.x.len() { continue }
+        let a=if inside && left==r.runs[i].logical.start { r.runs[i].leading } else { r.x[left] }
+        let b=if inside && right==r.runs[i].logical.end { r.runs[i].trailing } else { r.x[right] }
+        let x=style.origin+std.num.min(a,b)
+        let w=std.f32.abs(a-b)+4.0
+        if x>=sh.bounds.w || x+w<=0.0 { continue }
+        let text=if a>b { "\u{200f}${line[first..last]}" } else { line[first..last].clone() }
+        sh.text(rect(x,style.y,w,style.height),text,style.ink,style.pt,style.face)
+    }
+    n
+}
