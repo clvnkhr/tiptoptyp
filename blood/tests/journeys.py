@@ -31,7 +31,7 @@ printing project_fonts projects providers rail_search reading reference_gallery 
 reload rename repository resize save_conflict save_io scene_inventory scene_parity scenes
 services settings_fields settings_hint settings_links settings_search shelves shortcuts status
 sticky syntax tab_strip tables template_inputs terminal tex_hints tex_warnings theme_gallery
-thumbnails tool_profiles toolbar tools undo unicode_checks window_alignment window_input
+thumbnails tool_profiles toolbar tools undo unicode_checks water water_pacing window_alignment window_input
 window_themes workspace_watch writing
 """.split())
 ONCE = set("""

@@ -151,7 +151,7 @@ END
 | `button view.status_history` | Open Recent status above the status bar. Use `status` to inspect the selected message |
 | `frame`, `preview-window frame` | Read size and scale, resolved palette, tint endpoints, glass and frost strengths and the number of items under the native window controls |
 | `snapshot`, `preview-window snapshot` | Save the current Metal viewport with its original alpha under `.tiptoptyp/screenshots/blood` and return the path and frame metadata |
-| `effects` | Inspect the active document's effects or the separate Settings preview. Reports options, live styles, feedback, bounded render counts and intervals |
+| `effects [step MS / run]` | Inspect live styles, refraction passes, feedback, bounded render counts and intervals. Step a private window’s effect clock or return to real time |
 | `quit` | Request normal shutdown. Answer outstanding save dialogs using `button`. A pending save must succeed before shutdown can continue. New edits or document changes cancel that exit request |
 
 Waits default to 30 seconds with a maximum of five minutes. Scripts should
@@ -471,7 +471,19 @@ preview Undo. Replace `undo` with any lowercase action key reported by
 `effects`. Use `button settings.effects.preview` to repeat the last
 preview and `button settings.editor.effects.enabled` to toggle the
 master switch. A preview is independent of that switch and does not
-change document history.
+change document history. Use `button settings.effects.trail` to preview
+the selected cursor trail. The Follow picker chooses the text caret,
+the mouse pointer over the editor or both.
+
+Use `effects step 0` before a gesture to start a manual clock in a private
+`drive` window. Send the usual keys or pointer moves and advance time
+with `effects step 16`. Each step accepts 0 to 50 ms. `snapshot` now captures
+that exact phase, independently of PNG encoding time. `effects run` clears
+the sample and resumes normal scheduling. The editor and Settings have
+independent clocks. `live_styles` counts a water surface as one effect,
+`active_count` counts particles and `refracted_frames` reports the previous
+Metal passes encoded for the active surface. See `tests/water.py` for
+motion, clipping and recovery checks.
 
 ## Verify title bars and translucency
 

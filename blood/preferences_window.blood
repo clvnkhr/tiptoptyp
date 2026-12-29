@@ -108,6 +108,9 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
         if row.kind=="markers" { p.comments.load(row.labels) }
         if row.kind=="effects" {
             let values=std.json.decode<EditorEffects>(row.value) ?? EditorEffects {}
+            let changed= !fresh && values.cursor_trail!=p.fx.demo.options.cursor_trail
+            if cursor_trail(values.cursor_trail) is .Surface(_) { Platform.prime_lens(lens_source()) }
+            if changed { p.fx.reset();p.fx.sample=.Trail;p.fx.preview=true }
             p.fx.demo.configure(move values,s.stage.headless)
         }
         if row.kind=="preamble" && (open || p.markdown.error.is_empty()) { p.markdown.load(row.value) }
@@ -133,6 +136,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     }
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)
+    s.request_motion()
 }
 fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Settings",p.focus,p.responder()) }
 fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
@@ -316,6 +320,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
         match move choice {
             .Close=>{
                 s.abandon_detail(mut p)
+                p.fx.demo.lens.clear(p.stage.host.host_handle())
                 p.stage.close();s.settings=.None
                 if s.stage.headless { s.window_focus(true) }
                 s.stage.dirty=true
@@ -454,7 +459,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
             let _=p.settings_pointer("move",x,y)
             return p.help.report()
         },
-        "effects"=>return p.fx.demo.report(),
+        "effects"=>return p.fx.demo.drive(mut p.stage,args),
         "topics" if p.group=="Help & Tips"=>{
             let matches=p.filtered.map { i=>p.data.rows[i].label.clone() }
             return "{\"topics\":${std.json.encode(matches)}}"

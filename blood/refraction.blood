@@ -1,0 +1,158 @@
+namespace tiptoptyp
+
+// The post-pass sees Blood UI's finished, premultiplied Metal surface.
+// Sample it in point space so glyph shaping, syntax colours, ligatures,
+// transparency and display scale survive the lens without relayout.
+fn lens_source() -> str {
+    """
+    #include <metal_stdlib>
+    using namespace metal;
+    vertex float4 ttt_tile(uint i [[vertex_id]]) {
+        return float4(i == 1 ? 3.0f : -1.0f, i == 2 ? 3.0f : -1.0f, 0.0f, 1.0f);
+    }
+    struct Lens {
+        float4 output;   // tile origin and target pixels per point
+        float4 grid;     // point origin, column and row counts
+        float4 optics;   // pitch, gain, tint, time envelope
+        float4 clip;
+        float4 ink;      // reflected theme colour
+        float4 focus;    // keep the text insertion point crisp
+    };
+    float3 basis(float t) {
+        return float3(.5f*(1-t)*(1-t), .5f+t*(1-t), .5f*t*t);
+    }
+    float3 slope(float t) { return float3(t-1, 1-2*t, t); }
+    fragment float4 ttt_refract(float4 pos [[position]],
+                                  texture2d<float> scene [[texture(0)]],
+                                  device const float *surface [[buffer(0)]],
+                                  constant Lens &p [[buffer(1)]]) {
+        float2 px = pos.xy + p.output.xy;
+        float2 pt = px / p.output.zw;
+        float2 g = (pt - p.grid.xy) / p.optics.x + .5f;
+        int2 cell = int2(floor(g));
+        if (any(cell < 1) || any(cell+1 >= int2(p.grid.zw))) return scene.read(uint2(px));
+        float2 t = fract(g);
+        float3 x = basis(t.x), y = basis(t.y), dx = slope(t.x);
+        int stride = int(p.grid.z);
+        int k = (cell.y-1)*stride + cell.x-1;
+        float3 row, sx;
+        for (int j=0; j<3; j++, k+=stride) {
+            float3 h = float3(surface[k], surface[k+1], surface[k+2]);
+            row[j] = dot(x,h);
+            sx[j] = dot(dx,h);
+        }
+        float2 grad = float2(dot(sx,y), dot(row,slope(t.y)));
+        float mag = length(grad);
+        float2 edge = min(pt-p.clip.xy,p.clip.zw-pt);
+        float fade = smoothstep(.0f,6.0f,min(edge.x,edge.y))*p.optics.w;
+        float2 focus = abs(pt-p.focus.xy);
+        fade *= smoothstep(.9f,3.4f,max(focus.x,focus.y-p.focus.z));
+        if (mag*fade < .001f) return scene.read(uint2(px));
+        // A steep face bends text by a few points. Broad light on the
+        // upstream side stays secondary to the displaced ink.
+        float2 delta = grad * (p.optics.y*fade/(.131f + mag));
+        // Do not pull a second copy of the bright caret into the wave.
+        if (focus.y < p.focus.z + p.optics.y && (pt.x-p.focus.x)*delta.x < 0) {
+            delta.x = sign(delta.x)*min(abs(delta.x),max(0.f,focus.x-1.6f)*.82f);
+        }
+        float2 uv = (px + delta*p.output.zw) / float2(scene.get_width(),scene.get_height());
+        constexpr sampler filter(coord::normalized, address::clamp_to_edge, filter::linear);
+        float4 col = scene.sample(filter, uv);
+        float facing = dot(grad, float2(-.53f,-.85f)) / (.01f + mag);
+        float shine = smoothstep(.32f,.98f,facing);
+        float crest = smoothstep(.006f,.155f,mag)*fade;
+        float tint = p.optics.z*crest*(.17f + .83f*shine*shine);
+        col.rgb = mix(col.rgb, p.ink.rgb * col.a,tint);
+        return col;
+    }
+    """
+}
+struct Lens {
+    installed:bool=false
+    passes:u64=0
+    plane:Vec<f32>=[]
+    layout:Vec<f32>=[]
+}
+fn Lens.clear(mut lens:Lens,host:u64) needs { Platform } {
+    if !lens.installed { return }
+    let empty:Vec<f32>=[]
+    let _=Platform.lens(host,"",empty.view_of(),empty.view_of())
+    lens.installed=false
+    lens.passes=0
+}
+fn Lens.present(mut lens:Lens,host:u64,w:Water,area:ui.Rect,clip:ui.Rect,focus:FxPoint,half_height:f32,accent:ui.Color,strength:f32,now:u64) needs { Platform } {
+    let .Some(clock)=w.time else { lens.clear(host);return }
+    if now<clock.last || now-clock.last>=WATER_LIFE { lens.clear(host);return }
+    if lens.plane.is_empty() {
+        lens.plane=Vec.filled(WATER_W*WATER_H,0.0f32)
+        lens.layout=Vec.filled(24,0.0f32)
+    }
+    let left=WATER_W
+    let top=WATER_H
+    let right=0u64
+    let bottom=0u64
+    for row in 0..WATER_H {
+        for col in 0..WATER_W {
+            let i=row*WATER_W+col
+            let h=w.field[i].h
+            lens.plane[i]=h
+            if h.abs()<0.001 { continue }
+            left=std.num.min(left,col);right=std.num.max(right,col)
+            top=std.num.min(top,row);bottom=std.num.max(bottom,row)
+        }
+    }
+    let x=area.x+w.origin.x
+    let y=area.y+w.origin.y
+    let x0=std.num.max(clip.x,x+(left.to_f32()-2.0)*WATER_PITCH)
+    let x1=std.num.min(clip.right(),x+(right.to_f32()+2.0)*WATER_PITCH)
+    let y0=std.num.max(clip.y,y+(top.to_f32()-2.0)*WATER_PITCH)
+    let y1=std.num.min(clip.bottom(),y+(bottom.to_f32()+2.0)*WATER_PITCH)
+    if x1<=x0 || y1<=y0 { lens.clear(host);return }
+    let fade=std.num.clamp((WATER_LIFE-(now-clock.last)).to_f32()/210000000.0,0.0,1.0)
+    lens.layout[0]=x0;lens.layout[1]=y0;lens.layout[2]=x1;lens.layout[3]=y1
+    lens.layout[4]=x;lens.layout[5]=y;lens.layout[6]=WATER_W.to_f32();lens.layout[7]=WATER_H.to_f32()
+    lens.layout[8]=WATER_PITCH;lens.layout[9]=strength;lens.layout[10]=0.13;lens.layout[11]=fade
+    lens.layout[12]=clip.x;lens.layout[13]=clip.y;lens.layout[14]=clip.right();lens.layout[15]=clip.bottom()
+    lens.layout[16]=accent.r;lens.layout[17]=accent.g;lens.layout[18]=accent.b
+    lens.layout[20]=area.x+focus.x;lens.layout[21]=area.y+focus.y;lens.layout[22]=half_height
+    let code=if lens.installed { "" } else { lens_source() }
+    let result=Platform.lens(host,code,lens.layout.view_of(),lens.plane.view_of())
+    lens.installed=true
+    lens.passes=if result>0 { result-1 } else { 0u64 }
+}
+fn EditorEffects.bend(opt:EditorEffects) -> f32 {
+    match opt.density { "Low"=>2.6,"High"=>5.4,_=>3.85 }
+}
+fn Screen.render_lens(mut s:Screen,accent:ui.Color) needs { Platform,ui.WindowHost } {
+    if s.effects.water.time.is_none() && !s.effects.lens.installed { return }
+    let host=s.stage.host.host_handle()
+    if s.effects.water.time.is_none() || s.stage.menu.is_some() || s.context_menu.is_some() || s.suggestions.is_some() ||
+        s.chunk.is_some() || s.tip is .Shown(_) {
+        s.effects.lens.clear(host)
+        return
+    }
+    let b=s.layout.code
+    let top=s.code.sticky.bottom()
+    let clip=rect(b.x+s.code.gutter,b.y+top,b.w-s.code.gutter-6.0,b.h-top-6.0)
+    let focus=if s.effects.cursor is .Some(sample) { sample.at } else { FxPoint {x: -100.0,y: -100.0} }
+    s.effects.lens.present(host,s.effects.water,b,clip,focus,s.code.height*0.5,accent,s.effects.options.bend(),s.effects.now())
+}
+
+// A clean frame already has its source runs, glyphs, clip and hit regions.
+// Resubmit those original inputs when only the post-pass changed. Reusing
+// a previously refracted image instead would progressively blur the text.
+fn Screen.reuse_for_wave(mut s:Screen) -> bool needs { Platform,ui.WindowHost } {
+    if s.stage.dirty || s.blurred || s.focus!=.Source || s.settings.is_some() ||
+        s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() ||
+        !s.effects.lens.installed || s.effects.water.time.is_none() || !s.effects.animating() ||
+        !s.effects.pool.is_empty() || !s.effects.pending.is_empty() || s.effects.feedback.is_some() || s.effects.nav { return false }
+    let now=s.effects.now()
+    s.effects.advance_trail(now)
+    s.effects.observe(now,0)
+    if s.effects.observed { s.effects.stats.reused+=1 }
+    s.render_lens(s.theme.ink("accent"))
+    if s.stage.headless { let _=s.stage.host.present_offscreen(mut s.stage.scene,.Paint,false) }
+    else { let _=s.stage.host.present(mut s.stage.scene,.Paint,false) }
+    s.request_motion()
+    true
+}

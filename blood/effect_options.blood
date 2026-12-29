@@ -11,12 +11,18 @@ struct ActionEffects {
     flash:bool=false
     glow:bool=false
 }
+@derive(Copy,Eq,std.Json)
+enum TrailInput { Caret, Pointer, Both }
+fn TrailInput.label(input:TrailInput) -> str {
+    match input { .Caret=>"Caret",.Pointer=>"Pointer",.Both=>"Both" }
+}
 @derive(std.Json)
 struct EditorEffects {
     enabled:bool=true
     same_for_all:bool=false
     cursor_afterburner:bool=false
     cursor_trail:str="Jet"
+    cursor_input:TrailInput=.Caret
     scale_with_edit:bool=false
     density:str="Medium"
     actions:Map<str,ActionEffects>=Map.new<str,ActionEffects>()
@@ -41,7 +47,10 @@ fn EffectAction.defaults(a:EffectAction) -> ActionEffects {
 }
 fn burst_styles() -> Vec<str> { ["Off","Twinkle","Gather","Orbit","Confetti","Explosion","Shotgun","Flamethrower","Railgun","Plasma"] }
 fn lingering_styles() -> Vec<str> { ["Off","Smoke","Embers"] }
-fn cursor_styles() -> Vec<str> { ["Jet","Ribbon","Stardust","Ripple"] }
+fn cursor_styles() -> Vec<str> { ["Jet","Ribbon","Stardust","Wake","Ripple"] }
+fn EditorEffects.water_enabled(o:EditorEffects) -> bool {
+    o.enabled && o.cursor_afterburner && cursor_trail(o.cursor_trail) is .Surface(_)
+}
 fn effect_densities() -> Vec<str> { ["Low","Medium","High"] }
 fn EditorEffects.fill(mut options:EditorEffects) {
     for action in effect_actions() {
@@ -89,6 +98,7 @@ fn EditorEffects.update(mut o:EditorEffects,key:str,value:str) -> bool {
         "cursor_afterburner"=>o.cursor_afterburner= !o.cursor_afterburner,
         "scale_with_edit"=>o.scale_with_edit= !o.scale_with_edit,
         "density" if effect_densities().contains(value)=>o.density=value.clone(),
+        "cursor_input"=>o.cursor_input=match value { "Caret"=>.Caret,"Pointer"=>.Pointer,"Both"=>.Both,_=>return false },
         "cursor_trail" if cursor_styles().contains(value)=>o.cursor_trail=value.clone(),
         _=>{
             let .Ok(pair)=try key.split_once(".") else { return false }

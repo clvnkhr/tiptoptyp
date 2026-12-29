@@ -296,6 +296,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
         if s.diff.open() { s.paint_diff_overview(p) }
         if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }
     }
+    else { s.effects.stop() }
     if place.bottom.h>0.0 {
         let b=place.bottom
         let panel=Sheet { bounds:b }
@@ -385,6 +386,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.locate_input()
     s.stage.preview_font()
     if !s.stage.draw_import(s.theme,p,s.prefs) { s.stage.draw_menu(p) }
+    s.render_lens(p.accent)
     s.stage.present(false)
     s.collect_tabs()
     if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }

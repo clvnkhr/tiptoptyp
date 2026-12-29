@@ -122,10 +122,13 @@ fn Screen.caret_cue(mut s:Screen) needs { Platform } {
     s.stage.frame.sheets.push(move sh)
 }
 @derive(Copy,Eq)
-enum MotionClock { Idle, Scheduled(u64), Drawing(u64) }
+enum MotionClock { Idle, Scheduled { ticket:u64, due:u64 }, Drawing(u64) }
 fn MotionClock.begin(mut clock:MotionClock,id:u64,now:u64) -> bool {
-    if clock!=.Scheduled(id) { return false }
-    clock=.Drawing(now)
+    let .Scheduled {ticket,due}=clock else { return false }
+    if ticket!=id { return false }
+    // A late callback must not add its lateness to every future frame.
+    // Ignore misses longer than half a frame to avoid catch-up bursts.
+    clock=.Drawing(if now>=due && now-due<=8333333 { due } else { now })
     true
 }
 // A one-shot deadline includes time spent submitting the previous Metal
@@ -137,21 +140,22 @@ fn motion_delay(start:u64,now:u64) -> u64 {
     std.num.max(4u64,(16666667-elapsed+500000)/1000000)
 }
 fn Screen.request_motion(mut s:Screen) needs { Platform } {
-    if s.motion_timer is .Scheduled(_) { return }
-    if !(s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() || s.effects.live() || (s.settings is .Some(p) && p.fx.demo.live())) {
+    if s.motion_timer is .Scheduled {..} { return }
+    if !(s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() || s.effects.animating() || (s.settings is .Some(p) && p.fx.demo.animating())) {
         s.motion_timer=.Idle
         return
     }
     let start=if s.motion_timer is .Drawing(at) { at } else { Platform.nanos() }
     s.motion_serial+=1
-    s.motion_timer=.Scheduled(s.motion_serial)
+    s.motion_timer=.Scheduled {ticket:s.motion_serial,due:start+16666667}
     s.emit("motion.request","",start,0,s.motion_serial)
 }
 fn Screen.motion(mut s:Screen,id:u64) needs { Platform,ui.WindowHost } {
     if !s.motion_timer.begin(id,Platform.nanos()) { return }
+    if s.reuse_for_wave() { return }
     s.settings_motion()
     if s.paper.cue.report.live { s.preview_dirty() }
-    if s.source_cue.report.live || s.strip.animating() || s.effects.live() { s.stage.dirty=true }
+    if s.source_cue.report.live || s.strip.animating() || s.effects.animating() { s.stage.dirty=true }
     else if !s.paper.cue.report.live && s.motion_timer is .Drawing(_) { s.motion_timer=.Idle }
 }
 
@@ -178,8 +182,8 @@ test "rings on either side of a seek have separate starts within one lifetime" {
 }
 
 test "a stale or duplicate motion tick cannot consume another frame" {
-    let clock:MotionClock=.Scheduled(12)
-    assert !clock.begin(10,3000) && clock==.Scheduled(12)
+    let clock:MotionClock=.Scheduled {ticket:12,due:5000}
+    assert !clock.begin(10,3000) && clock==.Scheduled {ticket:12,due:5000}
     assert clock.begin(12,5000) && !clock.begin(12,8000)
     assert clock==.Drawing(5000)
     clock=.Idle
@@ -206,4 +210,12 @@ test "a reveal only spends its lifetime while visible and never restarts on a st
     assert c.step(3000000000).is_some() && c.step(4250000000).is_some()
     c.stop()
     assert c.step(4250000001).is_none()
+}
+test "small timer delays do not accumulate and long misses never cause a burst" {
+    let a:MotionClock=.Scheduled {ticket:3,due:20000000}
+    assert !a.begin(4,20900000)
+    assert a.begin(3,22000000) && a==.Drawing(20000000)
+    assert !a.begin(3,23500000)
+    a=.Scheduled {ticket:4,due:40000000}
+    assert a.begin(4,65000000) && a==.Drawing(65000000)
 }

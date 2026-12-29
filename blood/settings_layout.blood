@@ -161,12 +161,13 @@ test "Settings keeps search and sidebar clear of the title area with room for a 
     }
 }
 fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHost } {
+    p.fx.tile=.None
     p.sync_field()
     let owner=p.input_owner()
     p.stage.begin_form()
     if p.recording is .Some(r) {
         r.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
-        p.stage.present(false)
+        p.present(c)
         return
     }
     if std.mem.replace(mut p.reference,.None) is .Some(page) {
@@ -175,45 +176,45 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         let custom=p.data.rows.any({ row=>row.name==key && row.low!=0 }) || (p.tool is .Some(d) && d.spec.key==t.setting && d.custom)
         page.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,custom,p.tool.is_some())
         p.reference=.Some(move page)
-        p.stage.present(false)
+        p.present(c)
         return
     }
     if std.mem.replace(mut p.downloads,.None) is .Some(page) {
         page.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
         p.downloads=.Some(move page)
-        p.stage.present(false)
+        p.present(c)
         return
     }
     if std.mem.replace(mut p.services,.None) is .Some(page) {
         page.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
         p.services=.Some(move page)
-        p.stage.present(false)
+        p.present(c)
         return
     }
     if std.mem.replace(mut p.tool,.None) is .Some(editor) {
         editor.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,p.focus)
         p.tool=.Some(move editor)
-        p.stage.present(false)
+        p.present(c)
         return
     }
     if std.mem.replace(mut p.packages,.None) is .Some(page) {
         let font=p.stage.field_metrics(13.0)
         page.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,p.focus,font)
         p.packages=.Some(move page)
-        p.stage.present(false)
+        p.present(c)
         return
     }
     if std.mem.replace(mut p.syntax,.None) is .Some(e) {
         e.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,field_presentation(owner is .Some(.Syntax(_))))
         p.syntax=.Some(move e)
         p.stage.draw_menu(c)
-        p.stage.present(false)
+        p.present(c)
         return
     }
     if p.json.visible() {
         let font=p.stage.field_metrics(13.0)
         p.json.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,p.focus,font)
-        p.stage.present(false)
+        p.present(c)
         return
     }
     let b=p.settings_box()
@@ -301,5 +302,5 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
     p.paint_help(c)
     p.stage.preview_font()
     p.stage.draw_menu(c)
-    p.stage.present(false)
+    p.present(c)
 }

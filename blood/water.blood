@@ -1,0 +1,153 @@
+namespace tiptoptyp
+
+// Small-amplitude shallow water on a moving tile. Eliminating horizontal
+// momentum from the linearized continuity and momentum equations gives
+// h_tt = g * depth * laplacian(h). Each column stores surface displacement
+// and its vertical rate per tick. The solver is independent of the brush,
+// palette, visible pane dimensions and the availability of a GPU material.
+const WATER_W: u64 = 88
+const WATER_H: u64 = 52
+const WATER_PITCH: f32 = 4.0
+const WATER_TICK: u64 = 8333333
+const WATER_LIFE: u64 = 920000000
+const WATER_CATCH_UP: u64 = 6
+
+@derive(Copy)
+struct WaterColumn { h:f32=0.0,rate:f32=0.0 }
+@derive(Copy)
+struct WaterClock { step:u64,last:u64 }
+struct Water {
+    field:Vec<WaterColumn>=[]
+    scratch:Vec<WaterColumn>=[]
+    damping:Vec<f32>=[]
+    origin:FxPoint=FxPoint {}
+    time:Option<WaterClock>=.None
+}
+fn Water.stop(mut w:Water) { w.time=.None }
+fn Water.begin(mut w:Water,at:FxPoint,now:u64) {
+    if w.field.is_empty() {
+        w.field=Vec.filled(WATER_W*WATER_H,WaterColumn {})
+        w.scratch=Vec.filled(WATER_W*WATER_H,WaterColumn {})
+        w.damping=Vec.filled(WATER_W*WATER_H,0.0f32)
+        for y in 0..WATER_H {
+            for x in 0..WATER_W {
+                // Gradual absorbing rim keeps the moving window invisible.
+                let dist=std.num.min(std.num.min(x,WATER_W-1-x),std.num.min(y,WATER_H-1-y))
+                let edge=ui.nonneg_f32(1.0-dist.to_f32()/8.0)
+                w.damping[y*WATER_W+x]=1.0-edge*edge
+            }
+        }
+    } else {
+        for c in mut w.field { c=WaterColumn {} }
+    }
+    w.origin=FxPoint {x:(std.f32.floor(at.x/WATER_PITCH)-WATER_W.to_f32()*0.5)*WATER_PITCH,
+                      y:(std.f32.floor(at.y/WATER_PITCH)-WATER_H.to_f32()*0.5)*WATER_PITCH}
+    w.time=.Some(WaterClock {step:now,last:now})
+}
+fn Water.local(w:Water,at:FxPoint) -> FxPoint {
+    FxPoint {x:(at.x-w.origin.x)/WATER_PITCH,y:(at.y-w.origin.y)/WATER_PITCH}
+}
+fn Water.track(mut w:Water,at:FxPoint,now:u64) {
+    if w.time.is_none() { w.begin(at,now);return }
+    let pos=w.local(at)
+    let dx=std.f32.floor(pos.x)-WATER_W.to_f32()*0.5
+    let dy=std.f32.floor(pos.y)-WATER_H.to_f32()*0.5
+    if dx.abs()<14.0 && dy.abs()<9.0 { return }
+    if dx.abs()>=WATER_W.to_f32() || dy.abs()>=WATER_H.to_f32() { w.begin(at,now);return }
+    // Integer-cell translation keeps existing waves fixed in editor space.
+    for y in 0..WATER_H {
+        let sy=y.to_i64()+dy.to_i64()
+        for x in 0..WATER_W {
+            let sx=x.to_i64()+dx.to_i64()
+            let i=y*WATER_W+x
+            w.scratch[i]=if x==0 || y==0 || x==WATER_W-1 || y==WATER_H-1 ||
+                sx<0 || sy<0 || sx>=WATER_W.to_i64() || sy>=WATER_H.to_i64() { WaterColumn {} }
+                else { w.field[sy.to_u64()*WATER_W+sx.to_u64()] }
+        }
+    }
+    let next=std.mem.replace(mut w.scratch,[])
+    w.scratch=std.mem.replace(mut w.field,move next)
+    w.origin.x+=dx*WATER_PITCH
+    w.origin.y+=dy*WATER_PITCH
+}
+fn Water.tick(mut w:Water) {
+    // Isotropic nine-point stencil. Courant number .34 (~163 pt/s).
+    // Advance rates for the whole field before changing any heights.
+    let stride=WATER_W
+    for i in stride+1..WATER_W*(WATER_H-1)-1 {
+        let cross=w.field[i-1].h+w.field[i+1].h+w.field[i-stride].h+w.field[i+stride].h
+        let diag=w.field[i-stride-1].h+w.field[i-stride+1].h+w.field[i+stride-1].h+w.field[i+stride+1].h
+        let lap=4.0*cross+diag-20.0*w.field[i].h
+        w.field[i].rate=(w.field[i].rate*0.953+lap*(0.34*0.34/6.0))*w.damping[i]
+    }
+    for i in stride+1..WATER_W*(WATER_H-1)-1 {
+        w.field[i].h=(w.field[i].h+w.field[i].rate)*0.988*w.damping[i]
+    }
+}
+fn Water.advance(mut w:Water,now:u64) -> u64 {
+    let .Some(clock)=w.time else { return 0 }
+    if now<clock.step || now<clock.last || now-clock.last>=WATER_LIFE { w.stop();return 0 }
+    let due=(now-clock.step)/WATER_TICK
+    let steps=std.num.min(due,WATER_CATCH_UP)
+    for _ in 0..steps { w.tick() }
+    // Skip missed ticks after a pause. Never carry work to the next frame.
+    w.time=.Some(WaterClock {step:clock.step+due*WATER_TICK,last:clock.last})
+    steps
+}
+// A compact smooth pressure footprint with a compensating annulus.
+// Displaced water forms a crest immediately outside the central trough.
+fn Water.press(mut w:Water,p:FxPoint,radius:f32,strength:f32) {
+    let left=ui.nonneg_f32(p.x-radius).to_u64()
+    let right=std.num.min(WATER_W-1,ui.nonneg_f32(p.x+radius+1.0).to_u64())
+    let top=ui.nonneg_f32(p.y-radius).to_u64()
+    let bottom=std.num.min(WATER_H-1,ui.nonneg_f32(p.y+radius+1.0).to_u64())
+    let rr=1.0/(radius*radius)
+    for y in std.num.max(top,1u64)..bottom {
+        let dy=y.to_f32()-p.y
+        for x in std.num.max(left,1u64)..right {
+            let dx=x.to_f32()-p.x
+            let d=(dx*dx+dy*dy)*rr
+            if d>=1.0 { continue }
+            let i=y*WATER_W+x
+            let kick=(1.0-d)*(1.0-d)*(4.0*d-1.0)*strength*w.damping[i]
+            w.field[i].h=std.num.clamp(w.field[i].h+kick,-0.92,0.92)
+            w.field[i].rate=std.num.clamp(w.field[i].rate+kick*0.26,-0.32,0.32)
+        }
+    }
+}
+fn Water.wake(mut w:Water,at:FxPoint,delta:FxPoint,now:u64) {
+    let length=std.f32.sqrt(delta.x*delta.x+delta.y*delta.y)
+    if length<0.5 || length>180.0 { return }
+    let mid=FxPoint { x:at.x-delta.x*0.5,y:at.y-delta.y*0.5 }
+    w.track(mid,now)
+    let tip=w.local(at)
+    let ux=delta.x/length
+    let uy=delta.y/length
+    let cells=length/WATER_PITCH
+    let n=std.num.min(32u64,1+cells.to_u64())
+    // Stroke volume scales with distance. Twin off-axis shoulders fan
+    // out behind the bow, then propagate and cross the older wavefronts.
+    let force=0.22*std.num.min(1.5f32,cells/n.to_f32())
+    for j in 0..n {
+        let back=cells*(j.to_f32()+0.5)/n.to_f32()
+        let side=1.8+0.29*back
+        let x=tip.x-ux*back
+        let y=tip.y-uy*back
+        w.press(FxPoint {x,y},4.35,force)
+        w.press(FxPoint {x:x-uy*side,y:y+ux*side},3.1,-force*0.66)
+        w.press(FxPoint {x:x+uy*side,y:y-ux*side},3.1,-force*0.66)
+    }
+    let step=if w.time is .Some(c) { c.step } else { now }
+    w.time=.Some(WaterClock {step,last:now})
+}
+// A tap is a single axisymmetric disturbance. Throttle it independently
+// of the frame rate so repeated movements create distinct intersecting rings.
+fn Water.ripple(mut w:Water,at:FxPoint,now:u64) -> bool {
+    if w.time is .Some(old) && now>=old.last && now-old.last<62000000 { return false }
+    w.track(at,now)
+    let local=w.local(at)
+    w.press(local,5.4,0.8)
+    let step=if w.time is .Some(c) { c.step } else { now }
+    w.time=.Some(WaterClock {step,last:now})
+    true
+}

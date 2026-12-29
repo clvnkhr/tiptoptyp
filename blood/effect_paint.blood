@@ -76,6 +76,10 @@ fn Effects.render(mut fx:Effects,mut sh:Sheet,p:Swatches,now:u64) -> FxPoint {
         } else { fx.feedback=.None }
     }
     for particle in fx.pool { particle.draw(mut sh,now,p) }
+    fx.observe(now,sh.fills.len())
+    shift
+}
+fn Effects.observe(mut fx:Effects,now:u64,marks:u64) {
     if fx.observed {
         if fx.live() {
             if fx.last_frame!=0 && now>fx.last_frame && fx.stats.intervals_us.len()<256 {
@@ -84,10 +88,9 @@ fn Effects.render(mut fx:Effects,mut sh:Sheet,p:Swatches,now:u64) -> FxPoint {
             if fx.last_frame==0 { fx.stats.intervals_us.clear() }
             fx.last_frame=now
             fx.stats.frames+=1
-            fx.stats.marks+=sh.fills.len()
+            fx.stats.marks+=marks
         } else { fx.last_frame=0 }
     }
-    shift
 }
 fn Screen.paint_effects(mut s:Screen,index:u64,p:Swatches) needs { Platform } {
     if !s.effects.options.enabled { return }
@@ -95,7 +98,7 @@ fn Screen.paint_effects(mut s:Screen,index:u64,p:Swatches) needs { Platform } {
     if !s.effects.live() && !s.effects.options.cursor_afterburner { return }
     let b=s.layout.code
     let .Some(current)=s.code.sample(b) else { s.effects.stop();return }
-    let now=Platform.nanos()
+    let now=s.effects.now()
     s.effects.advance(now,current)
     let sheet=Sheet { bounds:b }
     let shift=s.effects.render(mut sheet,p,now)
@@ -104,10 +107,31 @@ fn Screen.paint_effects(mut s:Screen,index:u64,p:Swatches) needs { Platform } {
 }
 fn Effects.report(fx:Effects) -> str {
     let live=Map.new<str,u64>()
+    if fx.water.time.is_some() { live.insert(fx.options.cursor_trail.clone(),1) }
     for spark in fx.pool {
         let key=spark.kind.name()
         let count=(live.get(key) ?? 0u64)+1
         live.insert(move key,count)
     }
-    "{\"options\":${std.json.encode(fx.options)},\"live\":${fx.live()},\"active_count\":${fx.pool.len()},\"live_styles\":${std.json.encode(live)},\"feedback\":${fx.feedback.is_some()},\"counts\":${std.json.encode(fx.stats)}}"
+    "{\"options\":${std.json.encode(fx.options)},\"refracted_frames\":${fx.lens.passes},\"live\":${fx.live()},\"active_count\":${fx.pool.len()},\"live_styles\":${std.json.encode(live)},\"feedback\":${fx.feedback.is_some()},\"counts\":${std.json.encode(fx.stats)}}"
+}
+
+// A manual clock belongs to an isolated drive host only. It advances the
+// real solver and Metal pass without letting PNG encoding time age a wave.
+fn Effects.now(fx:Effects) -> u64 needs { Platform } {
+    if fx.manual is .Some(now) { now } else { Platform.nanos() }
+}
+fn Effects.animating(fx:Effects) -> bool { fx.manual.is_none() && fx.live() }
+fn Effects.drive(mut fx:Effects,mut stage:Stage,args:Vec<str>) -> str {
+    if args.len()==1 { return fx.report() }
+    if !stage.headless { return rejected("Use a private drive window for the effects clock") }
+    if args.len()==2 && args[1]=="run" {
+        fx.stop()
+        fx.manual=.None
+    } else if args.len()==3 && args[1]=="step" && integer(args[2],51)<=50 {
+        if fx.manual.is_none() { fx.stop() }
+        fx.manual=.Some((fx.manual ?? 1000000000u64)+integer(args[2],0)*1000000)
+    } else { return rejected("Use effects step 0..50 or effects run") }
+    stage.dirty=true
+    "{}"
 }

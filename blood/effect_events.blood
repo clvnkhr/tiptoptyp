@@ -48,7 +48,7 @@ fn TextArea.sample(a:TextArea,b:ui.Rect) -> Option<CursorSample> {
 struct EffectCounts {
     burst_count:u64=0,cursor_bursts:u64=0,feedback_count:u64=0,emitted_count:u64=0
     last_action:str="",last_style:str="",last_feedback:str=""
-    frames:u64=0,marks:u64=0,peak:u64=0
+    frames:u64=0,marks:u64=0,peak:u64=0,reused:u64=0
     intervals_us:Vec<u64>=[]
 }
 struct Effects {
@@ -57,13 +57,19 @@ struct Effects {
     pool:Vec<Spark>=[]
     pending:Vec<EditorImpulse>=[]
     feedback:Option<Impulse>=.None
+    water:Water=Water {}
+    lens:Lens=Lens {}
     cursor:Option<CursorSample>=.None
+    pointer:TrailPointer=.Outside
     nav:bool=false
     stats:EffectCounts=EffectCounts {}
     observed:bool=false
     last_frame:u64=0
+    manual:Option<u64>=.None
 }
 fn Effects.stop(mut fx:Effects) {
+    fx.water.stop()
+    fx.pointer=.Outside
     fx.pending.clear()
     fx.pool.clear()
     fx.feedback=.None
@@ -71,10 +77,12 @@ fn Effects.stop(mut fx:Effects) {
     fx.nav=false
     fx.last_frame=0
 }
-fn Effects.live(fx:Effects) -> bool { !fx.pending.is_empty() || !fx.pool.is_empty() || fx.feedback.is_some() }
+fn Effects.live(fx:Effects) -> bool { !fx.pending.is_empty() || !fx.pool.is_empty() || fx.feedback.is_some() || fx.water.time.is_some() || fx.pointer is .Queued {..} }
 fn Effects.configure(mut fx:Effects,move options:EditorEffects,observed:bool) {
     if !options.enabled { fx.stop() }
-    if !options.cursor_afterburner || options.cursor_trail!=fx.options.cursor_trail {
+    if !options.cursor_afterburner || options.cursor_trail!=fx.options.cursor_trail || options.cursor_input!=fx.options.cursor_input {
+        fx.pointer=.Outside
+        fx.water.stop()
         fx.cursor=.None
         fx.nav=false
         fx.pool.retain { p=>!p.kind.trail() }
@@ -118,16 +126,36 @@ fn Effects.emit(mut fx:Effects,action:EffectAction,at:FxPoint,now:u64,bytes:u64)
         fx.stats.last_style=style.particles ?? (style.lingering ?? "")
     }
 }
+fn Effects.trail(mut fx:Effects,trail:CursorTrail,at:FxPoint,delta:FxPoint,now:u64) {
+    match trail {
+        .Surface(.Wake)=>fx.water.wake(at,delta,now),
+        .Surface(.Ripple)=>if !fx.water.ripple(at,now) { return },
+        .Particles(style)=>{
+            let count=fx.options.count(.Typing,1)
+            count=match style { .Jet=>count/4,_=>count/2 }
+            fx.scatter(style,at,.Trail(delta),now,std.num.min(count,24u64))
+        },
+    }
+    if fx.observed { fx.stats.cursor_bursts+=1 }
+}
+fn Effects.advance_trail(mut fx:Effects,now:u64) {
+    let _=fx.water.advance(now)
+    if fx.pointer is .Queued {from,to} {
+        fx.pointer=.At(to)
+        fx.trail(cursor_trail(fx.options.cursor_trail),to,FxPoint {x:to.x-from.x,y:to.y-from.y},now)
+    }
+}
 fn Effects.advance(mut fx:Effects,now:u64,current:CursorSample) {
     fx.pool.retain { particle=>particle.live(now) }
     let visible=current.at.x>=0.0 && current.at.x<current.width && current.at.y>=0.0 && current.at.y<current.height
-    if fx.nav && visible && fx.pending.is_empty() && fx.options.cursor_afterburner && fx.cursor is .Some(old) &&
-        current.delta(old) is .Some(delta) {
-        let style=spark_kind(fx.options.cursor_trail)
-        let count=fx.options.count(.Typing,1)
-        count=match style { .Jet=>count/4,.Ripple=>count,_=>count/2 }
-        fx.scatter(style,current.at,.Trail(delta),now,std.num.min(count,24u64))
-        if fx.observed { fx.stats.cursor_bursts+=1 }
+    if fx.cursor is .Some(old) && (current.scroll!=old.scroll || current.pan!=old.pan ||
+        current.width!=old.width || current.height!=old.height) { fx.water.stop();fx.pointer=.Outside }
+    fx.advance_trail(now)
+    if visible && fx.options.cursor_afterburner && fx.options.cursor_input!=.Pointer && fx.cursor is .Some(old) && current.delta(old) is .Some(delta) {
+        let trail=cursor_trail(fx.options.cursor_trail)
+        if (fx.nav && fx.pending.is_empty()) || trail is .Surface(_) && !fx.pending.is_empty() {
+            fx.trail(trail,current.at,delta,now)
+        }
     }
     fx.nav=false
     fx.cursor=if visible && fx.options.cursor_afterburner { .Some(current) } else { .None }
@@ -150,4 +178,39 @@ test "cursor motion ignores repeated layouts, viewport changes and distant selec
     assert b.delta(a).is_none()
     b.scroll=0.0;b.at.y=276.0
     assert b.delta(a).is_none()
+}
+
+// Only the most recent pointer endpoint is consumed on the next frame.
+// Coalescing events retains the previous rendered endpoint for the brush.
+@derive(Copy)
+enum TrailPointer { Outside, At(FxPoint), Queued {from:FxPoint,to:FxPoint} }
+fn TrailPointer.trace(mut p:TrailPointer,at:FxPoint) -> bool {
+    let from=match p {
+        .Outside=>{ p=.At(at);return false },
+        .At(old)=>old,
+        .Queued {from:start,..}=>start,
+    }
+    let dx=at.x-from.x
+    let dy=at.y-from.y
+    let dist=dx*dx+dy*dy
+    if dist>32400.0 { p=.At(at);return false }
+    if dist<0.25 { p=.At(from);return false }
+    p=.Queued {from,to:at}
+    true
+}
+fn Screen.pointer_trail(mut s:Screen,kind:str,x:f32,y:f32) {
+    if !s.effects.options.enabled || !s.effects.options.cursor_afterburner || s.effects.options.cursor_input==.Caret { return }
+    let b=s.layout.code
+    if kind!="move" || s.stage.down.is_some() || s.blurred || s.focus!=.Source || s.context_menu.is_some() ||
+        s.stage.menu.is_some() || s.suggestions.is_some() || !covers(b,x,y) || x<b.x+s.code.gutter || y<b.y+s.code.sticky.bottom() {
+        s.effects.pointer=.Outside
+        return
+    }
+    if s.effects.pointer.trace(FxPoint {x:x-b.x,y:y-b.y}) {
+        // Once a wave is running, coalesce high-rate mouse reports into
+        // the next scheduled presentation. Other UI changes still redraw.
+        if !(s.effects.water.time.is_some() && s.motion_timer is .Scheduled {..} && s.effects.animating()) {
+            s.stage.dirty=true
+        }
+    }
 }

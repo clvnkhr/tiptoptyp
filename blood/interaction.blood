@@ -184,6 +184,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y
+    s.pointer_trail(kind,x,y)
     if s.field_pointer.held.is_some() && s.field_motion(kind,x,y) { return }
     if s.strip.press.is_some() && s.tab_pointer(kind,x,y,mods,mut clipboard) { return }
     if s.rail_press.is_some() && s.rail_pointer(kind,x,y) { return }

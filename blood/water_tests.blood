@@ -1,0 +1,98 @@
+namespace tiptoptyp
+
+test "shallow water propagates outwards symmetrically and overlapping waves superpose" {
+    let w=Water {}
+    let left=Water {}
+    let right=Water {}
+    let center=FxPoint {x:320.0,y:180.0}
+    let p=FxPoint {x:304.0,y:180.0}
+    let start=1200000000u64
+    w.begin(center,start)
+    left.begin(center,start)
+    right.begin(center,start)
+    let i=WATER_W*(WATER_H/2)+WATER_W/2
+    left.press(left.local(p),4.5,0.4)
+    right.press(right.local(FxPoint {x:336.0,y:180.0}),4.5,0.4)
+    w.press(w.local(p),4.5,0.4)
+    w.press(w.local(FxPoint {x:336.0,y:180.0}),4.5,0.4)
+    assert w.field[i-11].h==0.0
+    for _ in 0..18 { left.tick();right.tick();w.tick() }
+    assert w.field[i-11].h.abs()>0.004
+    assert (w.field[i-11].h-w.field[i+11].h).abs()<0.00001
+    assert (left.field[i-11].h-left.field[i-4-7*WATER_W].h).abs()<0.00001
+    for j in 0..WATER_W*WATER_H {
+        assert (w.field[j].h-left.field[j].h-right.field[j].h).abs()<0.00001
+    }
+}
+test "stroke direction reflects the wake and recentering keeps the old surface in world space" {
+    let a=Water {}
+    let b=Water {}
+    let center=FxPoint {x:212.0,y:144.0}
+    a.wake(FxPoint {x:244.0,y:144.0},FxPoint {x:64.0},1)
+    b.wake(FxPoint {x:180.0,y:144.0},FxPoint {x: -64.0},1)
+    let i=WATER_W*(WATER_H/2)+WATER_W/2
+    assert a.field[i+6-2*WATER_W].h>0.03
+    assert (a.field[i+6-2*WATER_W].h-b.field[i+6-2*WATER_W].h).abs()>0.03
+    for row in 1..WATER_H-1 {
+        for col in 1..WATER_W-1 {
+            assert (a.field[row*WATER_W+col].h-b.field[row*WATER_W+WATER_W-col].h).abs()<0.00001
+        }
+    }
+    let before=a.field[i].h
+    a.track(FxPoint {x:300.0,y:116.0},2)
+    let cell=a.local(center)
+    assert cell.x==22.0 && cell.y==33.0
+    assert before< -0.02 && a.field[cell.y.to_u64()*WATER_W+cell.x.to_u64()].h==before
+}
+test "ripples are time based, discard stale ticks and retire on a bounded clock" {
+    let w=Water {}
+    let p=FxPoint {x:90.0,y:11.0}
+    let start=1600000000u64
+    assert w.ripple(p,start)
+    assert w.advance(start)==0
+    assert w.advance(start+WATER_TICK*2)==2
+    assert !w.ripple(p,start+WATER_TICK*2)
+    assert w.advance(start+500000000)==WATER_CATCH_UP
+    assert w.advance(start+500000000)==0
+    assert w.advance(start+WATER_LIFE)==0 && w.time.is_none()
+    assert w.ripple(p,start)
+    assert w.advance(start-1)==0 && w.time.is_none()
+    w.wake(p,FxPoint {},start)
+    w.wake(p,FxPoint {x:500.0},start)
+    assert w.time.is_none()
+    assert w.ripple(p,start)
+    for j in 0..106 { w.tick() }
+    assert w.field.all({c=>c.h.abs()<0.03 && c.rate.abs()<0.03})
+}
+test "continuous reversals and long pointer drags stay finite in one bounded tile" {
+    let w=Water {}
+    let now=1000000000u64
+    for j in 0..180 {
+        let direction=if j%2==0 { 1.0f32 } else { -1.0f32 }
+        let _=w.advance(now)
+        w.wake(FxPoint {x:180.0+direction*42.0,y:160.0+direction*26.0},FxPoint {x:direction*84.0,y:direction*52.0},now)
+        now+=2*WATER_TICK
+    }
+    assert w.field.len()==WATER_W*WATER_H && w.field.len()==w.scratch.len() && w.damping.len()==w.field.len()
+    assert w.field.all({c=>c.h.is_finite() && c.h.abs()<2.0 && c.rate.abs()<1.0})
+}
+test "queued pointer samples retain the last drawn start, never a jump or a cancelled gesture" {
+    let path:TrailPointer=.Outside
+    assert !path.trace(FxPoint {x:1.0})
+    assert path.trace(FxPoint {x:20.0}) && path.trace(FxPoint {x:40.0})
+    assert path is .Queued {from,to} && from.x==1.0 && to.x==40.0
+    assert !path.trace(FxPoint {x:1.0}) && path is .At(_)
+    assert !path.trace(FxPoint {x:500.0}) && path is .At(_)
+    let fx=Effects {}
+    let opts=EditorEffects {cursor_trail:"Wake",cursor_afterburner:true,cursor_input:.Both}
+    fx.configure(opts.clone(),true)
+    fx.pointer=.Queued {from:FxPoint {x:8.0},to:FxPoint {x:24.0}}
+    let s=CursorSample {caret:0,at:FxPoint {},width:500.0,height:300.0,scroll:0.0,pan:0.0}
+    fx.advance(100,s)
+    assert fx.live() && fx.stats.cursor_bursts==1 && fx.pool.is_empty()
+    fx.advance(200,s)
+    assert fx.stats.cursor_bursts==1
+    opts.cursor_input=.Caret
+    fx.configure(move opts,true)
+    assert !fx.live() && fx.pointer is .Outside
+}

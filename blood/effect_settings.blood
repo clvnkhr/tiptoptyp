@@ -1,9 +1,17 @@
 namespace tiptoptyp
 
+@derive(Copy,Eq)
+enum EffectSample { Edit(EffectAction),Trail }
+@derive(Copy)
+struct Sweep {start:u64,x:f32}
+@derive(Copy)
+struct TrailTile {area:ui.Rect,clip:ui.Rect,anchor:FxPoint}
 struct EffectControls {
     demo:Effects=Effects {}
     preview:bool=false
-    sample:EffectAction=.Typing
+    sample:EffectSample=.Edit(.Typing)
+    tile:Option<TrailTile>=.None
+    sweep:Option<Sweep>=.None
 }
 fn EffectControls.height(c:EffectControls,w:f32) -> f32 {
     let rows=if c.demo.options.same_for_all { 1.0f32 } else { 10.0f32 }
@@ -44,12 +52,19 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
     y+=22.0
     sh.effect_control(mut frame,rect(9.0,y,left,22.0),"same_for_all","Same effects for all actions",opts.same_for_all,c)
     if narrow { y+=22.0 }
-    sh.effect_control(mut frame,rect(right,y,w+9.0-right,22.0),"cursor_afterburner","Cursor afterburner",opts.cursor_afterburner,c)
+    sh.effect_control(mut frame,rect(right,y,w+9.0-right,22.0),"scale_with_edit","Scale to edit size",opts.scale_with_edit,c)
     y+=22.0
-    sh.effect_control(mut frame,rect(9.0,y,if narrow { w-124.0 } else { left },22.0),"scale_with_edit","Scale particles with edit size",opts.scale_with_edit,c)
-    let trail=if narrow { w-106.0 } else { right+77.0 }
-    if !narrow { sh.text(rect(right,y,77.0,22.0),"Cursor trail",c.ink,12.0) }
-    sh.effect_control(mut frame,rect(trail,y,std.num.min(112.0,w+9.0-trail),22.0),"cursor_trail",opts.cursor_trail,false,c,true)
+    let target=if narrow { w-107.0 } else { right+54.0 }
+    let pick=if narrow { 109.0f32 } else { 121.0f32 }
+    sh.effect_control(mut frame,rect(9.0,y,pick-9.0,22.0),"cursor_afterburner","Cursor trail",opts.cursor_afterburner,c)
+    sh.effect_control(mut frame,rect(pick,y,std.num.min(112.0,if narrow { target-pick } else { right-pick-5.0 }),22.0),"cursor_trail",opts.cursor_trail,false,c,true)
+    if !narrow { sh.text(rect(right,y,53.0,22.0),"Follow",c.ink,12.0) }
+    let target_w=std.num.min(98.0,w-15.0-target)
+    sh.effect_control(mut frame,rect(target,y,target_w,22.0),"cursor_input",opts.cursor_input.label(),false,c,true)
+    sh.symbol(rect(target+target_w+1.0,y,20.0,22.0),"play.fill",c.accent,10.5)
+    if y>=0.0 && y+22.0<=b.h {
+        frame.hit(rect(b.x+target+target_w,b.y+y,23.0,22.0),"settings.effects.trail","","Preview cursor trail")
+    }
     y+=25.0
     let pitch=std.num.clamp(w*0.115,33.0,61.0)
     let name=std.num.clamp(w*0.18,57.0,115.0)
@@ -65,15 +80,15 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
         sh.text(rect(flags+pitch*label.1,y,pitch,20.0),label.0,c.muted,if narrow { 9.5 } else { 11.0 },ui.FACE_MEDIUM,.Center)
     }
     y+=21.0
-    if opts.same_for_all { ctrl.sample=.Typing }
+    if opts.same_for_all && ctrl.sample!=.Trail { ctrl.sample=.Edit(.Typing) }
     for action in effect_actions() {
         let key=action.label().ascii_lower_str()
         let style=opts.style(action)
         let title=if opts.same_for_all { "All actions" } else { action.label() }
-        let color=if ctrl.sample==action { c.accent } else { c.muted }
+        let color=if ctrl.sample==.Edit(action) { c.accent } else { c.muted }
         let left_edge=if name>=84.0 { 26.0f32 } else { 11.0f32 }
         if name>=84.0 { sh.symbol(rect(9.0,y,16.0,22.0),"play.fill",color,9.0) }
-        sh.text(rect(left_edge,y,x-left_edge-2.0,22.0),title,if ctrl.sample==action { color } else { c.ink },12.0)
+        sh.text(rect(left_edge,y,x-left_edge-2.0,22.0),title,if ctrl.sample==.Edit(action) { color } else { c.ink },12.0)
         if y+22.0>0.0 && y<b.h {
             let top=ui.nonneg_f32(y)
             frame.hit(rect(b.x+9.0,b.y+top,name,std.num.min(y+22.0,b.h)-top),"settings.effects.try.$key",key,"Preview $title")
@@ -87,20 +102,36 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
         if opts.same_for_all { break }
     }
     let r=rect(9.0,y+5.0,w,65.0)
-    if r.y>=b.h || r.bottom()<=0.0 { ctrl.demo.stop();ctrl.preview=false;return }
+    if r.y>=b.h || r.bottom()<=0.0 { ctrl.reset();return }
     sh.fill(r,c.muted.with_alpha(0.04),5.0)
     sh.stroke(r,c.line,5.0)
-    let hint="Preview · ${ctrl.sample.label()}"
-    sh.text(rect(r.x+10.0,r.y+6.0,128.0,18.0),hint,c.muted,11.0)
+    let trail=ctrl.sample==.Trail
+    let hint=if ctrl.sample is .Edit(action) { "Preview · ${action.label()}" } else { "Preview · ${opts.cursor_trail}" }
+    sh.text(rect(r.x+10.0,r.y+3.0,148.0,17.0),hint,c.muted,11.0)
     let top=ui.nonneg_f32(r.y)
     frame.hit(rect(b.x+r.x,b.y+top,r.w,std.num.min(r.bottom(),b.h)-top),"settings.effects.preview","",hint)
-    let anchor=FxPoint { x:w*0.52,y:r.h*0.5 }
+    let anchor=FxPoint { x:w*0.52,y:if trail { 38.0 } else { r.h*0.5 } }
     let shift=FxPoint {}
-    if ctrl.preview || ctrl.demo.live() {
+    let now=ctrl.demo.now()
+    if ctrl.preview {
+        ctrl.preview=false
+        match ctrl.sample {
+            .Edit(action)=>ctrl.demo.emit(action,anchor,now,1),
+            .Trail=>ctrl.sweep=.Some(Sweep {start:now,x:w*0.5-86.0}),
+        }
+    }
+    if ctrl.sweep.is_some() || ctrl.demo.live() {
         let fx=Sheet { bounds:r }
-        let now=Platform.nanos()
-        if ctrl.preview { ctrl.preview=false;ctrl.demo.emit(ctrl.sample,anchor,now,1) }
         ctrl.demo.advance(now,CursorSample { caret:0,at:anchor,width:w,height:r.h,pan:0.0,scroll:0.0 })
+        if ctrl.sweep is .Some(sweep) {
+            let t=std.num.min(1.0f32,(now-sweep.start).to_f32()/460000000.0)
+            anchor.x=w*0.5-80.0+160.0*t
+            if anchor.x-sweep.x>=0.5 {
+                ctrl.demo.trail(cursor_trail(opts.cursor_trail),anchor,FxPoint {x:anchor.x-sweep.x},now)
+                ctrl.sweep=.Some(Sweep { start:sweep.start,x:anchor.x })
+            }
+            if t>=1.0 { ctrl.sweep=.None }
+        }
         shift=ctrl.demo.render(mut fx,c,now)
         for mark in mut fx.fills {
             if mark.at.x<0.0 || mark.at.y<0.0 || mark.at.right()>r.w || mark.at.bottom()>r.h { continue }
@@ -108,25 +139,49 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
             sh.fills.push(mark)
         }
     }
-    let x0=r.x+anchor.x+shift.x
-    let y0=r.y+anchor.y+shift.y
-    sh.text(rect(x0-90.0,y0-10.0,87.0,20.0),"tiptoptyp",c.ink,13.0,ui.FACE_USER,.Right)
-    sh.fill(rect(x0,y0-9.0,1.4,18.0),c.accent)
+    if trail {
+        let area=rect(b.x+r.x,b.y+r.y,r.w,r.h)
+        ctrl.tile=.Some(TrailTile {area,clip:rect(area.x,b.y+top,area.w,std.num.min(b.bottom(),area.bottom())-b.y-top),anchor})
+        sh.text(rect(r.x+3.0,r.y+27.0,w-6.0,21.0),"Small waves cross the water",c.ink,14.0,ui.FACE_USER,.Center)
+        if ctrl.sweep.is_some() { sh.fill(rect(r.x+anchor.x,r.y+anchor.y-8.0,1.3,16.0),c.accent) }
+    } else {
+        let x0=r.x+anchor.x+shift.x
+        let y0=r.y+anchor.y+shift.y
+        sh.text(rect(x0-90.0,y0-10.0,87.0,20.0),"tiptoptyp",c.ink,13.0,ui.FACE_USER,.Right)
+        sh.fill(rect(x0,y0-9.0,1.4,18.0),c.accent)
+    }
+}
+fn EffectControls.reset(mut ctrl:EffectControls) {
+    ctrl.demo.stop()
+    ctrl.preview=false
+    ctrl.sweep=.None
+    ctrl.tile=.None
+}
+fn SettingsPane.present(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHost } {
+    let host=p.stage.host.host_handle()
+    if p.fx.tile is .Some(tile) && p.stage.menu.is_none() {
+        p.fx.demo.lens.present(host,p.fx.demo.water,tile.area,tile.clip,tile.anchor,8.0,c.accent,p.fx.demo.options.bend(),p.fx.demo.now())
+    } else {
+        p.fx.demo.lens.clear(host)
+        if p.fx.sample==.Trail && p.fx.tile.is_none() { p.fx.reset() }
+    }
+    p.stage.present(false)
 }
 fn SettingsPane.effect_pick(mut p:SettingsPane,hit:Hot) -> bool {
-    if hit.name=="settings.effects.preview" || hit.name.starts_with("settings.effects.try.") {
+    if hit.name=="settings.effects.preview" || hit.name=="settings.effects.trail" || hit.name.starts_with("settings.effects.try.") {
+        if hit.name=="settings.effects.trail" { p.fx.sample=.Trail }
         for action in effect_actions() {
-            if hit.value==action.label().ascii_lower_str() { p.fx.sample=action;break }
+            if hit.value==action.label().ascii_lower_str() { p.fx.sample=.Edit(action);break }
         }
-        p.fx.demo.stop()
+        p.fx.reset()
         p.fx.preview=true
         p.stage.dirty=true
         return true
     }
     if !hit.name.starts_with("settings.editor.effects.") { return false }
     let key=hit.value.clone()
-    let options=match key {
-        "density"=>effect_densities(),"cursor_trail"=>cursor_styles(),
+    let options:Vec<str>=match key {
+        "density"=>effect_densities(),"cursor_trail"=>cursor_styles(),"cursor_input"=>["Caret","Pointer","Both"],
         _ if key.ends_with(".particles")=>burst_styles(),
         _ if key.ends_with(".lingering")=>lingering_styles(),
         _=>{ p.action=.Some(.Change { name:"effects.$key",value:"" });return true },
@@ -136,7 +191,7 @@ fn SettingsPane.effect_pick(mut p:SettingsPane,hit:Hot) -> bool {
     true
 }
 fn Screen.settings_motion(mut s:Screen) needs { Platform,ui.WindowHost } {
-    if !(s.settings is .Some(state) && state.fx.demo.live()) { return }
+    if !(s.settings is .Some(state) && state.fx.demo.animating()) { return }
     let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)

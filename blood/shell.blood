@@ -52,7 +52,7 @@ struct ShellRoot {
     host_input:bool=false
     hosts:Vec<ui.engine.HostEvent> = []
 }
-fn close_root(root:u64) needs { ui.WindowHost } {
+fn close_root(root:u64) needs { Platform,ui.WindowHost } {
     let state=std.hot.box_into_inner<ShellRoot>(root)
     for screen in mut state.windows { screen.close() }
 }

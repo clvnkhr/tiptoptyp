@@ -1,4 +1,5 @@
 """Build a local, ad-hoc signed playground without replacing an open copy."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -63,8 +64,7 @@ def seed(home, *, repository=False):
         project.rename(home)
 
 
-def bundle():
-    binary = ROOT / "blood/out/ttt"
+def bundle(binary):
     check_target(binary, "arm64", exact=True)
     tag = hashlib.sha256(binary.read_bytes()).hexdigest()[:12]
     target = OUTPUT / f"{APP} {tag}.app"
@@ -95,4 +95,7 @@ def bundle():
 
 
 if __name__ == "__main__":
-    bundle()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dev", action="store_true", help="package the latest make dev executable")
+    args = parser.parse_args()
+    bundle(ROOT / "blood/out" / ("tiptoptyp-dev" if args.dev else "ttt"))

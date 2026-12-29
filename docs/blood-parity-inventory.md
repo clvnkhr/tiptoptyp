@@ -30,7 +30,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `drawing` | Drawing and symbol recognition | Port | [handwriting](../blood/tests/handwriting.py), [recognition](../blood/tests/recognition.py) |
 | `editing` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `editor_preferences` | Syntax, guides, local uses and literal highlights | Port | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) |
-| `effects_pacing` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
+| `effects_pacing` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py), [water](../blood/tests/water.py), [water_pacing](../blood/tests/water_pacing.py) |
 | `empty` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py), [repository](../blood/tests/repository.py) |
 | `explorer_files` | File and folder operations | Port | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py), [chooser](../blood/tests/chooser.py) |
 | `explorer_scroll` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
@@ -102,7 +102,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `tex_reference_hover` | Hover, definition, references and documentation | Port | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) |
 | `tex_save` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |
 | `tool_defaults` | Provider presets and one-change diagnostics level | Port | [tool_profiles](../blood/tests/tool_profiles.py), [guide](../blood/tests/guide.py) |
-| `typing_particles` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
+| `typing_particles` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py), [water](../blood/tests/water.py), [water_pacing](../blood/tests/water_pacing.py) |
 | `undo_history` | Undo, redo branches and history recovery | Port | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) |
 | `vim_mode` | Vim motions, operators and remapping | Port | [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [save_io](../blood/tests/save_io.py) |
 | `window_restore` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |

@@ -2543,8 +2543,10 @@ changing those preferences.
 The editor defaults to enabled when no switch has been saved. Missing
 action rows take a style from the action type. Stored rows keep their
 particle selection, including an explicit null. An action can request
-an edit burst or feedback. Only keyboard movement can start a cursor
-trail. The action name is serialized for preferences and CLI reports.
+an edit burst or feedback. Cursor trails follow the caret by default.
+Pointer and Both modes accept movement over the editor and coalesce
+samples between frames. The action name is serialized for preferences
+and CLI reports.
 
 An accepted edit posts one impulse only if its document still owns the
 active revision and that revision changed. Copy posts on successful
@@ -2557,12 +2559,28 @@ The Settings demo has its own pool and never sends document edits.
 A row preview replaces the previous sample, even with effects disabled.
 Closing the pane or scrolling the sample out of view retires the demo.
 
+Each editor or Settings host can own one water tile. Wake deposits a
+directional pressure stroke. Ripple deposits radial impulses at least
+62 ms apart. Fixed 120 Hz steps evolve the free surface with a six-step
+catch-up limit. A move of the tile copies only overlapping cells, keeping
+the field fixed in editor coordinates. The rendered pane, caret, sticky
+headers and gutter bound refraction. The last impulse expires after
+920 ms. Cancellation or expiration detaches the native Metal hook before
+its host or data is released. No window shares mutable waves with another.
+The shader pipeline is immutable and warms on a background queue. The
+render callback reads a snapshot and the command buffer retains its own
+upload. Only isolated drive windows support a manual effect clock, which
+advances the same code in bounded steps and suppresses timer requests.
+
 Tab motion, reveal cues, the document and Settings share one one-shot timer
 per window. An idle clock schedules a new serial only while a consumer is
 live. A tick matching the scheduled serial begins the drawing phase. Every
 other tick is inert. The next request accounts for the elapsed render time,
 skips missed frames and leaves at least four milliseconds before the next
-tick. The final frame retires the timer. Only isolated sessions collect
+tick. If only a wave changed, the host resubmits the last clean encoded
+scene with the new height plane. An invalidated layout, pending input or
+another animation takes the normal draw path. The final frame retires
+the timer. Only isolated sessions collect
 render intervals, capped at 256 samples per continuous burst.
 
 ### Blood layout preferences

@@ -2450,3 +2450,40 @@ The long jump still has a visible wait for fully settled colors. The
 first reported position arrived within 7.71 ms in all five runs. See
 [editor measurements](../blood/PERFORMANCE.md) for matched Rust and
 Blood undo timings and separate launch, memory and preview results.
+
+## Blood cursor refraction (29 December 2026)
+
+Run `make -C blood all`, then `python3 -B blood/tests/water_pacing.py
+--binary blood/out/ttt` with and without `--interactive`. On an Apple M2
+Max, macOS 27.3.1, Blood 0.0.26 arm64 release, the private 1280 × 720
+Forest Dark window displayed a saved 2,000-row Typst file. Each mode had
+one warmup and three measured runs of 18 Right and 18 Left events, 18 ms
+apart after each CLI reply. One more Right event and 1.05 s without
+requests measured the decay. No PNG encoding was timed. Build
+`41fe1ee05eee` re-laid out the editor for every tick. Build
+`17b39763df19` resubmitted a clean frame when only the height plane changed,
+and anchored small timer delays to the previous deadline.
+
+| Preview | Trail | Original interval median / p95 ms | Reuse interval median / p95 ms | Original key median / p95 ms | Reuse key median / p95 ms |
+| --- | --- | --- | --- | --- | --- |
+| PDFium | Off | idle | idle | 0.19 / 0.33 | 0.15 / 0.22 |
+| PDFium | Ribbon | 18.92 / 20.29 | 16.68 / 18.55 | 0.18 / 5.51 | 0.17 / 9.55 |
+| PDFium | Wake | 18.81 / 20.30 | 16.67 / 18.58 | 0.23 / 6.71 | 0.17 / 10.46 |
+| PDFium | Ripple | 18.63 / 20.17 | 16.65 / 19.65 | 0.19 / 6.95 | 0.19 / 11.30 |
+| Tinymist | Off | idle | idle | 0.18 / 0.78 | 0.16 / 0.24 |
+| Tinymist | Ribbon | 18.76 / 20.40 | 16.67 / 19.66 | 0.19 / 7.27 | 0.17 / 8.75 |
+| Tinymist | Wake | 18.79 / 20.37 | 16.66 / 18.87 | 0.21 / 5.40 | 0.19 / 10.27 |
+| Tinymist | Ripple | 18.96 / 20.35 | 16.65 / 19.67 | 0.19 / 4.24 | 0.22 / 10.19 |
+
+Intervals measure frame preparation in a private window. Key times measure
+CLI round trips including queue contention. Neither measures display
+scanout. The faster cadence improved frame spacing and increased p95
+command latency across all three moving modes at this submission rate.
+The test verifies idle retirement, use of the post-pass and reuse of most
+decay frames. Raw samples are in `.tiptoptyp/blood/water-pacing-*.json`.
+
+The CPU solver advances an 88 × 52 tile with at most six ticks per frame.
+The Metal pass samples the original scene in the affected area, so the
+next step has no feedback from the previous distorted image. The
+`water.py` pixel checks compare resting, moving and recovered editor rows
+and check the preview and gutter independently.
