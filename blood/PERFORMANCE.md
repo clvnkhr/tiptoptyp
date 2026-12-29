@@ -73,6 +73,26 @@ These timings cover the fixed-width path only. Proportional fonts add
 caret measurements in visible and pinned lines. Font lookup, dropdown
 interaction, GPU presentation and other workloads require separate tests.
 
+### Editor history on Blood 0.0.26
+
+Measured again on 29 December 2026 on the same Apple M2 Max, 32 GiB,
+macOS 27.3.1 arm64. Each trial ran the optimized Blood executable
+`192f5cad6268` then the existing optimized Rust test above (Rust source
+last changed in `c33d36b`). Each cell gives all three trials.
+
+| Editor and document | Frame medians in ms | Frame p95s in ms |
+| --- | --- | --- |
+| Blood LaTeX | 1.963, 1.993, 2.080 | 4.100, 3.855, 4.810 |
+| Rust LaTeX | 6.146, 6.433, 6.082 | 7.080, 7.107, 6.979 |
+| Blood Typst | 1.972, 1.972, 1.980 | 3.849, 2.553, 4.662 |
+| Rust Typst | 5.162, 5.487, 5.202 | 6.295, 6.276, 6.244 |
+
+Median frame preparation for this undo and redo workload took about a
+third as long for LaTeX and 38% as long for Typst in Blood. The timing
+excludes a visible sidebar, background services and display presentation.
+The difference covers the two editors and their rendering paths. It says
+little about general compiler performance, startup or PDF generation.
+
 ## Blood launch and first preview
 
 ```sh
@@ -91,6 +111,27 @@ The optimized Blood executable at the first LTeX+ checkpoint (SHA-256 `8acb33edd
 
 Each figure is the median of three launches or of their per-run medians. Filesystem caches were uncontrolled. Windows were hidden. External system services are excluded. LTeX+ used the prepared server and launched a fresh JVM per session. No Rust startup or typing figures were collected.
 
+### Launch and editing on Blood 0.0.26
+
+Repeated on 29 December with `--binary blood/out/ttt --runs 3` for each
+command above. Same machine, fixture and optimized `192f5cad6268` build
+as the history comparison. The last column gives the median per-run p50
+and p95 in milliseconds across three fresh processes per configuration.
+
+| Renderer | LTeX+ | First state | First preview | First grammar | Editor | Including helpers | Edit p50 / p95 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PDFium | On | 134 ms | 632 ms | 6.74 s | 99.1 MiB | 821.0 MiB | 3.95 / 8.50 |
+| Tinymist partial | On | 135 ms | 261 ms | 6.48 s | 98.6 MiB | 847.0 MiB | 4.17 / 8.57 |
+| PDFium | Off | 138 ms | 636 ms | – | 98.8 MiB | 131.1 MiB | 4.70 / 8.38 |
+| Tinymist partial | Off | 134 ms | 259 ms | – | 98.6 MiB | 156.1 MiB | 4.43 / 8.16 |
+
+On this fixture, the first partial preview arrived about 370 ms sooner.
+The active grammar service accounts for most of the process tree's
+footprint. The editor process stayed near 99 MiB in each configuration.
+The test includes two JSON exchanges per edit and checks all 48 undos.
+The earlier LTeX+ checkpoint had a smaller editor footprint and faster
+round trips. The feature set and driver have both changed since then.
+
 ## Repeating the Rust memory workload
 
 ```sh
@@ -108,6 +149,7 @@ The [6 December Rust measurements](../docs/performance-results/app-memory-2026-1
 This is a historical comparison on the same hardware model. Rust used an optimized development build on macOS 14.6.1 with a native window. Blood used a release build on macOS 27.3.1 with a hidden Blood UI window (SHA-256 `155804d98ffc44c5f3dbc302f01491a70946549830be72685f169431e2a4e18a`). Window presentation, application features, tool versions and OS memory accounting can all affect the gap. Each app ran one session per document.
 
 The Blood test verified that the grammar server exited while retaining the same findings. It wrote the saved edit, invoked Refresh Workspace, then checked the new source, preview and grammar request identity. Recovery took 7.57 seconds for LaTeX and 7.89 seconds for Typst. Rust recorded 7.31 and 9.70 seconds with automatic reload. The two reload paths have different triggers.
+
 ### Automatic reload
 
 Repeated the same three sessions with the file watcher enabled on build
@@ -121,6 +163,23 @@ Per-run variation is visible across the two Blood builds.
 | Plain text | 51.3 MiB | – | – |
 | LaTeX with PDFium | 806.9 MiB | 105.5 MiB | 7.47 s |
 | Typst with Tinymist partial | 840.5 MiB | 138.0 MiB | 7.36 s |
+
+### Memory after idle on Blood 0.0.26
+
+On 29 December, the same three saved fixtures and timeout on build
+`192f5cad6268` gave the following process tree footprints. Both typeset
+documents kept their current findings when Java exited. After a saved edit,
+the watcher loaded the changed text and the writing service produced a
+new request for the new revision. The last column includes restarting Java.
+
+| Document | Warm | Idle | External save to current preview and grammar |
+| --- | ---: | ---: | ---: |
+| Plain text | 45.7 MiB | – | – |
+| LaTeX with PDFium | 800.0 MiB | 100.2 MiB | 7.14 s |
+| Typst with Tinymist partial | 828.2 MiB | 132.2 MiB | 7.07 s |
+
+These figures use one run per document. The December Rust numbers above
+use a different operating system version and a foreground window.
 
 ## Divider and zoom work
 
@@ -214,3 +273,10 @@ preparing and submitting it. Both runs measured intervals between Blood
 effect draws on the offscreen rendering path. They exclude display
 presentation and do not time GPU execution or establish a monitor refresh
 rate. Each result is one local run. No screenshot was taken during timing.
+
+On 29 December, build `192f5cad6268` completed all 28 bursts on the same
+Mac. Warm median / p95 preparation intervals in ms were 20.862 / 23.520
+and 20.920 / 22.822 for plain text typing and copy, and 20.776 / 23.136
+and 20.980 / 23.202 for the same two actions with live Typst preview.
+Each burst retired by the next check. These were separate runs from the
+history, launch and source highlighting probes.

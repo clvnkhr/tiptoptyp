@@ -2410,6 +2410,7 @@ or time to durable storage. Each document and destination may have only
 one write in flight per window. The same test without `--measure` checks
 duplicate submissions, cancellation, concurrent tabs, staging invisibility,
 Save As, stale close and quit requests and preservation of newer edits.
+
 ### Blood source highlighting
 
 On an Apple M2 Max running macOS 27.3.1 arm64 with Xcode 27.3 and Blood
@@ -2435,3 +2436,17 @@ reconstruct the lexical state of preceding lines. Adjacent scrolls parsed
 at most one new physical line each. These numbers describe the driver
 workload. They do not measure physical display latency or compare against
 the Rust app.
+
+On 29 December 2026 the same M2 Max and macOS version ran the same
+alternating probe with the optimized Blood 0.0.26 build. The baseline
+was measured again in the same session. All timings are medians in ms.
+
+| Build (SHA-256 prefix) | Open first script | Edit and read selection | Jump and read position | Jump through syntax completion | One-line scroll |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Plain text `3eb7d78895a3` | 9.63 | 2.89 | 3.44 | 3.44 | 1.71 |
+| With syntax `192f5cad6268` | 42.64 | 3.79 | 6.79 | 314.13 | 2.30 |
+
+The long jump still has a visible wait for fully settled colors. The
+first reported position arrived within 7.71 ms in all five runs. See
+[editor measurements](../blood/PERFORMANCE.md) for matched Rust and
+Blood undo timings and separate launch, memory and preview results.
