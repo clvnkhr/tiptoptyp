@@ -15,8 +15,9 @@ fn citation_anchor(name:str) -> str {
     if key.is_empty() || key.len()>512 || key.contains("\n") || key.contains("\u{0}") { return "" }
     move key
 }
+fn web_annotation(url:str) -> bool { url.starts_with("https://") || url.starts_with("http://") }
 fn PdfLink.kind(link:PdfLink) -> str {
-    if !link.url.is_empty() { return "url" }
+    if !link.url.is_empty() { return if web_annotation(link.url) { "url" } else { "local" } }
     if !citation_anchor(link.anchor).is_empty() { return "citation" }
     "page"
 }

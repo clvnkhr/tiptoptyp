@@ -26,7 +26,7 @@ completion_details completions context desktop directional document_fonts downlo
 effect_gallery effects input_latency key_repeat embedded encoding explorer external_files filters find fonts form_fields formatting
 git_diff_ui git_ui guide handwriting help highlights history_archive imported_themes labels
 latexdiff ltex macros markdown menus mitex packages palette panels parking pdf_output
-preview_fields preview_find preview_follow preview_jump preview_links preview_pixels previews
+preview_fields preview_find preview_follow preview_jump preview_links preview_local_files preview_pixels previews
 printing project_fonts projects providers rail_search reading reference_gallery references
 reload rename repository resize save_conflict save_io scene_inventory scene_parity scenes
 services settings_fields settings_hint settings_links settings_search shelves shortcuts status

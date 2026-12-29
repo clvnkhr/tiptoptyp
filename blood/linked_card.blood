@@ -1,0 +1,173 @@
+namespace tiptoptyp
+
+// The visual target may disappear before a path is authorized, or while
+// its file is being read. Keep the cancellation handle on the paper so
+// dismissal can retire work even when no card remains.
+enum LinkedContent { Lines { rows:Vec<str>,width:f32 },Picture { image:ui.ImageId,w:u64,h:u64 } }
+enum FileIssue { Blocked,Unavailable,Unreadable }
+enum FileCard {
+    Idle,
+    Resolving(u64),
+    Reading { request:u64,file:LinkedFile },
+    Ready { file:LinkedFile,content:LinkedContent },
+    Unavailable(u64,FileIssue),
+}
+fn FileCard.ticket(a:FileCard) -> u64 {
+    match a {
+        .Idle=>0,
+        .Resolving(n)|.Unavailable(n,_)=>n,
+        .Reading {file,..}|.Ready {file,..}=>file.ticket,
+    }
+}
+fn LinkCatalog.local_ticket(c:LinkCatalog) -> u64 {
+    if c.hover is .Note(n) && !n.web() { n.ticket } else { 0u64 }
+}
+fn FileCard.release(mut f:FileCard,asset:bool,mut host:ui.Window) needs { Platform,ui.WindowHost } {
+    if f is .Reading {request,..} { let _=platform("linkedStop","{\"asset\":$asset,\"token\":$request}","") }
+    if f is .Ready {content:.Picture {image,..},..} { host.release_image(image) }
+    f=.Idle
+}
+fn Paper.sync_file(mut p:Paper,owner:u64,mut host:ui.Window) -> Option<LinkedFile> needs { Platform,ui.WindowHost } {
+    let next=p.links.local_ticket()
+    if next==p.attachment.ticket() { return .None }
+    p.attachment.release(p.asset,mut host)
+    if next==0 { return .None }
+    let .Note(n)=p.links.hover else { return .None }
+    let source=if p.asset { Key {owner,revision:0} } else { Key {owner:p.owner,revision:p.revision} }
+    p.attachment=.Resolving(next)
+    .Some(LinkedFile {ticket:next,origin:LinkDocument {asset:p.asset,source,server:p.token,generation:p.generation,
+        document:p.path.clone(),url:n.url.clone()}})
+}
+fn Screen.sync_linked_files(mut s:Screen) needs { Platform,ui.WindowHost } {
+    if s.asset.sync_file(s.owner,mut s.stage.host) is .Some(a) { s.emit("pdf.link.resolve",std.json.encode(a),0,0,a.ticket) }
+    if s.paper.links.local_ticket()==s.paper.attachment.ticket() { return }
+    let work:Option<LinkedFile>=.None
+    if std.mem.replace(mut s.popout,.None) is .Some(win) {
+        work=s.paper.sync_file(s.owner,mut win.stage.host)
+        s.popout=.Some(move win)
+    } else { work=s.paper.sync_file(s.owner,mut s.stage.host) }
+    if work is .Some(job) { s.emit("pdf.link.resolve",std.json.encode(job),0,0,job.ticket) }
+}
+@derive(std.Json)
+struct LinkedRead { asset:bool, token:u64, root:str, path:str, line:u64, page:u64, mode:str }
+@derive(std.Json)
+struct FileReceipt { stamp:str,lines:Vec<str> }
+fn Paper.start_file(mut p:Paper,move file:LinkedFile) needs { Platform } {
+    if !(p.attachment is .Resolving(ticket) && ticket==file.ticket && p.links.local_ticket()==ticket) { return }
+    if file.path.is_empty() || !project_source(file.path,file.root) { p.attachment=.Unavailable(file.ticket,.Blocked);return }
+    p.serial+=1
+    let request=p.serial*2+if p.asset { 1u64 } else { 0u64 }
+    let mode=match language(file.path) { .Image=>"image",.Pdf=>"pdf",_=>"text" }
+    let q=LinkedRead {asset:p.asset,token:request,root:file.root.clone(),path:file.path.clone(),
+        line:file.position.line,page:file.position.page,mode}
+    if platform("linkedRead",std.json.encode(q),"")=="ok" { p.attachment=.Reading {request,file:move file} }
+    else { p.attachment=.Unavailable(file.ticket,.Unavailable) }
+}
+fn Screen.start_file(mut s:Screen,json:str) needs { Platform } {
+    let .Ok(file)=try std.json.decode<LinkedFile>(json) else { return }
+    if file.origin.asset { s.asset.start_file(move file) } else { s.paper.start_file(move file) }
+    s.preview_dirty()
+}
+fn FileCard.accepts(f:FileCard,request:u64,ticket:u64) -> bool {
+    f is .Reading {request:r,file} && r==request && file.ticket==ticket
+}
+fn Paper.receive_file(mut p:Paper,e:Event,body:str,mut host:ui.Window) needs { Platform,ui.WindowHost } {
+    let accepts=p.attachment.accepts(e.token,p.links.local_ticket())
+    let n=Platform.invoke("pixels","${e.token}","")
+    if !accepts { return }
+    let .Reading {file,..}=std.mem.replace(mut p.attachment,.Idle) else { return }
+    p.attachment=.Unavailable(file.ticket,.Unreadable)
+    let .Ok(reply)=try std.json.decode<FileReceipt>(body) else { return }
+    if reply.stamp.is_empty() || reply.stamp=="missing" { return }
+    file.stamp=move reply.stamp
+    if e.value=="text" {
+        if reply.lines.len()>8 || reply.lines.any({ line=>line.len()>1024 }) { return }
+        let width=318.0f32
+        for row in reply.lines { width=std.num.max(width,88.0+display_width(row,2).to_f32()*7.83) }
+        p.attachment=.Ready {file:move file,content:.Lines {rows:move reply.lines,width}}
+    } else if e.value=="image" && e.start<=840 && e.length<=600 && n!=0 && n==e.start*e.length*4 {
+        let pixels=Vec.zeroed_u8(n)
+        Platform.read(mut pixels.view_of_mut())
+        let image=host.upload_image(pixels.view_of(),e.start,e.length)
+        if !image.is_none() { p.attachment=.Ready {file:move file,content:.Picture {image,w:e.start,h:e.length}} }
+    }
+}
+fn Screen.receive_file(mut s:Screen,e:Event,body:str) needs { Platform,ui.WindowHost } {
+    if e.token%2==1 { s.asset.receive_file(e,body,mut s.stage.host) }
+    else if std.mem.replace(mut s.popout,.None) is .Some(win) {
+        s.paper.receive_file(e,body,mut win.stage.host)
+        win.stage.dirty=true
+        s.popout=.Some(move win)
+    } else { s.paper.receive_file(e,body,mut s.stage.host) }
+    s.stage.dirty=true
+}
+test "only one exact active link can consume a file reply" {
+    let file=LinkedFile {ticket:19,origin:LinkDocument {asset:false,source:Key {owner:5,revision:1},server:4,
+        generation:15,document:"",url:"item.typ"}}
+    let f=FileCard.Reading {request:38,file:move file}
+    assert !f.accepts(37,19) && !f.accepts(38,0) && !f.accepts(38,20)
+    assert f.accepts(38,19)
+    f=.Unavailable(19,.Unreadable)
+    assert !f.accepts(38,19)
+}
+
+fn LinkNotice.fit_file(mut n:LinkNotice,area:ui.Rect,f:FileCard) {
+    let a=n.anchor
+    let width=std.num.min(500.0,area.w-18.0)
+    let below=area.bottom()-a.bottom()-10.0
+    let above=a.y-area.y-10.0
+    let limit=std.num.max(38.0,std.num.max(above,below))
+    let height=if f is .Ready {content:.Lines {rows,width:ideal},..} {
+            width=std.num.min(width,ideal)
+            46.0+std.num.max(1u64,rows.len()).to_f32()*18.0
+        }
+        else if f is .Ready {content:.Picture {w,h,..},..} { 48.0+std.num.min(268.0,(width-16.0)*h.to_f32()/w.to_f32()) }
+        else { width=std.num.min(width,318.0);38.0f32 }
+    height=std.num.min(height,limit)
+    let x=std.num.clamp(a.x+a.w*0.5-width*0.5,area.x+8.0,area.right()-width-8.0)
+    let y=if below>=height || below>=above { a.bottom()+3.0 } else { a.y-height-3.0 }
+    n.outer=rect(x,y,width,height)
+}
+fn LinkNotice.paint_file(n:LinkNotice,mut frame:Frame,p:Swatches,prefix:str,f:FileCard) {
+    let b=n.outer
+    let sh=Sheet {bounds:b,overlay:true}
+    let box=rect(0.0,0.0,b.w,b.h)
+    sh.fill(box,p.surface,9.0)
+    sh.stroke(box,p.line,9.0)
+    let title=rect(33.0,9.0,b.w-68.0,20.0)
+    sh.symbol(rect(b.w-29.0,4.0,24.0,30.0),"xmark",p.muted,11.0)
+    frame.hit(b,"$prefix.file")
+    if f is .Ready {file,content} {
+        let file_name=basename(file.path)
+        let caption=if content is .Lines {..} { "$file_name  ·  L${file.position.line}" }
+            else if language(file.path)==.Pdf { "$file_name  ·  p. ${file.position.page}" } else { file_name.clone() }
+        sh.symbol(rect(7.0,4.0,23.0,30.0),file_symbol(file.path),p.accent,14.0)
+        title.w-=22.0
+        sh.symbol(rect(b.w-56.0,4.0,23.0,30.0),"arrow.up.right",p.accent,13.0)
+        sh.text(title,short_caption(caption,title.w),p.ink,13.0,ui.FACE_SEMIBOLD)
+        frame.hit(rect(b.x+4.0,b.y+4.0,b.w-36.0,30.0),"$prefix.open","","Open $caption")
+        if b.h>48.0 {
+            sh.fill(rect(5.0,38.0,b.w-10.0,b.h-43.0),p.bg,6.0)
+            if content is .Lines {rows:lines,..} {
+                let i=0u64
+                while i<lines.len() && 60.0+i.to_f32()*18.0<=b.h {
+                    let y=42.0+i.to_f32()*18.0
+                    sh.text(rect(10.0,y,39.0,18.0),"${file.position.line+i}",p.muted,11.0,ui.FACE_MONO,.Right,false)
+                    sh.text(rect(58.0,y,b.w-68.0,18.0),short_caption(lines[i],b.w-63.0),p.ink,12.0,ui.FACE_MONO,.Left,false)
+                    i+=1
+                }
+            } else if content is .Picture {image,w,h} {
+                let scale=std.num.min((b.w-16.0)/w.to_f32(),(b.h-48.0)/h.to_f32())
+                let width=w.to_f32()*scale
+                let height=h.to_f32()*scale
+                sh.image(rect((b.w-width)*0.5,40.0+(b.h-48.0-height)*0.5,width,height),image)
+            }
+        }
+    } else {
+        let denied=f is .Unavailable(_,_)
+        sh.symbol(rect(7.0,4.0,23.0,30.0),"doc",p.muted,13.0)
+        sh.text(title,if denied { "Preview unavailable" } else { "Reading file…" },p.muted,12.0)
+    }
+    frame.sheets.push(move sh)
+    frame.hit(rect(b.right()-29.0,b.y+2.0,27.0,30.0),"$prefix.close","","Close")
+}

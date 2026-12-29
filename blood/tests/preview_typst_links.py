@@ -90,6 +90,17 @@ def exercise(opts):
             wait_for("literal address", lambda: send("links")["ready"] and control("address"))
             assert control("address")["hint"] == "https://example.org/heat?x=2#notes"
             shot("address")
+            send("hover", 1, 1)
+            move(control("local"))
+            wait_for("project-local excerpt at source line", lambda: send("links")["ready"] and control("open"))
+            file = send("links")
+            assert (file["kind"], file["line"], file["rows"]) == ("text", 2, 1), file
+            assert "notes.typ" in control("open")["hint"] and "L2" in control("open")["hint"]
+            move(control("open"))
+            shot("local")
+            close = control("close")
+            send("click", close["x"], close["y"])
+            assert not send("links")["visible"] and position() == original and s.source() == SOURCE
             send("hover", x, y)
             wait_for("one move from address to label", lambda: send("links")["ready"] and control("label"))
             send("hover", 1, 1)
@@ -108,4 +119,31 @@ def exercise(opts):
             else:
                 send("key", "escape")
             assert not s.path.with_suffix(".pdf").exists() and s.path.read_text() == s.source() == SOURCE
-            print("PASS", renderer, surface, "label, refs, hover cancellation, URL, isolated zoom and unchanged source", flush=True)
+            print("PASS", renderer, surface, "label, refs, hover cancellation, URL, local excerpt, isolated zoom and unchanged source", flush=True)
+
+        # Docking closes the old surface. A stale card cannot open replacement
+        # bytes or inherit an earlier mouse-down, even on a matching path.
+        settled(s, 1)
+        original_owner = s.post("state")["owner"]
+        path = s.path.with_name("notes.typ")
+        send = s.post
+        wait_for("docked links", lambda: control("local"))
+        local = control("local")
+        for changed in (True, False):
+            send("hover", 1, 1)
+            move(local)
+            wait_for("file header", lambda: send("links")["ready"] and control("open"))
+            header = control("open")
+            if changed:
+                path.write_text("First line\nHeat flow and energy\n")
+            send("click", header["x"], header["y"])
+            assert not send("links")["visible"]
+            if changed:
+                assert s.source() == SOURCE and s.post("state")["owner"] == original_owner
+                s.trigger("build.refresh_preview")
+                s.renderer(renderer)
+                settled(s, 1)
+        wait_for("open the target line", lambda: s.source() == path.read_text() and s.selection() == [len("First line\n"), 0])
+        assert s.post("state")["chrome"]["preview_owner"] == original_owner
+        assert s.path.read_text() == SOURCE
+        print("PASS", renderer, "file header, stale replacement, recovery, exact line and pinned source", flush=True)

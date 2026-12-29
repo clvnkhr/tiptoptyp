@@ -77,6 +77,7 @@ fn Paper.open_link(mut p:Paper,ticket:u64,b:ui.Rect) -> bool {
     let .Some(link)=p.links.lookup(w.id) else { return false }
     if link.page==0 {
         let .Some(note)=link_notice(w.id,link.url,b,p.links.visible[i].box) else { return false }
+        note.ticket=ticket
         p.links.hover=.Note(move note)
         return true
     }
@@ -98,10 +99,17 @@ fn LinkCatalog.dismiss(mut c:LinkCatalog) -> bool {
 }
 fn Paper.draw_link(mut p:Paper,mut frame:Frame,theme:Theme,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window,refs:ReferenceView) needs { Platform,ui.WindowHost } {
     let prefix=if p.asset { "asset.link" } else { "preview.link" }
-    if p.links.hover is .Note(n) {
+    if p.links.hover is .Note(_) && std.mem.replace(mut p.links.hover,.Idle) is .Note(n) {
         if p.painted && !p.geom.held && p.links.visible.any({ h=>h.id==n.id && (h.box.x-n.anchor.x).abs()<0.5 && (h.box.y-n.anchor.y).abs()<0.5 }) {
-            n.paint(mut frame,theme,prefix)
-        } else { p.links.hover=.Idle }
+            if n.web() { n.paint(mut frame,theme,prefix) }
+            else {
+                let empty:FileCard=.Idle
+                let file:view FileCard=if p.attachment.ticket()==n.ticket { p.attachment } else { empty }
+                n.fit_file(p.links.bounds,file)
+                n.paint_file(mut frame,theme.swatches(),prefix,file)
+            }
+            p.links.hover=.Note(move n)
+        }
         return
     }
     if !(p.links.hover is .Open(_)) { return }
@@ -141,13 +149,38 @@ fn Paper.draw_link(mut p:Paper,mut frame:Frame,theme:Theme,bg:Vec<u64>,fg:Vec<u6
 struct LinkReport {
     busy:bool=false,visible:bool=false,ready:bool=false,count:u64=0,page:u64=0,anchor:str=""
     viewport:LinkView=LinkView {}
+    kind:str="",line:u64=0,rows:u64=0,width:u64=0,height:u64=0
 }
-fn LinkCatalog.report(c:LinkCatalog) -> str {
+fn Paper.link_report(p:Paper) -> str {
+    let c:view LinkCatalog=p.links
     let report=LinkReport { busy:c.loading.is_some() || c.hover is .Waiting(_) || c.hover is .Warming(_) || c.hover is .Looking(_),count:c.visible.len() }
-    if c.hover is .Note(_) { report.visible=true;report.ready=true }
+    if c.hover is .Note(n) {
+        report.visible=true
+        report.ready=n.web() || p.attachment is .Ready {file,..} && file.ticket==n.ticket
+        report.busy=!report.ready && !(p.attachment is .Unavailable(ticket,_) && ticket==n.ticket)
+        if n.web() { report.kind="url" }
+        else if p.attachment.ticket()==n.ticket {
+            match p.attachment {
+                .Unavailable(_,problem)=>report.kind=match problem {
+                    .Blocked=>"blocked",.Unavailable=>"unavailable",.Unreadable=>"unreadable",
+                },
+                .Ready {file,content}=>match content {
+                    .Lines {rows,..}=>{ report.kind="text";report.line=file.position.line;report.rows=rows.len() },
+                    .Picture {w,h,..}=>{
+                        report.kind=if language(file.path)==.Pdf { "pdf" } else { "image" }
+                        report.width=w
+                        report.height=h
+                        if report.kind=="pdf" { report.page=file.position.page }
+                    },
+                },
+                _=>{},
+            }
+        }
+    }
     if c.hover is .Open(view) {
         report.visible=true
         report.ready=view.ready
+        report.kind="destination"
         report.page=view.target.page
         report.anchor=view.target.anchor.clone()
         report.viewport=view.view

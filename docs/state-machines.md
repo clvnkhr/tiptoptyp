@@ -1768,6 +1768,23 @@ limit and its own hover ticket. A stale reply cannot replace another
 card’s texture. The main page and the last ready resolution stay visible
 while a zoom request is pending.
 
+Local links have an independent file card on each paper. A valid hover
+moves from Idle to Resolving with the annotation ticket. The workspace
+checks the active PDF tab or exact published source and renderer edition.
+Typst also requires a literal URL in the source. Reading owns a fresh
+request and a cancellable archive slot. Leaving, changing the document,
+moving the pane or closing the window retires it. Only the active request
+and ticket can transition to Ready or Unavailable. A late image is
+discarded before texture upload. A card never controls a new document.
+
+The worker permits non-hidden regular files inside the workspace. It
+refuses symlinks, hard links and files over 8 MiB. It checks the opened
+descriptor, bounds excerpts to eight lines and thumbnails to 840 × 600,
+and renders only the requested PDF page. Opening the heading requires
+both the initial press and release on that ready card. The path, file
+stamp, active editor and preview owner are rechecked on navigation. The
+source stays pinned while the target opens at its line and column or page.
+
 ### Blood local file history
 
 A window's Revert To comparison belongs to one active source revision

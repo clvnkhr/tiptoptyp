@@ -47,7 +47,7 @@ fn Screen.clear_asset(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.asset=Paper { asset:true,serial:s.asset.serial }
     let _=platform("previewClear","{\"asset\":true}","")
 }
-fn Screen.reset_paper(mut s:Screen) needs { ui.WindowHost } {
+fn Screen.reset_paper(mut s:Screen) needs { Platform,ui.WindowHost } {
     if std.mem.replace(mut s.popout,.None) is .Some(win) {
         win.gesture.clear()
         win.menu=.None
@@ -61,7 +61,7 @@ fn Screen.reset_paper(mut s:Screen) needs { ui.WindowHost } {
         s.paper.invalidate(mut s.stage.host)
     }
 }
-fn Screen.close_preview(mut s:Screen) needs { ui.WindowHost } {
+fn Screen.close_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
     let .Some(win)=std.mem.replace(mut s.popout,.None) else { return }
     s.paper.bar.leave()
     s.paper.invalidate(mut win.stage.host)
@@ -299,7 +299,7 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
         },
         "menu"=>result=if win.menu is .Some(m) { m.report(win.stage,s.scale,s.owner) } else { win.stage.menu_report() },
         "frame"|"snapshot"=>result=win.stage.inspect(op),
-        "links"=>result=s.paper.links.report(),
+        "links"=>result=s.paper.link_report(),
         "geometry"=>result=s.paper.geometry(),
         "ime"=>result=win.stage.ime_report(),
         "controls"=>result="{\"controls\":${std.json.encode(win.stage.frame.report())}}",

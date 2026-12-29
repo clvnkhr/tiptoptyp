@@ -238,6 +238,7 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
             r.windows[index].file_drag(note.event,move note.payload)
             continue
         }
+        if note.event.action=="pdf.linked" { r.windows[index].receive_file(note.event,note.payload);continue }
         if note.event.action=="pdf.links" { r.windows[index].receive_links(note.event.token,note.event.start,note.payload);continue }
         if note.event.action=="pdf.matches" { r.windows[index].receive_matches(note.event.token,note.payload);continue }
         if note.event.action=="thumbnail" { r.windows[index].receive_thumbnail(note.event);continue }

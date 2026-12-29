@@ -559,7 +559,10 @@ python3 tests/preview_follow.py
 python3 tests/preview_follow.py --interactive
 python3 tests/preview_jump.py
 python3 tests/preview_jump.py --interactive
-python3 tests/preview_links.py
+python3 tests/preview_links.py --capture
+python3 tests/preview_links.py --interactive --capture
+python3 tests/preview_local_files.py --capture
+python3 tests/preview_local_files.py --interactive --capture
 python3 tests/undo.py
 python3 tests/undo.py --interactive
 python3 tests/versions.py

@@ -3,10 +3,11 @@ namespace tiptoptyp
 // Link hover never opens a URL or fetches a web page. Show its literal
 // address in the current pane. Keep the origin visible for long paths.
 struct LinkNotice {
-    id:LinkId,anchor:ui.Rect,outer:ui.Rect
+    id:LinkId,anchor:ui.Rect,outer:ui.Rect,ticket:u64=0
     url:str,lines:Vec<str>
     pressed:LinkPart=.None
 }
+fn LinkNotice.web(n:LinkNotice) -> bool { web_annotation(n.url) }
 fn LinkNotice.contains(n:LinkNotice,x:f32,y:f32) -> bool {
     let r=n.outer
     let a=n.anchor
@@ -46,7 +47,8 @@ fn link_notice(id:LinkId,url:str,b:ui.Rect,anchor:ui.Rect) -> Option<LinkNotice>
 }
 fn LinkNotice.part(n:LinkNotice,x:f32,y:f32) -> LinkPart {
     if !covers(n.outer,x,y) { return .None }
-    if x>=n.outer.right()-29.0 && y<n.outer.y+32.0 { .Close } else { .Body }
+    if x>=n.outer.right()-29.0 && y<n.outer.y+32.0 { return .Close }
+    if !n.web() && y<n.outer.y+38.0 { .Heading } else { .Body }
 }
 fn LinkNotice.paint(n:LinkNotice,mut frame:Frame,theme:Theme,prefix:str) {
     let b=n.outer

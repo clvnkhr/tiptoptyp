@@ -72,7 +72,7 @@ def configure(parser):
 
 
 @contextmanager
-def workspace(path, content, opts, files=None, profile=None, extra=(), session=Document, env=None):
+def workspace(path, content, opts, files=None, profile=None, extra=(), session=Document, env=None, *, symlinks=None):
     with tempfile.TemporaryDirectory(prefix="ttt editor ") as folder:
         root = Path(folder).resolve()
         file = root / path
@@ -83,6 +83,8 @@ def workspace(path, content, opts, files=None, profile=None, extra=(), session=D
                 dest.write_bytes(value)
             else:
                 dest.write_text(value)
+        for alias, target in (symlinks or {}).items():
+            (root / alias).symlink_to(target)
         if profile:
             import json
             (root / "prefs").mkdir(exist_ok=True)

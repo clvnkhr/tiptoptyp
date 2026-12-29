@@ -26,6 +26,7 @@ struct Paper {
     asset:bool=false
     picture:Picture=Picture {}
     links:LinkCatalog=LinkCatalog {}
+    attachment:FileCard=.Idle
     geom:PageGeometry=PageGeometry {}
     inverted:bool=false
     last_bg:Vec<u64>=[]
@@ -72,7 +73,8 @@ fn Paper.supersede(mut p:Paper) {
     p.geom.zoom=.Idle
     p.painted=false
 }
-fn Paper.invalidate(mut p:Paper,mut host:ui.Window) needs { ui.WindowHost } {
+fn Paper.invalidate(mut p:Paper,mut host:ui.Window) needs { Platform,ui.WindowHost } {
+    p.attachment.release(p.asset,mut host)
     for item in p.pixels { host.release_image(item.texture) }
     p.pixels.clear()
     p.presented=false

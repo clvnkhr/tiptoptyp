@@ -111,7 +111,8 @@ BOOL TTPDFReady(void) {
 @property NSMutableDictionary<NSNumber *,NSData *> *images;
 @property NSDictionary<NSNumber *,TTDict> *densities;
 @property (atomic) BOOL retired;
-@property (atomic) uint64_t searchID;
+@property (atomic) uint64_t searchID, linkedID;
+@property NSUInteger firstPage;
 @property uint64_t server, generation;
 @property NSUInteger total;
 @property TTArchive *index;
@@ -136,7 +137,7 @@ static void discardFrames(TTContext *ctx, BOOL asset) {
         if ((key.unsignedLongLongValue & 1) == asset) [ctx.frames removeObjectForKey:key];
 }
 
-static TTArchive *archiveFromData(NSString *path, BOOL image, NSData *bytes, BOOL firstPageOnly) {
+static TTArchive *archiveFromData(NSString *path, BOOL image, NSData *bytes, NSInteger onlyPage) {
     if (!bytes.length || (!image && !TTPDFReady())) return nil;
     TTArchive *a = [TTArchive new];
     a.bytes = bytes;
@@ -151,6 +152,7 @@ static TTArchive *archiveFromData(NSString *path, BOOL image, NSData *bytes, BOO
         NSUInteger w = [meta[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
         NSUInteger h = [meta[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
         if (!w || !h || w>65536 || h>65536 || w*h>120000000) return nil;
+        if (onlyPage>=0 && (w>8192 || h>8192 || w*h>16777216)) return nil;
         a.rotated = [meta[(__bridge NSString *)kCGImagePropertyOrientation] intValue] > 1;
         if ([meta[(__bridge NSString *)kCGImagePropertyOrientation] intValue] >= 5) {
             NSUInteger tmp = w; w = h; h = tmp;
@@ -160,8 +162,9 @@ static TTArchive *archiveFromData(NSString *path, BOOL image, NSData *bytes, BOO
         a.doc = pdf.open(a.bytes.bytes,a.bytes.length,NULL);
         int n = a.doc ? pdf.count(a.doc) : 0;
         if (n <= 0 || n > 100000) return;
-        if (firstPageOnly) n = 1;
-        for (int i=0; i<n; i++) {
+        if (onlyPage >= n) return;
+        if (onlyPage >= 0) { a.firstPage = (NSUInteger)onlyPage; n = (int)onlyPage+1; }
+        for (int i=(int)a.firstPage; i<n; i++) {
             float s[2] = {};
             if (!pdf.size(a.doc,i,s) || !isfinite(s[0]) || !isfinite(s[1]) ||
                 s[0] <= 0 || s[1] <= 0 || s[0] > 1000000 || s[1] > 1000000) {
@@ -178,7 +181,7 @@ static TTArchive *openDocument(NSString *path, BOOL image) {
     if (![path isAbsolutePath] || !TTPDFReady()) return nil;
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
     if (![attrs[NSFileType] isEqual:NSFileTypeRegular] || attrs.fileSize > 512*1024*1024) return nil;
-    return archiveFromData(path,image,[NSData dataWithContentsOfFile:path],NO);
+    return archiveFromData(path,image,[NSData dataWithContentsOfFile:path],-1);
 }
 
 // Only read a bounded batch from a private directory owned by this window.
@@ -300,7 +303,7 @@ static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
             return pixels;
         }
     } else {
-    void *page = pdf.page(a.doc,(int)index);
+    void *page = pdf.page(a.doc,(int)(a.firstPage+index));
     if (!page) return nil;
     memset(pixels.mutableBytes,255,pixels.length);
     void *bitmap = pdf.bitmap(w,h,4,pixels.mutableBytes,w*4);
@@ -379,14 +382,30 @@ static NSString *thumbnailTarget(TTDict spec, NSString *prefix) {
     }
     return match;
 }
-static NSData *thumbnailBytes(NSString *path, NSString *prefix) {
-    int fd = open(path.fileSystemRepresentation,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
+// The workspace and fileStamp use Foundation's path spelling. F_GETPATH
+// can report /private/var instead of /var. Canonicalize the root only,
+// then refuse any symlink in the remaining path at open time.
+static NSString *linkedTarget(TTDict spec, NSString *prefix) {
+    NSString *root = [spec[@"root"] stringByAppendingString:@"/"], *path = spec[@"path"];
+    if (!prefix.isAbsolutePath || prefix.length<2 || !root.isAbsolutePath || root.length<2 ||
+        ![path hasPrefix:root] || path.length>8192) return nil;
+    NSString *relative = [path substringFromIndex:root.length];
+    for (NSString *part in [relative componentsSeparatedByString:@"/"]) {
+        if (!part.length || [part hasPrefix:@"."]) return nil;
+    }
+    return [prefix stringByAppendingString:relative];
+}
+
+static NSData *thumbnailBytes(NSString *path, NSString *prefix, BOOL linked) {
+    int flags = linked ? O_NOFOLLOW_ANY : O_NOFOLLOW;
+    int fd = open(path.fileSystemRepresentation,O_RDONLY|O_NONBLOCK|flags|O_CLOEXEC);
     if (fd < 0) return nil;
     char actual[PATH_MAX] = {};
     struct stat st;
     NSData *result = nil;
-    if (!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= 32*1024*1024 &&
-        !fcntl(fd,F_GETPATH,actual) && thumbnailPath(@(actual),prefix)) {
+    if (!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= (linked ? 8 : 32)*1024*1024 &&
+        !fcntl(fd,F_GETPATH,actual) &&
+        (linked ? (st.st_nlink == 1 && [path isEqual:@(actual)]) : thumbnailPath(@(actual),prefix))) {
         NSMutableData *bytes = [NSMutableData dataWithLength:(NSUInteger)st.st_size];
         if (pread(fd,bytes.mutableBytes,bytes.length,0) == st.st_size) result = bytes;
     }
@@ -394,29 +413,73 @@ static NSData *thumbnailBytes(NSString *path, NSString *prefix) {
     return result;
 }
 
-static NSString *requestThumbnail(TTContext *w, TTDict spec) {
+static NSArray *linkedExcerpt(NSData *data, NSUInteger line) {
+    if (!data || !line || memchr(data.bytes,0,data.length)) return nil;
+    // Skip unneeded rows in the byte buffer. Bound the excerpt before
+    // admitting it to the UI queue, including one very long line.
+    const uint8_t *p = data.bytes, *end = p + data.length;
+    while (line>1) {
+        const uint8_t *next = memchr(p,'\n',end-p);
+        if (!next) return nil;
+        p = next + 1;
+        line--;
+    }
+    NSMutableArray *out = [NSMutableArray array];
+    for (int i=0; i<8 && p<end; i++) {
+        const uint8_t *next = memchr(p,'\n',end-p) ?: end;
+        const uint8_t *stop = next;
+        if (stop>p && stop[-1]=='\r') stop--;
+        if (stop-p>1024) {
+            stop = p+1024;
+            while (stop>p && (*stop & 0xc0)==0x80) stop--;
+        }
+        NSString *row = [[NSString alloc] initWithBytes:p length:stop-p encoding:NSUTF8StringEncoding];
+        if (!row) return nil;
+        [out addObject:row];
+        if (next==end) break;
+        p = next + 1;
+    }
+    return out;
+}
+
+static NSString *requestThumbnail(TTContext *w, TTDict spec, TTArchive *linked) {
     TTThumbnail *job = [TTThumbnail new];
     job.ticket = [spec[@"token"] unsignedLongLongValue];
     job.owner = [spec[@"owner"] unsignedLongLongValue];
-    if (!job.ticket || job.owner != w.owner || [spec[@"paths"] count] > 16) return @"";
-    TTCancelThumbnail(w,0);
-    w.thumbnail = job;
+    if (!job.ticket) return @"";
+    if (linked) {
+        if ((job.ticket & 1) != [spec[@"asset"] boolValue]) return @"";
+        linked.linkedID = job.ticket;
+    } else {
+        if (job.owner != w.owner || [spec[@"paths"] count] > 16) return @"";
+        TTCancelThumbnail(w,0);
+        w.thumbnail = job;
+    }
+    BOOL (^active)(void) = ^BOOL{
+        return !job.cancelled && (!linked || (!linked.retired && linked.linkedID==job.ticket));
+    };
     static dispatch_queue_t worker;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ worker = dispatch_queue_create("tiptoptyp.thumbnail",DISPATCH_QUEUE_SERIAL); });
     __weak TTContext *target = w;
     dispatch_async(worker, ^{ @autoreleasepool {
-        if (job.cancelled) return;
+        if (!active()) return;
         NSString *prefix = [canonicalThumbnailPath(spec[@"root"]) stringByAppendingString:@"/"];
-        NSString *path = thumbnailTarget(spec,prefix);
-        if (job.cancelled) return;
+        NSString *path = linked ? linkedTarget(spec,prefix) : thumbnailTarget(spec,prefix);
+        BOOL text = linked && [spec[@"mode"] isEqual:@"text"];
+        NSString *stamp = path && linked ? TTFile(@"fileStamp",nil,spec[@"path"]) : nil;
+        if (linked && (!stamp.length || [stamp isEqual:@"missing"])) path = nil;
+        if (!active()) return;
         BOOL image = ![path.pathExtension.lowercaseString isEqual:@"pdf"];
-        NSData *data = path ? thumbnailBytes(path,prefix) : nil;
-        if (job.cancelled) return;
-        TTArchive *a = data ? archiveFromData(path,image,data,YES) : nil;
+        NSData *data = path ? thumbnailBytes(path,prefix,linked != nil) : nil;
+        if (!active()) return;
+        if (data && linked && ![TTFile(@"fileStamp",nil,spec[@"path"]) isEqual:stamp]) data = nil;
+        NSArray *lines = text ? linkedExcerpt(data,[spec[@"line"] unsignedIntegerValue]) : nil;
+        NSInteger index = linked && !image ? MAX(0,[spec[@"page"] integerValue]-1) : (image && !linked ? -1 : 0);
+        TTArchive *a = data && !text ? archiveFromData(path,image,data,index) : nil;
         NSUInteger width = 0, height = 0;
         __block NSData *pixels = nil;
-        if (a && !job.cancelled) {
+        if (a && active()) {
             TTDict size = a.pages.firstObject;
             double x = [size[@"w"] doubleValue], y = [size[@"h"] doubleValue];
             double scale = MIN(image ? 1.0 : 2.0,MIN(840.0/x,600.0/y));
@@ -424,11 +487,24 @@ static NSString *requestThumbnail(TTContext *w, TTDict spec) {
             height = MAX(1,lround(y*scale));
             TTDict params = @{@"width":@(width),@"height":@(height)};
             if (image) pixels = raster(a,params,nil);
-            else dispatch_sync(renderer, ^{ if (!job.cancelled) pixels = raster(a,params,nil); });
+            else dispatch_sync(renderer, ^{ if (active()) pixels = raster(a,params,nil); });
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             TTContext *host = target;
-            if (job.cancelled || host.thumbnail != job || host.owner != job.owner) return;
+            if (!host || !active()) return;
+            if (linked) {
+                if (linked != (job.ticket & 1 ? host.assetArchive : host.archive)) return;
+                linked.linkedID = 0;
+                NSString *kind = lines ? @"text" : @"";
+                if (pixels && host.frames.count<16) {
+                    host.frames[@(job.ticket)] = pixels;
+                    kind = @"image";
+                }
+                NSString *receipt = kind.length ? TTJSON(@{@"stamp":stamp,@"lines":lines ?: @[]}) : nil;
+                TTEnqueue(host,@"pdf.linked",kind,receipt,NSMakeRange(width,height),job.ticket);
+                return;
+            }
+            if (host.thumbnail != job || host.owner != job.owner) return;
             job.pixels = pixels;
             TTEnqueue(host,@"thumbnail",path.lastPathComponent,nil,NSMakeRange(width,height),job.ticket);
         });
@@ -480,12 +556,16 @@ static NSString *destinationName(TTArchive *a, void *destination) {
     return [result isKindOfClass:NSString.class] ? result : @"";
 }
 
-static NSString *linkURL(TTArchive *a, void *action) {
+static NSString *linkURL(TTArchive *a, void *action, BOOL allowLocal) {
     char path[8192] = {};
     unsigned long n = action ? pdf.url(a.doc,action,path,sizeof(path)) : 0;
-    if (!n || n > sizeof(path) || path[n-1]) return @"";
+    if (!n || n > sizeof(path) || path[n-1] || memchr(path,0,n-1)) return @"";
     NSString *url = [NSString stringWithUTF8String:path];
-    return [url hasPrefix:@"https://"] || [url hasPrefix:@"http://"] ? url : @"";
+    if (!url.length || url.length>2048 || [url rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound) return @"";
+    if ([url hasPrefix:@"https://"] || [url hasPrefix:@"http://"]) return url;
+    if (!allowLocal || [url hasPrefix:@"//"] || [url hasPrefix:@"?"] || [url hasPrefix:@"#"] || [url containsString:@"\\"]) return @"";
+    NSString *scheme = [NSURLComponents componentsWithString:url].scheme;
+    return !scheme.length || [url hasPrefix:@"file:///"] ? url : @"";
 }
 
 static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
@@ -518,7 +598,7 @@ static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
             double h = [a.pages[target][@"h"] doubleValue];
             if (pdf.location(dest,&hx,&hy,&hz,&x,&base,&z) && hy && isfinite(base)) y = MAX(0, MIN(h,h-base));
         } else {
-            url = linkURL(a,action);
+            url = linkURL(a,action,YES);
             if (!url.length || url.length>2048) continue;
         }
         TTDict size = target >= 0 ? a.pages[target] : nil;
@@ -542,7 +622,7 @@ static NSString *readLink(TTArchive *a, TTDict spec) {
         void *action = pdf.action(at);
         if (!dest && action) dest = pdf.actionDest(a.doc,action);
         if (dest) value = @(pdf.target(a.doc,dest)+1).stringValue;
-        else if (action) value = linkURL(a,action);
+        else if (action) value = linkURL(a,action,NO);
     }
     pdf.releasePage(page);
     return value;
@@ -648,7 +728,7 @@ static void requestPicture(TTContext *w, TTArchive *a, TTDict data) {
 }
 
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
-    if ([op isEqual:@"thumbnail"]) return requestThumbnail(w,data);
+    if ([op isEqual:@"thumbnail"]) return requestThumbnail(w,data,nil);
     if ([op isEqual:@"previewPages"]) return takePages(w,data,body);
     BOOL asset = [data isKindOfClass:NSDictionary.class] && [data[@"asset"] boolValue];
     if ([op isEqual:@"pdf"] || [op isEqual:@"image"] || [op isEqual:@"previewClear"]) {
@@ -670,6 +750,11 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
     }
     TTArchive *a = asset ? w.assetArchive : w.archive;
     if (!a) return @"";
+    if ([op isEqual:@"linkedRead"]) return requestThumbnail(w,data,a);
+    if ([op isEqual:@"linkedStop"]) {
+        if (a.linkedID == [data[@"token"] unsignedLongLongValue]) a.linkedID = 0;
+        return @"";
+    }
     if ([op isEqual:@"searchIndex"]) {
         if (!a.images || a.server != [data[@"server"] unsignedLongLongValue] ||
             a.generation != [data[@"generation"] unsignedLongLongValue] ||

@@ -120,7 +120,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "status"=>return s.status_report(),
         "history"=>return s.history_report(),
         "cues"=>return "{\"source\":${std.json.encode(s.source_cue.report)},\"preview\":${std.json.encode(s.paper.cue.report)},\"scheduled\":${s.motion_timer is .Scheduled {..}}}",
-        "links"=>return if value=="asset" { s.asset.links.report() } else { s.paper.links.report() },
+        "links"=>return if value=="asset" { s.asset.link_report() } else { s.paper.link_report() },
         "geometry"=>return if value=="asset" { s.asset.geometry() } else { s.paper.geometry() },
         "panel"=>{
             if s.chrome.panel!="Problems" && s.chrome.panel!="Activity" { return rejected("Open Problems or Activity first") }

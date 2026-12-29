@@ -109,6 +109,8 @@ fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u6
 fn Screen.close(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.effects.lens.clear(s.stage.host.host_handle())
     s.close_preview()
+    s.asset.attachment.release(true,mut s.stage.host)
+    s.paper.attachment.release(false,mut s.stage.host)
     s.close_table()
     let pane=move s.settings
     s.settings=.None
@@ -424,6 +426,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "tab.edge"=>s.tab_edge(integer(json,0)),
         "linkOpen"=>s.link_deadline(integer(json,0)),
+        "linkFile"=>s.start_file(json),
         "restoreFocus"=>s.restore_focus(body),
         "vimPane"=>return s.focus.handoff(),
         "vimFocus"=>{

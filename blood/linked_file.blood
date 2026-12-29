@@ -1,0 +1,149 @@
+namespace tiptoptyp
+
+// A PDF URI can describe a destination, never an instruction to run a
+// program. Only a local file under the current project may be previewed.
+@derive(std.Json,Copy,Eq)
+struct LinkPosition { line:u64=1,column:u64=1,page:u64=1 }
+fn link_position(uri:str) -> LinkPosition {
+    let result=LinkPosition {}
+    let base=uri.clone()
+    if (try uri.split_once("#")) is .Ok(pair) {
+        base=pair.before.clone()
+        let fragment=pair.after.clone()
+        let page=fragment.starts_with("page")
+        let line=fragment.starts_with("line") || fragment.starts_with("L")
+        for prefix in ["page","line","L"] {
+            if (try fragment.strip_prefix(prefix)) is .Ok(rest) { fragment=rest.clone();break }
+        }
+        if fragment.starts_with("=") || fragment.starts_with(":") { fragment=fragment[1..fragment.len()].clone() }
+        if !line { result.page=integer(fragment,1) }
+        if !page {
+            let parts=fragment.replace(",",":").split(":")
+            if !parts.is_empty() && parts.len()<=2 {
+                result.line=integer(parts[0],1)
+                if parts.len()==2 { result.column=integer(parts[1],1) }
+            }
+        }
+    }
+    if (try base.split_once("?")) is .Ok(query) {
+        for item in query.after.split("&") {
+            let .Ok(pair)=try item.split_once("=") else { continue }
+            match pair.before.ascii_lower_str() {
+                "line"=>result.line=integer(pair.after,1),
+                "column"=>result.column=integer(pair.after,1),
+                "page"=>result.page=integer(pair.after,1),
+                _=>{},
+            }
+        }
+    }
+    result.line=std.num.clamp(result.line,1u64,8388608u64)
+    result.column=std.num.clamp(result.column,1u64,8388608u64)
+    result.page=std.num.clamp(result.page,1u64,100000u64)
+    result
+}
+fn LinkPosition.offset(p:LinkPosition,text:str) -> u64 {
+    let i=line_offset(text,p.line-1)
+    let end=line_end(text,i)
+    let col=1u64
+    while i<end && col<p.column { i+=text.decode_char(i).len;col+=1 }
+    i
+}
+fn link_path(raw:str,source:str,root:str) -> Option<str> {
+    if raw.is_empty() || raw.len()>4096 || raw.contains("\\") || raw.starts_with("//") || !project_source(source,root) { return .None }
+    for c in raw.chars() { if c<32 || c==127 { return .None } }
+    let name=if raw.starts_with("file:///") { raw[7..raw.len()].clone() } else { raw.clone() }
+    if name.contains(":") || name.starts_with("//") || name.ends_with("/") { return .None }
+    let value=if name.starts_with("/") { name.clone() } else { std.path.join(dirname(source),name) }
+    if !value.starts_with("$root/") { return .None }
+    let parts:Vec<str>=[]
+    let relative=value[root.len()+1..value.len()].clone()
+    for part in relative.split("/") {
+        if part=="." { continue }
+        if part==".." {
+            if parts.is_empty() { return .None }
+            let _=try parts.pop()
+        } else {
+            if part.is_empty() || part.starts_with(".") || parts.len()>=128 { return .None }
+            parts.push(part.clone())
+        }
+    }
+    let path=root.clone()
+    for part in parts { path=std.path.join(path,part) }
+    if project_source(path,root) { .Some(move path) } else { .None }
+}
+
+@derive(std.Json)
+struct LinkDocument { asset:bool,source:Key,server:u64,generation:u64,document:str,url:str }
+@derive(std.Json)
+struct LinkedFile {
+    origin:LinkDocument,ticket:u64,root:str="",path:str="",stamp:str="",position:LinkPosition=LinkPosition {}
+}
+fn Workspace.link_source(w:Workspace,q:LinkDocument) -> Option<str> {
+    if q.asset {
+        if w.tabs.is_empty() || w.tabs[w.active].owner!=q.source.owner || w.tabs[w.active].lang!=.Pdf || w.tabs[w.active].path!=q.document { return .None }
+        return .Some(q.document.clone())
+    }
+    let i=w.preview_index()?
+    let d:view Document=w.tabs[i]
+    if d.key()!=q.source || d.path.is_empty() { return .None }
+    let .Paint(receipt)=w.preview_read(q.source) else { return .None }
+    match receipt {
+        .Pdf(_)=>if q.server!=0 || !(w.builds.retained is .Some(a) && a.pdf==q.document) { return .None },
+        .Tinymist(server,edition)=>if q.server!=server || q.generation!=edition.generation { return .None },
+    }
+    if d.lang==.Typst && !d.source.contains("\"${q.url}\"") { return .None }
+    .Some(d.path.clone())
+}
+fn Workspace.linked_target(w:Workspace,q:LinkDocument) -> Option<str> needs { Native } {
+    let source=w.link_source(q)?
+    let end=q.url.len()
+    for token in ["?","#"] { if (try q.url.find(token)) is .Ok(i) { end=std.num.min(end,i) } }
+    if end==0 || end>2048 { return .None }
+    let raw=send("web.decode",q.url[0..end].clone())
+    link_path(raw,source,w.root)
+}
+fn Workspace.linked_event(mut w:Workspace,e:Event) needs { Native } {
+    let .Ok(job)=try std.json.decode<LinkedFile>(e.value) else { return }
+    if job.ticket!=e.token || job.ticket==0 { return }
+    let path=w.linked_target(job.origin) ?? ""
+    if e.action=="pdf.link.resolve" {
+        job.root=w.root.clone()
+        job.path=path.clone()
+        job.position=link_position(job.origin.url)
+        post("linkFile",job)
+        return
+    }
+    if path.is_empty() || job.path!=path || job.root!=w.root || w.tabs.is_empty() || w.tabs[w.active].owner!=e.owner { return }
+    if job.stamp.is_empty() || job.stamp=="missing" || job.stamp!=send("fileStamp",path) { return }
+    w.stop_follow()
+    if w.layout==.Preview { w.layout=.Split }
+    if !job.origin.asset { w.preview_choice=.Pinned(job.origin.source.owner) }
+    w.open(path)
+    if w.tabs[w.active].path!=path { return }
+    w.sync_preview()
+    if w.tabs[w.active].lang==.Pdf {
+        post("previewControl",PreviewControl {action:"page",value:job.position.page})
+    } else if !w.tabs[w.active].lang.asset() {
+        let at=job.position.offset(w.tabs[w.active].source)
+        w.select(Span.caret(at))
+        tell("sourceDestination","")
+    }
+    w.chrome()
+    w.render_index()
+}
+test "file link fragments and queries preserve source positions and one-based PDF pages" {
+    assert link_position("part.typ#L3:2")==LinkPosition {line:3,column:2}
+    assert link_position("part.typ#line=7,3")==LinkPosition {line:7,column:3}
+    assert link_position("part.typ?line=2&column=3#L7").offset("x\n☀🪴z")=="x\n☀🪴".len()
+    assert link_position("part.pdf#page=9").page==9
+    assert link_position("part.pdf?page=3#page1").page==3
+    assert link_position("part.typ#").line==1
+}
+test "file links never reach another authority, private paths or targets above the project" {
+    let src="/project/unit/Heat.typ"
+    assert link_path("../Part 2.typ",src,"/project")==.Some("/project/Part 2.typ")
+    assert link_path("file:///project/part.tex",src,"/project")==.Some("/project/part.tex")
+    for bad in ["","//host/path","file://host/x","mailto:me","data:x","../.hidden","a/../../..","x\\y","../../note.txt","/project2/z","a\n","../.git/config","file:///tmp/x"] {
+        assert link_path(bad,src,"/project").is_none()
+    }
+}

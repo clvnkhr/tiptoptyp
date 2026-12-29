@@ -358,6 +358,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     let presented=s.paper.painted
     if s.versions.is_none() { s.caret_cue() }
     s.draw_previews(place.paper)
+    s.sync_linked_files()
     s.draw_tabs()
     s.request_grammar()
     if s.paper.geom.zoom is .New {

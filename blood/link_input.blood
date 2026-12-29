@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 @derive(Copy,Eq)
 enum LinkPart { None,Body,Viewer,Heading,Page,Close }
-enum LinkInput { Pass,Closed,Handled,Wait(u64),Page(u64),Citation(str),Label(LinkLabel) }
+enum LinkInput { Pass,Closed,Handled,Wait(u64),Page(u64),Citation(str),Label(LinkLabel),File(u64) }
 fn LinkCard.part(c:LinkCard,x:f32,y:f32) -> LinkPart {
     if !covers(c.outer,x,y) { return .None }
     if covers(c.viewer,x,y) { return .Viewer }
@@ -13,15 +13,16 @@ fn LinkCard.part(c:LinkCard,x:f32,y:f32) -> LinkPart {
     }
     .Body
 }
-fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut sequence:u64) -> LinkInput needs { Platform } {
+fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut sequence:u64,open_file:bool) -> LinkInput needs { Platform } {
     if c.hover is .Note(_) && std.mem.replace(mut c.hover,.Idle) is .Note(n) {
         if !n.contains(x,y) { return .Closed }
         let part=n.part(x,y)
         if kind=="down" {
             if part==.None { return .Closed }
-            n.pressed=part
+            n.pressed=if part==.Heading && !open_file { .Body } else { part }
         } else if kind=="up" {
             if n.pressed==.Close && part==.Close { return .Handled }
+            if n.pressed==.Heading && part==.Heading { return .File(n.ticket) }
             n.pressed=.None
         }
         c.hover=.Note(move n)
@@ -78,7 +79,8 @@ fn LinkCatalog.wheel(mut c:LinkCatalog,x:f32,y:f32,dy:f32) -> bool {
 fn Paper.link_pointer(mut p:Paper,kind:str,x:f32,y:f32,allowed:bool,mut sequence:u64) -> LinkInput needs { Platform } {
     if !allowed && p.links.index is .Failed { p.links.index=.Cold }
     if kind=="move" && allowed && p.probe(x,y,mut sequence) is .Some(result) { return move result }
-    p.links.pointer(kind,x,y,allowed,mut sequence)
+    let ready=p.attachment is .Ready {file,..} && p.links.local_ticket()==file.ticket
+    p.links.pointer(kind,x,y,allowed,mut sequence,ready)
 }
 fn Screen.link_input(mut s:Screen,asset:bool,kind:str,x:f32,y:f32,allowed:bool) -> bool needs { Platform } {
     let action=if asset { s.asset.link_pointer(kind,x,y,allowed,mut s.link_serial) }
@@ -98,6 +100,12 @@ fn Screen.link_input(mut s:Screen,asset:bool,kind:str,x:f32,y:f32,allowed:bool) 
             let ms=std.num.clamp(s.prefs.count("hover_delay_ms",300),1u64,2000u64)
             s.emit("pdf.link.delay","",ms,0,ticket)
             return false
+        },
+        .File(ticket)=>{
+            let card:view FileCard=if asset { s.asset.attachment } else { s.paper.attachment }
+            if card is .Ready {file,..} && file.ticket==ticket {
+                s.emit("pdf.link.follow",std.json.encode(file),0,0,ticket)
+            }
         },
         .Citation(key)=>s.emit("pdf.link.citation",key,s.paper.owner,s.paper.revision),
         .Label(l)=>if !s.refs.provisional && s.refs.data.ticket==l.ticket &&
