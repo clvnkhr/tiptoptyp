@@ -510,21 +510,33 @@ def inventory_grammars(out):
         row(out, name, ", ".join(f"`{key}`" for key in exts) or "—", "Yes" if grammar["first"] else "—")
 
 
-def render():
+def assessment():
+    """Keep the desktop runner and the written inventory on the same mapping."""
     lines = read("blood/tests/parity.tsv").splitlines()[1:]
     features = []
     by_journey = {}
+    suites = set()
     for line in lines:
         if not line or line.startswith("#"):
             continue
         state, title, rust_file, code, test, journey, note = line.split("\t")
         assert state in ("Port", "Partial", "Gap", "Native", "Deferred") and title and note
+        if state in {"Port", "Native"}:
+            assert names(test), title
+        suites.update(names(test))
         features.append((state, title))
         for key in names(journey):
             assert key not in by_journey, key
             by_journey[key] = (state, title, test)
     reference = journeys()
     assert set(by_journey) == reference, set(by_journey) ^ reference
+    _, _, tests = by_journey["settings_links"]
+    by_journey["settings_links"] = ("Native", "Settings links and foreground browser activation", tests)
+    return lines, features, by_journey, suites
+
+
+def render():
+    lines, features, by_journey, suites = assessment()
     counts = Counter(state for state, _ in features)
     guide = ["# Blood rewrite parity audit", "",
              f"Reference build [Rust {BASELINE[:7]}](https://github.com/clvnkhr/tiptoptyp/commit/{BASELINE}). "
@@ -563,19 +575,19 @@ def render():
     guide += ["", "## Maintaining this audit", "",
               "Edit [the feature map](../blood/tests/parity.tsv) and [the registry mappings](../blood/tests/parity.py). "
               "Run `python3 blood/tests/parity.py --write` to refresh both documents. "
-              "Run it without flags to check for changes. Use the [test guide](test-feedback-loop.md) and "
+              f"Run it without flags to check for changes. The map cites {len(suites)} checks and fixtures. "
+              "Run `python3 -B blood/tests/journeys.py --list` for a desktop journey index. "
+              "Use the [test guide](test-feedback-loop.md) and "
               "[Blood test commands](../blood/README.md#verify) for actual runtime coverage. "
               "Real external accounts, physical printing and the global desktop are not exercised by the inventory."]
     inventory = ["# Rust to Blood inventory", "", "[Feature assessment and open items](blood-parity.md)", "",
                  "This is a reproducible source audit. A source reference or test name is not a test result.",
                  "", "## Desktop journeys", "",
-                 f"All {len(reference)} individual [Rust journey names](../scripts/test-desktop-ui.py), excluding "
+                 f"All {len(by_journey)} individual [Rust journey names](../scripts/test-desktop-ui.py), excluding "
                  "the two group names `all` and `tex`. The closest Blood checks cover the behavior described "
                  "in the feature assessment. No claim of identical event sequences is implied."]
     table(inventory, ["Rust journey", "Area", "State", "Closest Blood checks"])
     for key, (state, title, test) in sorted(by_journey.items()):
-        if key == "settings_links":
-            title, state = "Settings links and foreground browser activation", "Native"
         row(inventory, f"`{key}`", title, state, checks(test))
     inventory_commands(inventory)
     inventory_settings(inventory)

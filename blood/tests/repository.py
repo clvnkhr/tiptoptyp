@@ -128,6 +128,85 @@ def check(s, opts, git):
     print("PASS cancelled second press and direct double-click comparison", flush=True)
 
 
+def publication(s, opts, git):
+    from pdf_output import save, receipt, edition
+
+    engine = "Tinymist" if opts.interactive else "PDFium"
+    root = s.path.parent
+    chapter = root / CHAPTER
+    original = chapter.read_text()
+    output = root / "main.pdf"
+    marks = git("status", "--porcelain")
+    index = git("ls-files", "--stage")
+    s.post("resize", 1300, 860)
+    s.renderer(engine)
+    start = s.post("wait", "git", 12000)["git"]
+    assert start["staged"] == [PROOF] and CHAPTER in start["working"]
+    owner = s.post("state")["owner"]
+    s.trigger("tabs.use_for_preview")
+    click(s, "chapters")
+    wait_for("nested chapter", lambda: target(s, "initial.typ"))
+    click(s, "initial.typ")
+    wait_for("child tab", lambda: s.focused("initial.typ"))
+    assert s.source() == original and not output.exists()
+    s.button("Undo History")
+    s.post("focus", "source")
+    s.key("cmd+down")
+    s.post("paste", "\nConsider smooth initial data.\n")
+    s.post("paste", "Assume compact support.\n")
+    s.key("cmd+z")
+    s.post("paste", "Assume finite energy.\n")
+    s.select(s.source().index("smooth"), 6)
+    s.post("paste", "continuous")
+    s.renderer(engine)
+    page = s.post("wait", "preview", 30000)["preview"]
+    assert page["owner"] == owner and page["painted"] and not output.exists()
+    assert chapter.read_text() == original
+    expand(s, "shelf.9")
+    wait_for("edit note", lambda: "undo.note.4" in s.controls())
+    h = s.controls()["undo.note.4"]
+    s.post("hover", h["x"], h["y"])
+    hist = s.post("history")
+    assert hist["lanes"] == 2 and hist["hint"]["node"] == 4
+    if opts.capture:
+        s.snapshot("Manuscript history")
+    s.post("hover", 450, 325)
+    expand(s, "shelf.9")
+    s.button("build.options")
+    assert s.controls()["menu.item.build.compile"]["hint"] == "Save main.pdf"
+    if opts.capture:
+        s.snapshot("Manuscript preview")
+    s.button("menu.item.build.compile")
+    first = save(s, output, "Consider continuous initial data.")
+    assert not chapter.with_suffix(".pdf").exists()
+    s.renderer(engine)
+    if opts.capture:
+        s.button("build.options")
+        s.snapshot("Manuscript saved")
+        s.key("escape")
+    s.post("focus", "source")
+    s.key("cmd+z")
+    assert "smooth" in s.source() and "continuous" not in s.source()
+    receipt(s, "Stale")
+    s.renderer(engine)
+    assert edition(output) == first
+    if opts.capture:
+        s.button("build.options")
+        s.snapshot("Manuscript changed")
+        s.key("escape")
+    s.key("cmd+r")
+    second = save(s, output, "Consider smooth initial data.")
+    assert edition(output) == second and first[0] != second[0]
+    assert git("status", "--porcelain") == marks and chapter.read_text() == original
+    assert git("ls-files", "--stage") == index and s.path.read_text() == MAIN
+    assert not chapter.with_suffix(".pdf").exists()
+    s.post("focus", "source")
+    s.key("cmd+z")
+    s.key("cmd+z")
+    assert s.source() == original
+    print("PASS", engine, "nested Git file, branched undo, pinned PDF, stale after undo and fresh publication with untouched index", flush=True)
+
+
 def folder(s, opts, git):
     s.post("resize", 1260, 790)
     state = s.post("wait", "git", 12000)["git"]
@@ -242,6 +321,14 @@ def main():
         (base / "prefs").mkdir()
         (base / "prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(PROFILE)}))
         theme = "ocean-light" if opts.interactive else "forest-dark"
+        # The stage/unstage journey checks that no PDF exists. Keep its
+        # checkout separate from the output created by the Save PDF journey.
+        paper = base / "publication"
+        shutil.copytree(base / "prefs", paper / "prefs")
+        paper_env = git_environment(paper)
+        paper_git = create_example(paper, paper_env)
+        with opened(paper / NAME / "main.typ", opts, paper, extra=("--ui-theme", theme), env=paper_env) as s:
+            publication(s, opts, paper_git)
         with opened(root / "main.typ", opts, base, extra=("--ui-theme", theme), env=env) as s:
             check(s, opts, git)
         git("add", "--all")

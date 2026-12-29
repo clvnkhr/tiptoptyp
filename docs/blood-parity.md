@@ -149,4 +149,4 @@ Native rows describe what still needs a real desktop, service, printer or second
 
 ## Maintaining this audit
 
-Edit [the feature map](../blood/tests/parity.tsv) and [the registry mappings](../blood/tests/parity.py). Run `python3 blood/tests/parity.py --write` to refresh both documents. Run it without flags to check for changes. Use the [test guide](test-feedback-loop.md) and [Blood test commands](../blood/README.md#verify) for actual runtime coverage. Real external accounts, physical printing and the global desktop are not exercised by the inventory.
+Edit [the feature map](../blood/tests/parity.tsv) and [the registry mappings](../blood/tests/parity.py). Run `python3 blood/tests/parity.py --write` to refresh both documents. Run it without flags to check for changes. The map cites 138 checks and fixtures. Run `python3 -B blood/tests/journeys.py --list` for a desktop journey index. Use the [test guide](test-feedback-loop.md) and [Blood test commands](../blood/README.md#verify) for actual runtime coverage. Real external accounts, physical printing and the global desktop are not exercised by the inventory.

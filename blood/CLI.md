@@ -186,6 +186,56 @@ rectangles to a hidden standard window and checks both sides of a drag.
 Presses starting on tabs stay in Blood until release. Presses in empty
 space reach the system window handler.
 
+### Run a desktop journey without the mouse
+
+Use the [parity inventory](../docs/blood-parity-inventory.md) to select
+a Rust journey by name. These commands run from the repository root.
+
+```sh
+python3 -B blood/tests/journeys.py --list
+python3 -B blood/tests/journeys.py --plan tab_drag
+python3 -B blood/tests/journeys.py git_setup explorer_files --check repository --capture
+python3 -B blood/tests/journeys.py undo_history pdf_output status_notifications --capture
+```
+
+The runner expands names into their mapped Blood checks, removes duplicates
+and runs each in a separate process. `--check` adds a Blood suite by its
+filename stem. `--plan` prints the exact commands without opening the editor.
+`--binary` selects a local editor build. The default is `blood/out/ttt`.
+GitHub sign-in, citation providers and package refresh use the local test
+executable `blood/out/ttt-fixtures`. The report records its hash separately.
+For the full desktop selection, prepare the
+[verification prerequisites](README.md#verify), then run
+
+```sh
+make -C blood all fixtures window-frame window-input
+python3 -B blood/tests/journeys.py --all --capture
+```
+
+Each run creates a directory in `.tiptoptyp/blood`. Its `index.md` links
+the journey names to the individual logs. `results.json` records the build
+hashes, commands, durations and exit codes. A changed executable interrupts
+the run. `--capture` retains viewport evidence for checks that support it.
+A mode such as `interactive` describes the command arguments. See the
+renderer assertions in the log for the actual backend.
+
+`--all` selects the desktop names, including their **Native** checks.
+Real account sign-in, foreground focus, physical printing and Finder gestures
+remain separate. The runner lists checks that require a separate invocation.
+It never runs the physical mouse test. Liquid journeys are deferred.
+
+To check the PDF button across all eight document and engine combinations,
+run the following separately. This requires the TeX drivers, a populated
+Tectonic cache and Poppler's `pdftotext` and `pdfinfo`.
+
+```sh
+python3 -B blood/tests/pdf_output.py --binary blood/out/ttt --all-engines --capture
+```
+
+The check reads the generated PDF text and compiler signature. It verifies
+that a manual preview refresh while paused preserves the previous PDF bytes
+and modification time, then saves an unsaved revision with Cmd+R.
+
 ### Foreground tab drag
 
 Hidden windows cannot reproduce macOS moving a visible window under

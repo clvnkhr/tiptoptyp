@@ -57,8 +57,72 @@ def export_while_viewing_image(opts, renderer):
     print("PASS", renderer, "pinned source PDF, active image and repeated wait without republishing")
 
 
+def publication_modes(opts):
+    """Check the same document lifecycle with each renderer and PDF compiler."""
+    from tex_builds import SERVICES
+
+    modes = [
+        ("typ", "--interactive", "Typst"),
+        ("typ", "--partial", "Typst"),
+        ("typ", "--pdfium", "Typst"),
+        ("md", "--pdfium", "Typst"),
+        ("tex", "tectonic", "tectonic"),
+        ("tex", "pdf-latex", "pdfTeX"),
+        ("tex", "xe-latex", "XeTeX"),
+        ("tex", "lua-latex", "LuaTeX"),
+    ]
+    for ext, mode, compiler in modes:
+        prefs = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+        source = "Initial manuscript\n"
+        if ext == "tex":
+            prefs["tex"] = {**SERVICES, "build_engine": mode}
+            source = "\\documentclass{article}\n\\begin{document}Initial manuscript\\end{document}\n"
+        viewer = mode if ext == "typ" else "--pdfium"
+        renderer = "PDFium" if viewer == "--pdfium" else "Tinymist"
+        with workspace("Thesis." + ext, source, opts, profile=prefs, extra=(viewer,)) as s:
+            dest = s.path.with_suffix(".pdf")
+            s.renderer(renderer)
+            assert not dest.exists()
+            receipt(s, "Unverified")
+            s.button("build.options")
+            assert s.controls()["menu.item.build.compile"]["hint"] == "Save Thesis.pdf"
+            if opts.capture:
+                s.snapshot(f"{ext} {mode} preview only")
+            s.button("menu.item.build.compile")
+            first = save(s, dest, "Initial manuscript")
+            s.renderer(renderer)
+            s.button("build.toggle_automatic_compilation")
+            assert s.post("state")["chrome"]["paused"]
+            s.replace(source.replace("Initial", "Revised"))
+            receipt(s, "Stale")
+            before = s.post("geometry")["admissions"]
+            s.button("build.options")
+            if opts.capture:
+                s.snapshot(f"{ext} {mode} paused")
+            s.button("menu.item.build.refresh_preview")
+            pages = s.post("wait", "preview", 30000)["preview"]
+            assert pages["painted"] and pages["renderer"] == renderer and pages["admissions"] > before, pages
+            assert s.post("state")["chrome"]["paused"]
+            assert edition(dest) == first
+            receipt(s, "Stale")
+            s.key("cmd+r")
+            second = save(s, dest, "Revised manuscript")
+            assert second[0] != first[0] and s.path.read_text() == source
+            # Derive the actual compiler from the PDF. A menu caption alone
+            # would miss a fallback to the wrong TeX engine.
+            info = subprocess.check_output(["pdfinfo", dest], timeout=10, text=True)
+            signatures = [line for line in info.splitlines() if line.startswith(("Creator:", "Producer:"))]
+            assert any(compiler in line for line in signatures), (mode, signatures)
+            s.restore()
+        print("PASS", ext, mode, compiler, "private preview, menu save, paused refresh, stale PDF and Cmd+R", flush=True)
+
+
 def main():
-    opts = configure(argparse.ArgumentParser())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--all-engines", action="store_true", help="check publication in all Typst, Markdown and TeX modes")
+    opts = configure(parser)
+    if opts.all_engines:
+        return publication_modes(opts)
     renderer = "Tinymist" if opts.interactive else "PDFium"
     action = "build.compile"
     with workspace("journey.typ", PREVIEW_SOURCE, opts, profile={"auto_save": False, "ltex": {"enabled": False}}) as s:

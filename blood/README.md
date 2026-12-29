@@ -449,14 +449,18 @@ returns to the editor.
 ## Verify
 
 Run `python3 tests/parity.py` to check the feature inventory against the Rust registries.
+Use [the offscreen journey runner](CLI.md#run-a-desktop-journey-without-the-mouse)
+to select desktop checks by name and get a report with the build hashes and logs.
 
 ```sh
 make test
+python3 -B tests/test_journeys.py
 make dev
 python3 tests/compile.py
 python3 tests/markdown.py
 python3 tests/pdf_output.py
 python3 tests/pdf_output.py --interactive
+python3 tests/pdf_output.py --all-engines --capture
 python3 tests/projects.py
 python3 tests/tab_strip.py --capture
 python3 tests/explorer.py --capture
