@@ -94,8 +94,8 @@ fn typst_keyword(name:str) -> bool {
         _=>false,
     }
 }
-fn lex(s: str, lang: Language) -> Lexed {
-    let result = Lexed {}
+fn lex(s: str, lang: Language, depth:u64=0) -> Lexed {
+    let result = Lexed { depth }
     if lang.asset() || lang == .Text { return result }
     if lang==.Json { return json_tokens(s) }
     let typst = lang == .Typst
@@ -146,9 +146,9 @@ fn lex(s: str, lang: Language) -> Lexed {
                 if i < s.len() { i += s.decode_char(i).len }
                 role = "escape"
             }
-        } else if c == 96 && !tex {
+        } else if c == 96 && !tex || lang==.Markdown && c==126 && first && starts_at(s,i,"~~~") {
             let n = 1u64
-            while i+n < s.len() && s.byte(i+n) == 96 { n += 1 }
+            while i+n < s.len() && s.byte(i+n) == c { n += 1 }
             let marker = s[i..i+n].clone()
             i = if (try s.find_from(marker, i + n)) is .Ok(end) { end + n } else { s.len() }
             role = "string"
@@ -204,7 +204,7 @@ fn lex(s: str, lang: Language) -> Lexed {
     result
 }
 
-struct Mark { start:u64,end:u64,role:str,ink:Brush=Brush {} }
+struct Mark { start:u64,end:u64,role:str,ink:Brush=Brush {},foreign:bool=false }
 
 fn marks(source: str, start: u64, tokens: Vec<Token>) -> Vec<Mark> {
     let out: Vec<Mark> = []

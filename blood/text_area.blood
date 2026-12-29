@@ -12,6 +12,8 @@ struct ScreenRow {
     spacer:bool = false
 }
 struct TextArea {
+    grammar:SourceSyntax=SourceSyntax {}
+    examples:Vec<SourceExample>=[]
     hints:Vec<EditorHint>=[]
     value:str = ""
     selection:Span = Span {}
@@ -38,6 +40,7 @@ struct TextArea {
     width:f32 = 9.0
     height:f32 = 17.5
     gutter:f32 = 45.0
+    line_digits:u64=1
     reveal:bool = false
     seek:Option<u64>=.None
     reveal_row:Option<u64>=.None
@@ -50,6 +53,8 @@ fn TextArea.set(mut a:TextArea,text:str) {
     if a.islands.is_empty() && std.mem.replace(mut a.sticky.index,.None) is .Some(index) && index.rebase(a.value,text,a.caret()) {
         sticky.index=.Some(move index)
     }
+    a.examples.clear()
+    a.grammar.cache.rebase(a.value,text)
     a.value=text.clone()
     a.hints.clear()
     a.lines.clear()
@@ -179,13 +184,28 @@ fn TextArea.visible(a:TextArea,h:f32) -> Span {
 fn TextArea.limit(mut a:TextArea,h:f32) {
     a.scroll=std.num.clamp(a.scroll,0.0,std.num.max(0.0,a.height*(a.lines.len()+1).to_f32()-h))
 }
+fn line_number_width(digits:u64,pt:f32,fonts:FontBindings) -> f32 {
+    let cell=1.0f32
+    if fonts.widths.len()>=58 {
+        for j in 48..58 { cell=std.num.max(cell,fonts.widths[j]) }
+    }
+    // The fold button occupies the first 15 points, and the right side
+    // reserves 11 points for the gap and ruler on every row.
+    let number=cell*fonts.advance*pt*0.94*digits.to_f32()
+    std.f32.ceil(std.num.max(pt*3.0,27.5+number))
+}
 fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,fonts:FontBindings) {
     if r.w<=0.0 || r.h<=0.0 { return }
     if a.seen.is_none() || a.width!=pt*fonts.advance || a.proportional!=fonts.proportional { a.shapes.clear() }
     a.proportional=fonts.proportional
     a.width=pt*fonts.advance
     a.height=std.f32.round(pt*2.34)*0.5
-    a.gutter=if gutter && prefs.enabled("line_numbers",true) { std.f32.round(pt*3.0) } else { 9.0 }
+    if a.lines.is_empty() {
+        let count=a.value.count("\n")+1
+        a.line_digits=1
+        while count>=10 { count/=10;a.line_digits+=1 }
+    }
+    a.gutter=if gutter && prefs.enabled("line_numbers",true) { line_number_width(a.line_digits,pt,fonts) } else { 9.0 }
     let cols=if prefs.enabled("line_wrap",true) {
         std.num.max(4u64,(ui.nonneg_f32(r.w-a.gutter-6.0)/a.width).to_u64())
     } else { 999999999u64 }
@@ -264,4 +284,22 @@ test "display rows preserve CRLF, combining marks, UTF-16 offsets and final line
     assert rows.len()==4
     assert rows[1].offset==3 && rows[1].cells==3 && rows[2].offset==9
     assert rows[3].span.empty()
+}
+test "the line ruler reserves room for every digit, the fold affordance and measured proportional digits" {
+    let fixed=FontBindings {}
+    let a=TextArea {}
+    a.set("term\n".repeat(998))
+    let area=rect(0.0,0.0,640.0,340.0)
+    let p=Preferences {}
+    a.wrap(area,15.0,p,true,fixed)
+    let small=a.gutter
+    assert a.line_digits==3 && small>=53.0
+    a.set("term\n".repeat(999))
+    a.wrap(area,15.0,p,true,fixed)
+    assert a.line_digits==4 && a.gutter>small
+    let wide=FontBindings { proportional:true,widths:Vec.filled(127,1.0f32) }
+    wide.widths[56]=1.3
+    assert line_number_width(4,15.0,wide)>a.gutter
+    a.wrap(area,15.0,p,false,fixed)
+    assert a.gutter==9.0 && line_number_width(2,15.0,fixed)==45.0
 }

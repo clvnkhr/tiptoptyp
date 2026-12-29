@@ -22,7 +22,7 @@ fn raw_payload(s:str,first:u64,math:Option<bool>) -> Option<TeXFragment> {
     } else if math.is_none() { return .None }
     .Some(TeXFragment { span:Span { start,end },math:math ?? false })
 }
-fn tex_literal(s:str,open:u64,math:bool) -> Option<TeXFragment> {
+fn tex_literal(s:str,open:u64,math:bool,named:str="input") -> Option<TeXFragment> {
     let i=mi_skip(s,open+1,true)
     // Only the first positional literal or the named input argument.
     while i<s.len() {
@@ -30,7 +30,7 @@ fn tex_literal(s:str,open:u64,math:bool) -> Option<TeXFragment> {
         if name==i { break }
         let colon=mi_skip(s,name,true)
         if colon>=s.len() || s.byte(colon)!=58 { return .None }
-        let input=s[i..name]=="input"
+        let input=s[i..name]==named
         i=mi_skip(s,colon+1,true)
         if input { break }
         while i<s.len() && s.byte(i)!=44 {
@@ -179,6 +179,12 @@ fn TeXScan.visit(mut t:TeXScan,s:str,f:TeXFragment,caret:u64) {
         if here && std.mem.replace(mut t.current,.None) is .Some(c) { c.span.start+=r.start;c.span.end+=r.start;t.current=.Some(move c) }
         return
     }
+    let decoded=decoded_literal(s,r)
+    let point=decoded.byte(caret,false)
+    t.commands(decoded.source,f.math,if here && decoded.byte(point,true)==caret { .Some(point) } else { .None })
+    if here && std.mem.replace(mut t.current,.None) is .Some(c) { c.span=decoded.convert(c.span,true);t.current=.Some(move c) }
+}
+fn decoded_literal(s:str,r:Span) -> MiText {
     let decoded=MiText {}
     let last=r.start
     let i=last
@@ -191,9 +197,7 @@ fn TeXScan.visit(mut t:TeXScan,s:str,f:TeXFragment,caret:u64) {
         last=i
     }
     decoded.identity(s,last,r.end)
-    let point=decoded.byte(caret,false)
-    t.commands(decoded.source,f.math,if here && decoded.byte(point,true)==caret { .Some(point) } else { .None })
-    if here && std.mem.replace(mut t.current,.None) is .Some(c) { c.span=decoded.convert(c.span,true);t.current=.Some(move c) }
+    move decoded
 }
 fn LocalCompletions.command(mut local:LocalCompletions,name:str,preferred:bool,detail:str) {
     let order=if preferred { "0$name" } else { "1$name" }

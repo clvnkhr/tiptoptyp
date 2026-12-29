@@ -1,0 +1,157 @@
+namespace tiptoptyp
+
+// Grammar selection is presentation state. Opening a script must not
+// change its file type, build route, encoding or language services.
+@derive(std.Json)
+struct FileGrammar {
+    name:str
+    extensions:Vec<str>
+    first:u64
+    start:u64
+}
+@derive(std.Json)
+struct GrammarContext {
+    meta:u64=0
+    content:u64=0
+    clear:u64=0
+    capture:bool=false
+    prototype:u64=0
+    rules:Vec<u64>=[]
+}
+@derive(std.Json)
+struct GrammarRule {
+    regex:u64
+    scope:u64
+    groups:Vec<u64>=[]
+    op:u64=0
+    targets:Vec<u64>=[]
+    inject:u64=0
+    dynamic:bool=false
+}
+@derive(std.Json)
+struct GrammarTable {
+    grammars:Vec<FileGrammar>=[]
+    scopes:Vec<str>=[]
+    expressions:Vec<str>=[]
+    matches:Vec<GrammarRule>=[]
+    contexts:Vec<GrammarContext>=[]
+}
+struct GrammarBook {
+    blocks:ColorBlocks=ColorBlocks {}
+    loaded:bool=false
+    roles:Vec<str>=[]
+    table:GrammarTable=GrammarTable {}
+}
+struct SourceSyntax {
+    cache:GrammarCache=GrammarCache {}
+    suffix:str=""
+    name:str="Plain Text"
+    entry:u64=0
+}
+fn GrammarTable.valid(t:GrammarTable) -> bool {
+    if t.grammars.is_empty() || t.contexts.is_empty() || t.scopes.is_empty() ||
+        t.expressions.is_empty() || t.expressions.len()>4096 || t.grammars[0].name!="Plain Text" { return false }
+    for g in t.grammars {
+        if g.start==0 || g.start>=t.contexts.len() || g.first>=t.expressions.len() { return false }
+    }
+    for c in t.contexts {
+        if c.meta>=t.scopes.len() || c.content>=t.scopes.len() || c.prototype>=t.contexts.len() { return false }
+        for r in c.rules { if r>=t.matches.len() { return false } }
+    }
+    for r in t.matches {
+        if r.regex==0 || r.regex>=t.expressions.len() || r.scope>=t.scopes.len() || r.op>3 ||
+            r.inject>=t.contexts.len() || r.groups.len()%2!=0 { return false }
+        for i in 0..r.groups.len() {
+            if i%2==1 && r.groups[i]>=t.scopes.len() || i%2==0 && r.groups[i]>15 { return false }
+        }
+        for n in r.targets { if n==0 || n>=t.contexts.len() { return false } }
+    }
+    true
+}
+fn GrammarBook.load(mut book:GrammarBook) needs { Platform } {
+    if book.loaded { return }
+    book.loaded=true
+    let path=std.path.join(platform("base","",""),"blood/resources/grammars.json")
+    let result=platform("read","",path)
+    if !result.starts_with("+") || result.len()>4194304 { return }
+    let .Ok(data)=try std.json.decode<GrammarTable>(result[1..result.len()]) else { return }
+    if data.valid() {
+        book.roles=data.scopes.map { key=>source_role(key) }
+        book.table=move data
+    }
+}
+fn GrammarTable.extension_id(t:GrammarTable,ext:str) -> Option<u64> {
+    if ext.is_empty() { return .None }
+    let key=ext.ascii_lower_str()
+    let i=t.grammars.len()
+    while i>0 {
+        i-=1
+        for label in t.grammars[i].extensions {
+            if label.ascii_lower_str()==key { return .Some(i) }
+        }
+    }
+    .None
+}
+fn GrammarTable.fence_id(t:GrammarTable,token:str) -> Option<u64> {
+    if t.extension_id(token) is .Some(i) { return .Some(i) }
+    let key=token.ascii_lower_str()
+    let i=t.grammars.len()
+    while i>0 {
+        i-=1
+        if t.grammars[i].name.ascii_lower_str()==key { return .Some(i) }
+    }
+    .None
+}
+fn grammar_header(text:str) -> view str from { text } {
+    let start=if text.starts_with("\u{feff}") { 3u64 } else { 0u64 }
+    let end=start
+    while end<text.len() && end<8192 && text.byte(end)!=10 && text.byte(end)!=13 { end+=1 }
+    text[start..text.floor_char_boundary(end)]
+}
+fn GrammarTable.identify(t:GrammarTable,ext:str,source:str) -> u64 needs { Platform } {
+    // An explicit plain text extension also wins over a shebang.
+    if t.extension_id(ext) is .Some(n) { return n }
+    let header:view str=grammar_header(source)
+    if header.is_empty() { return 0 }
+    let i=t.grammars.len()
+    let positions=Vec.filled(2,0u64)
+    while i>0 {
+        i-=1
+        let key=t.grammars[i].first
+        if key!=0 && Platform.regex(key,t.expressions[key],header,0,mut positions.view_of_mut())==1 { return i }
+    }
+    0
+}
+fn TextArea.identify(mut a:TextArea,mut book:GrammarBook,ext:str) needs { Platform } {
+    let index=0u64
+    if ext!="txt" && (!ext.is_empty() || !a.value.is_empty()) {
+        book.load()
+        index=book.table.identify(ext,a.value)
+    }
+    let entry=if index==0 { 0u64 } else { book.table.grammars[index].start }
+    if a.grammar.entry!=entry || a.grammar.suffix!=ext {
+        a.seen=.None
+        a.grammar=SourceSyntax { suffix:ext.clone(),entry,
+            name:if entry==0 { "Plain Text" } else { book.table.grammars[index].name.clone() } }
+    }
+}
+fn TextArea.syntax_name(a:TextArea,lang:str) -> view str from { a,lang } {
+    if lang=="Text" { a.grammar.name } else { lang }
+}
+
+test "grammar first lines skip one BOM and stay within the first UTF-8 line" {
+    assert grammar_header("\u{feff}#!/bin/sh\r\npass")=="#!/bin/sh"
+    assert grammar_header("\n#!/bin/sh")==""
+    assert grammar_header("Δ猫😀")=="Δ猫😀"
+}
+test "grammar token lookup prioritizes extensions, last duplicate and explicit plain text" {
+    let table=GrammarTable { grammars:[
+        FileGrammar { name:"Plain Text",extensions:["txt"],first:0,start:1 },
+        FileGrammar { name:"Example",extensions:["XX","other"],first:0,start:2 },
+        FileGrammar { name:"Alt",extensions:["xx","Example"],first:0,start:3 }
+    ] }
+    assert table.extension_id("TXT")==.Some(0) && table.extension_id("Xx")==.Some(2)
+    assert table.extension_id("other")==.Some(1) && table.fence_id("Example")==.Some(2)
+    assert table.fence_id("ALT")==.Some(2) && table.fence_id("missing").is_none()
+    assert !table.valid()
+}

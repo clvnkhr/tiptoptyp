@@ -1,0 +1,155 @@
+namespace tiptoptyp
+
+// Seeking is distinct from a painted viewport. The cursor always starts
+// on a physical line with a stack obtained from the actual preceding text.
+struct GrammarPoint {
+    at:u64
+    stack:Vec<GrammarLayer>
+}
+struct GrammarSeek {
+    goal:u64
+    cursor:GrammarPoint
+}
+enum GrammarProgress { Ready, Seeking(GrammarSeek) }
+
+fn GrammarCache.target(c:GrammarCache) -> u64 {
+    if c.progress is .Seeking(task) { task.goal } else { 0 }
+}
+fn GrammarCache.forget_tail(mut c:GrammarCache,old:str,new:str) {
+    c.progress=.Ready
+    let keep=0u64
+    let start=0u64
+    for anchor in c.checkpoints {
+        if anchor.at>new.len() || !new.is_char_boundary(anchor.at) ||
+            new[start..anchor.at]!=old[start..anchor.at] { break }
+        start=anchor.at
+        keep+=1
+    }
+    c.checkpoints.truncate(keep)
+}
+fn GrammarCache.remember(mut c:GrammarCache,pos:u64,stack:Vec<GrammarLayer>) {
+    let n=c.checkpoints.len()
+    let prev=if n==0 { 0u64 } else { c.checkpoints[n-1].at }
+    if pos<prev+1024 || stack.len()>48 { return }
+    if n>=128 { let _=c.checkpoints.try_remove(0) }
+    c.checkpoints.push(GrammarPoint { at:pos,stack:stack.clone() })
+}
+fn GrammarCache.seek_from(c:GrammarCache,b:GrammarBook,entry:u64,goal:u64) -> GrammarPoint {
+    let i=c.checkpoints.len()
+    while i>0 && c.checkpoints[i-1].at>goal { i-=1 }
+    let known=if i==0 { 0u64 } else { c.checkpoints[i-1].at }
+    if c.progress is .Seeking(task) && task.cursor.at>=known && task.cursor.at<=goal { return task.cursor.clone() }
+    if !c.changed && !c.rows.is_empty() {
+        let last:view GrammarRow=c.rows[c.rows.len()-1]
+        if last.end>=known && last.end<=goal { return GrammarPoint { at:last.end,stack:last.after.clone() } }
+    }
+    if c.origin>=known && c.origin<=goal && !c.initial.is_empty() {
+        return GrammarPoint { at:c.origin,stack:c.initial.clone() }
+    }
+    if i>0 { return c.checkpoints[i-1].clone() }
+    GrammarPoint { at:0,stack:b.begin_stack(entry) }
+}
+fn grammar_line_end(text:str,pos:u64) -> u64 {
+    let next=text.find_from("\n",pos) ?? text.len()
+    if next<text.len() { next+1 } else { next }
+}
+fn GrammarCache.advance(mut c:GrammarCache,b:GrammarBook,text:str) -> bool needs { Platform } {
+    let .Seeking(task)=std.mem.replace(mut c.progress,.Ready) else { return false }
+    if task.goal>text.len() || task.cursor.at>task.goal { return false }
+    let work=GrammarWork { cache:Vec.filled(b.table.expressions.len(),LineMatch {}) }
+    let started=Platform.nanos()
+    let rows=0u64
+    while task.cursor.at<task.goal {
+        let from=task.cursor.at
+        let next=grammar_line_end(text,from)
+        if next>task.goal || next<=from { break }
+        if next-from<=32768 {
+            let before=task.cursor.stack.clone()
+            let line=text[from..next].clone()
+            let _=work.parse_line(b,mut task.cursor.stack,line)
+            c.parsed+=1
+            if work.stopped {
+                task.cursor.stack=move before
+                if rows>0 && work.exhausted() { break }
+            }
+        }
+        task.cursor.at=next
+        c.remember(next,task.cursor.stack)
+        rows+=1
+        if rows>=192 || work.stopped || (rows%4==0 && Platform.nanos()-started>=3500000) { break }
+    }
+    if task.cursor.at<task.goal && grammar_line_end(text,task.cursor.at)<=task.goal {
+        c.progress=.Seeking(move task)
+        return false
+    }
+    c.origin=task.cursor.at
+    c.initial=move task.cursor.stack
+    c.changed=false
+    true
+}
+
+// Each window owns one timer. Its two lanes can have unrelated positions
+// and source revisions. A stale tick cannot advance a replacement request.
+@derive(Copy,Eq)
+struct GrammarDemand { owner:u64,right:u64,left:u64 }
+@derive(Copy)
+struct GrammarTimer { serial:u64=0,active:Option<GrammarDemand>=.None }
+fn GrammarTimer.accept(mut t:GrammarTimer,token:u64,next:GrammarDemand) -> bool {
+    if t.serial!=token || t.active!=.Some(next) { return false }
+    t.active=.None
+    true
+}
+fn Screen.grammar_demand(s:Screen) -> GrammarDemand {
+    let open=s.layout.code.w>0.0 && s.versions.is_none()
+    GrammarDemand { owner:s.owner,right:if open { s.code.grammar.cache.target() } else { 0u64 },
+        left:if open && s.diff.open() { s.before.grammar.cache.target() } else { 0u64 } }
+}
+fn Screen.cancel_grammar(mut s:Screen) {
+    if s.grammar_timer.active.is_none() { return }
+    s.grammar_timer.active=.None
+    s.emit("syntax.request")
+}
+fn Screen.request_grammar(mut s:Screen) {
+    let next=s.grammar_demand()
+    if next.right==0 && next.left==0 { s.cancel_grammar();return }
+    if s.grammar_timer.active==.Some(next) { return }
+    s.grammar_timer.serial+=1
+    s.grammar_timer.active=.Some(next)
+    s.emit("syntax.request","",1,0,s.grammar_timer.serial)
+}
+fn Screen.continue_grammar(mut s:Screen,token:u64) needs { Platform } {
+    let next=s.grammar_demand()
+    if !s.grammar_timer.accept(token,next) { return }
+    s.parking.invalidate()
+    if next.right>0 && s.code.grammar.cache.advance(s.grammars,s.code.value) {
+        s.code.seen=.None
+        s.stage.dirty=true
+    }
+    if next.left>0 && s.before.grammar.cache.advance(s.grammars,s.before.value) {
+        s.before.seen=.None
+        s.stage.dirty=true
+    }
+    s.request_grammar()
+}
+
+test "syntax tick admission checks both panes, serial, owner and cancellation" {
+    let demand=GrammarDemand {owner:8,left:2048,right:64}
+    let timer=GrammarTimer { serial:14,active:.Some(demand) }
+    assert !timer.accept(13,demand)
+    assert !timer.accept(14,GrammarDemand {owner:9,left:2048,right:64})
+    assert !timer.accept(14,GrammarDemand {owner:8,left:2049,right:64})
+    assert timer.accept(14,demand) && !timer.accept(14,demand)
+    timer.serial=15
+    timer.active=.Some(demand)
+    assert !timer.accept(14,demand) && timer.accept(15,demand)
+}
+test "only syntax checkpoints with an identical prefix survive" {
+    let c=GrammarCache { checkpoints:[GrammarPoint { at:2,stack:[] },GrammarPoint { at:4,stack:[] }] }
+    c.progress=.Seeking(GrammarSeek {goal:6,cursor:GrammarPoint {at:4,stack:[]} })
+    c.forget_tail("a\nb\nc\n","a\nd\nc\n")
+    assert c.target()==0 && c.checkpoints.len()==1
+    for i in 1..150 { c.remember(8192*i+2,[]) }
+    assert c.checkpoints.len()==128
+    c.forget_tail("","")
+    assert c.checkpoints.is_empty()
+}

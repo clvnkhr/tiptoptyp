@@ -76,11 +76,12 @@ test "a distant active heading survives syntax window changes, language changes 
     s.push("inside\n".repeat(30))
     let a=sticky_area(s)
     a.scroll=4004.0*20.0
-    a.refresh_styles(.Typst,200.0,Preferences {})
+    assert a.plan_sticky(.Typst,200.0,Preferences {})
+    a.style_sticky(.Typst,Preferences {},false)
     assert pinned_lines(a.sticky.rows)==[1,4002]
     assert a.sticky.marks[0].role=="heading" && a.sticky.marks[0].start==0
     a.seen=.None
-    a.refresh_styles(.Markdown,200.0,Preferences {})
+    let _=a.plan_sticky(.Markdown,200.0,Preferences {})
     assert a.sticky.rows.is_empty()
     a.set("plain\ntext\n")
     assert a.sticky.index.is_none() && a.sticky.rows.is_empty()

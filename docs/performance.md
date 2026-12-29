@@ -2410,3 +2410,28 @@ or time to durable storage. Each document and destination may have only
 one write in flight per window. The same test without `--measure` checks
 duplicate submissions, cancellation, concurrent tabs, staging invisibility,
 Save As, stale close and quit requests and preservation of newer edits.
+### Blood source highlighting
+
+On an Apple M2 Max running macOS 27.3.1 arm64 with Xcode 27.3 and Blood
+0.0.25, the source benchmark alternated two optimized builds over five
+fresh processes each. Both used a private 1152 by 640 Blood UI host,
+Forest Dark, PDFium for the initial Typst document, and the same
+5,000-line Python file with wrapping, automatic saving and language
+checking off. Each trial checked ten edits with undo, a 2,050-line jump
+and twenty one-line scrolls. The baseline displayed Python as plain text.
+Run `python3 -B blood/tests/source_speed.py --binary blood/out/ttt --baseline PATH`
+with a saved release. Medians in milliseconds follow.
+
+| Build (SHA-256 prefix) | Open first script | Edit and read selection | Jump and read position | Jump through syntax completion | One-line scroll |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prior Blood `3eb7d78895a3` | 10.27 | 3.73 | 3.52 | 3.53 | 2.18 |
+| With syntax `c9de7e3cfca5` | 43.76 | 3.69 | 7.36 | 329.35 | 2.52 |
+
+The first open includes grammar loading. The first position read includes
+CLI transport and state reporting. A second check captured the correct
+lines with coloring pending and then with syntax complete. Completion here
+includes 2 ms polling intervals. A jump to previously unseen text must
+reconstruct the lexical state of preceding lines. Adjacent scrolls parsed
+at most one new physical line each. These numbers describe the driver
+workload. They do not measure physical display latency or compare against
+the Rust app.

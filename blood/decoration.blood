@@ -6,7 +6,7 @@ struct Decorations {
     syntax:SyntaxView=SyntaxView {}
 }
 
-fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[],dark:bool=false) -> Decorations {
+fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[],dark:bool=false,colors:Vec<Token>=[]) -> Decorations {
     let start=visible.start
     let floor=start-std.num.min(2048u64,start)
     while start>floor && source.byte(start-1)!=10 { start-=1 }
@@ -39,8 +39,9 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
         if lang==.Typst && role=="link" { ink.underline=true }
         result.marks.push(Mark { start:span.start,end:span.end,role:move role,ink })
     }
+    result.examples(colors,index,first,Span { start,end })
     result.customize(slice,lang,options,dark)
-    if options.enabled("highlight_local_uses",false) {
+    if (lang==.TeX || lang==.Typst) && options.enabled("highlight_local_uses",false) {
         let name=word_range(source,selection.start).text(source)
         let extra=marks(slice,base,mark_uses(slice,name))
         result.marks.append_move(move extra)
@@ -48,17 +49,37 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
     move result
 }
 
-fn TextArea.refresh_styles(mut a:TextArea,lang:Language,h:f32,options:Preferences,dark:bool=false) {
-    if !a.paired { a.refresh_sticky(lang,h,options,dark) }
-    if a.lines.is_empty() || a.first()>=a.lines.len() || h<1.0 { return }
+fn TextArea.style_range(mut a:TextArea,lang:Language,h:f32,options:Preferences) -> Option<Span> {
+    if a.lines.is_empty() || a.first()>=a.lines.len() || h<1.0 { return .None }
     let first=a.lines[a.first()]
     let last=a.lines[a.last(h)-1]
     let visible=Span { start:first.span.start,end:last.span.end }
-    if a.seen==.Some(visible) && (a.styled_at==a.selection.start || !options.enabled("highlight_local_uses",false)) { return }
+    let local=(lang==.TeX || lang==.Typst) && options.enabled("highlight_local_uses",false)
+    if a.seen==.Some(visible) && (a.styled_at==a.selection.start || !local) { return .None }
     a.seen=.Some(visible)
     a.seen_offset=first.offset
     a.styled_at=a.selection.start
-    a.styles=highlight_source(a.value,lang,visible,first.offset,options,a.selection,a.islands,dark)
+    .Some(visible)
+}
+fn TextArea.style_document(mut a:TextArea,mut book:GrammarBook,lang:Language,h:f32,options:Preferences,dark:bool) needs { Platform } {
+    if !a.paired && a.plan_sticky(lang,h,options) {
+        let colors:Vec<Token>=[]
+        if !a.examples.is_empty() {
+            for row in a.sticky.rows {
+                let span=Span { start:a.lines[row.first].span.start,end:a.lines[row.last].span.end }
+                let runs=book.example_tokens(a.value,a.examples,span)
+                colors.append_move(move runs)
+            }
+        }
+        a.style_sticky(lang,options,dark,colors)
+    }
+    let .Some(visible)=a.style_range(lang,h,options) else { return }
+    if lang==.Text && a.grammar.entry!=0 {
+        a.styles=a.grammar.paint(book,a.value,visible,a.seen_offset,options,dark)
+    } else {
+        let colors=book.example_tokens(a.value,a.examples,visible)
+        a.styles=highlight_source(a.value,lang,visible,a.seen_offset,options,a.selection,a.islands,dark,colors)
+    }
     a.mark_annotations()
 }
 fn TextArea.mark_annotations(mut a:TextArea) {

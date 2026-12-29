@@ -236,20 +236,20 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.versions.is_some() { s.effects.stop();s.draw_versions(place.code) }
     else if place.code.w>0.0 {
         let pt=15.0*k
-        let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,"JSON"=>.Json,_=>.Text }
+        let lang=s.source_kind()
         s.code.wrap(place.code,pt,s.prefs,true,s.stage.fonts)
         if s.diff.open() {
             s.before.wrap(place.before,pt,s.prefs,true,s.stage.fonts)
             s.diff.align(mut s.before,mut s.code,s.markers)
         }
         s.code.arrange(place.code)
-        s.code.refresh_styles(lang,place.code.h,s.prefs,s.theme.dark)
+        s.code.style_document(mut s.grammars,lang,place.code.h,s.prefs,s.theme.dark)
         s.code.shape_visible(s.stage.host.host_handle(),pt,place.code)
         if s.diff.open() {
             s.before.scroll=s.code.scroll
             s.before.arrange(place.before)
             if s.focus=="comparison" { s.code.scroll=s.before.scroll }
-            s.before.refresh_styles(lang,place.before.h,s.prefs,s.theme.dark)
+            s.before.style_document(mut s.grammars,lang,place.before.h,s.prefs,s.theme.dark)
             s.before.shape_visible(s.stage.host.host_handle(),pt,place.before)
             s.before.paint(mut s.stage.frame,place.before,s.theme,pt,s.focus=="comparison",true,[],[],true,false)
         }
@@ -301,6 +301,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.versions.is_none() { s.caret_cue() }
     s.draw_previews(place.paper)
     s.request_motion()
+    s.request_grammar()
     if s.paper.geom.zoom is .New {
         s.zoom_serial+=1
         s.paper.geom.zoom=.Settling(s.zoom_serial)

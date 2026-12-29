@@ -2518,3 +2518,32 @@ writing scene waits for the document's Unicode check. Each belongs to
 one capture window and retires when that window closes. A preview scene
 requires painted paper. The compile status retains that paper and the
 next message clears the in-progress indicator.
+### Blood source grammars
+
+A screen loads its local grammar book once when a document, example or
+documentation card needs it. Each text area owns its extension, resolved
+entry, line states and context checkpoints. Extension lookup wins over
+first-line detection. Changing either input can select a different entry
+and discard the affected area's entire cache. Editing an existing entry
+keeps only checkpoints with byte-identical prefixes. A shifted suffix row
+requires both identical line bytes and the exact incoming stack, including
+embedded language boundaries and captured delimiters.
+
+The area is ready or seeking a preceding physical line. Seeking owns a
+target and a cursor with its own stack. The visible text paints immediately.
+Each continuation parses up to 192 lines and checks a 3.5 ms budget every
+four lines. A window timer records a serial, document owner and separate
+targets for both panes. Changing targets, switching documents, editing,
+hiding a pane or closing the window invalidates or replaces the request.
+A matching tick consumes its serial once. Only a finished lane invalidates
+its visible styles. No pending work means no timer.
+
+The most recent 128 sparse checkpoints are retained. Per-line and
+per-viewport work limits bound matching. A line over 32 KiB or a failed
+match restores the complete incoming stack and can paint plain. Tagged
+payloads use at most 64 KiB each. A separate cache retains at most 32
+entries and 2 MiB of estimated payload and token storage. Reuse checks
+the language tag and full payload bytes. A quoted literal maps decoded
+positions back to original document bytes before conversion to UTF-16.
+Only grammar expressions are cached by the native matcher. It releases
+borrowed input before each return.

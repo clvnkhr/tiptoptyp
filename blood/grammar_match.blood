@@ -1,0 +1,122 @@
+namespace tiptoptyp
+
+// A capture belongs to the opening delimiter, never to the next line.
+// Quote it even if it contains the regex engine's own quote terminator.
+fn delimiter_regex(pattern:str,values:Vec<str>) -> str {
+    let result=""
+    let pos=0u64
+    while pos<pattern.len() {
+        let .Ok(mark)=try pattern.find_from("\u{1f}",pos) else { break }
+        result.push(pattern[pos..mark])
+        if mark+1>=pattern.len() || !is_digit(pattern.byte(mark+1)) { return "(?!)" }
+        let id=(pattern.byte(mark+1)-48).to_u64()
+        if id<values.len() {
+            result.push("\\Q")
+            result.push(values[id].replace("\\E","\\E\\\\E\\Q"))
+            result.push("\\E")
+        }
+        pos=mark+2
+    }
+    result.push(pattern[pos..pattern.len()])
+    if result.is_empty() { return "(?:)" }
+    move result
+}
+
+@derive(Eq)
+struct GrammarLayer {
+    context:u64
+    meta:u64=0
+    content:u64=0
+    floor:u64=0
+    injections:Vec<u64>=[]
+    captures:Vec<str>=[]
+}
+
+@derive(Copy)
+struct LineMatch { row:u64=0,start:u64=0,end:u64=0 }
+@derive(Copy)
+struct Candidate {
+    index:u64=0
+    start:u64
+    end:u64=0
+    layer:u64=0
+    injection:bool=false
+    looping:bool=false
+}
+struct GrammarWork {
+    cache:Vec<LineMatch>
+    hit:Vec<u64>=Vec.filled(2,0u64)
+    groups:Vec<u64>=Vec.filled(32,0u64)
+    row:u64=0
+    searches:u64=0
+    steps:u64=0
+    tested:u64=0
+    search_limit:u64=131072
+    test_limit:u64=1048576
+    stopped:bool=false
+}
+fn GrammarWork.exhausted(w:GrammarWork) -> bool { w.tested>=1048576 || w.steps>=32768 || w.searches>=131072 }
+fn grammar_search(key:u64,expression:str,rule:GrammarRule,layer:GrammarLayer,line:str,at:u64,mut hits:Vec<u64>) -> u64 needs { Platform } {
+    if rule.dynamic {
+        let regex=delimiter_regex(expression,layer.captures)
+        return Platform.regex(0,regex,line,at,mut hits.view_of_mut())
+    }
+    Platform.regex(key,expression,line,at,mut hits.view_of_mut())
+}
+
+// Reuse each expression's leftmost result until the cursor passes it.
+// Multiple includes can reference the same expression with different roles.
+fn GrammarWork.probe(mut w:GrammarWork,t:GrammarTable,rule:GrammarRule,layer:GrammarLayer,line:str,at:u64) -> LineMatch needs { Platform } {
+    let key=rule.regex
+    let saved=w.cache[key]
+    if !rule.dynamic && saved.row==w.row && saved.start>=at { return saved }
+    let miss=LineMatch { row:w.row,start:line.len()+1 }
+    if w.searches>=w.search_limit { w.stopped=true;return miss }
+    w.searches+=1
+    let status=grammar_search(key,t.expressions[key],rule,layer,line,at,mut w.hit)
+    if status==2 { w.stopped=true }
+    let result=miss
+    if status==1 && w.hit[0]>=at && w.hit[1]<=line.len() && w.hit[0]<=w.hit[1] {
+        result=LineMatch { row:w.row,start:w.hit[0],end:w.hit[1] }
+    }
+    if !rule.dynamic { w.cache[key]=result }
+    result
+}
+@derive(Copy)
+struct GrammarCursor { pos:u64,layer:u64,avoid_pop:bool,injection:bool=false }
+fn GrammarWork.consider(mut w:GrammarWork,t:GrammarTable,line:str,stack:Vec<GrammarLayer>,cursor:GrammarCursor,context:u64,mut best:Candidate) -> bool needs { Platform } {
+    for i in t.contexts[context].rules {
+        if w.tested>=w.test_limit { w.stopped=true;return true }
+        w.tested+=1
+        let rule:view GrammarRule=t.matches[i]
+        let hit=w.probe(t,rule,stack[cursor.layer],line,cursor.pos)
+        if w.stopped { return true }
+        if hit.start>best.start || hit.start==best.start && !best.looping { continue }
+        if hit.start==hit.end && rule.op==0 { continue }
+        let looping=cursor.avoid_pop && rule.op==3 && hit.end==cursor.pos
+        best=Candidate { index:i,start:hit.start,end:hit.end,layer:cursor.layer,injection:cursor.injection,looping }
+        if hit.start==cursor.pos && !looping { return true }
+    }
+    false
+}
+fn GrammarWork.next(mut w:GrammarWork,t:GrammarTable,line:str,stack:Vec<GrammarLayer>,at:u64,avoid:bool) -> Candidate needs { Platform } {
+    let top=stack.len()-1
+    let best=Candidate { start:line.len()+1 }
+    let current:view GrammarLayer=stack[top]
+    for i in current.floor..stack.len() {
+        let pos=GrammarCursor { pos:at,layer:i,avoid_pop:avoid,injection:true }
+        for inject in stack[i].injections {
+            if w.consider(t,line,stack,pos,inject,mut best) { return best }
+        }
+    }
+    let proto=t.contexts[current.context].prototype
+    let pos=GrammarCursor { pos:at,layer:top,avoid_pop:avoid }
+    if proto!=0 && w.consider(t,line,stack,pos,proto,mut best) { return best }
+    let _=w.consider(t,line,stack,pos,current.context,mut best)
+    best
+}
+
+test "delimiter captures are literal and never treated as patterns" {
+    assert delimiter_regex("^\u{1f}1$",["","x.+\\E"])=="^\\Qx.+\\E\\\\E\\Q\\E$"
+    assert delimiter_regex("a\u{1f}2",[])=="a"
+}

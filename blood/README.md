@@ -805,6 +805,32 @@ cancel. One undo reverses the entire operation. Label checks use literal
 TeX declarations and references, including current buffers from input
 files. Manually check uses hidden behind dynamically generated commands.
 
+## Source grammars
+
+Scripts and other text files get highlighting from their last extension,
+then from the first line when the extension is unknown. An explicit
+`.txt` stays plain. Grammar selection affects presentation only. Each
+side of a comparison uses its own content. Four-digit line numbers and
+larger expand the ruler, including with proportional fonts.
+
+[The catalog](../docs/blood-parity-inventory.md#source-grammars) includes
+the aliases used in Markdown and Typst code fences and documentation.
+Typst code tags, miTeX and cmarker examples are colored in place. The
+editor reads a local table once on demand. Files, builds and language
+services keep their original routing. Following a large jump, the text
+appears first and colors settle as the preceding context is resolved.
+Very long or pathological lines can fall back to plain text.
+
+The bundled `resources/grammars.json` comes from Syntect 5.3.0's
+`assets/default_newlines.packdump`. Run `python3 -B grammar_data.py` to
+check the table using a local copy of the pinned data. Pass a file path
+to select another copy, and use `--write` to regenerate it. This is a
+maintainer operation. The app needs neither Cargo nor a Rust process.
+Run `python3 -B tests/grammar_tables.py` to check all rule references and
+compile the expressions with macOS ICU. Run
+`python3 -B tests/source_languages.py --binary out/ttt --capture` with
+and without `--interactive` for the rendered editor checks.
+
 ## Source hints and documentation
 
 Hover over a symbol or use Command-Shift-K at the caret. Command-Shift-Space

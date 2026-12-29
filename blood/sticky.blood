@@ -183,15 +183,15 @@ fn TextArea.sticky_annotations(mut a:TextArea) {
         add_annotations(mut a.sticky.marks,a.value,a.annotations,zone,from.offset)
     }
 }
-fn TextArea.refresh_sticky(mut a:TextArea,lang:Language,h:f32,options:Preferences,dark:bool) {
+fn TextArea.plan_sticky(mut a:TextArea,lang:Language,h:f32,options:Preferences) -> bool {
     if a.scroll<=0.0 || a.lines.is_empty() || h<1.0 || lang==.Text || !options.enabled("sticky_context_rows",true) {
         a.sticky.rows.clear()
-        return
+        return false
     }
     if a.sticky.index.is_none() || (a.sticky.index is .Some(index) && index.lang!=lang) {
         a.sticky.index=.Some(sticky_index(a.value,lang,a.islands))
     }
-    let .Some(index)=a.sticky.index else { return }
+    let .Some(index)=a.sticky.index else { return false }
     let rows=a.sticky_rows(index,h)
     // Navigation must expose the actual source line below the pinned stack.
     // Wheel input carries no reveal request and never moves the caret.
@@ -206,7 +206,9 @@ fn TextArea.refresh_sticky(mut a:TextArea,lang:Language,h:f32,options:Preference
     let reuse=a.seen.is_some() && (a.styled_at==a.selection.start || !options.enabled("highlight_local_uses",false)) &&
         same_sticky_rows(rows,a.sticky.rows)
     a.sticky.rows=move rows
-    if reuse { return }
+    !reuse
+}
+fn TextArea.style_sticky(mut a:TextArea,lang:Language,options:Preferences,dark:bool,colors:Vec<Token>=[]) {
     a.sticky.marks.clear()
     a.sticky.folds.clear()
     // Coalesce adjacent headers but never extend a viewport through a long
@@ -222,7 +224,7 @@ fn TextArea.refresh_sticky(mut a:TextArea,lang:Language,h:f32,options:Preference
             i+=1
         }
         let range=Span { start:first.span.start,end }
-        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands,dark)
+        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands,dark,colors)
         a.sticky.marks.append_move(move detail.marks)
         a.sticky.folds.append_move(move detail.syntax.folds)
     }

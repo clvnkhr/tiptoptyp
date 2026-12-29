@@ -26,10 +26,10 @@ def status(s):
 
 
 @contextmanager
-def repository(opts, original=BASE, edited=NEW, prefs=PROFILE):
+def repository(opts, original=BASE, edited=NEW, prefs=PROFILE, filename="Change.typ"):
     with tempfile.TemporaryDirectory(prefix="ttt diff ") as base:
         root = Path(base).resolve()
-        path = root / "Change.typ"
+        path = root / filename
         path.write_text(original)
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_CEILING_DIRECTORIES=str(root.parent),
@@ -37,14 +37,15 @@ def repository(opts, original=BASE, edited=NEW, prefs=PROFILE):
         def git(*args):
             return subprocess.check_output(["git", *args], cwd=root, env=env, timeout=10)
         git("init", "--initial-branch=main")
-        git("add", "Change.typ")
+        git("add", filename)
         git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "Base")
         path.write_text(edited)
         (root / "prefs").mkdir()
         (root / "prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(prefs)}))
         theme = "ocean-light" if opts.interactive else "forest-dark"
         with opened(path, opts, root, extra=("--ui-theme", theme), env=env) as s:
-            s.renderer("Tinymist" if opts.interactive else "PDFium")
+            if path.suffix == ".typ":
+                s.renderer("Tinymist" if opts.interactive else "PDFium")
             assert status(s)["hunks"], "No git markers"
             yield s, git, theme
 
@@ -125,7 +126,10 @@ def aligned(opts):
         h = s.controls()["comparison"]
         v = diff(s)
         x = h["x"] - h["width"] / 2 + v["leftGutter"]
-        y = h["y"] - h["height"] / 2 + (2.5 * v["lineHeight"])
+        # A narrow right pane can wrap the heading and insert a spacer on the left.
+        row = next(i for i, r in enumerate(v["left"]) if r["line"] == 3 and not r["pad"] and not r["wrapped"])
+        assert v["left"][row]["offset"] == units(BASE[:BASE.index("Alpha")])
+        y = h["y"] - h["height"] / 2 + (row + 0.5) * v["lineHeight"]
         s.post("drag", x, y, x + 62, y)
         assert s.post("state")["pane"] == "comparison"
         s.key("cmd+c")

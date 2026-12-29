@@ -1,0 +1,190 @@
+namespace tiptoptyp
+
+// Retain a bounded neighborhood of physical lines. A surviving byte range
+// is reusable only with the exact incoming stack, including heredoc markers.
+struct GrammarRow {
+    start:u64=0
+    end:u64=0
+    limited:bool=false
+    before:Vec<GrammarLayer>=[]
+    after:Vec<GrammarLayer>=[]
+    runs:Vec<SyntaxRun>=[]
+}
+struct GrammarCache {
+    progress:GrammarProgress=.Ready
+    checkpoints:Vec<GrammarPoint>=[]
+    origin:u64=0
+    initial:Vec<GrammarLayer>=[]
+    rows:Vec<GrammarRow>=[]
+    changed:bool=false
+    parsed:u64=0
+    limited:bool=false
+}
+fn same_source_row(old:str,new:str,row:GrammarRow,pos:u64) -> bool {
+    let end=pos+row.end-row.start
+    if end>new.len() || pos>0 && new.byte(pos-1)!=10 || end<new.len() && new.byte(end-1)!=10 { return false }
+    if !new.is_char_boundary(end) { return false }
+    old[row.start..row.end]==new[pos..end]
+}
+fn GrammarCache.rebase(mut c:GrammarCache,old:str,new:str) {
+    c.forget_tail(old,new)
+    if c.origin>0 && !new.starts_with(old[0..c.origin]) {
+        c.rows.clear()
+        c.initial.clear()
+        c.origin=0
+        return
+    }
+    if c.rows.is_empty() { return }
+    c.changed=true
+    let last=0u64
+    for r in mut c.rows {
+        if r.start>=last && same_source_row(old,new,r,r.start) { last=r.end;continue }
+        let length=r.end-r.start
+        if new.len()>=old.len()-r.start {
+            let pos=new.len()-(old.len()-r.start)
+            if pos>=last && same_source_row(old,new,r,pos) {
+                r.start=pos
+                r.end=pos+length
+                last=r.end
+                continue
+            }
+        }
+        r.end=0
+    }
+    c.rows.retain { row=>row.end!=0 }
+}
+fn grammar_origin(text:str,at:u64) -> u64 {
+    if at==0 { return 0 }
+    let pos=at
+    let lines=0u64
+    let floor=at-std.num.min(at,16384u64)
+    while pos>floor {
+        pos-=1
+        if text.byte(pos)==10 {
+            lines+=1
+            if lines>=40 { return pos+1 }
+        }
+    }
+    if pos==0 { return 0 }
+    while pos<at && text.byte(pos-1)!=10 { pos+=1 }
+    pos
+}
+// A short byte distance can conceal hundreds of empty rows. Count only a
+// small, known range before deciding whether to bridge a gap synchronously.
+fn grammar_near(text:str,from:u64,goal:u64) -> bool {
+    goal<=from || goal-from<=4096 && text[from..goal].count("\n")<=48
+}
+fn GrammarCache.prepare(mut c:GrammarCache,b:GrammarBook,entry:u64,text:str,at:u64) -> bool needs { Platform } {
+    let n=c.rows.len()
+    let goal=grammar_origin(text,at)
+    let known=if n==0 || c.changed { c.origin } else { c.rows[n-1].end }
+    if n>0 && at>=c.origin && at-c.origin<=65536 && grammar_near(text,known,goal) {
+        c.progress=.Ready
+        if !c.changed && n>48 {
+            let i=0u64
+            while i+32<n && c.rows[i+32].end<=at { i+=1 }
+            if i>0 {
+                c.origin=c.rows[i].start
+                c.initial=c.rows[i].before.clone()
+            }
+        }
+        return true
+    }
+    let point=c.seek_from(b,entry,goal)
+    c.rows.clear()
+    if point.at==goal {
+        c.origin=point.at
+        c.initial=move point.stack
+        c.progress=.Ready
+        return true
+    }
+    c.progress=.Seeking(GrammarSeek { goal,cursor:move point })
+    c.advance(b,text)
+}
+fn GrammarCache.update(mut c:GrammarCache,b:GrammarBook,entry:u64,text:str,visible:Span) needs { Platform } {
+    let n=c.rows.len()
+    if n>0 && !c.changed && visible.start>=c.origin && visible.end<=c.rows[n-1].end { return }
+    if !c.prepare(b,entry,text,visible.start) { return }
+    let old=std.mem.replace(mut c.rows,[])
+    let work=GrammarWork { cache:Vec.filled(b.table.expressions.len(),LineMatch {}) }
+    let stack=c.initial.clone()
+    let pos=c.origin
+    let i=0u64
+    let memory=0u64
+    c.changed=false
+    c.limited=false
+    while pos<visible.end && pos<text.len() {
+        if c.rows.len()>=768 || memory>32768 || work.stopped { c.limited=true;break }
+        while i<old.len() && old[i].start<pos { i+=1 }
+        if i<old.len() && old[i].start==pos && stack==old[i].before {
+            let saved=std.mem.replace(mut old[i],GrammarRow {})
+            if saved.limited && saved.end>visible.start { c.limited=true }
+            pos=saved.end
+            stack=saved.after.clone()
+            memory+=saved.before.len()+saved.after.len()
+            c.rows.push(move saved)
+            i+=1
+            continue
+        }
+        let end=grammar_line_end(text,pos)
+        let row=GrammarRow { start:pos,end,before:stack.clone() }
+        if end-pos>32768 {
+            row.limited=true
+        } else {
+            let line=text[pos..end].clone()
+            let result=work.parse_line(b,mut stack,line)
+            c.parsed+=1
+            if work.stopped {
+                // Never retain a half-consumed delimiter or partial rule.
+                stack=row.before.clone()
+                row.limited=true
+                work.stopped=work.exhausted()
+            } else { row.runs=move result }
+        }
+        if row.limited && end>visible.start { c.limited=true }
+        row.after=stack.clone()
+        if end<text.len() || text.byte(end-1)==10 { c.remember(end,stack) }
+        memory+=row.before.len()+row.after.len()
+        c.rows.push(move row)
+        pos=end
+    }
+}
+fn SourceSyntax.paint(mut g:SourceSyntax,b:GrammarBook,text:str,visible:Span,base:u64,options:Preferences,dark:bool) -> Decorations needs { Platform } {
+    let end=text.floor_char_boundary(std.num.min(visible.end,visible.start+131072))
+    let zone=Span { start:visible.start,end }
+    g.cache.update(b,g.entry,text,zone)
+    let slice:view str=text[zone.start..zone.end]
+    let index=unit_index(slice,base)
+    let d=Decorations { range:Span { start:base,end:index.offset(slice.len()) } }
+    d.structure(Structure { folds:[],pairs:[] },options,index,Span {})
+    for row in g.cache.rows {
+        if row.end<=zone.start || row.start>=zone.end { continue }
+        for run in row.runs {
+            let left=std.num.max(row.start+run.start,zone.start)
+            let right=std.num.min(row.start+run.end,zone.end)
+            if left>=right || b.roles[run.scope]=="plain" { continue }
+            d.marks.push(Mark { start:index.offset(left-zone.start),end:index.offset(right-zone.start),role:b.roles[run.scope].clone() })
+        }
+    }
+    d.customize(slice,.Text,options,dark)
+    move d
+}
+
+test "generic cache shifts unchanged Unicode suffixes without inheriting changed bytes" {
+    let old="a\nold\n🐈\n"
+    let after="a\ntwo\nrows\n🐈\n"
+    let c=GrammarCache { rows:[GrammarRow { end:2 },GrammarRow { start:2,end:6 },GrammarRow { start:6,end:old.len() }] }
+    c.rebase(old,after)
+    assert c.changed && c.rows.len()==2 && c.rows[1].start==11 && c.rows[1].end==after.len()
+    c.rebase(after,"")
+    assert c.rows.is_empty()
+    let tail=GrammarCache { origin:2,rows:[GrammarRow { start:2,end:6 }] }
+    tail.rebase(old,"x\nold\n🐈\n")
+    assert tail.rows.is_empty()
+}
+test "the cache bridges short gaps but seeks through dense newline runs or long rows" {
+    assert grammar_near("a\nb\n",2,0)
+    assert grammar_near("\n".repeat(64),16,64)
+    assert !grammar_near("\n".repeat(64),15,64)
+    assert !grammar_near("x".repeat(5000),0,5000)
+}

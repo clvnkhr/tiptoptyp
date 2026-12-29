@@ -127,7 +127,7 @@ fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool 
     s.emit("tip.delay","",ms,0,s.tip_serial)
     false
 }
-fn Screen.toggle_tip(mut s:Screen,caret:bool) {
+fn Screen.toggle_tip(mut s:Screen,caret:bool) needs { Platform } {
     if s.cancel_tip() { return }
     let b=s.layout.code
     let pos=if caret { s.code.caret() } else { s.code.point(s.stage.x-b.x,s.stage.y-b.y) }
@@ -136,7 +136,7 @@ fn Screen.toggle_tip(mut s:Screen,caret:bool) {
     s.tip=.Waiting(t)
     s.tip_due(s.tip_serial)
 }
-fn Screen.tip_due(mut s:Screen,ticket:u64) {
+fn Screen.tip_due(mut s:Screen,ticket:u64) needs { Platform } {
     if !(s.tip is .Waiting(a) && a.token==ticket) { return }
     let .Waiting(t)=std.mem.replace(mut s.tip,.Idle) else { return }
     s.tip=.Fetching(t.clone())
@@ -153,7 +153,7 @@ fn Screen.tip_due(mut s:Screen,ticket:u64) {
     }
     s.emit("tip.lookup",if t.keyboard { "caret" } else if t.literal { "literal" } else { "" },t.at,0,t.token)
 }
-fn Screen.show_tip(mut s:Screen,move detail:TipContent) {
+fn Screen.show_tip(mut s:Screen,move detail:TipContent) needs { Platform } {
     if !(s.tip is .Fetching(anchor) && anchor.token==detail.token) { return }
     let .Fetching(t)=std.mem.replace(mut s.tip,.Idle) else { return }
     if detail.text.is_empty() { return }
@@ -162,6 +162,7 @@ fn Screen.show_tip(mut s:Screen,move detail:TipContent) {
     let h=s.stage.height.to_f32()
     let cols=std.num.max(6u64,std.num.min(68u64,(ui.nonneg_f32(w-40.0)/7.83).to_u64()))
     let lines=detail.rows(cols)
+    s.grammars.tip_colors(mut lines)
     let max_width=if detail.title.is_empty() { 10u64 } else { 20u64+detail.title.char_count() }
     for line in lines { max_width=std.num.max(max_width,display_width(line.text,2)) }
     let head=if detail.title.is_empty() { 0.0f32 } else { 24.0f32 }
@@ -219,7 +220,8 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) {
             else {
                 if line.kind=="code" { sheet.fill(rect(6.0,y,r.w-12.0,17.0),p.muted.with_alpha(0.07)) }
                 let tint=if card.detail.kind=="Diagnostic" && line.text.starts_with("Hint: ") { p.ink } else { ink }
-                sheet.text(box,line.text,tint,13.0,ui.FACE_USER)
+                if line.colors.is_empty() { sheet.text(box,line.text,tint,13.0,ui.FACE_USER) }
+                else { sheet.tip_code(line,box,s.theme) }
             }
             y+=17.0
         }
@@ -301,7 +303,7 @@ test "source tip requests use symbol geometry only for a single TexLab glyph" {
     assert card.kind=="CompactSymbol" && card.token==7 && card.text=="Γ"
     assert service_tip(9,"texlab",parse("{\"contents\":\"Greek capital Gamma\"}")).kind=="Markdown"
 }
-struct TipRow { kind:str,text:str }
+struct TipRow { kind:str,text:str,tag:str="",block:u64=0,continued:bool=false,colors:Vec<Token>=[] }
 // A long argument list otherwise consumes all fifteen lines before the
 // description. Keep the server text intact for expansion and the CLI.
 fn function_summary(text:str) -> Option<str> {
@@ -325,6 +327,8 @@ fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
     let result:Vec<TipRow>=[]
     let markdown=d.kind=="Markdown" && d.title.is_empty()
     let fenced=false
+    let tag=""
+    let block=0u64
     let blank=false
     let summary:Option<str>=if markdown { function_summary(d.text) } else { .None }
     let lines=if summary is .Some(short) { short.lines() } else { d.text.lines() }
@@ -332,7 +336,12 @@ fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
         let value=line.clone()
         let kind="text"
         if markdown {
-            if line.starts_with("```") || line.starts_with("~~~") { fenced= !fenced;continue }
+            if line.starts_with("```") || line.starts_with("~~~") {
+                fenced= !fenced
+                tag=if fenced { line[3..line.len()].trim() } else { "" }
+                block+=1
+                continue
+            }
             if fenced { kind="code" }
             else if line.starts_with("#") {
                 let start=0u64
@@ -346,10 +355,10 @@ fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
             }
             blank=false
         }
-        if value.is_empty() { result.push(TipRow { kind:"text",text:"" }) }
+        if value.is_empty() { result.push(TipRow { kind:move kind,text:"",tag:tag.clone(),block }) }
         else {
             for row in visual_rows(value,columns,2) {
-                result.push(TipRow { kind:kind.clone(),text:row.span.text(value) })
+                result.push(TipRow { kind:kind.clone(),text:row.span.text(value),tag:tag.clone(),block,continued:row.span.start>0 })
                 if result.len()>=15 { break }
             }
         }
@@ -363,7 +372,7 @@ test "the hover card formats Tinymist markup and keeps literal TeX excerpts" {
     let tip=TipContent { token:1,text:"```typc\nlet length = 42pt\n```\n\n---\n\n### Sampled Values\n```typc\n42pt\n```" }
     let rows=tip.rows(68)
     assert rows.len()==4 && rows[0].kind=="code" && rows[1].kind=="rule" && rows[2].text=="Sampled Values"
-    assert rows[3].text=="42pt"
+    assert rows[3].text=="42pt" && rows[0].tag=="typc" && rows[0].block!=rows[3].block
     tip.title="source.tex:1"
     assert tip.rows(68)[0].text=="```typc"
 }

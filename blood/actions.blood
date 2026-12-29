@@ -262,6 +262,8 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
+    if a=="syntax.request" { schedule("syntax.tick",e.start,e.token);return }
+    if a=="syntax.tick" { post("syntaxTick",e.token);return }
     if a=="done" && w.inspected_drop(e) { return }
     if a=="files.imported" { w.import_done(e);return }
     if a.starts_with("downloads.") { w.download_event(e);return }

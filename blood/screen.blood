@@ -5,6 +5,8 @@ fn empty_chrome() -> Chrome {
 }
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
+    grammars:GrammarBook=GrammarBook {}
+    grammar_timer:GrammarTimer=GrammarTimer {}
     effects:Effects=Effects {}
     tex:ReferenceView=ReferenceView {}
     tip:SourceTip=.Idle
@@ -107,11 +109,15 @@ fn Screen.close(mut s:Screen) needs { ui.WindowHost } {
     if move pane is .Some(p) { p.stage.close() }
     s.stage.close()
 }
+fn Screen.source_kind(s:Screen) -> Language {
+    match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,"JSON"=>.Json,_=>.Text }
+}
 fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform } {
     s.parking.invalidate()
     let switched=s.owner!=model.owner
     if switched && s.tree_choice!=model.path { s.tree_choice="" }
     if switched || s.code.value!=body {
+        s.cancel_grammar()
         s.chunk=.None
         if s.stage.down is .Some(hit) && hit.name.starts_with("editor.sticky") { s.stage.down=.None }
         s.source_cue.stop()
@@ -138,20 +144,35 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         let _=platform("owner","${s.owner}","")
         s.code=TextArea { scroll:model.scroll.to_f32() }
     }
-    if s.lang!=model.lang { s.code.seen=.None;s.before.seen=.None }
+    let language_changed=s.lang!=model.lang
+    if language_changed { s.code.seen=.None;s.before.seen=.None }
     s.lang=move model.lang
-    let new_view=s.code.value!=body || s.tex.projection.links!=model.projection
-    if s.code.value!=body {
+    let edited=s.code.value!=body
+    let header_changed=edited && s.lang=="Text" && grammar_header(s.code.value)!=grammar_header(body)
+    let new_view=edited || s.tex.projection.links!=model.projection
+    if edited {
         if !switched && s.tex.data.ticket!=0 && s.tex.projection.links.is_empty() && model.projection.is_empty() {
             s.tex.shift(s.code.value,body)
         }
         s.code.set(body)
         s.diff.local=.None
     }
+    if s.lang=="Text" {
+        let ext=extension(model.path)
+        let changed=switched || language_changed || s.code.grammar.suffix!=ext
+        if changed || header_changed { s.code.identify(mut s.grammars,ext) }
+        if changed && s.diff.open() { s.before.identify(mut s.grammars,ext) }
+    } else if language_changed {
+        s.code.grammar=SourceSyntax {}
+        s.before.grammar=SourceSyntax {}
+    }
     s.tex.projection.links=move model.projection
     if new_view && s.tex.data.owner==s.owner && s.owner!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
     s.code.folds=move model.folds
     if s.code.islands!=model.islands { s.code.seen=.None;s.code.sticky=StickyState {} }
+    if switched || new_view || language_changed || s.code.islands!=model.islands {
+        s.code.examples=source_examples(body,s.source_kind(),model.islands)
+    }
     s.code.islands=move model.islands
     if !s.code.folds.is_empty() { let _=platform("trace","","editor.folded count=${s.code.folds.len()}") }
     s.code.select(model.selection,model.reveal)
@@ -309,6 +330,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.blurred && s.parking.ready(integer(json,0)) { s.stage.dirty=true;return "ok" }
             return ""
         },
+        "syntaxTick"=>s.continue_grammar(integer(json,0)),
         "statusTick"=>{ if s.notices.tick(integer(json,0)) { s.stage.dirty=true } },
         "editorImpulse"=>{
             if !s.blurred && s.versions.is_none() && (try std.json.decode<EditorImpulse>(json)) is .Ok(effect) {
@@ -410,14 +432,18 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             }
         },
         "compare"|"git.compare"=>{
+            s.cancel_grammar()
             s.chunk=.None
             s.diff=DiffSurface {mode:if op=="git.compare" { .Git } else { .Disk }}
             s.code.unpair()
             s.before.set(body)
+            if s.lang=="Text" { s.before.identify(mut s.grammars,s.code.grammar.suffix) }
             if !json.is_empty() { s.before.islands=std.json.decode<Vec<Span>>(json) ?? [] }
+            s.before.examples=source_examples(body,s.source_kind(),s.before.islands)
             s.reflow()
         },
         "compare.close"=>{
+            s.cancel_grammar()
             if s.diff.open() {
                 s.diff=DiffSurface {}
                 s.code.unpair()

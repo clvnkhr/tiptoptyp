@@ -1,0 +1,197 @@
+namespace tiptoptyp
+
+struct SourceExample {
+    tag:str
+    body:Span
+    quoted:bool=false
+    math:bool=false
+}
+fn fence_example(s:str,start:u64,stop:u64,markdown:bool) -> Option<SourceExample> {
+    let i=start+1
+    while i<stop && s.byte(i)==s.byte(start) { i+=1 }
+    let width=i-start
+    if width<3 || stop<i+width || s[stop-width..stop]!=s[start..i] { return .None }
+    let end=stop-width
+    if markdown { while i<end && (s.byte(i)==32 || s.byte(i)==9) { i+=1 } }
+    let first=i
+    while i<end && (is_ident(s.byte(i)) || s.byte(i)==43 || s.byte(i)==35) { i+=1 }
+    if i==first || i-first>96 { return .None }
+    let tag=s[first..i].clone()
+    if markdown { while i<end && s.byte(i)!=10 { i+=1 } }
+    if i>=end { return .None }
+    .Some(SourceExample { tag:move tag,body:Span { start:i,end } })
+}
+fn example_call(s:str,start:u64,end:u64) -> Option<SourceExample> {
+    let name:view str=s[start..end]
+    let md=name=="render" || name=="render-with-metadata"
+    if md {
+        if start<8 || !s[0..start].ends_with("cmarker.") || start>8 && is_ident(s.byte(start-9)) { return .None }
+    } else if !matches_name(name,"mi mitex mimath mitex-convert mitext") { return .None }
+    let open=mi_skip(s,end,true)
+    if open<s.len() && s.byte(open)==41 { open=mi_skip(s,open+1,true) }
+    if open>=s.len() || s.byte(open)!=40 { return .None }
+    let lit=tex_literal(s,open,!md && name!="mitext",if md { "markdown" } else { "input" })?
+    if lit.span.end>=s.len() || lit.span.end<=lit.span.start { return .None }
+    .Some(SourceExample { tag:if md { "markdown" } else { "tex" },body:lit.span,quoted:lit.quoted,math:lit.math })
+}
+// Most papers contain words such as 'limit' and 'minimum'. Check for an
+// actual candidate name before walking every byte and nesting delimiter.
+fn has_example_call(s:str) -> bool {
+    if !s.contains("(") { return false }
+    if s.contains("cmarker.render") { return true }
+    let at=0u64
+    while at<s.len() {
+        let .Ok(i)=try s.find_from("mi",at) else { return false }
+        at=i+2
+        if i>0 && is_ident(s.byte(i-1)) { continue }
+        let end=mi_name_end(s,i)
+        if matches_name(s[i..end],"mi mitex mimath mitex-convert mitext") { return true }
+        at=end
+    }
+    false
+}
+fn source_examples(s:str,lang:Language,islands:Vec<Span>) -> Vec<SourceExample> {
+    let md=lang==.Markdown
+    if !md && lang!=.Typst { return [] }
+    if !s.contains("```") && !(md && s.contains("~~~")) &&
+        !(!md && has_example_call(s)) { return [] }
+    let result:Vec<SourceExample>=[]
+    let code=false
+    let scopes:Vec<bool>=[]
+    let island=0u64
+    let i=0u64
+    while i<s.len() && result.len()<4096 {
+        while island<islands.len() && islands[island].end<=i { island+=1 }
+        if island<islands.len() && islands[island].start<=i { i=islands[island].end;continue }
+        let c=s.byte(i)
+        if c==96 || md && c==126 && starts_at(s,i,"~~~") {
+            let k=i+1
+            while k<s.len() && s.byte(k)==c { k+=1 }
+            let .Ok(close)=try s.find_from(s[i..k],k) else { break }
+            let stop=close+k-i
+            if fence_example(s,i,stop,md) is .Some(b) { result.push(move b) }
+            i=stop
+            continue
+        }
+        if md { i+=1;continue }
+        let next=typ_skip(s,i)
+        if next>i { i=next;continue }
+        let inside=!scopes.is_empty() && scopes[scopes.len()-1]
+        if c==35 { code=true }
+        if c==10 || c==59 { code=false }
+        if opener(c) { scopes.push((inside || code) && c!=91);code=false }
+        else if closing(c) && !scopes.is_empty() { let _=try scopes.pop() }
+        if (code || inside) && is_alpha(c) {
+            let end=mi_name_end(s,i)
+            if example_call(s,i,end) is .Some(example) {
+                let stop=example.body.end
+                if result.is_empty() || i>=result[result.len()-1].body.end { result.push(move example) }
+                i=stop
+                while i<s.len() && s.byte(i)==96 { i+=1 }
+                if i==stop && i<s.len() && s.byte(i)==34 { i+=1 }
+                code=false
+                continue
+            }
+            i=end
+        } else { i+=1 }
+    }
+    move result
+}
+
+fn limited_payload(s:str,body:Span) -> Span {
+    let end=body.end
+    if end-body.start>65536 {
+        end=body.start+65536
+        while end>body.start && s.byte(end-1)!=10 { end-=1 }
+    }
+    Span {start:body.start,end}
+}
+fn example_token(mut out:Vec<Token>,start:u64,end:u64,role:str) {
+    if start<end { out.push(Token { span:Span {start,end},role:role.clone() }) }
+}
+fn GrammarBook.color_example(mut b:GrammarBook,source:str,example:SourceExample,body:Span,mut out:Vec<Token>) needs { Platform } {
+    let map=MiText {}
+    if example.quoted { map=decoded_literal(source,body) }
+    else { map.identity(source,body.start,body.end) }
+    let prefix=if example.math { 1u64 } else { 0u64 }
+    let .Some(tokens)=if example.math { b.block_tokens(example.tag,"$$${map.source}$$") } else { b.block_tokens(example.tag,map.source) }
+        else { return }
+    let pos=body.start
+    for token in tokens {
+        let start=std.num.max(prefix,token.span.start)-prefix
+        let end=std.num.min(map.source.len(),std.num.max(prefix,token.span.end)-prefix)
+        if end<=start { continue }
+        let left=std.num.max(pos,map.byte(start,true))
+        let right=std.num.min(body.end,map.byte(end,true))
+        if left>=right { continue }
+        example_token(mut out,pos,left,"plain")
+        example_token(mut out,left,right,token.role)
+        pos=right
+    }
+    example_token(mut out,pos,body.end,"plain")
+}
+fn GrammarBook.example_tokens(mut b:GrammarBook,text:str,examples:Vec<SourceExample>,visible:Span) -> Vec<Token> needs { Platform } {
+    let out:Vec<Token>=[]
+    let remaining=131072u64
+    for example in examples {
+        if example.body.start>=visible.end || remaining==0 { break }
+        if example.body.end<=visible.start { continue }
+        let body=limited_payload(text,example.body)
+        if body.end<=visible.start || body.end==body.start || body.end-body.start>remaining { continue }
+        remaining-=body.end-body.start
+        b.color_example(text,example,body,mut out)
+    }
+    move out
+}
+
+test "embedded code skips comments, unclosed examples and unrecognized call positions" {
+    let code="// ```js\n```py\nprint(1)\n```\n#mi(\"\\\\alpha\")\n#cmarker.render(markdown: `# Title`)\n#render(\"no\")\nmi(\"no\")\n```js\nx"
+    let items=source_examples(code,.Typst,[])
+    assert items.len()==3 && items[0].tag=="py" && items[0].body.text(code)=="\nprint(1)\n"
+    assert items[1].math && items[1].quoted && decoded_literal(code,items[1].body).source=="\\alpha"
+    assert items[2].tag=="markdown" && items[2].body.text(code)=="# Title" && !items[2].quoted
+    let md=source_examples("~~~ rust title\nfn main() {}\n~~~",.Markdown,[])
+    assert md.len()==1 && md[0].tag=="rust"
+}
+fn Decorations.examples(mut d:Decorations,colors:Vec<Token>,index:UnitIndex,first:u64,visible:Span) {
+    if colors.is_empty() { return }
+    let base=std.mem.replace(mut d.marks,[])
+    let i=0u64
+    for tint in colors {
+        let left=std.num.max(tint.span.start,visible.start)
+        let right=std.num.min(tint.span.end,visible.end)
+        if left>=right { continue }
+        let start=index.offset(left-first)
+        let end=index.offset(right-first)
+        while i<base.len() && base[i].end<=start {
+            d.marks.push(base[i].clone())
+            i+=1
+        }
+        if i<base.len() && base[i].start<start {
+            let prior=base[i].clone()
+            prior.end=start
+            d.marks.push(move prior)
+        }
+        while i<base.len() && base[i].end<=end { i+=1 }
+        if i<base.len() && base[i].start<end { base[i].start=end }
+        d.marks.push(Mark { start,end,role:tint.role.clone(),foreign:true })
+    }
+    while i<base.len() { d.marks.push(base[i].clone());i+=1 }
+}
+
+test "a colored raw example keeps UTF-16 boundaries and leaves the delimiter style intact" {
+    let s="猫😀```py\nreturn 5\n```"
+    let items=source_examples(s,.Typst,[])
+    let b=items[0].body.start+1
+    let tags:Vec<Token>=[Token {span:Span { start:b,end:b+6 },role:"keyword"}]
+    let result=highlight_source(s,.Typst,Span {start:0,end:s.len()},0,Preferences {},Span {},[],false,tags)
+    assert result.marks.any({ m=>m.start==9 && m.end==15 && m.foreign && m.role=="keyword" })
+    assert result.marks.any({ m=>m.start==3 && m.end==9 && m.role=="raw" })
+    assert result.marks.any({ m=>m.start==15 && m.end==units(s) && m.role=="raw" })
+}
+test "a word containing mi does not enable the Typst example scanner" {
+    assert !has_example_call("A minimal upper limit (the Smith estimate).")
+    assert has_example_call("#mitex-convert (input: \"a\")")
+    assert has_example_call("#(mi)(\"x\")")
+    assert has_example_call("#cmarker.render-with-metadata(\"text\")")
+}

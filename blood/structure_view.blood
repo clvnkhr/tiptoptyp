@@ -69,7 +69,8 @@ fn style_palette(role:str) -> view str from { role } {
     match role {
         "plain"=>"foreground",
         "math_grouping_parens"|"math_operator"|"escape"|"punctuation"=>"operator",
-        "syntax_error"=>"error",
+        "syntax_error"|"diff_removed"=>"error",
+        "diff_changed"=>"warning",
         "list_marker"|"list_term"=>"heading",
         "math_delimiter"=>"keyword",
         "function"=>"interpolated",

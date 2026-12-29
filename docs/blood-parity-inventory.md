@@ -816,3 +816,85 @@ The command form, diagnostic preset and offline reference are separate features.
 | biber | 2.20 (TeX Live 2025) · 2 examples · 1 link | — |
 | latexdiff | 1.3.4 · 3 examples · 1 link | — |
 | texdoc | 4.1.1 (TeX Live 2025) · 3 examples · 2 links | — |
+
+## Source grammars
+
+The [offline importer](../blood/grammar_data.py) reads the syntax data pinned by the Rust build. The [editor checks](../blood/tests/source_languages.py) exercise all 189 generic suffixes and 19 first-line recognizers. Dedicated document modes keep their own routing. The last definition of a suffix wins. The catalog also contains helpers used inside other languages.
+
+| Grammar or tag | File suffixes after precedence | First-line detection |
+|---|---|---|
+| ActionScript | `as` | — |
+| AppleScript | `applescript`, `script editor` | Yes |
+| ASP | `asa` | — |
+| Batch File | `bat`, `cmd` | — |
+| BibTeX | — | — |
+| Bourne Again Shell (bash) | `bash`, `fish`, `sh`, `zsh` | Yes |
+| C | `c` | Yes |
+| C# | `cs`, `csx` | — |
+| C++ | `c++`, `cc`, `cp`, `cpp`, `cxx`, `h++`, `hh`, `hpp`, `hxx`, `inl`, `ipp` | Yes |
+| camlp4 | — | — |
+| Cargo Build Results | — | — |
+| Clojure | `clj` | — |
+| commands-builtin-shell-bash | — | — |
+| CSS | `css` | — |
+| D | `d`, `di` | Yes |
+| Diff | `diff`, `patch` | Yes |
+| Erlang | `emakefile`, `erl`, `hrl` | — |
+| Go | `go` | Yes |
+| Graphviz (DOT) | `dot`, `gv` | — |
+| Groovy | `gradle`, `groovy`, `gvy` | — |
+| Haskell | `hs` | — |
+| HTML | `htm`, `html`, `inc`, `shtml`, `tmpl`, `tpl`, `xhtml` | Yes |
+| HTML (ASP) | `asp` | — |
+| HTML (Erlang) | `yaws` | — |
+| HTML (Rails) | `erb`, `rails`, `rhtml` | — |
+| HTML (Tcl) | `adp` | — |
+| Java | `bsh`, `java` | — |
+| Java Properties | `properties` | — |
+| Java Server Page (JSP) | `jsp` | — |
+| JavaDoc | — | — |
+| JavaScript | `htc`, `js` | Yes |
+| JavaScript (Rails) | — | — |
+| JSON | `sublime-build`, `sublime-color-scheme`, `sublime-commands`, `sublime-completions`, `sublime-keymap`, `sublime-macro`, `sublime-menu`, `sublime-mousemap`, `sublime-project`, `sublime-settings`, `sublime-theme` | — |
+| LaTeX | — | — |
+| LaTeX Log | — | Yes |
+| Lisp | `cl`, `clisp`, `el`, `fasl`, `l`, `lisp`, `lsp`, `mud`, `scm`, `ss` | — |
+| Literate Haskell | `lhs` | — |
+| Lua | `lua` | — |
+| Make Output | — | — |
+| Makefile | `gnumakefile`, `mak`, `make`, `makefile`, `mk`, `ocamlmakefile` | Yes |
+| Markdown | `markdn` | — |
+| MATLAB | `matlab` | — |
+| MultiMarkdown | — | Yes |
+| NAnt Build File | `build` | — |
+| Objective-C | `h`, `m` | — |
+| Objective-C++ | `mm` | — |
+| OCaml | `ml`, `mli` | — |
+| OCamllex | `mll` | — |
+| OCamlyacc | `mly` | — |
+| Pascal | `dpr`, `p`, `pas` | — |
+| Perl | `pl`, `pm`, `pod`, `t` | Yes |
+| PHP | `php`, `php3`, `php4`, `php5`, `php7`, `phps`, `phpt`, `phtml` | Yes |
+| PHP Source | — | — |
+| Plain Text | `txt` | — |
+| Python | `cpy`, `gyp`, `gypi`, `pxd`, `pxi`, `py`, `py3`, `pyi`, `pyw`, `pyx`, `rpy`, `sconscript`, `sconstruct`, `snakefile`, `wscript` | Yes |
+| R | `r`, `rprofile`, `s` | — |
+| R Console | — | — |
+| Rd (R Documentation) | `rd` | — |
+| Regular Expression | `re` | — |
+| Regular Expressions (Javascript) | — | — |
+| Regular Expressions (Python) | — | — |
+| reStructuredText | `rest`, `rst` | — |
+| Ruby | `appfile`, `appraisals`, `berksfile`, `brewfile`, `capfile`, `cgi`, `cheffile`, `deliverfile`, `fastfile`, `fcgi`, `gemfile`, `gemspec`, `guardfile`, `irbrc`, `jbuilder`, `podspec`, `prawn`, `rabl`, `rake`, `rakefile`, `rantfile`, `rb`, `rbx`, `rjs`, `scanfile`, `simplecov`, `snapfile`, `thor`, `thorfile`, `vagrantfile` | Yes |
+| Ruby Haml | `haml`, `sass` | — |
+| Ruby on Rails | `builder`, `rxml` | — |
+| Rust | `rs` | — |
+| Scala | `sbt`, `scala` | — |
+| Shell-Unix-Generic | — | — |
+| SQL | `ddl`, `dml`, `sql` | — |
+| SQL (Rails) | `erbsql` | — |
+| Tcl | `tcl` | — |
+| TeX | — | — |
+| Textile | `textile` | Yes |
+| XML | `dtml`, `opml`, `rss`, `tld`, `xml`, `xsd`, `xslt` | Yes |
+| YAML | `sublime-syntax`, `yaml`, `yml` | Yes |

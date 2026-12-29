@@ -1,0 +1,124 @@
+namespace tiptoptyp
+
+fn GrammarBook.begin_stack(b:GrammarBook,entry:u64) -> Vec<GrammarLayer> {
+    let c:view GrammarContext=b.table.contexts[entry]
+    let meta=b.resolve(c.meta,0)
+    [GrammarLayer { context:entry,meta,content:b.resolve(c.content,meta) }]
+}
+fn GrammarTable.capture_needed(t:GrammarTable,r:GrammarRule) -> bool {
+    if !r.groups.is_empty() || t.contexts[r.inject].capture { return true }
+    for n in r.targets { if t.contexts[n].capture { return true } }
+    false
+}
+fn grammar_values(line:str,groups:Vec<u64>) -> Vec<str> {
+    let out:Vec<str>=[""]
+    for n in 1..10 {
+        let a=groups[n*2]
+        let z=groups[n*2+1]
+        if a<z && z<=line.len() && z-a<=512 && line.is_char_boundary(a) && line.is_char_boundary(z) {
+            out.push(line[a..z].clone())
+        } else { out.push("") }
+    }
+    move out
+}
+
+// op 1 pushes, op 2 replaces the top context and op 3 pops it. A set
+// preserves an enclosing language's termination rule until that layer ends.
+fn GrammarBook.transition(b:GrammarBook,mut stack:Vec<GrammarLayer>,r:GrammarRule,injection:bool,line:str,captures:Vec<u64>) -> u64 {
+    let top=stack.len()-1
+    let delimiter=stack[top].content
+    if r.op==0 { return b.resolve(r.scope,delimiter) }
+    let floor=if injection { stack.len() } else { stack[top].floor }
+    let inherited:Vec<u64>=[]
+    if r.op==2 || r.op==3 {
+        delimiter=stack[top].meta
+        if r.op==2 { inherited=stack[top].injections.clone() }
+        if top>0 || r.op==2 && !r.targets.is_empty() { stack.truncate(top) }
+    }
+    for i in 0..r.targets.len() {
+        let n=r.targets[i]
+        let ctx:view GrammarContext=b.table.contexts[n]
+        let base=if ctx.clear>=stack.len() { 0u64 } else { stack[stack.len()-1-ctx.clear].content }
+        let meta=b.resolve(ctx.meta,base)
+        let layer=GrammarLayer { context:n,meta,content:b.resolve(ctx.content,meta),floor }
+        if i==0 { layer.injections=inherited.clone() }
+        if r.inject!=0 && i+1==r.targets.len() { layer.injections.push(r.inject) }
+        if ctx.capture || layer.injections.any({ p=>b.table.contexts[p].capture }) {
+            layer.captures=grammar_values(line,captures)
+        }
+        delimiter=b.resolve(ctx.meta,delimiter)
+        stack.push(move layer)
+    }
+    b.resolve(r.scope,delimiter)
+}
+
+fn GrammarWork.parse_line(mut w:GrammarWork,b:GrammarBook,mut stack:Vec<GrammarLayer>,line:str) -> Vec<SyntaxRun> needs { Platform } {
+    let runs:Vec<SyntaxRun>=[]
+    let pos=0u64
+    let pushed_at=0u64
+    let pushed_depth=0u64
+    let stalled=0u64
+    // Reserve work for the next row even when this one is generated or
+    // minified. These caps are separate from the whole viewport budget.
+    let steps=std.num.min(w.steps+4096,32768u64)
+    w.search_limit=std.num.min(w.searches+12288,131072u64)
+    w.test_limit=std.num.min(w.tested+98304,1048576u64)
+    w.row+=1
+    while pos<=line.len() && !w.stopped {
+        if w.steps>=steps || stack.is_empty() || stack.len()>96 || stalled>32 || runs.len()>8192 {
+            w.stopped=true
+            break
+        }
+        w.steps+=1
+        let active=stack[stack.len()-1].content
+        let winner=w.next(b.table,line,stack,pos,pos==pushed_at && pushed_depth==stack.len())
+        if w.stopped { break }
+        if winner.start>line.len() {
+            add_run(mut runs,pos,line.len(),active)
+            break
+        }
+        if winner.looping {
+            // A zero-width push followed by the opposite pop would repeat
+            // forever. Leave the context in effect for one Unicode scalar.
+            if pos>=line.len() { break }
+            let end=pos+line.decode_char(pos).len
+            add_run(mut runs,pos,end,active)
+            pos=end
+            stalled=0
+            continue
+        }
+        let r:view GrammarRule=b.table.matches[winner.index]
+        if b.table.capture_needed(r) {
+            let status=grammar_search(r.regex,b.table.expressions[r.regex],r,stack[winner.layer],line,pos,mut w.groups)
+            if status!=1 || w.groups[0]!=winner.start || w.groups[1]!=winner.end { w.stopped=true;break }
+        }
+        add_run(mut runs,pos,winner.start,active)
+        if winner.end==pos {
+            stalled+=1
+            if r.op==1 { pushed_at=pos;pushed_depth=stack.len()+1 }
+        } else { stalled=0 }
+        let color=b.transition(mut stack,r,winner.injection,line,w.groups)
+        let span=Span { start:winner.start,end:winner.end }
+        b.paint_groups(mut runs,r,span,color,w.groups)
+        pos=winner.end
+    }
+    move runs
+}
+
+test "nested grammar phases restore outer styling, retain injections on set and protect the root" {
+    let table=GrammarTable { contexts:[GrammarContext {},GrammarContext {},GrammarContext { meta:1 },
+        GrammarContext { content:2 },GrammarContext {}] }
+    let b=GrammarBook { table:move table,roles:["","comment","string"] }
+    let stack=b.begin_stack(1)
+    let base=stack.clone()
+    let push=GrammarRule { regex:1,scope:0,op:1,targets:[2],inject:4 }
+    let replace=GrammarRule { regex:2,scope:0,op:2,targets:[3] }
+    let pop=GrammarRule { regex:3,scope:0,op:3 }
+    assert b.transition(mut stack,push,false,"",[])==1 && stack[1].content==1
+    let _=b.transition(mut stack,replace,false,"",[])
+    assert stack.len()==2 && stack[1].content==2 && stack[1].injections==[4u64]
+    let _=b.transition(mut stack,pop,false,"",[])
+    assert stack==base
+    let _=b.transition(mut stack,pop,false,"",[])
+    assert stack==base
+}

@@ -1,0 +1,91 @@
+namespace tiptoptyp
+
+// The grammar owns lexical scopes. Resolve them to the same palette roles
+// used by the other editors, so a theme or contrast change can repaint a
+// cached line without either rerunning the parser or tinting the page.
+fn source_scope(name:str) -> str {
+    if name.starts_with("comment") || name.starts_with("punctuation.definition.comment") { return "comment" }
+    if name.starts_with("string") || name.starts_with("punctuation.definition.string") { return "string" }
+    if name.starts_with("invalid") { return "syntax_error" }
+    if name.starts_with("constant.character.escape") { return "escape" }
+    if name.starts_with("constant.numeric") { return "number" }
+    if name.starts_with("keyword.operator") { return "operator" }
+    if name.starts_with("keyword") || name.starts_with("storage") || name.starts_with("constant.language") ||
+        name.starts_with("variable.language") || name.starts_with("entity.name.tag") { return "keyword" }
+    if name.starts_with("entity.name.function") || name.starts_with("support.function") ||
+        name.starts_with("variable.function") { return "function" }
+    if name.starts_with("entity") || name.starts_with("support.type") || name.starts_with("support.class") ||
+        name.starts_with("constant.other") { return "label" }
+    if name.starts_with("variable") || name.starts_with("support") { return "interpolated" }
+    if name.starts_with("punctuation") { return "punctuation" }
+    if name.starts_with("markup.heading") { return "heading" }
+    if name.starts_with("markup.bold") { return "strong" }
+    if name.starts_with("markup.italic") { return "emphasis" }
+    if name.starts_with("markup.underline.link") { return "link" }
+    if name.starts_with("markup.raw") { return "raw" }
+    if name.starts_with("markup.inserted") { return "success" }
+    if name.starts_with("markup.deleted") { return "diff_removed" }
+    if name.starts_with("markup.changed") { return "diff_changed" }
+    if name.starts_with("source.") || name.starts_with("text.") { return "plain" }
+    ""
+}
+fn source_role(scopes:str) -> str {
+    let result=""
+    for name in scopes.split(" ") {
+        let next=source_scope(name)
+        if !next.is_empty() { result=move next }
+    }
+    move result
+}
+fn GrammarBook.resolve(b:GrammarBook,scope:u64,fallback:u64) -> u64 {
+    if scope==0 || b.roles[scope].is_empty() { fallback } else { scope }
+}
+
+@derive(Copy,Eq)
+struct SyntaxRun { start:u64,end:u64,scope:u64 }
+fn add_run(mut runs:Vec<SyntaxRun>,start:u64,end:u64,scope:u64) {
+    if scope==0 || start>=end { return }
+    let n=runs.len()
+    if n>0 && runs[n-1].end==start && runs[n-1].scope==scope { runs[n-1].end=end;return }
+    runs.push(SyntaxRun { start,end,scope })
+}
+
+// Split overlapping captures into ordered, disjoint runs. The innermost
+// capture wins. Lookaround ranges outside the consumed text are ignored.
+fn GrammarBook.paint_groups(b:GrammarBook,mut runs:Vec<SyntaxRun>,rule:GrammarRule,span:Span,scope:u64,groups:Vec<u64>) {
+    let pos=span.start
+    while pos<span.end {
+        let next=span.end
+        let ink=scope
+        let width=span.end-span.start
+        let i=0u64
+        while i<rule.groups.len() {
+            let n=2*rule.groups[i]
+            let from=groups[n]
+            let until=groups[n+1]
+            if from<until && from>=span.start && until<=span.end {
+                if from>pos { next=std.num.min(next,from) }
+                else if until>pos {
+                    next=std.num.min(next,until)
+                    if until-from<=width {
+                        ink=b.resolve(rule.groups[i+1],ink)
+                        width=until-from
+                    }
+                }
+            }
+            i+=2
+        }
+        add_run(mut runs,pos,next,ink)
+        pos=next
+    }
+}
+
+test "nested captures split exactly once at their boundaries and ignore absent groups" {
+    let b=GrammarBook { roles:["","string","keyword","escape"] }
+    let rule=GrammarRule { regex:1,scope:1,groups:[1,2,2,3,3,1] }
+    let runs:Vec<SyntaxRun>=[]
+    b.paint_groups(mut runs,rule,Span { start:1,end:8 },1,[1,8,2,7,3,5,10,10])
+    assert runs.len()==5 && runs[0].start==1 && runs[4].end==8
+    assert runs[1].scope==2 && runs[2]==SyntaxRun { start:3,end:5,scope:3 } && runs[3].scope==2
+    assert source_role("meta.column.sql constant.numeric.integer.sql")=="number"
+}

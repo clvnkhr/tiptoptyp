@@ -122,7 +122,7 @@ fn Decorations.customize(mut d:Decorations,s:str,lang:Language,settings:Preferen
             if at>=m.start { role=m.role.clone();next=std.num.min(next,m.end);ink=m.ink }
             else { next=std.num.min(next,m.start) }
         }
-        if overrides.len()>0 {
+        if overrides.len()>0 && !(i<d.marks.len() && at>=d.marks[i].start && d.marks[i].foreign) {
             let key=typst_style_key(role)
             if overrides.get_view(key) is .Some(raw) {
                 ink=typst_brush(raw,key)

@@ -5,6 +5,7 @@ UI test runner. This checks the inventory and references, not runtime behavior.
 """
 import argparse
 import ast
+import json
 from collections import Counter
 from pathlib import Path
 import re
@@ -481,6 +482,27 @@ def inventory_cli(out):
             row(out, key, f"{version} · {part.count('GuideExample {')} examples · {links} {'link' if links == 1 else 'links'}", preset)
 
 
+def inventory_grammars(out):
+    data = json.loads(read("blood/resources/grammars.json"))
+    languages = data["grammars"]
+    # File lookup uses only the last suffix. The other aliases are useful
+    # for language tags but can never replace the dedicated document modes.
+    dedicated = {"tex", "ltx", "sty", "cls", "md", "markdown", "mdown", "svg", "bib", "json"}
+    suffix = {ext.lower(): g["name"] for g in languages for ext in g["extensions"]
+              if "." not in ext and ext.lower() not in dedicated}
+    assert len(languages) == 75 and len(suffix) == 189 and sum(bool(g["first"]) for g in languages) == 19
+    out.extend(["", "## Source grammars", "",
+                "The [offline importer](../blood/grammar_data.py) reads the syntax data pinned by the Rust build. "
+                "The [editor checks](../blood/tests/source_languages.py) exercise all 189 generic suffixes and 19 "
+                "first-line recognizers. Dedicated document modes keep their own routing. The last definition of a "
+                "suffix wins. The catalog also contains helpers used inside other languages."])
+    table(out, ["Grammar or tag", "File suffixes after precedence", "First-line detection"])
+    for grammar in sorted(languages, key=lambda g: g["name"].casefold()):
+        name = grammar["name"]
+        exts = sorted(k for k in suffix if suffix[k] == name)
+        row(out, name, ", ".join(f"`{key}`" for key in exts) or "—", "Yes" if grammar["first"] else "—")
+
+
 def render():
     lines = read("blood/tests/parity.tsv").splitlines()[1:]
     features = []
@@ -507,8 +529,8 @@ def render():
              "The counts have different scopes and should not be read as a completion percentage.", "",
              " · ".join(f"**{key}** {counts[key]}" for key in ("Port", "Partial", "Gap", "Native", "Deferred")),
              "", "[Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, "
-             "desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.",
-             "", "The remaining source highlighting work concerns the generic language grammars and first-line detection. "
+             "desktop journeys, tool references, named scenes, source grammars and launch flags. The tables below include workflows outside those registries.",
+             "", "The source grammars use system ICU. Check unusual patterns and imported scheme styles against representative files. "
              "There is also a deployment difference. The [Blood application](../blood/standalone.py) requires macOS 15 "
              "and the [Rust bundle](../Cargo.toml) declares macOS 12.", "",
              "Native rows describe what still needs a real desktop, service, printer or second Mac. "
@@ -551,6 +573,7 @@ def render():
     inventory_commands(inventory)
     inventory_settings(inventory)
     inventory_cli(inventory)
+    inventory_grammars(inventory)
     return {"docs/blood-parity.md": guide, "docs/blood-parity-inventory.md": inventory}
 
 
