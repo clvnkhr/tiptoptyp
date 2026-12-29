@@ -153,6 +153,7 @@ fn Screen.text_edit(mut s:Screen,k:Chord) -> bool {
         .Yank=>if !s.code.killed.is_empty() { let text=s.code.killed.clone();s.selected("paste",text) },
         _=>{
             let .Delete { unit,right }=k.text_binding() else { return false }
+            let origin:Option<EraseFrom>=.None
             if s.code.selection.empty() {
                 // Keep paired-delimiter deletion on the normal document path.
                 if !right && unit is .Grapheme { s.selected("backspace");return true }
@@ -160,10 +161,11 @@ fn Screen.text_edit(mut s:Screen,k:Chord) -> bool {
                 let to=s.code.step(k,right,unit)
                 if k.kill() && to==at { to=text_step(s.code.value,at,right,.Grapheme) }
                 if to==at { return true }
+                origin=.Some(if to>at { .Start } else { .End })
                 s.code.highlight(to,true)
             }
             if k.kill() { s.code.killed=s.code.selection.text(s.code.value) }
-            s.selected("backspace")
+            s.selected("backspace","",origin)
         },
     }
     true

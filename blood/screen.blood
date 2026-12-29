@@ -8,6 +8,7 @@ struct Screen {
     grammars:GrammarBook=GrammarBook {}
     grammar_timer:GrammarTimer=GrammarTimer {}
     effects:Effects=Effects {}
+    latency:Option<InputLatency>=.None
     refs:ReferenceView=ReferenceView {}
     tip:SourceTip=.Idle
     tip_serial:u64=0
@@ -99,11 +100,11 @@ struct Screen {
     popout:Option<PreviewWindow>=.None
     paper:Paper = Paper {}
 }
-fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u64 = 0u64,token:u64 = 0u64) {
+fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u64 = 0u64,token:u64 = 0u64,source_span:Option<Span>=.None,erase_from:Option<EraseFrom>=.None) {
     if action=="selection" {
         s.pending.retain { m=>m.event.action!=action || m.event.owner!=s.owner }
     }
-    s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:action.clone(),value:value.clone(),start,length,token } })
+    s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:action.clone(),value:value.clone(),start,length,token,source_span,erase_from } })
 }
 fn Screen.close(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.effects.lens.clear(s.stage.host.host_handle())
@@ -138,6 +139,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.graph=UndoGraph {}
         s.effects.stop()
         s.effects.stats=EffectCounts {}
+        s.latency=.None
         s.close_ref_filter(false)
         s.refs=ReferenceView {}
         s.diff=DiffSurface {}
@@ -156,15 +158,21 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     if language_changed { s.code.seen=.None;s.before.seen=.None;s.code.delimiters=.None;s.before.delimiters=.None }
     s.lang=move model.lang
     let edited=s.code.value!=body
+    if !switched && (edited || s.code.selection!=model.selection) { s.effects.prioritize() }
     let header_changed=edited && s.lang=="Text" && grammar_header(s.code.value)!=grammar_header(body)
     let new_view=edited || s.refs.projection.links!=model.projection
     if edited {
         if !switched && s.refs.data.ticket!=0 && s.refs.projection.links.is_empty() && model.projection.is_empty() {
-            s.refs.shift(s.code.value,body)
+            s.refs.shift(s.code.value,body,s.code.selection,model.selection)
         }
-        s.code.set(body)
-        s.diff.local=.None
     }
+    s.refs.projection.links=move model.projection
+    let indexed=s.refs.data.owner==s.owner && s.owner!=0
+    if edited {
+        let hints:Vec<EditorHint>=if indexed { s.refs.data.hints(body,s.refs.projection,s.prefs) } else { [] }
+        s.code.set(body,.Some(model.selection),s.stage.fonts,move hints)
+        s.diff.local=.None
+    } else if new_view && indexed { s.code.decorate(s.refs.projection,s.refs.data,s.prefs) }
     if s.lang=="Text" {
         let ext=extension(model.path)
         let changed=switched || language_changed || s.code.grammar.suffix!=ext
@@ -174,8 +182,6 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.code.grammar=SourceSyntax {}
         s.before.grammar=SourceSyntax {}
     }
-    s.refs.projection.links=move model.projection
-    if new_view && s.refs.data.owner==s.owner && s.owner!=0 { s.code.decorate(s.refs.projection,s.refs.data,s.prefs) }
     if !model.folds.is_empty() || language_changed { s.code.errors.clear() }
     if s.code.folds.is_empty()!=model.folds.is_empty() || s.code.islands!=model.islands { s.code.delimiters=.None }
     s.code.folds=move model.folds
@@ -186,7 +192,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     }
     s.code.islands=move model.islands
     if !s.code.folds.is_empty() { let _=platform("trace","","editor.folded count=${s.code.folds.len()}") }
-    s.code.select(model.selection,model.reveal)
+    s.code.select_bytes(model.selection,model.reveal)
     if (switched || s.drawing.tex!=s.ink_tex()) && (s.drawing.points>0 || s.drawing.working) { s.ink_refresh(true) }
     s.reflow()
     if s.layout.code.w==0.0 && (s.layout.paper.w>0.0 || s.layout.asset.w>0.0) && s.focus==.Source { s.set_focus(.Preview(.Canvas)) }
@@ -416,9 +422,6 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 s.settings=.Some(move p)
             }
         },
-        // Motion explicitly marks the affected stages. The water-only
-        // path has already submitted the old scene with fresh optics.
-        "motionTick"=>{ s.motion(integer(json,0));return "" },
         "tab.edge"=>s.tab_edge(integer(json,0)),
         "linkOpen"=>s.link_deadline(integer(json,0)),
         "restoreFocus"=>s.restore_focus(body),

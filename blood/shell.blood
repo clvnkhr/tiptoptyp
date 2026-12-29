@@ -216,6 +216,24 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
             } else { r.control(note.payload) }
             continue
         }
+        // A clock event is local to this screen. Returning it through
+        // Workspace would run document and project bookkeeping on every
+        // animation frame, including when only a few marks changed.
+        if note.event.action=="motion.request" {
+            if r.windows[index].motion_timer is .Scheduled {ticket,due} && ticket==note.event.token {
+                let timer=Delay { action:"motion.tick",ms:motion_delay(due,Platform.nanos()),token:ticket }
+                let _=platform("delay",std.json.encode(timer),"")
+            }
+            continue
+        }
+        if note.event.action=="motion.tick" {
+            // A timer can wake us with a key already in Blood's native queue.
+            // Admit one event under the usual focus and modal guards first.
+            if !r.headless { r.poll(false);r.target(index) }
+            let busy=r.windows.any { s=>s.stage.dirty || !s.pending.is_empty() }
+            r.windows[index].motion(note.event.token,busy)
+            continue
+        }
         if note.event.action=="system.drag" {
             r.windows[index].file_drag(note.event,move note.payload)
             continue

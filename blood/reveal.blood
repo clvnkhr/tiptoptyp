@@ -131,13 +131,11 @@ fn MotionClock.begin(mut clock:MotionClock,id:u64,now:u64) -> bool {
     clock=.Drawing(if now>=due && now-due<=8333333 { due } else { now })
     true
 }
-// A one-shot deadline includes time spent submitting the previous Metal
-// frame. Leave a short idle interval after overruns and skip missed frames.
-fn motion_delay(start:u64,now:u64) -> u64 {
-    if now<=start { return 17 }
-    let elapsed=now-start
-    if elapsed>=16666667 { return 4 }
-    std.num.max(4u64,(16666667-elapsed+500000)/1000000)
+// One absolute deadline per screen. Let the first follow-up use the
+// next available frame. Subsequent ticks target 60 Hz and never accumulate.
+fn motion_delay(due:u64,now:u64) -> u64 {
+    if now>=due { return 4 }
+    std.num.clamp((due-now+500000)/1000000,4u64,17u64)
 }
 fn Screen.request_motion(mut s:Screen) needs { Platform } {
     if s.motion_timer is .Scheduled {..} { return }
@@ -145,14 +143,18 @@ fn Screen.request_motion(mut s:Screen) needs { Platform } {
         s.motion_timer=.Idle
         return
     }
-    let start=if s.motion_timer is .Drawing(at) { at } else { Platform.nanos() }
+    let due=if s.motion_timer is .Drawing(at) { at+16666667 }
+        else { Platform.nanos()+if s.effects.turn==.AwaitMotion { 4000000u64 } else { 16666667u64 } }
     s.motion_serial+=1
-    s.motion_timer=.Scheduled {ticket:s.motion_serial,due:start+16666667}
-    s.emit("motion.request","",start,0,s.motion_serial)
+    s.motion_timer=.Scheduled {ticket:s.motion_serial,due}
+    s.emit("motion.request","",0,0,s.motion_serial)
 }
-fn Screen.motion(mut s:Screen,id:u64) needs { Platform,ui.WindowHost } {
+fn Screen.motion(mut s:Screen,id:u64,busy:bool) needs { Platform,ui.WindowHost } {
     if !s.motion_timer.begin(id,Platform.nanos()) { return }
-    if s.reuse_for_wave() { return }
+    if busy || s.effects.turn==.Input { s.request_motion();return }
+    let buffer=s.effects.turn==.AwaitMotion && s.effects.cadence.rapid(Platform.nanos())
+    if s.effects.manual.is_none() { s.effects.turn=.Ready }
+    if s.reuse_for_effects(buffer) { return }
     s.settings_motion()
     if s.paper.cue.report.live { s.preview_dirty() }
     if s.source_cue.report.live || s.strip.animating() || s.effects.animating() { s.stage.dirty=true }
@@ -191,9 +193,11 @@ test "a stale or duplicate motion tick cannot consume another frame" {
 }
 
 test "motion deadlines include render work with no immediate catch-up ticks" {
-    assert motion_delay(1000,1000)==17 && motion_delay(1000,900)==17
-    assert motion_delay(1000,8001000)==9 && motion_delay(1000,15001000)==4
-    assert motion_delay(1000,33001000)==4 && motion_delay(1000,1000000000)==4
+    let due=16667667u64
+    assert motion_delay(due,1000)==17 && motion_delay(due,900)==17
+    assert motion_delay(due,8001000)==9 && motion_delay(due,15001000)==4
+    assert motion_delay(due,33001000)==4 && motion_delay(due,1000000000)==4
+    assert motion_delay(4001000,1000)==4 && motion_delay(4001000,4001000)==4
 }
 
 test "a reveal only spends its lifetime while visible and never restarts on a stray frame" {

@@ -45,11 +45,18 @@ fn EffectAction.defaults(a:EffectAction) -> ActionEffects {
     }
     ActionEffects {particles:.Some(style.name())}
 }
-fn burst_styles() -> Vec<str> { ["Off","Twinkle","Gather","Orbit","Confetti","Explosion","Shotgun","Flamethrower","Railgun","Plasma"] }
-fn lingering_styles() -> Vec<str> { ["Off","Smoke","Embers"] }
-fn cursor_styles() -> Vec<str> { ["Jet","Ribbon","Stardust","Wake","Ripple"] }
+fn burst_styles() -> Vec<str> { ["Off","Twinkle","Gather","Orbit","Confetti","Explosion","Shotgun","Flamethrower","Railgun","Plasma",
+        "Bloom","Prism","Helix","Fireworks","Dandelion","Spiral","Supernova","Pinwheel",
+        "Pixelate","Hearts","Aurora","Chimes","Meteors","Bubbles","Snowflake","Satellites","Splash","Surge"] }
+fn lingering_styles() -> Vec<str> { ["Off","Smoke","Embers","Fireflies","Petals","Snow","Halo"] }
+fn cursor_styles() -> Vec<str> { ["Jet","Ribbon","Stardust","Wake","Ripple","Eddy","Drizzle","Comet","Cinders","Braid","Morse","Neon"] }
 fn EditorEffects.water_enabled(o:EditorEffects) -> bool {
-    o.enabled && o.cursor_afterburner && cursor_trail(o.cursor_trail) is .Surface(_)
+    if !o.enabled { return false }
+    if o.cursor_afterburner && cursor_trail(o.cursor_trail) is .Surface(_) { return true }
+    for (_,style) in o.actions.entries() {
+        if style.particles is .Some(name) && pulse(name).is_some() { return true }
+    }
+    false
 }
 fn effect_densities() -> Vec<str> { ["Low","Medium","High"] }
 fn EditorEffects.fill(mut options:EditorEffects) {
@@ -156,4 +163,29 @@ test "particle emission counts scale logarithmically and stay bounded" {
     o.scale_with_edit=true
     assert o.count(.Typing,3)==48 && o.count(.Typing,4)==72 && o.count(.Typing,16)==96
     assert o.count(.Paste,100000)==256 && o.count(.Typing,100000)==192
+}
+
+test "all 45 named effects round trip through saved settings and select a distinct brush" {
+    let seen:Vec<str>=[]
+    let o=EditorEffects {}
+    o.fill()
+    for key in ["typing.particles","delete.lingering","cursor_trail"] {
+        let choices=match key { "typing.particles"=>burst_styles(),"delete.lingering"=>lingering_styles(),_=>cursor_styles() }
+        for name in choices {
+            assert o.update(key,name)
+            let .Ok(saved)=try std.json.decode<EditorEffects>(std.json.encode(o)) else { assert false;return }
+            if key=="typing.particles" { assert (saved.style(.Typing).particles ?? "Off")==name }
+            else if key=="delete.lingering" { assert (saved.style(.Delete).lingering ?? "Off")==name }
+            else { assert saved.cursor_trail==name }
+            if name=="Off" { continue }
+            assert !seen.contains(name)
+            seen.push(name.clone())
+            if key=="cursor_trail" { continue }
+            if pulse(name) is .Some(brush) {
+                let source:WaveSource=.Edit(brush)
+                assert source.name()==name && key=="typing.particles"
+            } else { assert spark_kind(name).name()==name }
+        }
+    }
+    assert seen.len()==45
 }

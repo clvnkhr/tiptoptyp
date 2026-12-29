@@ -20,6 +20,7 @@ struct Water {
     field:Vec<WaterColumn>=[]
     scratch:Vec<WaterColumn>=[]
     damping:Vec<f32>=[]
+    source:WaveSource=.Trail(.Wake)
     origin:FxPoint=FxPoint {}
     time:Option<WaterClock>=.None
 }

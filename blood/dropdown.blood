@@ -41,7 +41,7 @@ fn Dropdown.palette(d:Dropdown) -> bool { d.model.action=="application.command_p
 fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value().is_empty() || d.filter.composition.active() }
 fn Dropdown.pitch(d:Dropdown) -> f32 {
     if d.palette() { 33.0 }
-    else if d.model.action.starts_with("effects.") { 22.0 }
+    else if d.model.effect_grid() { 27.0 }
     else { 31.0 }
 }
 fn Dropdown.titled(d:Dropdown) -> bool {
@@ -54,7 +54,7 @@ fn Dropdown.capacity(d:Dropdown) -> u64 {
     let space=if d.palette() { d.height-48.0 } else { std.num.max(above,below) }
     let span=space-d.header()-d.foot()-12.0
     let available=std.num.max(1u64,(ui.nonneg_f32(span)/d.pitch()).to_u64())
-    std.num.min(if d.palette() { 11u64 } else { 13u64 },available)
+    std.num.min(if d.palette() { 11u64 } else { 13u64 },available)*d.columns()
 }
 fn Dropdown.reader_bounds(d:Dropdown) -> ui.Rect {
     let w=std.num.min(820.0f32,d.width-22.0)
@@ -66,7 +66,8 @@ fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
     if d.reader.is_some() { return d.reader_bounds() }
     let palette=d.palette()
     let width=if d.commands() { 628.0f32 } else if palette { 562.0f32 } else { 186.0f32 }
-    if !palette {
+    if d.model.effect_grid() { width=12.0+146.0*d.columns().to_f32() }
+    else if !palette {
         let pref=d.model.action.starts_with("settings.") || d.model.action.starts_with("effects.") || d.model.action.starts_with("window_background.")
         width=if pref { std.num.clamp(d.anchor.w,186.0,255.0) } else { 257.0 }
         for item in d.model.items {
@@ -77,7 +78,7 @@ fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
         if d.prompt() { width=std.num.max(width,if font_picker(d.model.action) { 320.0f32 } else { 266.0f32 }) }
     }
     width=std.num.min(width,d.width-18.0)
-    let count=std.num.max(1u64,std.num.min(d.results.len(),d.capacity()))
+    let count=std.num.max(1u64,std.num.min(d.padded(),d.capacity())/d.columns())
     let h=12.0+d.header()+d.foot()+count.to_f32()*d.pitch()
     let x=if palette { (d.width-width)*0.5 }
         else if d.anchor.x+d.anchor.w*0.5>d.width*0.5 { d.anchor.right()-width }
@@ -92,9 +93,12 @@ fn Dropdown.track(mut d:Dropdown) {
     let visible=d.capacity()
     if n==0 { d.selected=0;d.first=0;return }
     d.selected=std.num.min(d.selected,n-1)
-    if d.first>d.selected { d.first=d.selected }
-    if d.selected>=d.first+visible { d.first=d.selected+1-visible }
-    d.first=std.num.min(d.first,n-std.num.min(n,visible))
+    let cols=d.columns()
+    let row=d.selected/cols*cols
+    d.first=std.num.min(d.first/cols*cols,row)
+    if d.selected>=d.first+visible { d.first=row+cols-visible }
+    let total=d.padded()
+    d.first=std.num.min(d.first,total-std.num.min(total,visible))
 }
 fn Dropdown.refilter(mut d:Dropdown) {
     d.first=0
@@ -109,7 +113,7 @@ fn Dropdown.refilter(mut d:Dropdown) {
     d.track()
 }
 fn open_dropdown(move model:MenuRequest,owner:u64,anchor:ui.Rect,w:f32,h:f32) -> Dropdown {
-    let search=!model.keys && (font_picker(model.action) || model.items.len()>10 || model.action=="application.command_palette" || model.action=="workflow.list")
+    let search=!model.keys && (font_picker(model.action) || (model.items.len()>10 && !model.effect_grid()) || model.action=="application.command_palette" || model.action=="workflow.list")
     let d=Dropdown { model:move model,owner,anchor,width:w,height:h,search }
     d.refilter()
     move d
@@ -200,6 +204,8 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,stage:Stage,mut clipboard:str) -> MenuInp
     if k.mods==0 || k.mods==2 {
         match k.code {
             32 if !d.prompt()=>return d.pick(),
+            63234|63235 if d.columns()>1 && !d.prompt()=>{ d.step(if k.code==63234 { .Previous } else { .Next });return .Keep },
+            63232|63233 if d.columns()>1=>{ d.step_column(k.code==63233);return .Keep },
             9=>{ d.step(if k.mods==0 { .Next } else { .Previous });return .Keep },
             _=>if list_move(k.code) is .Some(m) { d.step(m);return .Keep },
         }
@@ -262,10 +268,10 @@ fn Dropdown.scroll(mut d:Dropdown,dy:f32) {
     if dy==0.0 || n<=count { return }
     d.press=.None
     d.repeat=.Idle
-    let amount=std.num.max(1u64,std.f32.round(std.f32.abs(dy)/d.pitch()).to_u64())
+    let amount=d.columns()*std.num.max(1u64,std.f32.round(std.f32.abs(dy)/d.pitch()).to_u64())
     if dy<0.0 { d.first-=std.num.min(amount,d.first) }
-    else { d.first=std.num.min(n-count,d.first+amount) }
-    d.selected=std.num.clamp(d.selected,d.first,d.first+count-1)
+    else { d.first=std.num.min(d.padded()-count,d.first+amount) }
+    d.selected=std.num.clamp(d.selected,d.first,std.num.min(n,d.first+count)-1)
 }
 fn Frame.menu_sheet(mut frame:Frame,b:ui.Rect,c:Swatches,interactive:bool=true) -> Sheet {
     let backdrop=Sheet { bounds:rect(b.x-7.0,b.y-4.0,b.w+14.0,b.h+13.0),overlay:true }
@@ -316,7 +322,7 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) n
     for pos in d.first..std.num.min(n,d.first+count) {
         let i=d.results[pos]
         let item:view Choice=d.model.items[i]
-        let r=rect(6.0,top+(pos-d.first).to_f32()*pitch,b.w-12.0,pitch)
+        let r=d.cell(b,pos)
         let row=d.model.items[i].clone()
         if item.value==d.model.checked { row.detail="✓" }
         else if d.model.keys || row.detail.contains("+") && !row.detail.contains("/") {
@@ -325,14 +331,16 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) n
         if !row.group.is_empty() && !d.palette() && !row.sample.is_empty() { row.group="" }
         if d.commands() { sh.command_row(row,r,pos==d.selected,d.enabled(pos),c) }
         else if d.model.build.is_some() { sh.build_row(row,r,pos==d.selected,c) }
+        else if d.model.effect_grid() { sh.effect_cell(row,r,pos==d.selected,c) }
         else { sh.choice_row(row,r,pos==d.selected,c,d.model.keys) }
         frame.hit(rect(b.x+r.x,b.y+r.y,r.w,r.h),"menu.item.${item.value}",item.value,item.label,pos)
     }
     if d.commands() { d.command_footer(mut sh,c) }
     if count<n {
-        let rail=count.to_f32()*pitch
-        let length=std.num.max(22.0,rail*count.to_f32()/n.to_f32())
-        let y=top+(rail-length)*d.first.to_f32()/(n-count).to_f32()
+        let total=d.padded()
+        let rail=(count/d.columns()).to_f32()*pitch
+        let length=std.num.max(22.0,rail*count.to_f32()/total.to_f32())
+        let y=top+(rail-length)*d.first.to_f32()/(total-count).to_f32()
         sh.fill(rect(b.w-5.0,y,2.8,length),c.muted.with_alpha(0.53),1.4)
     }
     frame.sheets.push(move sh)

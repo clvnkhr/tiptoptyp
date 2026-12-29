@@ -50,7 +50,8 @@ fn lens_source() -> str {
         if (mag*fade < .001f) return scene.read(uint2(px));
         // A steep face bends text by a few points. Broad light on the
         // upstream side stays secondary to the displaced ink.
-        float2 delta = grad * (p.optics.y*fade/(.131f + mag));
+        float2 ray = mix(grad, float2(-grad.y,grad.x),p.ink.w);
+        float2 delta = ray * (p.optics.y*fade/(.131f + mag));
         // Do not pull a second copy of the bright caret into the wave.
         if (focus.y < p.focus.z + p.optics.y && (pt.x-p.focus.x)*delta.x < 0) {
             delta.x = sign(delta.x)*min(abs(delta.x),max(0.f,focus.x-1.6f)*.82f);
@@ -114,6 +115,7 @@ fn Lens.present(mut lens:Lens,host:u64,w:Water,area:ui.Rect,clip:ui.Rect,focus:F
     lens.layout[8]=WATER_PITCH;lens.layout[9]=strength;lens.layout[10]=0.13;lens.layout[11]=fade
     lens.layout[12]=clip.x;lens.layout[13]=clip.y;lens.layout[14]=clip.right();lens.layout[15]=clip.bottom()
     lens.layout[16]=accent.r;lens.layout[17]=accent.g;lens.layout[18]=accent.b
+    lens.layout[19]=if w.source is .Trail(.Eddy) { 0.90 } else { 0.0 }
     lens.layout[20]=area.x+focus.x;lens.layout[21]=area.y+focus.y;lens.layout[22]=half_height
     let code=if lens.installed { "" } else { lens_source() }
     let result=Platform.lens(host,code,lens.layout.view_of(),lens.plane.view_of())
@@ -132,27 +134,17 @@ fn Screen.render_lens(mut s:Screen,accent:ui.Color) needs { Platform,ui.WindowHo
         return
     }
     let b=s.layout.code
+    if s.effects.turn!=.Ready {
+        // Keep the last immutable height field. Only the exclusion around
+        // the insertion point follows the new text on an input frame.
+        if s.effects.last.is_none() { s.effects.lens.clear(host) }
+        else if s.effects.lens.installed && s.code.sample(b) is .Some(cursor) {
+            Platform.lens_caret(host,b.x+cursor.at.x,b.y+cursor.at.y)
+        }
+        return
+    }
     let top=s.code.sticky.bottom()
     let clip=rect(b.x+s.code.gutter,b.y+top,b.w-s.code.gutter-6.0,b.h-top-6.0)
     let focus=if s.effects.cursor is .Some(sample) { sample.at } else { FxPoint {x: -100.0,y: -100.0} }
     s.effects.lens.present(host,s.effects.water,b,clip,focus,s.code.height*0.5,accent,s.effects.options.bend(),s.effects.now())
-}
-
-// A clean frame already has its source runs, glyphs, clip and hit regions.
-// Resubmit those original inputs when only the post-pass changed. Reusing
-// a previously refracted image instead would progressively blur the text.
-fn Screen.reuse_for_wave(mut s:Screen) -> bool needs { Platform,ui.WindowHost } {
-    if s.stage.dirty || s.blurred || s.focus!=.Source || s.settings.is_some() ||
-        s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() ||
-        !s.effects.lens.installed || s.effects.water.time.is_none() || !s.effects.animating() ||
-        !s.effects.pool.is_empty() || !s.effects.pending.is_empty() || s.effects.feedback.is_some() || s.effects.nav { return false }
-    let now=s.effects.now()
-    s.effects.advance_trail(now)
-    s.effects.observe(now,0)
-    if s.effects.observed { s.effects.stats.reused+=1 }
-    s.render_lens(s.theme.ink("accent"))
-    if s.stage.headless { let _=s.stage.host.present_offscreen(mut s.stage.scene,.Paint,false) }
-    else { let _=s.stage.host.present(mut s.stage.scene,.Paint,false) }
-    s.request_motion()
-    true
 }

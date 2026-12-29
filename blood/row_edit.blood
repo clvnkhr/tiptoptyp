@@ -1,0 +1,175 @@
+namespace tiptoptyp
+
+// Each visual row already knows its exact UTF-16 origin. Rendering a
+// selection or publishing the IME rectangle only needs the final row.
+fn TextArea.display_offset(a:TextArea,at:u64) -> u64 {
+    if a.lines.is_empty() { return units(a.value[0..at]) }
+    let r=a.lines[a.row(at)]
+    if r.spacer || r.span.start>at { return units(a.value[0..at]) }
+    r.offset+units(a.value[r.span.start..at])
+}
+fn TextArea.display_selection(a:TextArea) -> Span {
+    if !a.selection.valid(a.value) { return Span {} }
+    let start=a.display_offset(a.selection.start)
+    Span {start,end:if a.selection.empty() { start } else { a.display_offset(a.selection.end) }}
+}
+test "wrapped row origins map both ends of an IME and painted selection to UTF-16" {
+    let value="é👩‍🔬  a\tβ\r\n\nא 1x\nbb\r"
+    let a=TextArea {value:value.clone(),lines:visual_rows(value,4,2)}
+    for i in 0..value.len()+1 {
+        if !value.is_char_boundary(i) { continue }
+        for j in i..value.len()+1 {
+            if !value.is_char_boundary(j) { continue }
+            a.selection=Span {start:i,end:j}
+            assert a.display_selection()==a.selection.utf16(value)
+        }
+    }
+}
+
+// For a local edit the two caret ranges are cheap candidates for the
+// common prefix and suffix. Verify both against the actual UTF-8 before
+// reusing anything. A remote replacement or projection can invalidate them.
+@derive(Copy)
+struct RowEdit { start:u64,old_end:u64,new_end:u64,cut:Span }
+fn row_edit(old:str,text:str,before:Span,after:Span) -> Option<RowEdit> {
+    if !before.valid(old) || !after.valid(text) { return .None }
+    let a=std.num.min(before.start,after.start)
+    let keep=std.num.min(old.len()-before.end,text.len()-after.end)
+    let b=old.len()-keep
+    let c=text.len()-keep
+    if !old.is_char_boundary(a) || !text.is_char_boundary(a) || !old.is_char_boundary(b) || !text.is_char_boundary(c) ||
+        b-a>16384 || c-a>16384 || old[0..a]!=text[0..a] || old[b..old.len()]!=text[c..text.len()] { return .None }
+    let start=line_start(old,a)
+    let old_end=line_end(old,b)
+    let new_end=c+(old_end-b)
+    if old_end-start>32768 || new_end-start>32768 { return .None }
+    .Some(RowEdit {start,old_end,new_end,cut:Span {start:a,end:b}})
+}
+fn digits_for_lines(count:u64) -> u64 {
+    let n=count
+    let digits=1u64
+    while n>=10 { n/=10;digits+=1 }
+    digits
+}
+// Hints inside the edit are measured with its new lines. All others
+// must still occupy the same cells at the corresponding byte boundaries.
+fn RowEdit.fits(edit:RowEdit,old:Vec<EditorHint>,next:Vec<EditorHint>) -> bool {
+    let before=hint_after(old,edit.start)
+    if before!=hint_after(next,edit.start) { return false }
+    for i in 0..before { if old[i].at!=next[i].at || old[i].cells!=next[i].cells { return false } }
+    let a=hint_after(old,edit.old_end)
+    let b=hint_after(next,edit.new_end)
+    if old.len()-a!=next.len()-b { return false }
+    for i in 0..(old.len()-a) {
+        if old[a+i].at-edit.old_end!=next[b+i].at-edit.new_end || old[a+i].cells!=next[b+i].cells { return false }
+    }
+    true
+}
+fn TextArea.edit_rows(mut a:TextArea,text:str,candidate:Option<RowEdit>,fonts:FontBindings,hints:Vec<EditorHint>=[]) -> bool {
+    if a.paired || a.lines.is_empty() || a.columns==0 ||
+        a.tab==0 || a.font_generation!=fonts.generation || !a.folds.is_empty() { return false }
+    let .Some(edit)=candidate else { return false }
+    if !edit.fits(a.hints,hints) { return false }
+    let first=a.row(edit.start)
+    let prior=a.lines[first]
+    if prior.span.start!=edit.start || !prior.first { return false }
+    let last=a.row(edit.old_end)
+    let line=a.lines[last].line
+    let end=last+1
+    let total=a.lines.len()
+    let slice=text[edit.start..edit.new_end]
+    let patch=visual_rows(slice,a.columns,a.tab,hints,fonts.widths,edit.start)
+    let old_units=units(a.value[edit.start..edit.old_end])
+    let new_units=units(slice)
+    let new_line=prior.line+patch[patch.len()-1].line
+    let new_end=first+patch.len()
+    // Move each untouched row at most once, with memmove ordering. Only
+    // the edited logical lines are measured and wrapped.
+    if new_end>end { for _ in end..new_end { a.lines.push(prior) } }
+    for j in 0..(total-end) {
+        let i=if new_end>end { total-j-1 } else { end+j }
+        let row=a.lines[i]
+        row.span.start=row.span.start-edit.old_end+edit.new_end
+        row.span.end=row.span.end-edit.old_end+edit.new_end
+        row.line=row.line-line+new_line
+        row.offset=row.offset-old_units+new_units
+        a.lines[i-end+new_end]=row
+    }
+    if new_end<end { a.lines.truncate(total-end+new_end) }
+    for j in 0..patch.len() {
+        let r=patch[j]
+        r.span.start+=edit.start
+        r.span.end+=edit.start
+        r.line+=prior.line
+        r.offset+=prior.offset
+        a.lines[first+j]=r
+    }
+    a.line_digits=digits_for_lines(a.lines[a.lines.len()-1].line+1)
+    a.directional=a.lines.any({ r=>r.rtl })
+    true
+}
+
+test "local rewrap matches whole source for changes to CRLF, Unicode, splits and joins" {
+    let fonts=FontBindings {}
+    for value in ["a\nb\nlast","\n\n","\r\nabc\r\n","a α\tbcde\n😎X\nב","a b c d e f g h"] {
+        for i in 0..value.len()+1 {
+            if !value.is_char_boundary(i) { continue }
+            for j in i..value.len()+1 {
+                if !value.is_char_boundary(j) { continue }
+                for insertion in ["","\r","\n","ñ水\n\tא","\n\n","very very wide"] {
+                    let r=Span {start:i,end:j}
+                    let a=TextArea { value:value.clone(),selection:r,lines:visual_rows(value,4,2),columns:4,tab:2,font_generation:fonts.generation }
+                    let text=splice(value,r,insertion)
+                    let change=row_edit(value,text,r,Span.caret(i+insertion.len()))
+                    assert a.edit_rows(text,change,fonts)
+                    assert a.lines==visual_rows(text,4,2)
+                }
+            }
+        }
+    }
+}
+test "row reuse validates unrelated source changes and declines unbounded lines" {
+    assert row_edit("abc","xyz",Span.caret(1),Span.caret(1)).is_none()
+    assert row_edit("abc","abx",Span.caret(1),Span.caret(1)).is_none()
+    let text="ab\n".repeat(10000)
+    assert row_edit(text,"x",Span {},Span.caret(1)).is_none()
+    let .Some(d)=row_edit(text,"${text}a",Span.caret(text.len()),Span.caret(text.len()+1)) else { assert false;return }
+    assert d.start==text.len() && d.new_end==d.start+1
+}
+
+test "incremental wrapping accounts for retained, moved, inserted and removed hint cells" {
+    let fonts=FontBindings {}
+    let old="A\nref(1)\nB"
+    for cols in [4u64,8u64,17u64] {
+        let area=TextArea { value:old.clone(),columns:cols,tab:2,font_generation:fonts.generation,
+            selection:Span {start:2,end:8},hints:[
+                EditorHint { at:1,cells:5,role:"number",text:"1" },
+                EditorHint { at:8,cells:4,role:"number",text:"2" },
+                EditorHint { at:10,cells:5,role:"location",text:"L3" }] }
+        area.lines=visual_rows(old,cols,2,area.hints)
+        let text="A\nx\nβγ\nB"
+        let hints:Vec<EditorHint>=[EditorHint {at:1,cells:5,role:"number",text:"2"},
+                   EditorHint {at:3,cells:3,role:"number",text:"3"},
+                   EditorHint {at:6,cells:8,role:"location",text:"L123"},
+                   EditorHint {at:10,cells:5,role:"location",text:"L4"}]
+        let caret=Span.caret(8)
+        let change=row_edit(old,text,area.selection,caret)
+        hints[3].cells+=1
+        assert !area.edit_rows(text,change,fonts,hints)
+        hints[3].cells-=1
+        hints[0].cells+=1
+        assert !area.edit_rows(text,change,fonts,hints)
+        hints[0].cells-=1
+        assert area.edit_rows(text,change,fonts,hints)
+        assert area.lines==visual_rows(text,cols,2,hints)
+        area.selection=caret
+        area.value=text.clone()
+        area.hints=move hints
+        let longer="A\nx\nβγδ\nB"
+        let moved=area.hints.clone()
+        moved[3].at+=2
+        let extended=row_edit(text,longer,caret,Span.caret(10))
+        assert area.edit_rows(longer,extended,fonts,moved)
+        assert area.lines==visual_rows(longer,cols,2,moved)
+    }
+}

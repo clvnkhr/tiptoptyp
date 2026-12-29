@@ -24,6 +24,8 @@ struct Sheet {
     overlay:bool = false
     ramp:Option<ui.Gradient>=.None
     canvas:Option<InkCanvas>=.None
+    rays:Vec<EffectMark>=[]
+    ray_area:Option<ui.Rect>=.None
 }
 fn Sheet.fill(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
     if r.w>0.0 && r.h>0.0 { s.fills.push(ui.PaintRect { at:r,fill:ink,radius }) }
@@ -76,6 +78,8 @@ struct Toolbar {
     model:Controls
 }
 struct Frame {
+    shifted:bool=false
+    effect_ink:Option<Sheet>=.None
     input:InputLocation=InputLocation {}
     form_font:FieldMetrics=FieldMetrics { host:0,face:ui.FACE_REGULAR,pt:13.0,fonts:0 }
     notice_fade:Option<NoticeFade>=.None
@@ -164,6 +168,14 @@ fn paint_sheet(s:Sheet,faces:InterfaceFaces,fade:Option<NoticeFade>,mut v:ui.Vie
         if s.canvas is .Some(c) {
             v.stack("artboard",anchored(c.area)) { mut v =>
                 v.canvas_static("drawing",ui.Size { w:c.area.w,h:c.area.h }) { mut ctx=>c.paint(mut ctx) }
+            }
+        }
+        if !s.rays.is_empty() {
+            let area=s.ray_area ?? rect(0.0,0.0,s.bounds.w,s.bounds.h)
+            v.stack("rays",anchored(area)) { mut v =>
+                v.canvas_static("effects",ui.Size { w:area.w,h:area.h }) { mut ctx=>
+                    for ray in s.rays { ray.draw(mut ctx) }
+                }
             }
         }
         if !s.symbols.is_empty() {
@@ -324,8 +336,7 @@ fn Stage.resize(mut stage:Stage,w:u64,h:u64) needs { ui.WindowHost } {
 fn Stage.present(mut stage:Stage,capture:bool) needs { ui.WindowHost } {
     stage.scene.invalidate()
     let kind=stage.scene.step_host_with(stage.frame,mut stage.host,paint_frame)
-    if stage.headless || capture { let _=stage.host.present_offscreen(mut stage.scene,kind,false) }
-    else { let _=stage.host.present(mut stage.scene,kind,false) }
+    stage.submit(kind,capture)
     stage.frame.collect(stage.scene)
     stage.publish_input()
     stage.dirty=false

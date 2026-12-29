@@ -523,7 +523,11 @@ python3 tests/palette.py --capture
 python3 tests/action_menus.py --capture
 python3 tests/appearance.py
 python3 tests/effects.py --capture
+python3 tests/effect_gallery.py --capture
 make
+python3 tests/input_latency.py --binary out/ttt --capture
+python3 tests/key_repeat.py --binary out/ttt --interactive
+python3 tests/feature_memory.py --binary out/ttt
 python3 tests/effects_pacing.py --binary out/ttt --interactive
 python3 tests/formatting.py
 python3 tests/mitex.py
@@ -1075,6 +1079,13 @@ effects for all actions** uses the Typing row and retains the other choices.
 Cursor trails, lingering particles, shake, flash and glow are optional and
 start off. Existing explicit choices are preserved.
 
+Type a name in a style picker to filter the 27 burst, 6 lingering and
+12 cursor styles. Each uses the current theme. Wake bends the text behind
+the moving caret and Ripple sends rings across nearby glyphs. Select
+**Pointer** or **Both** under **Follow** to enable motion from the mouse.
+While a key repeats, the previous effect stays visible until the next
+animation frame. Text and caret changes go straight to the next frame.
+
 ## Appearance
 
 Choose **Light**, **Dark** or **Follow system** in **Settings → Appearance**.
@@ -1082,6 +1093,11 @@ Selecting a light or dark palette also activates that appearance. An explicit
 selection here returns this window and project to the shared colors. It
 keeps other projects' overrides. Change page appearance independently in
 the same pane.
+
+**Blood Light** pairs warm ivory with dark red ink. **Blood Dark** uses
+a deep crimson background with amber and coral highlights. Both use Blood red
+(`#DC1F3A`) for the active preview eye, build control, caret and selection.
+Small accent text uses a higher-contrast shade where needed.
 
 In Appearance choose **Icons**, **Text and icons** or **Text** and switch
 title bar menus on or off. Turn off **Compact layout controls** for five

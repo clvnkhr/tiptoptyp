@@ -73,7 +73,7 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
     let x=9.0+name
     let flags=9.0+w-3.0*pitch
     sh.fill(rect(7.0,y,w+5.0,20.0),c.muted.with_alpha(0.09),2.0)
-    for item in [(10.0f32,name,"Action"),(x+4.0,first,"Particles"),(x+first+3.0,rest-first,"Lingering")] {
+    for item in [(10.0f32,name,"Action"),(x+4.0,first,"Burst"),(x+first+3.0,rest-first,"Lingering")] {
         sh.text(rect(item.0,y,item.1,20.0),item.2,c.muted,11.0,ui.FACE_MEDIUM)
     }
     for label in [("Shake",0.0f32),("Flash",1.0f32),("Glow",2.0f32)] {
@@ -106,6 +106,7 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
     sh.fill(r,c.muted.with_alpha(0.04),5.0)
     sh.stroke(r,c.line,5.0)
     let trail=ctrl.sample==.Trail
+    let water=if ctrl.sample is .Edit(action) { pulse(opts.style(action).particles ?? "").is_some() } else { true }
     let hint=if ctrl.sample is .Edit(action) { "Preview · ${action.label()}" } else { "Preview · ${opts.cursor_trail}" }
     sh.text(rect(r.x+10.0,r.y+3.0,148.0,17.0),hint,c.muted,11.0)
     let top=ui.nonneg_f32(r.y)
@@ -133,13 +134,14 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
             if t>=1.0 { ctrl.sweep=.None }
         }
         shift=ctrl.demo.render(mut fx,c,now)
+        if !fx.rays.is_empty() && r.y>=0.0 { sh.ray_area=.Some(r);sh.rays=move fx.rays }
         for mark in mut fx.fills {
             if mark.at.x<0.0 || mark.at.y<0.0 || mark.at.right()>r.w || mark.at.bottom()>r.h { continue }
             mark.at.x+=r.x;mark.at.y+=r.y
             sh.fills.push(mark)
         }
     }
-    if trail {
+    if water {
         let area=rect(b.x+r.x,b.y+r.y,r.w,r.h)
         ctrl.tile=.Some(TrailTile {area,clip:rect(area.x,b.y+top,area.w,std.num.min(b.bottom(),area.bottom())-b.y-top),anchor})
         sh.text(rect(r.x+3.0,r.y+27.0,w-6.0,21.0),"Small waves cross the water",c.ink,14.0,ui.FACE_USER,.Center)
@@ -150,6 +152,16 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
         sh.text(rect(x0-90.0,y0-10.0,87.0,20.0),"tiptoptyp",c.ink,13.0,ui.FACE_USER,.Right)
         sh.fill(rect(x0,y0-9.0,1.4,18.0),c.accent)
     }
+}
+fn EffectControls.changed(ctrl:EffectControls,values:EditorEffects) -> Option<EffectSample> {
+    let prior:view EditorEffects=ctrl.demo.options
+    if values.cursor_trail!=prior.cursor_trail { return .Some(.Trail) }
+    if values.same_for_all==prior.same_for_all {
+        for action in effect_actions() {
+            if values.style(action)!=prior.style(action) { return .Some(.Edit(action)) }
+        }
+    }
+    .None
 }
 fn EffectControls.reset(mut ctrl:EffectControls) {
     ctrl.demo.stop()
@@ -163,7 +175,7 @@ fn SettingsPane.present(mut p:SettingsPane,c:Swatches) needs { Platform,ui.Windo
         p.fx.demo.lens.present(host,p.fx.demo.water,tile.area,tile.clip,tile.anchor,8.0,c.accent,p.fx.demo.options.bend(),p.fx.demo.now())
     } else {
         p.fx.demo.lens.clear(host)
-        if p.fx.sample==.Trail && p.fx.tile.is_none() { p.fx.reset() }
+        if (p.fx.sample==.Trail || p.fx.demo.water.time.is_some()) && p.fx.tile.is_none() { p.fx.reset() }
     }
     p.stage.present(false)
 }

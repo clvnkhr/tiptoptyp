@@ -1,0 +1,172 @@
+namespace tiptoptyp
+
+const TURN: f32 = 6.2831853
+@derive(Copy)
+struct SparkSample {
+    index:u64=0,count:u64=1,fraction:f32=0.0,energy:f32=0.0,size:f32=0.0,angle:f32=0.0,sign:f32=1.0
+}
+fn PatternForm.count(form:PatternForm,n:u64) -> u64 {
+    let rank=std.num.clamp(n/8,3u64,12u64)
+    match form {
+        .Snowflake=>6,
+        .Dandelion|.Bloom=>rank+4,
+        .Meteors|.Chimes|.Hearts|.Bubbles=>rank,
+        .Helix|.Aurora=>rank*2+4,
+        .Fireworks=>3*(rank+2),
+        .Pinwheel=>4*rank,
+        .Pixelate=>if n<48 { 9 } else if n<80 { 16 } else { 25 },
+        .Satellites=>3*rank,
+        .Prism=>rank+2,
+        .Spiral|.Supernova=>rank*2+2,
+    }
+}
+fn Spark.pattern(p:Spark,form:PatternForm,mut sh:Sheet,t:f32,c:EffectColors) {
+    let s=p.sample
+    let u=s.fraction
+    let axis=if p.at.y<32.0 && sh.bounds.h>68.0 { -1.0f32 } else { 1.0f32 }
+    let f=1.0-t
+    let out=1.0-f*f*f
+    let fade=1.0-t*t
+    let size=0.5+s.size
+    let color=p.color(c).with_alpha(fade)
+    let pos=p.at
+    let angle=TURN*u
+    let direction=s.sign
+    match form {
+        .Bloom=>{
+            let a=angle+direction*(t*0.83-0.45)
+            let end=pos.polar(a,6.0+out*(16.0+6.0*s.size))
+            sh.petal(pos.polar(a,2.0+out*7.0),end,1.8*f,color)
+            sh.circle(end.x,end.y,1.6*f,c.emphasis.with_alpha(fade),0.0)
+            if s.index==0 { sh.light(pos,2.4*f,c.warning.with_alpha(fade)) }
+        },
+        .Prism=>{
+            let a=angle-direction*t*0.7
+            let root=pos.polar(a,3.0+12.0*out)
+            let end=pos.polar(a,9.0+out*(22.0+13.0*s.energy))
+            let wide=root.polar(a+1.570796,3.1*fade)
+            let narrow=root.polar(a-1.570796,2.5*fade)
+            sh.facet(root,wide,end,color,c.ink.with_alpha(fade*0.4))
+            sh.facet(narrow,root,end,color.scale_alpha(0.45),color)
+        },
+        .Helix=>{
+            let a=angle*1.45-t*8.5*direction
+            let x=pos.x+(u-0.5)*(22.0+60.0*out)
+            let d=std.f32.sin(a)*(5.0+9.0*out)*f
+            let a0=FxPoint {x,y:pos.y-d}
+            let b0=FxPoint {x,y:pos.y+d}
+            if s.index%2==0 { sh.beam(a0,b0,0.75,c.muted.with_alpha(fade*0.6)) }
+            let r=1.25+0.54*std.f32.cos(a)
+            sh.circle(x,a0.y,r,c.accent.with_alpha(fade),0.0)
+            sh.circle(x,b0.y,2.5-r,c.info.with_alpha(fade),0.0)
+        },
+        .Fireworks=>{
+            let group=s.index%3
+            let age=ui.nonneg_f32(t-0.095*group.to_f32())
+            let origin=pos.shift((group.to_f32()-1.0)*24.0,-axis*if group==1 { 29.0 } else { 16.0 })
+            let dt=std.num.min(1.0f32,age*1.23)
+            let travel=(1.0-(1.0-dt)*(1.0-dt))*(13.0+14.0*s.energy)
+            let end=origin.polar(angle,travel).shift(0.0,axis*30.0*age*age)
+            let ink=match group { 0=>c.accent,1=>c.warning,_=>c.info }
+            let alpha=(1.0-dt)*std.num.min(1.0f32,age*30.0)
+            sh.beam(end,end.polar(angle,-6.0*alpha),1.2,ink.with_alpha(alpha))
+            sh.light(end,size,ink.with_alpha(alpha))
+        },
+        .Dandelion=>{
+            let a=angle+0.22*std.f32.sin(t*7.0+s.angle)
+            let seed=pos.polar(a,6.0+out*(12.0+25.0*s.energy)).shift(24.0*t,-axis*18.0*t*t)
+            let stem=seed.polar(a,5.4*size)
+            sh.beam(seed,stem,0.73,c.muted.with_alpha(fade))
+            sh.beam(stem,stem.polar(a-0.8,3.2),0.95,color)
+            sh.beam(stem,stem.polar(a+0.8,3.2),0.95,color)
+            sh.circle(seed.x,seed.y,0.95,c.warning.with_alpha(fade),0.0)
+        },
+        .Spiral=>{
+            let a=direction*(angle*1.85+8.4*out)
+            let end=pos.polar(a,(7.0+u*31.0)*f)
+            sh.light(end,1.0+1.5*u,c.rainbow(u).with_alpha(fade))
+        },
+        .Supernova=>{
+            let d=(4.0+out*20.0)*(0.8+s.energy*0.4)
+            let ink=if s.index%2==0 { color } else { c.warning.with_alpha(fade) }
+            let end=pos.polar(angle,d+(5.0+15.0*s.size)*f)
+            sh.beam(pos.polar(angle,d),end,0.6+1.1*f,ink)
+            if s.index%3==0 { sh.star(end.x,end.y,3.2*f,ink) }
+            if s.index==0 { sh.light(pos,8.0*f*f,c.warning.with_alpha(f*f*0.85)) }
+        },
+        .Pinwheel=>{
+            let arm=s.index%4
+            let offset=4.0*(s.index/4).to_f32()/s.count.to_f32()
+            let a=direction*(arm.to_f32()*1.570796+4.0*out+offset*1.7)
+            let center=pos.polar(a,4.0+offset*(8.0+out*26.0))
+            sh.light(center,2.5-1.4*offset,c.rainbow(arm.to_f32()*0.27).with_alpha(fade))
+        },
+        .Pixelate=>{
+            let n=std.f32.sqrt(s.count.to_f32()).to_u64()
+            let spacing=4.0+5.5*out
+            let mid=(n.to_f32()-1.0)*0.5
+            let x=pos.x+((s.index%n).to_f32()-mid)*spacing
+            let y=pos.y+((s.index/n).to_f32()-mid)*spacing-axis*t*t*18.0*s.size
+            let side=3.3*std.num.min(1.0f32,fade*(0.7+s.energy))
+            sh.fill(rect(x-side*0.5,y-side*0.5,side,side),color,0.35)
+        },
+        .Hearts=>{
+            let x=pos.x+(u-0.5)*(14.0+46.0*out)+4.0*std.f32.sin(s.angle+t*4.8)
+            let y=pos.y-axis*(5.0+out*16.0+s.energy*t*29.0)
+            let r=(1.65+s.size)*fade
+            let ink=(if s.index%2==0 { c.emphasis } else { c.accent }).with_alpha(fade)
+            sh.circle(x-r*0.81,y,r,ink,0.0)
+            sh.circle(x+r*0.81,y,r,ink,0.0)
+            sh.facet(FxPoint {x:x-r*1.82,y},FxPoint {x:x+r*1.82,y},FxPoint {x,y:y+2.3*r},ink,ink)
+        },
+        .Aurora=>{
+            let a=angle-t*5.5*direction
+            let x=pos.x+(u-0.5)*(28.0+72.0*out)
+            let low=pos.y-axis*(6.0+std.f32.sin(a)*8.5+8.0*t)
+            let high=low-axis*(7.5+14.0*(1.0+std.f32.cos(2.0*a)))
+            let ink=c.success.mix_srgb(c.keyword,u)
+            sh.facet(FxPoint {x:x-3.0,y:low},FxPoint {x:x+3.0,y:low},FxPoint {x:x+direction*11.0,y:high},
+                ink.with_alpha(0.65*fade),ink.with_alpha(0.02))
+            sh.circle(x,low,1.15,ink.with_alpha(fade),0.0)
+        },
+        .Chimes=>{
+            let x=pos.x+(u-0.5)*(16.0+out*48.0)
+            let wave=std.f32.sin(t*10.0-u*3.7)
+            let d=5.5+std.f32.sin(3.14*u)*14.5*out
+            sh.beam(FxPoint {x,y:pos.y-d},FxPoint {x:x+wave*6.0*f,y:pos.y+d},1.05,color)
+            sh.light(FxPoint {x:x+wave*6.0*f,y:pos.y+d},1.75,color)
+        },
+        .Meteors=>{
+            let d=18.0+u*42.0
+            let x=pos.x+direction*((u-0.5)*51.0+d*(t-0.37))
+            let y=pos.y+axis*(d*(t-0.57)+10.0*(s.size-0.5))
+            let tip=FxPoint {x,y}
+            sh.facet(tip.shift(-1.5,0.0),tip.shift(1.5,0.0),tip.shift(-direction*22.0*f,-axis*20.0*f),color,color.with_alpha(0.0))
+            sh.star(x,y,(1.8+size)*fade,color)
+        },
+        .Bubbles=>{
+            let x=pos.x+std.f32.cos(t*6.0+s.angle)*4.2+out*(u-0.5)*50.0
+            let y=pos.y-axis*(4.0+t*(19.0+22.0*s.energy))
+            let r=2.0+size*4.0*out
+            sh.circle(x,y,r,color,1.0)
+            sh.circle(x-r*0.32,y-r*0.41,r*0.19,color,0.0)
+        },
+        .Snowflake=>{
+            let a=angle+direction*t*0.62
+            let r=5.0+out*19.0
+            let frost=c.info.mix_srgb(c.ink,0.36).with_alpha(fade)
+            sh.beam(pos.polar(a,r*0.18),pos.polar(a,r),1.2,frost)
+            let fork=pos.polar(a,r*0.59)
+            sh.beam(fork,fork.polar(a-0.79,r*0.31),1.0,frost)
+            sh.beam(fork,fork.polar(a+0.79,r*0.31),1.0,frost)
+        },
+        .Satellites=>{
+            let ring=(s.index%3).to_f32()
+            let a=direction*t*(5.0+ring*1.8)+u*0.73+ring*2.1
+            let r=8.0+ring*7.0
+            let ink=c.rainbow(0.45*ring).with_alpha(fade*(0.24+0.76*u))
+            if s.index<3 { sh.circle(pos.x,pos.y,r,ink.with_alpha(0.3*fade),0.7) }
+            sh.circle(pos.x+std.f32.cos(a)*r,pos.y+std.f32.sin(a)*r,0.75+u*1.65,ink,0.0)
+        },
+    }
+}

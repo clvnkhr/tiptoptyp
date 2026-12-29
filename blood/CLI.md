@@ -98,11 +98,13 @@ END
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
 | `syntax` | Read the selected Typst role, appearance, saved values and validity of the active property draft in Settings |
-| `editor` | Read the document language, display grammar (`syntax`), parsed line count (`syntaxLines`), pending context scan (`syntaxPending`), work-limit fallback (`syntaxLimited`), current matching pair, visible fold headers, collapsed markers, `scroll`, `lineHeight`, `cellWidth`, `gutter`, `proportional`, `stickyRows`, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
+| `editor` | Read the document language, display grammar (`syntax`), parsed line count (`syntaxLines`), pending context scan (`syntaxPending`), pending sticky and orphan index refresh (`structurePending`), work-limit fallback (`syntaxLimited`), current matching pair, visible fold headers, collapsed markers, `scroll`, `lineHeight`, `cellWidth`, `gutter`, `proportional`, `stickyRows`, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
 | `button editor.sticky`, `button editor.sticky.N` | Jump to the innermost pinned line or an ancestor with one-based line number N. In `editor`, each sticky row includes its one-based `line`, zero-based visual `first` and `last`, UTF-16 `target`, unclipped `y`, visible top `clip` and visible `height`. Geometry is in points relative to the source pane |
 | `window down TARGET X Y`, `window move TARGET X Y`, `window up TARGET X Y` | Drag via separate Blood UI host events. Inspect the projected tab order before release with `controls` or `snapshot` |
 | `window click TARGET X Y [right\|middle\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
 | `window key TARGET CHORD` | Post a key to the named host, even while a modal form has focus |
+| `window repeat TARGET CHORD [N]` | Post 1 to 32 native Blood key repeats to a private host. Each event goes through focus, shortcut, selection and menu handling |
+| `latency [begin / end]` | Start a fresh sample, read up to 128 input frames or clear timing data. Only available in private drive windows |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor, preview or Explorer. Use `controls`, `button`, arrow keys and Escape |
 | `links`, `links asset`, `preview-window links` | Inspect a PDF link viewer's target, load state and viewport as fractions of the destination page. Use `hover X Y` or `preview-window hover X Y` on `preview.link.citation` or `preview.link.page` |
 | `cues` | Check whether source and preview cues are waiting or live, their center in window coordinates, drawn frames, options and pending timer |
@@ -472,18 +474,35 @@ preview Undo. Replace `undo` with any lowercase action key reported by
 preview and `button settings.editor.effects.enabled` to toggle the
 master switch. A preview is independent of that switch and does not
 change document history. Use `button settings.effects.trail` to preview
-the selected cursor trail. The Follow picker chooses the text caret,
-the mouse pointer over the editor or both.
+the selected cursor trail. Use the arrow keys or type a name in the
+style picker to filter the 27 burst, 6 lingering and 12 trail styles.
+Each takes its colors from the active theme, including Blood Light and
+Blood Dark. Mouse trails require an explicit choice of Pointer or Both
+in the Follow picker. The preview playground enables a caret-only Wake.
 
 Use `effects step 0` before a gesture to start a manual clock in a private
 `drive` window. Send the usual keys or pointer moves and advance time
-with `effects step 16`. Each step accepts 0 to 50 ms. `snapshot` now captures
+with `effects step 16`. The first snapshot after a text or caret edit
+shows the new text and caret immediately. It keeps the previous animation
+layer when it still fits, so held keys do not blink between samples. Use
+another `effects step 0` to paint the new effect at its starting age.
+Each step accepts 0 to 50 ms. `snapshot` captures
 that exact phase, independently of PNG encoding time. `effects run` clears
 the sample and resumes normal scheduling. The editor and Settings have
 independent clocks. `live_styles` counts a water surface as one effect,
 `active_count` counts particles and `refracted_frames` reports the previous
 Metal passes encoded for the active surface. See `tests/water.py` for
 motion, clipping and recovery checks.
+
+Use `latency begin`, `window repeat editor backspace 8`, `latency` and
+`latency end` to time a repeat burst. Each row measures input dispatch
+through the first offscreen frame in microseconds, split into model,
+painting and submission. `deferred` means the animation yielded to
+input. `ink` reports visible effect work on the first frame and `retained`
+identifies a reused layer. Each recording stops at 128 samples. No source,
+typed key or absolute timestamp is recorded. These times exclude the
+operating system’s initial repeat delay and physical display scanout.
+See `tests/input_latency.py` and `tests/key_repeat.py` for comparisons.
 
 ## Verify title bars and translucency
 

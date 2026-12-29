@@ -1,0 +1,65 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum Pulse { Splash, Surge }
+@derive(Copy,Eq)
+enum WaveSource { Edit(Pulse),Trail(WaterBrush) }
+fn WaterBrush.name(brush:WaterBrush) -> str {
+    match brush { .Wake=>"Wake",.Ripple=>"Ripple",.Drizzle=>"Drizzle",.Eddy=>"Eddy" }
+}
+fn WaveSource.name(source:WaveSource) -> str {
+    match source { .Edit(.Splash)=>"Splash",.Edit(.Surge)=>"Surge",.Trail(brush)=>brush.name() }
+}
+fn pulse(name:str) -> Option<Pulse> {
+    match name { "Splash"=>.Some(.Splash),"Surge"=>.Some(.Surge),_=>.None }
+}
+fn Water.disturb(mut w:Water,at:FxPoint,now:u64) -> FxPoint {
+    w.track(at,now)
+    let step=if w.time is .Some(c) { c.step } else { now }
+    w.time=.Some(WaterClock {step,last:now})
+    w.local(at)
+}
+fn Water.trace(mut w:Water,brush:WaterBrush,at:FxPoint,delta:FxPoint,now:u64,mut rng:Generator) -> bool {
+    match brush {
+        .Wake=>w.wake(at,delta,now),
+        .Ripple=>if !w.ripple(at,now) { return false },
+        .Eddy=>{
+            // An offset pair of opposite pressure impulses seen through
+            // the tangential component of the same free surface.
+            let offset=w.disturb(at,now)
+            let f=2.4/std.num.max(1.0f32,std.f32.sqrt(delta.x*delta.x+delta.y*delta.y))
+            let x=f*delta.y
+            let y= -f*delta.x
+            w.press(offset.shift(x,y),5.4,0.28)
+            w.press(offset.shift(-x,-y),5.4,-0.28)
+        },
+        .Drizzle=>{
+            if w.time is .Some(c) && now>=c.last && now-c.last<37000000 { return false }
+            let offset=w.disturb(at,now)
+            for i in 0..3 {
+                let p=offset.polar(rng.sample()*6.2831853,rng.sample()*6.0)
+                w.press(p,2.6+0.7*i.to_f32(),0.25+0.22*rng.sample())
+            }
+        },
+    }
+    w.source=.Trail(brush)
+    true
+}
+fn Water.pulse(mut w:Water,kind:Pulse,at:FxPoint,now:u64) {
+    let hit=w.disturb(at,now)
+    match kind {
+        .Splash=>{
+            w.press(hit,6.2,0.74)
+            for i in 0..5 { w.press(hit.polar(i.to_f32()*1.256637,4.7),2.9,-0.22) }
+        },
+        .Surge=>{
+            for i in 0..11 {
+                let dy=i.to_f32()-5.0
+                let gain=0.33*(1.0-0.032*dy*dy)
+                w.press(hit.shift(-1.6,dy),4.7,gain)
+                w.press(hit.shift(1.6,dy),4.7,-gain)
+            }
+        },
+    }
+    w.source=.Edit(kind)
+}

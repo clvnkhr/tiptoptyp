@@ -5,7 +5,7 @@ namespace tiptoptyp
 // Both the lookup and the height budget count actual visual lines.
 @derive(Copy,Eq)
 struct StickyScope { fold:Fold, parent:u64 }
-struct StickyIndex { lang:Language, scopes:Vec<StickyScope>=[] }
+struct StickyIndex { lang:Language, scopes:Vec<StickyScope>=[], provisional:bool=false }
 
 fn sticky_index(source:str,lang:Language,islands:Vec<Span>=[]) -> StickyIndex {
     let parsed=if islands.is_empty() { lex(source,lang) } else { mi_lex(source,0,islands) }
@@ -18,12 +18,13 @@ fn sticky_index(source:str,lang:Language,islands:Vec<Span>=[]) -> StickyIndex {
         }
     }
     let index=StickyIndex { lang }
-    for f in folds {
-        let link=index.scopes.len()
-        while link>0 && index.scopes[link-1].fold.body.end<f.header { link=index.scopes[link-1].parent }
-        index.scopes.push(StickyScope { fold:f,parent:link })
-    }
+    for f in folds { index.add(f) }
     move index
+}
+fn StickyIndex.add(mut index:StickyIndex,f:Fold) {
+    let link=index.scopes.len()
+    while link>0 && index.scopes[link-1].fold.body.end<f.header { link=index.scopes[link-1].parent }
+    index.scopes.push(StickyScope { fold:f,parent:link })
 }
 
 fn StickyIndex.near(index:StickyIndex,visible:Span) -> Vec<Fold> {

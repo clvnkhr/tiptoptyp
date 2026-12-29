@@ -5,6 +5,7 @@ namespace tiptoptyp
 extern service Platform {
     fn watch(window: u64, owner: u64, fd: i32, mask: u64) -> u64 = "ttt_watch"
     fn nanos() -> u64 = "ttt_nanos"
+    fn lens_caret(host:u64,x:f32,y:f32) = "ttt_lens_caret"
     fn prime_lens(code:[u8]) = "ttt_prime_lens"
     fn lens(host:u64,code:[u8],layout:[f32],height:[f32]) -> u64 = "ttt_lens"
     fn regex(key:u64,pattern:[u8],line:[u8],start:u64,mut out:[u64]) -> u64 = "ttt_regex"
@@ -28,8 +29,15 @@ fn ask<T: std.Json>(op: str, data: T) -> str needs { Native } {
 fn post<T: std.Json>(op: str, data: T) needs { Native } { let _ = ask(op, data) }
 fn tell(op: str, body: str) needs { Native } { let _ = send(op, body) }
 
+// A command can delete from the caret to a computed boundary. Keep
+// that original caret distinct from an explicit selection for undo.
+@derive(std.Json,Copy,Eq)
+enum EraseFrom { Start, End }
+
 @derive(std.Json)
 struct Event {
+    erase_from:Option<EraseFrom>=.None
+    source_span:Option<Span>=.None
     window: u64
     owner: u64
     action: str

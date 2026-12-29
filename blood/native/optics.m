@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <math.h>
+#import <stdatomic.h>
 
 typedef void (*TTPostPass)(void *,void *,void *,void *,uint32_t,uint32_t,float);
 extern void blood_mac_set_post_pass(uint64_t,TTPostPass,void *);
@@ -16,6 +17,8 @@ extern void blood_mac_set_post_pass(uint64_t,TTPostPass,void *);
     id<MTLTexture> tile;
     id<MTLRenderPipelineState> pipeline;
     uint64_t encoded;
+    atomic_uint_fast64_t caret;
+    id<MTLBuffer> upload;
 }
 @end
 @implementation TTOptics
@@ -82,6 +85,8 @@ static void TTRefract(void *context, void *device, void *command, void *texture,
         // Keep the input frame in point coordinates for offscreen replay.
         float uniforms[24];
         memcpy(uniforms, p, sizeof(uniforms));
+        uint64_t caret = atomic_load(&state->caret);
+        memcpy(&uniforms[20], &caret, sizeof(caret));
         uniforms[0] = x; uniforms[1] = y; uniforms[2] = sx; uniforms[3] = sy;
         if (!state->tile || state->tile.device != gpu || state->tile.width < width ||
             state->tile.height < height || state->tile.pixelFormat != target.pixelFormat) {
@@ -94,8 +99,11 @@ static void TTRefract(void *context, void *device, void *command, void *texture,
         if (!state->tile) return;
         // The command buffer retains an immutable upload while the next
         // input can replace the CPU plane. No readback or GPU wait.
-        id<MTLBuffer> field = [gpu newBufferWithBytes:state->samples.bytes
-            length:state->samples.length options:MTLResourceStorageModeShared];
+        if (!state->upload || state->upload.device != gpu) {
+            state->upload = [gpu newBufferWithBytes:state->samples.bytes
+                length:state->samples.length options:MTLResourceStorageModeShared];
+        }
+        id<MTLBuffer> field = state->upload;
         if (!field) return;
         MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
         pass.colorAttachments[0].texture = state->tile;
@@ -123,6 +131,19 @@ static void TTRefract(void *context, void *device, void *command, void *texture,
 // Accessed only by the UI owner. Blood UI serializes registration and
 // teardown against the render callback, so releasing its context is safe.
 static NSMutableDictionary<NSNumber *,TTOptics *> *optics;
+// A key repeat only moves the protected caret in the last surface.
+// Publish both coordinates at once without waiting on a render callback.
+static void TTMoveFocus(TTOptics *state, float x, float y) {
+    float xy[] = { x, y };
+    uint64_t bits;
+    memcpy(&bits, xy, sizeof(bits));
+    atomic_store(&state->caret, bits);
+}
+void ttt_lens_caret(uint64_t host, float x, float y) {
+    TTOptics *state = optics[@(host)];
+    if (state && isfinite(x) && isfinite(y)) TTMoveFocus(state, x, y);
+}
+
 uint64_t ttt_lens(uint64_t host, const uint8_t *code, size_t ncode, const float *layout, size_t nlayout,
                   const float *field, size_t count) {
     if (!host) return 0;
@@ -153,6 +174,8 @@ uint64_t ttt_lens(uint64_t host, const uint8_t *code, size_t ncode, const float 
         state->samples.length = count*sizeof(float);
         memcpy(state->samples.mutableBytes, field, state->samples.length);
         result = state->encoded+1;
+        state->upload = nil;
+        TTMoveFocus(state, layout[20], layout[21]);
     }
     if (first) blood_mac_set_post_pass(host, TTRefract, (__bridge void *)state);
     return result;

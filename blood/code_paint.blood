@@ -139,7 +139,10 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pin
     let marks:view Vec<Mark>=if pinned { a.sticky.marks } else { a.styles.marks }
     let folds:view Vec<u64>=if pinned { a.sticky.folds } else { a.styles.syntax.folds }
     let r=row.span
-    if active==i && !old { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),p.muted.with_alpha(0.12)) }
+    if active==i && !old {
+        let tint=if p.primary.is_some() { theme.ink("current_line").with_alpha(0.055) } else { p.muted.with_alpha(0.12) }
+        sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),tint)
+    }
     if comparing {
         if a.stripe(i) is .Some(stripe) {
             let tint=if old { theme.ink("error") } else { theme.ink("success") }
@@ -186,7 +189,7 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pin
         }
     }
     a.paint_line(mut sheet,row,y,theme,pt,marks)
-    if !a.hints.is_empty() { a.paint_hints(mut sheet,mut frame,row,y,theme,pt,pinned) }
+    if !a.hints.is_empty() { a.paint_hints(mut sheet,mut frame,row,y,p,pt,pinned) }
     if !old && !a.errors.is_empty() { a.paint_error(mut sheet,mut frame,row,y,theme,pt,pinned) }
 }
 fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,mode:CodeView,markers:Vec<Marker>,matches:Vec<Span>) {
@@ -197,7 +200,7 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,mode:C
     let p=theme.swatches()
     let active=a.caret_row()
     let paired:Option<DelimiterPair>=if old { .None } else { a.matching() }
-    let selection=a.selection.utf16(a.value)
+    let selection=a.display_selection()
     frame.hit(b,if old { "comparison" } else { "source" })
     // Crop the source pane at the last visible pinned pixel. An opaque mask
     // would break transparency and leave a stripe across the glass backing.

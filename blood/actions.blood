@@ -305,8 +305,6 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="settings.hint.show" { post("settingsHint",e.token);return }
     if a=="settings.highlight" { schedule("settings.expire",1800,e.token);return }
     if a=="settings.expire" { post("settingsExpire",e.token);return }
-    if a=="motion.request" { schedule("motion.tick",motion_delay(e.start,Native.nanos()),e.token);return }
-    if a=="motion.tick" { post("motionTick",e.token);return }
     if a=="peer.seek" { w.single_seek(e.token);return }
     if w.leaf.active() {
         if a.starts_with("editor.") { w.leaf.group.refresh=true }
@@ -388,7 +386,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
             }
             return
         }
-        let .Some(r) = w.tabs[i].from_native(e.start,e.length) else { return }
+        let .Some(r) = w.tabs[i].input_span(e) else { return }
         if w.tabs[i].selection != r && w.vim.owner == e.owner {
             w.vim.bindings.pending = .None
             if w.vim.mode is .Visual { .. } { w.vim.focus(e.owner); w.chrome() }
@@ -411,8 +409,9 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
             if a == "indent" && w.insert_snippet(false) { w.after_edit(); return }
         }
         let continuing:Option<CompletionStep>=if w.completion is .Some(job) { job.follow(w.tabs[i],a,e.value) } else { .None }
-        if w.tabs[i].stroke(a,e.value,w.prefs,Native.nanos()) {
-            w.show(true); w.after_edit()
+        if w.tabs[i].stroke(a,e.value,w.prefs,Native.nanos(),e.erase_from) {
+            // after_edit publishes chrome once with the latest preview status.
+            w.show_source(true);w.after_edit()
             if (a=="typed" || a=="backspace") && !w.continue_completion(continuing) { w.suggest(false) }
         }
         else { w.dismiss_completions();let at = w.tabs[i].selection; w.select(at) }

@@ -3,12 +3,13 @@ namespace tiptoptyp
 // Read one input at a time. A key can change the owning document, open
 // a dialog or retire a window before we admit the next key.
 fn empty_event() -> ui.engine.HostEvent { ui.engine.HostEvent { kind:0u32,mods:0u32,a:0i32,b:0i32,t_ns:0 } }
-fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
+fn ShellRoot.poll(mut r:ShellRoot,wait:bool=true) needs { Platform,ui.WindowHost } {
     if r.hosts.is_empty() { r.hosts.push(empty_event()) }
     if r.windows.is_empty() { return }
     let primary=r.windows.find_index({ s=>s.id==r.focused }) ?? 0
     for pass in 0..r.windows.len()+1 {
         let block=pass==r.windows.len()
+        if block && !wait { return }
         if block && r.headless { r.host_input=false;return }
         let i=if block { primary } else { pass }
         if !block && r.windows[i].popout is .Some(win) && win.stage.poll_input(0,r.input_cutoff,mut r.hosts.view_of_mut()) {
@@ -143,14 +144,22 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     }
     s.stage.dirty=true
 }
-fn Screen.selected(mut s:Screen,action:str,value:str="") {
+fn Screen.selected(mut s:Screen,action:str,value:str="",erase_from:Option<EraseFrom>=.None) {
     let _=s.cancel_tip()
-    let r=s.code.selection.utf16(s.code.value)
-    s.emit(action,value,r.start,r.end-r.start)
+    // The editor and document already agree on UTF-8 byte coordinates.
+    // Cross the native UTF-16 boundary only for a projected or host range.
+    if s.code.folds.is_empty() && matches_name(action,"selection typed backspace paste newline indent outdent editor.open_line editor.transpose") {
+        s.emit(action,value,0,0,0,.Some(s.code.selection),erase_from)
+    } else {
+        let r=s.code.selection.utf16(s.code.value)
+        s.emit(action,value,r.start,r.end-r.start,0,.None,erase_from)
+    }
+    s.effects.prioritize()
     if action=="selection" { s.effects.nav=s.effects.options.cursor_afterburner;s.ink_context() }
     s.stage.dirty=true
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
+    if s.latency.is_some() { s.input_begin() }
     s.field_pointer.clear()
     if s.context_menu.is_some() { return }
     if s.chunk.is_some() { s.chunk_action("close") }

@@ -2538,6 +2538,32 @@ temporary face lists. The profile retains the existing family, path,
 index and weight fields. A file at the same path can be replaced without
 changing those preferences.
 
+### Blood input and retained source rows
+
+Editor input from an unfolded source carries a validated byte span.
+Host and projected inputs use UTF-16. A forward or backward erase to
+a computed boundary records the original caret before editing. An
+explicit selection retains both ends. Repeated deletes can therefore
+amend the same unbranched history node until the ordinary typing timeout,
+selection change, owner change or a different history operation.
+
+Local rewrap verifies a common prefix and suffix and matches all inline
+hint cell widths and positions outside the changed logical lines. Only
+those lines need remeasurement. Each remaining row moves once, with its
+byte, logical line and UTF-16 origins adjusted together. A changed font,
+gutter width, comparison, fold or unsafe edit falls back to full layout.
+Language service writes keep the original UTF-8 byte length and copy the
+framed packet into the same serial writer before returning to Blood.
+
+On sources of at least 128 KiB an edit that invalidates a whole-file
+sticky or orphan index can retain untouched headers and spans. Only
+verified local changes qualify. Header ancestry is reconstructed from
+surviving folds. Overlapping orphan spans leave immediately. The window
+cancels its syntax request on a new revision or owner. An 85 ms quiet
+tick matching the serial, owner and pane demand retires provisional
+indexes and requests a fresh render. Embedded syntax and folded views
+take their existing projection paths. Repeated and late ticks are inert.
+
 ### Blood action effects
 
 The editor defaults to enabled when no switch has been saved. Missing
@@ -2552,6 +2578,18 @@ An accepted edit posts one impulse only if its document still owns the
 active revision and that revision changed. Copy posts on successful
 selection transfer. The receiving screen filters by owner and master
 switch, queues at most 64 impulses and retains at most 256 live particles.
+The screen moves from Ready to Input on an editor change or caret move
+with enabled work. Input draws the newest source and caret using the
+last particle layer, displacement and refraction field only if the owner,
+viewport, gutter, sticky boundary, scale and scroll still match. The
+caret guard moves immediately. Once the host submits that frame it samples
+the new caret, consumes the pending impulses and enters AwaitMotion.
+Incidental repaints retain the same layer until a motion tick or private
+manual step. The host checks the native event queue before a tick. Two
+inputs within 26 ms allow one tick in the next 16.67 ms to enter Buffered
+and prepare the overlay for the next input frame. Without another key
+the next tick must present. New input can supersede either phase.
+
 The cursor sampler ignores scrolling, reflow, repeated caret positions and
 large jumps. Changing trails retires the old trail independently. Switching
 documents, losing focus or disabling effects drops pending and live work.
@@ -2577,11 +2615,15 @@ per window. An idle clock schedules a new serial only while a consumer is
 live. A tick matching the scheduled serial begins the drawing phase. Every
 other tick is inert. The next request accounts for the elapsed render time,
 skips missed frames and leaves at least four milliseconds before the next
-tick. If only a wave changed, the host resubmits the last clean encoded
-scene with the new height plane. An invalidated layout, pending input or
+tick. When only particles or waves change, the host adds transient GPU
+primitives and the current height plane to the clean encoded scene.
+It restores the retained buffers immediately after submission. Shake
+redraws the moving layer. An invalidated layout, pending input or
 another animation takes the normal draw path. The final frame retires
 the timer. Only isolated sessions collect
-render intervals, capped at 256 samples per continuous burst.
+render intervals, capped at 256 samples per continuous burst. A separate
+opt-in drive meter stores at most 128 input durations and first-frame
+flags. It drops its samples on owner change or explicit stop.
 
 ### Blood layout preferences
 

@@ -400,6 +400,11 @@ static NSString *decode(const uint8_t *bytes, size_t n) {
 uint64_t ttt_invoke(const uint8_t *op, size_t opLen, const uint8_t *json, size_t jsonLen,
                     const uint8_t *body, size_t bodyLen) {
     @autoreleasepool {
+        if (opLen == 3 && !memcmp(op, "rpc", 3)) {
+            TTWriteRPC(current, TTParse(decode(json, jsonLen)), body, bodyLen);
+            response = nil;
+            return 0;
+        }
         if (opLen == 13 && !memcmp(op, "encoding.read", 13)) {
             response = TTLegacyBytes(decode(body,bodyLen));
             return response.length;

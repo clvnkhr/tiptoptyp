@@ -1,12 +1,29 @@
 namespace tiptoptyp
 
 @derive(Copy,Eq)
-enum SparkKind { Twinkle,Gather,Orbit,Confetti,Explosion,Shotgun,Flame,Rail,Plasma,Smoke,Embers,Jet,Ribbon,Stardust }
+enum PatternForm { Bloom,Prism,Helix,Fireworks,Dandelion,Spiral,Supernova,Pinwheel,Pixelate,Hearts,Aurora,Chimes,Meteors,Bubbles,Snowflake,Satellites }
+@derive(Copy,Eq)
+enum DriftForm { Fireflies,Petals,Snow,Halo }
+@derive(Copy,Eq)
+enum StreamForm { Comet,Cinders,Braid,Morse,Neon }
+@derive(Copy,Eq)
+enum SparkKind { Twinkle,Gather,Orbit,Confetti,Explosion,Shotgun,Flame,Rail,Plasma,Smoke,Embers,Jet,Ribbon,Stardust,
+                 Pattern(PatternForm),Drift(DriftForm),Stream(StreamForm) }
 fn spark_kind(name:str) -> SparkKind {
     match name {
         "Twinkle"=>.Twinkle,"Gather"=>.Gather,"Orbit"=>.Orbit,"Confetti"=>.Confetti,
         "Shotgun"=>.Shotgun,"Flamethrower"=>.Flame,"Railgun"=>.Rail,"Plasma"=>.Plasma,
         "Smoke"=>.Smoke,"Embers"=>.Embers,"Jet"=>.Jet,"Ribbon"=>.Ribbon,"Stardust"=>.Stardust,
+        "Bloom"=>.Pattern(.Bloom),"Prism"=>.Pattern(.Prism),"Helix"=>.Pattern(.Helix),
+        "Fireworks"=>.Pattern(.Fireworks),"Dandelion"=>.Pattern(.Dandelion),"Spiral"=>.Pattern(.Spiral),
+        "Supernova"=>.Pattern(.Supernova),"Pinwheel"=>.Pattern(.Pinwheel),"Pixelate"=>.Pattern(.Pixelate),
+        "Hearts"=>.Pattern(.Hearts),"Aurora"=>.Pattern(.Aurora),"Chimes"=>.Pattern(.Chimes),
+        "Meteors"=>.Pattern(.Meteors),"Bubbles"=>.Pattern(.Bubbles),"Snowflake"=>.Pattern(.Snowflake),
+        "Satellites"=>.Pattern(.Satellites),
+        "Fireflies"=>.Drift(.Fireflies),"Petals"=>.Drift(.Petals),"Snow"=>.Drift(.Snow),
+        "Halo"=>.Drift(.Halo),
+        "Comet"=>.Stream(.Comet),"Cinders"=>.Stream(.Cinders),"Braid"=>.Stream(.Braid),
+        "Morse"=>.Stream(.Morse),"Neon"=>.Stream(.Neon),
         _=>.Explosion,
     }
 }
@@ -14,22 +31,31 @@ fn SparkKind.name(k:SparkKind) -> str {
     match k {
         .Twinkle=>"Twinkle",.Gather=>"Gather",.Orbit=>"Orbit",.Confetti=>"Confetti",
         .Explosion=>"Explosion",.Shotgun=>"Shotgun",.Flame=>"Flamethrower",.Rail=>"Railgun",.Plasma=>"Plasma",
+        .Pattern(.Bloom)=>"Bloom",.Pattern(.Prism)=>"Prism",.Pattern(.Helix)=>"Helix",
+        .Pattern(.Fireworks)=>"Fireworks",.Pattern(.Dandelion)=>"Dandelion",.Pattern(.Spiral)=>"Spiral",
+        .Pattern(.Supernova)=>"Supernova",.Pattern(.Pinwheel)=>"Pinwheel",.Pattern(.Pixelate)=>"Pixelate",
+        .Pattern(.Hearts)=>"Hearts",.Pattern(.Aurora)=>"Aurora",.Pattern(.Chimes)=>"Chimes",
+        .Pattern(.Meteors)=>"Meteors",.Pattern(.Bubbles)=>"Bubbles",.Pattern(.Snowflake)=>"Snowflake",
+        .Pattern(.Satellites)=>"Satellites",
+        .Drift(.Fireflies)=>"Fireflies",.Drift(.Petals)=>"Petals",.Drift(.Snow)=>"Snow",
+        .Drift(.Halo)=>"Halo",
+        .Stream(.Comet)=>"Comet",.Stream(.Cinders)=>"Cinders",.Stream(.Braid)=>"Braid",
+        .Stream(.Morse)=>"Morse",.Stream(.Neon)=>"Neon",
         .Smoke=>"Smoke",.Embers=>"Embers",.Jet=>"Jet",.Ribbon=>"Ribbon",.Stardust=>"Stardust",
     }
 }
 @derive(Copy,Eq)
-enum WaterBrush { Wake, Ripple }
+enum WaterBrush { Wake, Ripple, Eddy, Drizzle }
 @derive(Copy,Eq)
 enum CursorTrail { Particles(SparkKind), Surface(WaterBrush) }
 fn cursor_trail(name:str) -> CursorTrail {
-    match name { "Wake"=>.Surface(.Wake),"Ripple"=>.Surface(.Ripple),_=>.Particles(spark_kind(name)) }
+    match name { "Wake"=>.Surface(.Wake),"Ripple"=>.Surface(.Ripple),"Eddy"=>.Surface(.Eddy),"Drizzle"=>.Surface(.Drizzle),_=>.Particles(spark_kind(name)) }
 }
-fn SparkKind.trail(k:SparkKind) -> bool { k is .Jet | .Ribbon | .Stardust }
+fn SparkKind.trail(k:SparkKind) -> bool { k is .Jet | .Ribbon | .Stardust | .Stream(_) }
 test "cursor style identities are distinct from document edit effects" {
     for style in cursor_styles() {
         match cursor_trail(style) {
-            .Surface(.Wake)=>assert style=="Wake",
-            .Surface(.Ripple)=>assert style=="Ripple",
+            .Surface(brush)=>assert brush.name()==style,
             .Particles(k)=>assert k.trail() && k.name()==style,
         }
     }
@@ -37,7 +63,9 @@ test "cursor style identities are distinct from document edit effects" {
 }
 fn SparkKind.life(k:SparkKind) -> u64 {
     match k {
-        .Twinkle=>355000000,.Gather=>310000000,.Orbit=>425000000,.Confetti=>510000000,
+        .Twinkle=>230000000,.Gather=>195000000,.Orbit=>425000000,.Confetti=>510000000,
+        .Pattern(.Helix)|.Pattern(.Fireworks)|.Pattern(.Dandelion)|.Pattern(.Aurora)=>760000000,
+        .Pattern(_)=>540000000,.Drift(.Halo)=>1150000000,.Drift(_)=>1720000000,.Stream(_)=>450000000,
         .Smoke=>2800000000,.Embers=>1800000000,.Jet|.Ribbon|.Stardust=>450000000,_=>640000000,
     }
 }
@@ -47,6 +75,7 @@ struct FxPoint { x:f32=0.0,y:f32=0.0 }
 struct Spark {
     born:u64,kind:SparkKind,at:FxPoint,vx:f32=0.0,vy:f32=0.0,r:f32=1.0,tint:f32=0.0
     core:bool=false
+    sample:SparkSample=SparkSample {}
 }
 fn Spark.live(v:Spark,now:u64) -> bool { now>=v.born && now-v.born<v.kind.life() }
 struct Generator { state:u64=1723 }
@@ -82,6 +111,12 @@ fn Generator.spark(mut g:Generator,kind:SparkKind,pos:FxPoint,source:SparkSource
     match kind {
         .Twinkle|.Gather|.Orbit|.Confetti=>{
             p.launch_edit(source,index,n,energy,size,spread)
+            return p
+        },
+        .Pattern(_)|.Drift(_)|.Stream(_)=>{
+            p.sample=SparkSample { index,count:n,fraction:index.to_f32()/n.to_f32(),energy,size,angle,
+                sign:if source is .Edit(.Delete) | .Edit(.Cut) | .Edit(.Undo) { -1.0 } else { 1.0 }}
+            if source is .Trail(delta) { p.vx=delta.x;p.vy=delta.y }
             return p
         },
         .Smoke=>{ p.vx=22.0*spread;p.vy= -12.0-25.0*energy;p.r=2.0+3.0*size;return p },

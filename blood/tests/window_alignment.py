@@ -58,6 +58,13 @@ def measure(binary, event, actual, controls, heading):
 
     def ink(name, left, right):
         rows = []
+        # These primary controls have white glyphs on solid red in both
+        # appearances. Count the actual fill and glyphs independently.
+        primary = frame["palette"] in ("blood-light", "blood-dark") and name in (
+            "tabs.pin", "build.compile", "build.options")
+        # Saturated red can have a low luma even at full opacity.
+        logo = bytes.fromhex(event["logo"][1:]) if name == "window.color" and "logo" in event else None
+        red = 0
         for y in range(scale, int(2*target*scale) - scale):
             start = len(rows)
             for x in range(round(left*scale), round(right*scale)):
@@ -67,13 +74,23 @@ def measure(binary, event, actual, controls, heading):
                 # Transparent captures carry straight RGB. Low-alpha text-
                 # colored fills are paint, not full-strength glyph ink.
                 level = (level*a + (0 if dark else 255)*(255-a))/255
-                if a and (level > 125 if dark else level < 157):
+                if primary:
+                    if a == 255 and abs(r-220) <= 1 and abs(g-31) <= 1 and abs(b-58) <= 1:
+                        red += 1
+                    if a == 255 and min(r, g, b) >= 175:
+                        rows.append(y)
+                elif logo:
+                    if a >= 245 and max(abs(x-y) for x, y in zip((r, g, b), logo)) <= 32:
+                        rows.append(y)
+                elif a and (level > 125 if dark else level < 157):
                     rows.append(y)
             # The active tab has a continuous accent rule under all its
             # cells. Exclude only solid rows when measuring glyphs.
             if name.startswith("tabs.") and len(rows)-start == round(right*scale)-round(left*scale):
                 del rows[start:]
-        assert len(rows) >= 10, (label, name, "no visible ink")
+        if primary:
+            assert red >= 80*scale**2, (label, name, "missing primary red", red, event["path"])
+        assert len(rows) >= 10, (label, name, "no visible ink", event["path"])
         center = (min(rows) + max(rows) + 1) / (2*scale)
         # Descenders on g, y, etc. can extend below the shared cap baseline.
         assert abs(center-target) <= 1.5, (label, name, center, target, event["path"])

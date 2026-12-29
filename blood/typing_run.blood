@@ -48,12 +48,15 @@ fn History.amend(mut h:History,node:u64,source:str) {
     h.cursor=node
     h.next_sequence=h.nodes[node-1].sequence+1
 }
-fn Document.stroke(mut d:Document,op:str,text:str,p:Preferences,now:u64) -> bool {
+fn Document.stroke(mut d:Document,op:str,text:str,p:Preferences,now:u64,origin:Option<EraseFrom>=.None) -> bool {
+    let extent=d.selection
+    let erase=op=="backspace" && origin.is_some() && !extent.empty()
+    if erase { d.selection=Span.caret(if origin==.Some(.Start) { extent.start } else { extent.end }) }
     let prev=std.mem.replace(mut d.typing,.None)
     let typing=op!="paste" && !op.starts_with("editor.") && d.history.group==0 && d.session.is_none() && !p.enabled("vim_mode",false)
     let continues=typing && prev is .Some(run) && run.continues(d,now)
     let node=d.history.cursor
-    let changed=d.input(op,text,p)
+    let changed=if erase { d.edit(extent,"",Span.caret(extent.start)) } else { d.input(op,text,p) }
     if changed && continues { d.history.amend(node,d.source) }
     if typing && (changed || continues) && d.selection.empty() && d.history.cursor>0 {
         d.typing=.Some(TypingRun { revision:d.revision,node:d.history.cursor,caret:d.selection.start,time:now })
@@ -94,4 +97,21 @@ test "typing run follows consecutive gaps while paste, caret moves and branches 
     assert d.undo() && d.source=="αβ水ce" && d.selection==Span.caret(0)
     assert d.undo() && d.source=="αβ水c"
     assert d.undo() && d.undo() && d.source.is_empty()
+}
+test "repeat erase commands group at the original caret and preserve explicit selection" {
+    let p=Preferences {}
+    for direction in [EraseFrom.Start,EraseFrom.End] {
+        let caret=if direction==.Start { 2u64 } else { 5u64 }
+        let d=Document { owner:1,lang:.Typst,source:"ab123cd",selection:Span.caret(caret) }
+        for i in 0..3 {
+            let at=if direction==.Start { 2u64 } else { 4-i }
+            d.selection=Span {start:at,end:at+1}
+            assert d.stroke("backspace","",p,100+i,.Some(direction))
+        }
+        assert d.source=="abcd" && d.history.nodes.len()==1
+        assert d.undo() && d.source=="ab123cd" && d.selection==Span.caret(caret)
+        d.selection=Span {start:2,end:5}
+        let selected=d.selection
+        assert d.stroke("backspace","",p,250) && d.undo() && d.selection==selected
+    }
 }

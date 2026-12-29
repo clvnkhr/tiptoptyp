@@ -2487,3 +2487,54 @@ The Metal pass samples the original scene in the affected area, so the
 next step has no feedback from the previous distorted image. The
 `water.py` pixel checks compare resting, moving and recovered editor rows
 and check the preview and gutter independently.
+
+## Blood held keys and helper memory (29 December 2026)
+
+Apple M2 Max, arm64 macOS 27.3.1, Xcode 27.3, Blood 0.0.26 release.
+Run `python3 -B blood/tests/key_repeat.py --binary blood/out/ttt` with
+and without `--interactive`. The private 1512 × 877 Metal window receives
+48 Backspaces at 60 Hz with no reply barrier. The 960,527-byte Typst
+fixture includes combining marks and non-BMP text. One Undo must restore
+the exact text and selection. Use `--keys-only` for comparisons to builds
+that predate the native repeat flag.
+
+With Wake on, three matched fresh-process runs per build per engine
+used that common key path, reversing build order in the middle pair.
+Each cell is the median of three per-run measurements in milliseconds.
+Frame time measures dispatch through offscreen submission including
+the GPU wait. Drain measures posting the last key through all replies
+and a timing query. It includes queueing and CLI overhead. The OS repeat
+delay, physical keyboard and display scanout are outside the measurement.
+
+| Renderer | Build SHA-256 prefix | Frame median | Frame p95 | Drain |
+| --- | --- | ---: | ---: | ---: |
+| PDFium | 8535d4b6c4c9 | 28.65 | 34.93 | 669.75 |
+| PDFium | 561b1e5fb5a9 | 8.05 | 12.88 | 9.76 |
+| Tinymist | 8535d4b6c4c9 | 28.67 | 34.81 | 671.34 |
+| Tinymist | 561b1e5fb5a9 | 8.87 | 13.65 | 7.94 |
+
+A separate native repeat run with effects off, defaults, Wake and the
+high-density combination on each engine gave 6.15–12.04 ms drain.
+`input_latency.py` exercises first-frame text and retained particles
+and refraction while the caret changes. The opt-in timer keeps only 128
+samples. These tests assert state and work bounds independently of timing.
+
+`python3 -B blood/tests/feature_memory.py --binary blood/out/ttt`
+samples physical footprint for the editor and its live descendants
+every 200 ms, five times after readiness at 1400 × 883. This uses the
+same 16-section fixture as `footprint.py`. The grammar columns enable
+one checker at a time. Figures below are medians in MiB for 561b1e5fb5a9.
+
+| Document and renderer | Checkers off | With LTeX+ | Java alone | With Harper | Node alone |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TeX, PDFium | 108.7 | 825.8 | 716.6 | — | — |
+| Typst, Tinymist | 143.3 | 847.0 | 705.5 | 1009.9 | 866.0 |
+| Typst, PDFium | 121.2 | — | — | — | — |
+
+Plain text used 46.0 MiB. On the same 12 caret moves with Wake off and
+on, Tinymist totals were 150.7 and 147.6 MiB, PDFium 127.3 and 126.8 MiB.
+The direction of these small differences changed on a second build.
+The optional Harper helper dominated this workload. LTeX+ is enabled
+by default and the bundled process retires after 60 idle seconds.
+These totals depend on document and helper state. Short compiler peaks,
+system-wide resources and unrelated processes are outside the samples.

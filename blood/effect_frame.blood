@@ -1,0 +1,172 @@
+namespace tiptoptyp
+
+// Snapshot only the animation. The editor is free to replace all source
+// glyphs and the insertion point while waiting for the next motion tick.
+@derive(Copy)
+struct LastEffect {
+    owner:u64,area:ui.Rect,gutter:f32,top:f32,scroll:f32,pan:f32,row:f32,shift:FxPoint
+}
+fn Screen.effect_view(s:Screen,shift:FxPoint) -> LastEffect {
+    LastEffect {owner:s.owner,area:s.layout.code,gutter:s.code.gutter,top:s.code.sticky.bottom(),
+        scroll:s.code.scroll,pan:s.code.pan,row:s.code.height,shift}
+}
+fn LastEffect.fits(a:LastEffect,b:LastEffect) -> bool {
+    a.owner==b.owner && a.scroll==b.scroll && a.pan==b.pan && a.row==b.row &&
+        a.gutter==b.gutter && a.top==b.top && a.area.x==b.area.x && a.area.y==b.area.y &&
+        a.area.w==b.area.w && a.area.h==b.area.h
+}
+fn Screen.remember_effect(mut s:Screen,shift:FxPoint) {
+    s.effects.last=if s.effects.live() { .Some(s.effect_view(shift)) } else { .None }
+}
+
+// The fully encoded Blood UI frame stays immutable between edits. Append
+// only transient ink to its public Metal planes, then restore their lengths
+// before the next submit. No text run, clip index or live box is rewritten.
+@derive(Copy,Eq)
+struct InkStart { quads:u64,strokes:u64,triangles:u64,clips:u64 }
+fn ink_start(f:ui.engine.FrameBuffers) -> InkStart {
+    InkStart { quads:f.quads.len(),strokes:f.strokes.len(),triangles:f.tris.len(),clips:f.clips.len() }
+}
+fn InkStart.restore(start:InkStart,mut f:ui.engine.FrameBuffers) {
+    f.quads.truncate(start.quads)
+    f.strokes.truncate(start.strokes)
+    f.tris.truncate(start.triangles)
+    f.clips.truncate(start.clips)
+}
+fn append_beam(mut f:ui.engine.FrameBuffers,origin:ui.Rect,clip:u32,a:FxPoint,ctrl:FxPoint,b:FxPoint,width:f32,c:ui.Color,kind:u32) {
+    let length=if kind==ui.engine.STROKE_LINE { ui.canvas.Pt.dist(a.canvas(),b.canvas()) }
+        else { ui.canvas.quad_len(a.canvas(),ctrl.canvas(),b.canvas()) }
+    if length<0.01 { return }
+    let stroke=ui.engine.stroke_inst(origin.x+a.x,origin.y+a.y,origin.x+ctrl.x,origin.y+ctrl.y,origin.x+b.x,origin.y+b.y,
+        width*0.5,length,0.0,1.0,0.0,0.0,255u32,kind,3u32,c,1.0,clip)
+    f.strokes.push(stroke.with_band(ui.engine.MAX_DRAW_BAND))
+}
+fn Sheet.append_ink(sh:Sheet,mut f:ui.engine.FrameBuffers) {
+    let r=sh.bounds
+    if r.w<=0.0 || r.h<=0.0 { return }
+    let flags=ui.engine.quad_flags_for_band(ui.engine.MAX_DRAW_BAND,false)
+    for item in sh.fills {
+        let a=item.at
+        let pos=rect(r.x+a.x,r.y+a.y,a.w,a.h)
+        if pos.right()<=r.x || pos.x>=r.right() || pos.bottom()<=r.y || pos.y>=r.bottom() { continue }
+        f.quads.push(ui.engine.quad(pos,r,ui.engine.QUAD_RECT,flags,item.radius,item.border_w,item.fill,item.border_color,0.0,0.0,0.0,1.0))
+    }
+    if sh.rays.is_empty() || f.clips.len()>=ui.engine.MAX_CLIPS { return }
+    let clip=f.clips.len().to_u32()
+    f.clips.push(ui.engine.clip_rect(r))
+    for ray in sh.rays {
+        match ray {
+            .Triangle {a,b,c,color,tip}=>{
+                let t=ui.engine.tri_inst(r.x+a.x,r.y+a.y,r.x+b.x,r.y+b.y,r.x+c.x,r.y+c.y,color,color,tip,1.0,clip,0u32)
+                f.tris.push(t.with_band(ui.engine.MAX_DRAW_BAND))
+            },
+            .Line {a,b,width,color}=>{
+                let mid=FxPoint {x:(a.x+b.x)*0.5,y:(a.y+b.y)*0.5}
+                append_beam(mut f,r,clip,a,mid,b,width,color,ui.engine.STROKE_LINE)
+            },
+            .Petal {a,b,side,width,color}=>{
+                let mid=FxPoint {x:(a.x+b.x)*0.5,y:(a.y+b.y)*0.5}
+                append_beam(mut f,r,clip,a,mid.shift(side.x,side.y),b,width,color,ui.engine.STROKE_BEZIER)
+                append_beam(mut f,r,clip,a,mid.shift(-side.x,-side.y),b,width,color,ui.engine.STROKE_BEZIER)
+            },
+        }
+    }
+}
+fn Stage.submit(mut st:Stage,kind:ui.engine.FrameKind,capture:bool) needs { ui.WindowHost } {
+    let base=ink_start(st.host.core.fb)
+    if st.frame.effect_ink is .Some(sh) { sh.append_ink(mut st.host.core.fb) }
+    if st.headless || capture { let _=st.host.present_offscreen(mut st.scene,kind,false) }
+    else { let _=st.host.present(mut st.scene,kind,false) }
+    if st.frame.effect_ink.is_some() { base.restore(mut st.host.core.fb) }
+}
+
+test "each effects submission leaves all retained instance planes unchanged" {
+    let buffer=ui.engine.FrameBuffers.empty()
+    let bounds=rect(75.0,30.0,300.0,100.0)
+    buffer.clips.push(ui.engine.clip_rect(bounds))
+    buffer.strokes.push(ui.engine.stroke_zero())
+    let base=ink_start(buffer)
+    let sh=Sheet {bounds}
+    let a=FxPoint {x:10.0,y:24.0}
+    let b=a.shift(10.0,1.0)
+    let c=ui.Color.srgb(100u8,42u8,56u8,1.0)
+    sh.circle(a.x,a.y,3.0,c,0.0)
+    sh.circle(-12.0,3.0,2.0,c,0.0)
+    sh.beam(a,b,1.5,c)
+    sh.petal(a,b,1.5,c)
+    sh.facet(a,b,b.shift(1.0,8.0),c,c)
+    for _ in 0..4 {
+        sh.append_ink(mut buffer)
+        assert buffer.clips.len()==2 && buffer.strokes.len()==4 && buffer.quads.len()==1 && buffer.tris.len()==1
+        base.restore(mut buffer)
+        assert ink_start(buffer)==base
+    }
+}
+
+// An unchanged scene can play all particle and water effects from the
+// clean encoding. Shake still needs a moving source layer. Never reuse a
+// displaced source for the settling frame, or the caret would stay shifted.
+fn Screen.reuse_for_effects(mut s:Screen,buffer:bool) -> bool needs { Platform,ui.WindowHost } {
+    if s.stage.dirty || s.blurred || s.focus!=.Source || s.settings.is_some() ||
+        s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() ||
+        !s.effects.animating() || !s.effects.pending.is_empty() || s.effects.nav { return false }
+    if !buffer && (s.stage.frame.shifted || s.effects.feedback is .Some(imp) && imp.shake) { return false }
+    let now=s.effects.now()
+    s.effects.pool.retain { particle=>particle.live(now) }
+    s.effects.advance_trail(now)
+    let sheet=std.mem.replace(mut s.stage.frame.effect_ink,.None) ?? Sheet { bounds:s.layout.code }
+    sheet.fills.clear()
+    sheet.rays.clear()
+    let c=s.theme.swatches()
+    let shift=s.effects.render(mut sheet,c,now)
+    s.remember_effect(shift)
+    if !sheet.fills.is_empty() || !sheet.rays.is_empty() { s.stage.frame.effect_ink=.Some(move sheet) }
+    if s.effects.observed { s.effects.stats.reused+=1 }
+    s.render_lens(c.accent)
+    // Rapid keys already submit full-rate frames. Prepare a replacement
+    // layer for the next key instead of competing for another drawable.
+    // If input stops, Buffered never defers a second consecutive tick.
+    if buffer && s.effects.live() {
+        s.effects.turn=.Buffered
+        if s.effects.observed { s.effects.stats.buffered+=1 }
+    } else if s.stage.frame.shifted { s.stage.dirty=true }
+    else { s.stage.submit(.Paint,false) }
+    s.request_motion()
+    true
+}
+
+@derive(Copy,Eq)
+enum EditCadence { Idle, Single(u64), Consecutive(u64) }
+fn EditCadence.record(mut pace:EditCadence,now:u64) {
+    let last=match pace { .Single(at)|.Consecutive(at)=>at,.Idle=>0u64 }
+    pace=if last!=0 && now>last && now-last<=26000000 { .Consecutive(now) } else { .Single(now) }
+}
+fn EditCadence.rapid(pace:EditCadence,now:u64) -> bool {
+    pace is .Consecutive(at) && now>=at && now-at<16666667
+}
+test "only a rapid stream may reuse a key's next presentation" {
+    let rate:EditCadence=.Idle
+    rate.record(1000000)
+    assert !rate.rapid(1200000)
+    rate.record(18000000)
+    assert rate.rapid(18700000) && !rate.rapid(17000000) && !rate.rapid(35000000)
+    rate.record(62000000)
+    assert !rate.rapid(62100000)
+    rate.record(0)
+    assert !rate.rapid(0)
+}
+test "held effect geometry belongs to one viewport and document" {
+    let sample=LastEffect {owner:8,area:rect(104.0,0.0,410.0,370.0),gutter:48.0,top:0.0,
+        scroll:0.0,pan:0.0,row:17.5,shift:FxPoint {}}
+    let next=sample
+    next.shift.x=1.0
+    assert sample.fits(next)
+    next.owner+=1
+    assert !sample.fits(next)
+    next=sample
+    next.scroll+=0.5
+    assert !sample.fits(next)
+    next=sample
+    next.area.w+=1.0
+    assert !sample.fits(next)
+}

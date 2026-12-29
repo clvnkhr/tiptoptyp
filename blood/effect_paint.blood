@@ -7,25 +7,15 @@ fn Sheet.displace(mut sh:Sheet,delta:FxPoint) {
     for mark in mut sh.fills { mark.at.x+=delta.x;mark.at.y+=delta.y }
     for word in mut sh.words { word.style.at.x+=delta.x;word.style.at.y+=delta.y }
 }
-fn Spark.color(p:Spark,palette:Swatches) -> ui.Color {
-    if p.kind is .Flame | .Embers {
-        if p.tint<0.34 { return ui.Color.srgb(249u8,74u8,35u8,1.0) }
-        if p.tint<0.68 { return ui.Color.srgb(255u8,146u8,22u8,1.0) }
-        return ui.Color.srgb(251u8,200u8,61u8,1.0)
-    }
-    if p.kind is .Plasma | .Stardust {
-        if p.tint<0.34 { return ui.Color.srgb(177u8,95u8,245u8,1.0) }
-        if p.tint<0.68 { return ui.Color.srgb(24u8,186u8,236u8,1.0) }
-        return palette.accent
-    }
-    if p.kind==.Smoke { return palette.muted }
-    if p.tint<0.14 { return palette.ink }
-    if p.tint>0.81 { return ui.Color.srgb(245u8,160u8,49u8,1.0) }
-    palette.accent
-}
-fn Spark.draw(p:Spark,mut sh:Sheet,now:u64,palette:Swatches) {
+fn Spark.draw(p:Spark,mut sh:Sheet,now:u64,palette:EffectColors) {
     let dt=(now-p.born).to_f32()*0.000000001
     let t=(now-p.born).to_f32()/p.kind.life().to_f32()
+    match p.kind {
+        .Pattern(form)=>{ p.pattern(form,mut sh,t,palette);return },
+        .Drift(form)=>{ p.drift(form,mut sh,t,palette);return },
+        .Stream(form)=>{ p.stream(form,mut sh,t,palette);return },
+        _=>{},
+    }
     if p.kind is .Twinkle | .Gather | .Orbit | .Confetti { p.draw_edit(mut sh,t,palette);return }
     let fade=1.0-t
     let color=p.color(palette)
@@ -75,8 +65,10 @@ fn Effects.render(mut fx:Effects,mut sh:Sheet,p:Swatches,now:u64) -> FxPoint {
             }
         } else { fx.feedback=.None }
     }
-    for particle in fx.pool { particle.draw(mut sh,now,p) }
-    fx.observe(now,sh.fills.len())
+    if fx.colors is .Some(colors) {
+        for particle in fx.pool { particle.draw(mut sh,now,colors) }
+    }
+    fx.observe(now,sh.fills.len()+sh.rays.len())
     shift
 }
 fn Effects.observe(mut fx:Effects,now:u64,marks:u64) {
@@ -95,6 +87,17 @@ fn Effects.observe(mut fx:Effects,now:u64,marks:u64) {
 fn Screen.paint_effects(mut s:Screen,index:u64,p:Swatches) needs { Platform } {
     if !s.effects.options.enabled { return }
     if s.blurred || s.versions.is_some() || s.focus!=.Source || index>=s.stage.frame.sheets.len() { s.effects.stop();return }
+    if s.effects.turn!=.Ready {
+        if s.effects.last is .Some(layer) {
+            if layer.fits(s.effect_view(layer.shift)) {
+                s.stage.frame.shifted=layer.shift.x!=0.0 || layer.shift.y!=0.0
+                s.stage.frame.sheets[index].displace(layer.shift)
+            }
+            else { s.effects.last=.None }
+        }
+        return
+    }
+    s.effects.last=.None
     if !s.effects.live() && !s.effects.options.cursor_afterburner { return }
     let b=s.layout.code
     let .Some(current)=s.code.sample(b) else { s.effects.stop();return }
@@ -102,12 +105,24 @@ fn Screen.paint_effects(mut s:Screen,index:u64,p:Swatches) needs { Platform } {
     s.effects.advance(now,current)
     let sheet=Sheet { bounds:b }
     let shift=s.effects.render(mut sheet,p,now)
+    s.remember_effect(shift)
+    s.stage.frame.shifted=shift.x!=0.0 || shift.y!=0.0
     s.stage.frame.sheets[index].displace(shift)
-    if !sheet.fills.is_empty() { s.stage.frame.sheets.push(move sheet) }
+    if !sheet.fills.is_empty() || !sheet.rays.is_empty() { s.stage.frame.effect_ink=.Some(move sheet) }
+}
+// The editor has already submitted the new glyphs, caret and IME range.
+// Capture the final visible origin here, including any wrap or scroll.
+fn Screen.after_input(mut s:Screen) needs { Platform } {
+    if s.effects.turn!=.Input { return }
+    let .Some(current)=s.code.sample(s.layout.code) else { s.effects.stop();return }
+    let now=s.effects.now()
+    if s.effects.manual.is_none() { s.effects.cadence.record(now) }
+    s.effects.advance(now,current)
+    s.effects.turn=if s.effects.live() || s.effects.last.is_some() { .AwaitMotion } else { .Ready }
 }
 fn Effects.report(fx:Effects) -> str {
     let live=Map.new<str,u64>()
-    if fx.water.time.is_some() { live.insert(fx.options.cursor_trail.clone(),1) }
+    if fx.water.time.is_some() { live.insert(fx.water.source.name(),1) }
     for spark in fx.pool {
         let key=spark.kind.name()
         let count=(live.get(key) ?? 0u64)+1
@@ -121,7 +136,7 @@ fn Effects.report(fx:Effects) -> str {
 fn Effects.now(fx:Effects) -> u64 needs { Platform } {
     if fx.manual is .Some(now) { now } else { Platform.nanos() }
 }
-fn Effects.animating(fx:Effects) -> bool { fx.manual.is_none() && fx.live() }
+fn Effects.animating(fx:Effects) -> bool { fx.manual.is_none() && (fx.live() || fx.last.is_some()) }
 fn Effects.drive(mut fx:Effects,mut stage:Stage,args:Vec<str>) -> str {
     if args.len()==1 { return fx.report() }
     if !stage.headless { return rejected("Use a private drive window for the effects clock") }
@@ -130,6 +145,7 @@ fn Effects.drive(mut fx:Effects,mut stage:Stage,args:Vec<str>) -> str {
         fx.manual=.None
     } else if args.len()==3 && args[1]=="step" && integer(args[2],51)<=50 {
         if fx.manual.is_none() { fx.stop() }
+        fx.turn=.Ready
         fx.manual=.Some((fx.manual ?? 1000000000u64)+integer(args[2],0)*1000000)
     } else { return rejected("Use effects step 0..50 or effects run") }
     stage.dirty=true

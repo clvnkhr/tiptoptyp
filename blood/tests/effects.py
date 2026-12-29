@@ -153,7 +153,8 @@ def actions(opts):
             s.post("text", "x")
             result = s.post("effects")
             assert result["live_styles"] == {style: 24}, result
-            assert result["counts"]["burst_count"] == i+1 and result["counts"]["marks"] > 0
+            assert result["counts"]["burst_count"] == i+1
+            wait_for("animation paints after the input", lambda: s.post("effects")["counts"]["marks"] > 0, 2)
             if opts.capture:
                 time.sleep(.09)
                 painted(opts, s, style)

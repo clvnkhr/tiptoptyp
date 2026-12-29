@@ -10,7 +10,7 @@ fn Screen.activity_report(s:Screen) -> str {
 fn ShellRoot.window_command(mut r:ShellRoot,args:Vec<str>) -> str needs { Platform,ui.WindowHost } {
     if !r.headless { return rejected("Window commands require drive") }
     let op=arg(args,1)
-    if matches_name(op,"click key down move up") { return r.post_input(args) }
+    if matches_name(op,"click key repeat down move up") { return r.post_input(args) }
     if op=="activate" && arg(args,2)=="settings" {
         let .Some(i)=r.windows.find_index({ s=>s.id==r.focused }) else { return rejected("Window closed") }
         if !(r.windows[i].settings is .Some(p) && p.stage.host.post_event(ui.engine.EV_FOCUS,0u32,0i32,0i32)) {
@@ -53,8 +53,16 @@ fn Screen.focus_document(mut s:Screen) {
 }
 fn Stage.post_input(stage:Stage,args:Vec<str>) -> bool needs { ui.WindowHost } {
     if !stage.headless { return false }
-    if arg(args,1)=="key" {
+    if arg(args,1)=="key" || arg(args,1)=="repeat" {
         let .Some(k)=chord(arg(args,3),"") else { return false }
+        if arg(args,1)=="repeat" {
+            let count=if args.len()==4 { 1u64 } else { integer(arg(args,4),0) }
+            if count==0 || count>32 || args.len()>5 { return false }
+            for _ in 0..count {
+                if !stage.host.post_event(ui.engine.EV_KEY,k.mods.to_u32()|ui.engine.MOD_REPEAT,k.code,0i32) { return false }
+            }
+            return true
+        }
         return stage.host.post_event(ui.engine.EV_KEY,k.mods.to_u32(),k.code,0i32)
     }
     let x=(parse(arg(args,3)).as_f64() ?? -1.0).to_f32()

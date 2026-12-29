@@ -216,10 +216,13 @@ struct Surface { folded_orphans:Vec<Span>=[],projection:Vec<FoldLink>=[],owner: 
 
 fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
     w.chrome()
+    w.show_source(reveal)
+}
+fn Workspace.show_source(w:Workspace,reveal:bool) needs { Native } {
     if w.tabs.is_empty() { tell("empty", ""); return }
     let d: view Document = w.tabs[w.active]
     let data = Surface {
-        owner: d.owner, selection: d.selection.utf16(d.source), scroll: d.scroll,
+        owner: d.owner, selection: d.selection, scroll: d.scroll,
         lang: d.lang.name(), path: d.path.clone(), reveal,
     }
     if d.mitex is .Some(m) { data.islands=m.snapshot.islands.map { x=>x.span } }
@@ -227,7 +230,7 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
         let _ = invoke("source", std.json.encode(data), d.source)
     } else {
         let p = project(d.source, d.folds)
-        data.selection = p.visible(d.selection).utf16(p.text)
+        data.selection = p.visible(d.selection)
         data.folds = p.marks.clone()
         data.projection=p.links.clone()
         // The ellipsis cannot prove that the opener on its left is broken.

@@ -1,0 +1,84 @@
+namespace tiptoptyp
+
+// Use the normal in-window menu and its single press owner. All offsets
+// are item indexes. Scrolling aligns to whole rows even after filtering.
+fn MenuRequest.effect_grid(model:MenuRequest) -> bool {
+    model.action.starts_with("effects.") && model.items.len()>=7
+}
+fn Dropdown.columns(d:Dropdown) -> u64 {
+    if !d.model.effect_grid() { return 1 }
+    let preferred=if d.model.items.len()<=8 { 2u64 } else if d.model.items.len()<=12 { 3u64 } else { 4u64 }
+    std.num.clamp((ui.nonneg_f32(d.width-30.0)/144.0).to_u64(),1u64,preferred)
+}
+fn Dropdown.padded(d:Dropdown) -> u64 {
+    let columns=d.columns()
+    ((d.results.len()+columns-1)/columns)*columns
+}
+fn Dropdown.cell(d:Dropdown,b:ui.Rect,pos:u64) -> ui.Rect {
+    let columns=d.columns()
+    let slot=pos-d.first
+    let w=(b.w-12.0)/columns.to_f32()
+    rect(6.0+(slot%columns).to_f32()*w,6.0+d.header()+(slot/columns).to_f32()*d.pitch(),w,d.pitch())
+}
+fn Dropdown.step_column(mut d:Dropdown,down:bool) {
+    d.press=.None
+    let n=d.results.len()
+    if n==0 { return }
+    let cols=d.columns()
+    let start=std.num.min(n-1,d.selected)
+    let col=start%cols
+    let rows=(n-1-col)/cols+1
+    let row=if down { (start/cols+1)%rows } else { (start/cols+rows-1)%rows }
+    d.selected=row*cols+col
+    d.track()
+}
+fn effect_symbol(style:str) -> str {
+    match style {
+        "Off"=>"nosign","Twinkle"=>"sparkles","Gather"=>"arrow.down.right.and.arrow.up.left",
+        "Orbit"=>"atom","Confetti"=>"party.popper","Explosion"=>"burst","Shotgun"=>"scope",
+        "Flamethrower"=>"flame","Railgun"=>"bolt.horizontal","Plasma"=>"bolt.circle",
+        "Bloom"=>"camera.macro","Prism"=>"triangle","Helix"=>"waveform.path.ecg",
+        "Fireworks"=>"fireworks","Dandelion"=>"sun.max","Spiral"=>"tornado",
+        "Supernova"=>"sparkle","Pinwheel"=>"fanblades","Pixelate"=>"square.grid.3x3.fill",
+        "Hearts"=>"heart","Aurora"=>"waveform","Chimes"=>"bell","Meteors"=>"cloud.hail",
+        "Bubbles"=>"bubbles.and.sparkles","Snowflake"=>"snowflake","Satellites"=>"antenna.radiowaves.left.and.right",
+        "Splash"=>"drop","Surge"=>"water.waves","Smoke"=>"smoke","Embers"=>"flame.fill",
+        "Fireflies"=>"lightbulb","Petals"=>"leaf","Snow"=>"cloud.snow","Halo"=>"circle.circle",
+        "Jet"=>"paperplane","Ribbon"=>"wind","Stardust"=>"sparkles","Wake"=>"sailboat",
+        "Ripple"=>"dot.radiowaves.left.and.right","Eddy"=>"hurricane","Drizzle"=>"cloud.drizzle",
+        "Comet"=>"sparkle","Cinders"=>"flame","Braid"=>"point.3.connected.trianglepath.dotted",
+        "Morse"=>"ellipsis","Neon"=>"bolt.fill",_=>"circle",
+    }
+}
+fn Sheet.effect_cell(mut sh:Sheet,item:Choice,r:ui.Rect,selected:bool,c:Swatches) {
+    let checked=item.detail=="✓"
+    if selected { sh.fill(rect(r.x+1.0,r.y,r.w-2.0,r.h),c.accent.with_alpha(0.16),7.0) }
+    let color=if selected || checked { c.accent } else { c.muted }
+    sh.symbol(rect(r.x+5.0,r.y,22.0,r.h),effect_symbol(item.value),color,13.0)
+    sh.text(line_box(rect(r.x+31.0,r.y,r.w-52.0,r.h),12.0),item.label,c.ink,12.0)
+    if checked { sh.symbol(rect(r.right()-22.0,r.y,18.0,r.h),"checkmark",c.accent,12.0,2u8) }
+}
+test "compact effects picker scrolls by rows and never lands in a blank cell" {
+    let items=cursor_styles().map { name=>item(name,name) }
+    let model=MenuRequest {action:"effects.cursor_trail",title:"Effects",items:move items,checked:"Neon"}
+    let d=open_dropdown(move model,0,rect(145.0,105.0,90.0,22.0),362.0,248.0)
+    assert d.columns()==2 && d.capacity()==6 && d.first==6 && d.selected==11
+    assert d.cell(d.bounds(),11).bottom()<=d.bounds().h-6.0
+    d.step_column(true)
+    assert d.selected==1 && d.first==0
+    d.step_column(false)
+    assert d.selected==11 && d.first==6
+    d.scroll(-29.0)
+    assert d.first==4 && d.selected==9
+    d.filter.reset("e")
+    d.refilter()
+    assert d.first==0 && d.prompt()
+    d.step_column(false)
+    assert d.selected%2==0 && d.selected<d.results.len()
+    d.scroll(999.0)
+    assert d.first%2==0 && d.selected<d.results.len()
+    d.filter.reset("missing")
+    d.refilter()
+    d.step_column(true)
+    assert d.selected==0 && d.pick() is .Keep
+}

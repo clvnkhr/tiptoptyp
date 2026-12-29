@@ -1,0 +1,81 @@
+namespace tiptoptyp
+
+fn Spark.drift(p:Spark,form:DriftForm,mut sh:Sheet,t:f32,c:EffectColors) {
+    let s=p.sample
+    let z=p.at
+    let drift=std.f32.sin(9.0*t+s.angle)
+    let f=1.0-t
+    let up=if z.y<23.0 && sh.bounds.h>56.0 { -1.0f32 } else { 1.0f32 }
+    match form {
+        .Fireflies=>{
+            let u=std.f32.sin(13.0*t+s.size*TURN)
+            let pos=z.shift(8.0*u+drift*24.0,up*(9.0*drift-32.0*t*s.energy))
+            let ink=c.success.mix_srgb(c.warning,s.size)
+            sh.light(pos,1.0+0.8*s.size,ink.with_alpha((0.52+u*0.46)*f))
+        },
+        .Petals=>{
+            let pos=z.shift((s.fraction-0.5)*47.0+drift*13.0,up*(-14.0*s.energy+56.0*t*t))
+            let ink=c.emphasis.mix_srgb(c.accent,s.energy)
+            sh.petal(pos,pos.polar(s.angle+5.0*t,4.0+5.0*s.size),1.05,ink.with_alpha(f*0.8))
+        },
+        .Snow=>{
+            let pos=z.shift(11.0*drift+(s.fraction-0.5)*56.0,(9.0+s.energy*37.0)*t-3.0)
+            let ink=c.info.mix_srgb(c.ink,s.size)
+            if s.index%4==0 { sh.star(pos.x,pos.y,2.8*f,ink.with_alpha(f)) }
+            else { sh.circle(pos.x,pos.y,0.9+0.75*s.size,ink.with_alpha(f),0.0) }
+        },
+        .Halo=>{
+            let age=ui.nonneg_f32(t-0.14*s.index.to_f32())
+            if s.index<3 && age>0.0 && age<0.72 {
+                let r=2.0+age*(26.0+4.5*s.index.to_f32())
+                let alpha=(1.0-age/0.72)*0.46
+                sh.circle(z.x,z.y,r+1.4,c.accent.with_alpha(alpha*0.2),2.2)
+                sh.circle(z.x,z.y,r,c.info.with_alpha(alpha),1.15)
+            }
+        },
+    }
+}
+fn Spark.stream(p:Spark,form:StreamForm,mut sh:Sheet,t:f32,c:EffectColors) {
+    let s=p.sample
+    let f=1.0-t
+    let u=s.fraction
+    let dir=FxPoint {x:p.vx,y:p.vy}
+    let len=std.num.max(1.0f32,std.f32.sqrt(dir.x*dir.x+dir.y*dir.y))
+    let side=FxPoint {x: -p.vy/len,y:p.vx/len}
+    let step=1.0/s.count.to_f32()
+    let start=p.at.shift(-p.vx*u,-p.vy*u)
+    let end=start.shift(-p.vx*step,-p.vy*step)
+    match form {
+        .Comet=>{
+            let radius=0.6+2.0*f*(1.0-u)
+            let offset=0.2*(u+t)
+            let tail=start.shift(-p.vx*offset,-p.vy*offset)
+            let color=c.warning.mix_srgb(c.accent,u)
+            sh.light(tail,radius,color.with_alpha(f*(1.0-u)))
+            if s.index==0 { sh.star(start.x,start.y,4.0*f,c.ink.with_alpha(f)) }
+        },
+        .Cinders=>{
+            let rise=8.0+s.energy*27.0
+            let x=start.x+std.f32.sin(6.4*t+s.angle)*11.0*t
+            let y=start.y-t*rise
+            sh.beam(FxPoint {x,y},FxPoint {x:x+(s.size-0.5)*2.0,y:y+0.09*rise},0.8,c.fire(p.tint).with_alpha(f*0.6))
+            sh.circle(x,y,0.55+s.size,c.fire(p.tint).with_alpha(f),0.0)
+        },
+        .Braid=>{
+            let freq=std.num.min(11.0f32,2.1+len*0.13)
+            let a=std.f32.sin(freq*u+5.2*t)*6.2*f
+            let b=std.f32.sin(freq*(u+step)+5.2*t)*6.2*f
+            sh.beam(start.shift(side.x*a,side.y*a),end.shift(side.x*b,side.y*b),1.4,c.info.with_alpha(f))
+            sh.beam(start.shift(-side.x*a,-side.y*a),end.shift(-side.x*b,-side.y*b),1.4,c.emphasis.with_alpha(f))
+        },
+        .Morse=>{
+            if s.index%2==1 { sh.circle(start.x,start.y,1.0+f,c.info.with_alpha(f),0.0) }
+            else { sh.beam(start,end,1.5,c.accent.with_alpha(f)) }
+        },
+        .Neon=>{
+            sh.beam(start,end,9.2*f,c.keyword.with_alpha(f*0.15))
+            sh.beam(start,end,4.4*f,c.accent.with_alpha(f*0.45))
+            sh.beam(start,end,1.7*f,c.ink.with_alpha(f))
+        },
+    }
+}

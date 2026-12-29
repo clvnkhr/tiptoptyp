@@ -29,7 +29,10 @@ fn Control.owner_id(move b: Control, id: u64) -> Control {
 fn Control.styled(move b: Control, look: Treatment) -> Control { b.look = look; move b }
 
 @derive(Copy, Eq)
+struct AccentFill { base:ui.Color,ink:ui.Color,hover:ui.Color,pressed:ui.Color }
+@derive(Copy, Eq)
 struct Swatches {
+    primary:Option<AccentFill>=.None
     ink: ui.Color
     muted: ui.Color
     accent: ui.Color
@@ -46,7 +49,19 @@ fn Theme.ink(t: Theme, key: str) -> ui.Color {
     ui.Color.srgb(rgb.r,rgb.g,rgb.b,alpha)
 }
 fn Theme.swatches(t: Theme) -> Swatches {
-    Swatches { ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }
+    let p=Swatches { ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }
+    if t.id=="blood-light" || t.id=="blood-dark" {
+        // Keep the site's --bs-red on solid controls. The heading shade
+        // gives smaller type more contrast on the tinted background.
+        let black=ui.Color.srgb(0u8,0u8,0u8,1.0)
+        let white=ui.Color.srgb(255u8,255u8,255u8,1.0)
+        let dark=scheme_luminance(scheme_bits(t.colors.get("accent") ?? ""))<0.179
+        let toward=if dark { black } else { white }
+        p.primary=.Some(AccentFill { base:p.accent,ink:if dark { white } else { black },
+            hover:p.accent.mix_srgb(toward,0.15),pressed:p.accent.mix_srgb(toward,0.28) })
+        p.accent=t.ink("heading")
+    }
+    p
 }
 enum StripKind { Bar,Title,Landing(Landing) }
 struct Controls {
@@ -102,7 +117,7 @@ fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:Interfac
         else if save || c.action=="build.options" { p.accent.with_alpha(0.14) }
         else if lifted { ui.Color.clear() } else { match c.look {
         .Raised => p.surface.with_alpha(0.68),
-        .Selected if tab => p.ink.with_alpha(0.04),
+        .Selected if tab => if p.primary is .Some(brand) { brand.base.with_alpha(0.115) } else { p.ink.with_alpha(0.04) },
         .Selected => p.accent.with_alpha(0.15),
         _ => ui.Color.clear(),
     } }
@@ -112,9 +127,16 @@ fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:Interfac
     }
     let ink = c.tint ?? (if preview { p.accent.over_srgb(p.ink,0.24) }
         else if lifted { p.ink }
-        else if tab && c.action!="tabs.select" { p.muted }
+        else if tab && c.action!="tabs.select" { if focused { p.ink } else { p.muted.mix_srgb(p.ink,0.50) } }
         else if tab && !focused { p.ink.over_srgb(p.muted,0.38) }
         else { match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink } })
+    let hover=if preview { p.accent.with_alpha(0.27) } else { p.muted.with_alpha(0.19) }
+    let pressed=p.accent.with_alpha(0.25)
+    if p.primary is .Some(primary) {
+        if preview || save || c.action=="build.options" {
+            fill=primary.base;ink=primary.ink;hover=primary.hover;pressed=primary.pressed
+        } else if c.look==.Logo { ink=p.accent }
+    }
     let radius=8.0*scale
     let radii:Option<ui.CornerRadii>=match c.action {
         "tabs.select"=>.Some(ui.CornerRadii { tl:5.0*scale }),
@@ -128,15 +150,16 @@ fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:Interfac
         // Let the window host take the tab gesture before system title-bar
         // tracking. The gaps remain normal window drag regions.
         overlay:b.kind is .Title && tab,
-        radius,radii,bg:.Some(fill),hover_bg:.Some(if b.drag_owner!=0 { fill } else if preview { p.accent.with_alpha(0.27) } else { p.muted.with_alpha(0.19) }),
-        pressed_bg:.Some(p.accent.with_alpha(0.25)),clip_children:true,
+        radius,radii,bg:.Some(fill),hover_bg:.Some(if b.drag_owner!=0 { fill } else { hover }),
+        pressed_bg:.Some(pressed),clip_children:true,
     })
     let body = v.style(ui.Style { color:.Some(ink),font })
     let box = ui.Box { style:backdrop,w:.Fixed(w),h:.Fixed(h),gap:if c.look == .Logo { 0.0 } else { 4.0*scale },align:.Center,justify:.Center,snap:true }
     v.row(c.key,box) { mut v =>
         if !c.action.is_empty() { v.on_click(.Press(i)) }
         if focused && !lifted {
-            let _=v.paint_rect(ui.PaintRect {at:rect(0.0,h-2.0,w,2.0),fill:p.accent})
+            let line=if p.primary is .Some(primary) { primary.base } else { p.accent }
+            let _=v.paint_rect(ui.PaintRect {at:rect(0.0,h-2.0,w,2.0),fill:line})
         }
         if c.look == .Logo {
             let accent = v.style(ui.Style { color:.Some(p.accent),font })
@@ -150,7 +173,7 @@ fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:Interfac
                 v.icon_styled("icon",c.symbol,ui.Size { w:side,h:side },ui.IconSpec { pt_size:pt,weight:1u8 },body)
             }
             if !c.label.is_empty() {
-                let text=if save && !c.symbol.is_empty() { v.style(ui.Style { color:.Some(p.ink),font }) } else { body }
+                let text=if save && p.primary.is_none() && !c.symbol.is_empty() { v.style(ui.Style { color:.Some(p.ink),font }) } else { body }
                 v.text("label",c.label,text)
             }
         }

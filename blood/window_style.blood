@@ -17,6 +17,13 @@ fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHos
         s.grammars.blocks=ColorBlocks {}
     }
     s.theme=move t
+    let colors=s.theme.effect_colors()
+    if s.effects.colors!=.Some(colors) { s.effects.last=.None }
+    s.effects.colors=.Some(colors)
+    if std.mem.replace(mut s.settings,.None) is .Some(pane) {
+        pane.fx.demo.colors=s.effects.colors
+        s.settings=.Some(move pane)
+    }
     let b=backdrop(s.prefs,s.theme.dark)
     s.stage.backing(s.theme,b)
     if std.mem.replace(mut s.popout,.None) is .Some(win) {
@@ -332,11 +339,18 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
 }
 
 fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
+    if std.mem.replace(mut s.latency,.None) is .Some(meter) {
+        meter.paint(Platform.nanos())
+        s.latency=.Some(move meter)
+    }
     for image in s.retired_tips { s.stage.host.release_image(image) }
     s.retired_tips.clear()
+    let held:Option<Sheet>=if s.effects.turn!=.Ready { std.mem.replace(mut s.stage.frame.effect_ink,.None) } else { .None }
     if s.parking.reuse(mut s.stage.frame) {
         if s.stage.headless { s.frames.reused+=1 }
     } else { s.draw_panes() }
+    let retained=s.effects.turn!=.Ready && s.effects.last.is_some()
+    if retained { s.stage.frame.effect_ink=move held }
     let p=s.theme.swatches()
     let place=s.layout
     let k=s.scale
@@ -345,7 +359,6 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.versions.is_none() { s.caret_cue() }
     s.draw_previews(place.paper)
     s.draw_tabs()
-    s.request_motion()
     s.request_grammar()
     if s.paper.geom.zoom is .New {
         s.zoom_serial+=1
@@ -387,7 +400,15 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.stage.preview_font()
     if !s.stage.draw_import(s.theme,p,s.prefs) { s.stage.draw_menu(p) }
     s.render_lens(p.accent)
+    let start=if s.latency.is_some() { Platform.nanos() } else { 0u64 }
     s.stage.present(false)
+    if std.mem.replace(mut s.latency,.None) is .Some(meter) {
+        let ink=s.stage.frame.effect_ink.is_some() || s.effects.lens.installed || s.effects.last.is_some()
+        meter.finish(start,Platform.nanos(),ink,s.effects.turn==.Input,retained)
+        s.latency=.Some(move meter)
+    }
+    s.after_input()
+    s.request_motion()
     s.collect_tabs()
     if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }
     if s.chrome.paused || s.chrome.layout=="Code" {

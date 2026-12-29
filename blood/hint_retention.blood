@@ -23,14 +23,14 @@ fn Patch.carry_hint(delta:Patch,s:str,range:Span,line_end_at:u64=0,typst:bool=fa
     if escaped_at(s,mapped.start) { return Span {} }
     mapped
 }
-fn ReferenceView.shift(mut v:ReferenceView,old:str,new:str) {
+fn ReferenceView.shift(mut v:ReferenceView,old:str,new:str,before:Span,after:Span) {
     if v.data.ticket==0 { return }
     if new.len()>1048576 || old.len()>1048576 {
         v.data=ProjectDirectory {}
         v.refresh()
         return
     }
-    let delta=difference(old,new,Span {},Span {},0)
+    let delta=difference(old,new,before,after,0)
     let last=line_end(new,delta.at+delta.added.len())
     let typst=v.data.typst
     for call in mut v.data.calls { call.range=delta.carry_hint(new,call.range,last,typst) }

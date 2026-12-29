@@ -82,7 +82,7 @@ fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
     if a.lines.is_empty() || b.w<1.0 || b.h<1.0 { return ui.ImeCursor.inactive() }
     let caret=a.insertion(b)
     if a.mark_layout(b,caret) is .Some(layout) { caret.x=layout.bounds.x+layout.caret;caret.y=layout.bounds.y }
-    let sel=a.selection.utf16(a.value)
+    let sel=a.display_selection()
     ui.ImeCursor.at(caret,sel.start.to_u32(),sel.end.to_u32())
 }
 // Candidate geometry belongs to the visible field in the frame that was
@@ -91,6 +91,8 @@ fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
 struct InputLocation { cursor:ui.ImeCursor=ui.ImeCursor.inactive(),composing:bool=false }
 fn Frame.clear_sheets(mut frame:Frame) {
     frame.sheets.clear()
+    frame.shifted=false
+    frame.effect_ink=.None
     frame.input=InputLocation {}
 }
 fn Screen.locate_input(mut s:Screen) {
@@ -134,6 +136,7 @@ fn Screen.compose(mut s:Screen,text:str,clause:u64) {
     if s.focus is .Preview(part) { s.viewer_text(s.reading_asset(),part,text,true,clause);return }
     if s.terminal_active() { s.emit("terminal.ime",text,clause,0,s.terminal);return }
     if s.versions.is_some() || s.focus!=.Source { return }
+    s.effects.prioritize()
     s.code.marked=if text.is_empty() { .None } else { .Some(SourceMark.make(text,clause,s.code.selection)) }
     s.stage.dirty=true
 }

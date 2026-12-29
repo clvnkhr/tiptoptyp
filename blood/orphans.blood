@@ -74,12 +74,12 @@ fn orphan_spans(source:str,lang:Language,p:Preferences,islands:Vec<Span>=[]) -> 
     move spans
 }
 
-struct DelimiterIndex { lang:Language, spans:Vec<Span> }
+struct DelimiterIndex { lang:Language, spans:Vec<Span>, provisional:bool=false }
 fn DelimiterIndex.rebase(mut d:DelimiterIndex,before:str,after:str,caret:u64) -> bool {
     let .Some((old,end))=plain_change(before,after,caret,d.lang) else { return false }
     if old!=end {
+        if d.spans.any({ r=>r.start<old && r.end>old }) { return false }
         for r in mut d.spans {
-            if r.start<old && r.end>old { return false }
             if r.start>=old { r.start=r.start-old+end;r.end=r.end-old+end }
         }
     }

@@ -116,6 +116,7 @@ fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.
     }
 }
 fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
+    if s.latency.is_some() { s.input_begin() }
     let mods=flags&15u64
     let code=if raw>=65 && raw<=90 { raw+32 } else { raw }
     if code<=0 { return false }

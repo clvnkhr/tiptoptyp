@@ -1,0 +1,69 @@
+namespace tiptoptyp
+
+// Keep only verified positions across a local edit in a large document.
+// The source is authoritative for commands. These two display indexes can
+// be provisional until the window's next quiet syntax tick.
+fn StickyIndex.retain_context(index:StickyIndex,edit:RowEdit) -> StickyIndex {
+    let next=StickyIndex {lang:index.lang,provisional:true}
+    for entry in index.scopes {
+        let f=entry.fold
+        if f.header>edit.old_end {
+            f.header=f.header-edit.old_end+edit.new_end
+            f.body.start=f.body.start-edit.old_end+edit.new_end
+            f.body.end=f.body.end-edit.old_end+edit.new_end
+        } else if f.header>=edit.start { continue }
+        else if f.body.end>=edit.old_end { f.body.end=f.body.end-edit.old_end+edit.new_end }
+        else if f.body.end>=edit.start { continue }
+        if f.body.start<f.body.end { next.add(f) }
+    }
+    move next
+}
+fn DelimiterIndex.retain_context(mut d:DelimiterIndex,edit:RowEdit) {
+    d.provisional=true
+    let cut=edit.cut
+    let to=edit.new_end-(edit.old_end-cut.end)
+    d.spans.retain { r=>r.end<=cut.start || r.start>=cut.end }
+    for r in mut d.spans {
+        if r.start>=cut.end { r.start=r.start-cut.end+to;r.end=r.end-cut.end+to }
+    }
+}
+fn TextArea.provisional_structure(a:TextArea) -> bool {
+    (a.sticky.index is .Some(i) && i.provisional) || (a.delimiters is .Some(d) && d.provisional)
+}
+fn TextArea.refresh_structure(mut a:TextArea) {
+    if a.sticky.index is .Some(i) && i.provisional { a.sticky.index=.None }
+    if a.delimiters is .Some(d) && d.provisional { a.delimiters=.None }
+    a.seen=.None
+}
+
+test "only unchanged sticky headers and unedited orphan spans survive a pending parse" {
+    let src="= Test\n[\n@ref { ending\n]\n== Last\norphan ["
+    let start="= Test\n[\n@ref ".len()
+    let old=Span {start,end:start+1}
+    let next=splice(src,old,"first\nsecond")
+    let .Some(edit)=row_edit(src,next,old,Span.caret(start+12)) else { assert false;return }
+    let index=sticky_index(src,.Typst).retain_context(edit)
+    assert index.provisional && index.scopes==sticky_index(next,.Typst).scopes
+    let d=DelimiterIndex {lang:.Typst,spans:[old,Span {start:src.len()-1,end:src.len()}]}
+    d.retain_context(edit)
+    assert d.provisional && d.spans.len()==1 && d.spans[0]==Span {start:next.len()-1,end:next.len()}
+    let a=TextArea {delimiters:.Some(move d)}
+    a.sticky.index=.Some(move index)
+    assert a.provisional_structure()
+    a.refresh_structure()
+    assert !a.provisional_structure() && a.sticky.index.is_none() && a.delimiters.is_none()
+}
+test "structural refresh is coalesced across new edits, expiry, cancellation and a departing owner" {
+    let timer=GrammarTimer {}
+    let refresh=GrammarDemand {owner:4,left:0,right:0,structure:true}
+    timer.serial+=1
+    timer.active=.Some(refresh)
+    timer.active=.None
+    assert !timer.accept(1,refresh)
+    timer.serial+=1
+    timer.active=.Some(refresh)
+    assert !timer.accept(1,refresh)
+    assert !timer.accept(2,GrammarDemand {owner:4,left:0,right:0})
+    assert !timer.accept(2,GrammarDemand {owner:8,left:0,right:0,structure:true})
+    assert timer.accept(2,refresh) && !timer.accept(2,refresh)
+}

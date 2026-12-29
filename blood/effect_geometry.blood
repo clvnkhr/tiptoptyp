@@ -1,0 +1,45 @@
+namespace tiptoptyp
+
+// Bent strokes and two-colour facets share one noninteractive canvas.
+// No widget, text layout or hit box is created for an individual mark.
+@derive(Copy)
+enum EffectMark {
+    Line { a:FxPoint,b:FxPoint,width:f32,color:ui.Color },
+    Petal { a:FxPoint,b:FxPoint,side:FxPoint,width:f32,color:ui.Color },
+    Triangle { a:FxPoint,b:FxPoint,c:FxPoint,color:ui.Color,tip:ui.Color },
+}
+fn FxPoint.canvas(p:FxPoint) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x,p.y) }
+fn FxPoint.shift(p:FxPoint,x:f32,y:f32) -> FxPoint { FxPoint {x:p.x+x,y:p.y+y} }
+fn FxPoint.polar(p:FxPoint,angle:f32,r:f32) -> FxPoint {
+    p.shift(r*std.f32.cos(angle),r*std.f32.sin(angle))
+}
+fn EffectMark.draw(m:EffectMark,mut ctx:ui.canvas.Ctx) {
+    match m {
+        .Line {a,b,width,color}=>ctx.line(a.canvas(),b.canvas(),
+            ui.canvas.StrokeStyle {width,ink:color,caps:3u32}),
+        .Petal {a,b,side,width,color}=>{
+            let mid=FxPoint { x:0.5*(a.x+b.x),y:0.5*(a.y+b.y) }
+            let pen=ui.canvas.StrokeStyle {width,ink:color,caps:3u32}
+            ctx.quad_bezier(a.canvas(),mid.shift(side.x,side.y).canvas(),b.canvas(),pen)
+            ctx.quad_bezier(a.canvas(),mid.shift(-side.x,-side.y).canvas(),b.canvas(),pen)
+        },
+        .Triangle {a,b,c,color,tip}=>ctx.tri(a.canvas(),b.canvas(),c.canvas(),color,color,tip,0u32),
+    }
+}
+fn Sheet.beam(mut sh:Sheet,a:FxPoint,b:FxPoint,width:f32,color:ui.Color) {
+    if width>0.14 && color.a>0.01 { sh.rays.push(.Line {a,b,width,color}) }
+}
+fn Sheet.facet(mut sh:Sheet,a:FxPoint,b:FxPoint,c:FxPoint,color:ui.Color,tip:ui.Color) {
+    if color.a>0.01 { sh.rays.push(.Triangle {a,b,c,color,tip}) }
+}
+fn Sheet.petal(mut sh:Sheet,a:FxPoint,b:FxPoint,width:f32,color:ui.Color) {
+    if width<=0.1 || color.a<=0.01 { return }
+    let side=FxPoint {x:(b.y-a.y)*0.46,y:(a.x-b.x)*0.46}
+    sh.rays.push(.Petal {a,b,side,width,color})
+}
+fn Sheet.light(mut sh:Sheet,center:FxPoint,r:f32,color:ui.Color) {
+    if r<=0.12 || color.a<=0.01 { return }
+    sh.circle(center.x,center.y,r*3.2,color.scale_alpha(0.085),0.0)
+    sh.circle(center.x,center.y,r*1.65,color.scale_alpha(0.18),0.0)
+    sh.circle(center.x,center.y,r,color,0.0)
+}

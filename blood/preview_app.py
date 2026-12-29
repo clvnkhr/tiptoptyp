@@ -32,7 +32,7 @@ def icon(target, directory, prefix="tiptoptyp-dev"):
     subprocess.run(["/usr/bin/iconutil", "-c", "icns", iconset, "-o", target], check=True)
 
 
-def seed(home, *, repository=False):
+def seed(home, *, repository=False, demo=False):
     # Never re-seed an existing playground, even if the user moved files.
     if home.exists():
         return
@@ -53,6 +53,12 @@ def seed(home, *, repository=False):
         settings = {"interface_theme": "System", "preview_preference": "Interactive",
                     "light_theme": {"source": "builtin", "value": "ocean-light"},
                     "dark_theme": {"source": "builtin", "value": "forest-dark"}}
+        if demo:
+            # The preview can demonstrate refraction on caret moves. Pointer
+            # trails always require an explicit choice, just as in the app.
+            settings["light_theme"]["value"] = "blood-light"
+            settings["dark_theme"]["value"] = "blood-dark"
+            settings["editor_effects"] = {"cursor_input": "Caret", "cursor_afterburner": True, "cursor_trail": "Wake"}
         if repository:
             from sample_repository import NAME, create_example, git_environment
             git = create_example(project, git_environment(project))
@@ -69,7 +75,7 @@ def bundle(binary):
     tag = hashlib.sha256(binary.read_bytes()).hexdigest()[:12]
     target = OUTPUT / f"{APP} {tag}.app"
     home = OUTPUT / "blood" / f"preview-{tag}"
-    seed(home, repository=True)
+    seed(home, repository=True, demo=True)
     if not target.exists():
         with tempfile.TemporaryDirectory(dir=OUTPUT) as tmp:
             bundle = Path(tmp) / target.name

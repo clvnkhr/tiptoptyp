@@ -594,14 +594,19 @@ NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
         [job retire];
         return @"";
     }
-    if ([op isEqual:@"rpc"]) {
-        TTTask *job = w.jobs[data];
-        NSData *bytes = [body dataUsingEncoding:NSUTF8StringEncoding];
-        NSString *header = [NSString stringWithFormat:@"Content-Length: %lu\r\n\r\n", (unsigned long)bytes.length];
-        NSMutableData *packet = [[header dataUsingEncoding:NSASCIIStringEncoding] mutableCopy];
-        [packet appendData:bytes];
-        [job write:packet close:NO];
-        return @"";
-    }
     return nil;
+}
+
+// Blood supplies UTF-8. Frame the exact bytes and own the packet before the
+// serialized writer leaves the UI thread. A full sync can contain an entire
+// document and need never be converted to UTF-16 and back.
+void TTWriteRPC(TTContext *w, NSNumber *token, const uint8_t *bytes, size_t size) {
+    TTTask *job = w.jobs[token];
+    if (!job) return;
+    NSData *header = [[NSString stringWithFormat:@"Content-Length: %zu\r\n\r\n", size]
+                      dataUsingEncoding:NSASCIIStringEncoding];
+    NSMutableData *packet = [NSMutableData dataWithCapacity:header.length + size];
+    [packet appendData:header];
+    [packet appendBytes:bytes length:size];
+    [job write:packet close:NO];
 }

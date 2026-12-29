@@ -20,9 +20,17 @@ struct Patch {
 fn difference(old: str, new: str, before: Span, after: Span, parent: u64) -> Patch {
     let prefix = 0u64
     let n = std.num.min(old.len(), new.len())
+    // Check the likely equal ranges in bulk. Still extend to the
+    // canonical longest prefix for repeated bytes and ambiguous edits.
+    let guess=std.num.min(before.start,after.start)
+    if guess>0 && guess<=n && old.is_char_boundary(guess) && new.is_char_boundary(guess) && new.starts_with(old[0..guess]) { prefix=guess }
     while prefix < n && old.byte(prefix) == new.byte(prefix) { prefix += 1 }
     prefix = old.floor_char_boundary(prefix)
     let suffix = 0u64
+    if before.end<=old.len() && after.end<=new.len() {
+        let tail=std.num.min(n-prefix,std.num.min(old.len()-before.end,new.len()-after.end))
+        if tail>0 && old.is_char_boundary(old.len()-tail) && new.ends_with(old[old.len()-tail..old.len()]) { suffix=tail }
+    }
     while suffix < n - prefix && old.byte(old.len() - 1 - suffix) == new.byte(new.len() - 1 - suffix) {
         suffix += 1
     }

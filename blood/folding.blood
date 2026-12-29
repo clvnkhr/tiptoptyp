@@ -247,6 +247,13 @@ fn Projection.visible(p: Projection, r: Span) -> Span {
 fn Projection.original(p: Projection, r: Span) -> Span {
     Span { start: p.offset(r.start,true), end: p.offset(r.end,true) }
 }
+fn Document.input_span(d:Document,e:Event) -> Option<Span> {
+    if e.source_span is .Some(r) {
+        if !d.folds.is_empty() || !r.valid(d.source) { return .None }
+        return .Some(r)
+    }
+    d.from_native(e.start,e.length)
+}
 fn Document.from_native(d: Document, start: u64, length: u64) -> Option<Span> {
     if d.folds.is_empty() { return native_span(d.source,start,length) }
     let view_text = project(d.source,d.folds)

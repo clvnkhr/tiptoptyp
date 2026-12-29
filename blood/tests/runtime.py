@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -27,15 +28,31 @@ class Usage(ctypes.Structure):
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
 
 
-def usage(pid):
+def process_footprints(pid, *, names=False, child=False):
+    """macOS physical footprint for this test process and its descendants only."""
     info = Usage()
     if libproc.proc_pid_rusage(pid, 0, ctypes.byref(info)):
+        # Short-lived compiler helpers can exit since proc_listchildpids.
+        if child and ctypes.get_errno() == errno.ESRCH:
+            return
         raise OSError(ctypes.get_errno(), "proc_pid_rusage")
+    role = "editor"
+    if child and names:
+        name = ctypes.create_string_buffer(256)
+        libproc.proc_name(pid, name, len(name))
+        role = name.value.decode(errors="replace") or "helper"
+    yield role, info.physical
     children = (ctypes.c_int * 128)()
     n = libproc.proc_listchildpids(pid, children, ctypes.sizeof(children))
     if not 0 <= n < len(children):
         raise ValueError("Unexpected process count")
-    return [info.physical] + [size for child in children[:n] if child > 0 for size in usage(child)]
+    for sub in children[:n]:
+        if sub > 0:
+            yield from process_footprints(sub, names=names, child=True)
+
+
+def usage(pid):
+    return [size for _, size in process_footprints(pid)]
 
 
 def measure(binary, renderer, grammar):

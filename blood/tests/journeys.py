@@ -23,7 +23,7 @@ FIXTURES = ROOT / "blood/out/ttt-fixtures"
 BOTH = set("""
 action_menus appearance assets autofix bibliography chooser compiler_warnings
 completion_details completions context desktop directional document_fonts downloads editor
-effects embedded encoding explorer external_files filters find fonts form_fields formatting
+effect_gallery effects input_latency key_repeat embedded encoding explorer external_files filters find fonts form_fields formatting
 git_diff_ui git_ui guide handwriting help highlights history_archive imported_themes labels
 latexdiff ltex macros markdown menus mitex packages palette panels parking pdf_output
 preview_fields preview_find preview_follow preview_jump preview_links preview_pixels previews
@@ -43,6 +43,7 @@ tex_ui versions
 FIXTURE_ONLY = {"providers", "package_refresh", "github"}
 NO_CAPTURE = {"desktop", "git_ui", "live", "tables", "tex_builds", "overleaf_sync"}
 SEPARATE = {
+    "feature_memory": "opt-in matched runs with installed grammar helpers",
     "tab_mouse": "physical mouse, explicit opt-in only",
     "packaged": "requires a signed application bundle",
     "recognition": "independent numerical reference environment",

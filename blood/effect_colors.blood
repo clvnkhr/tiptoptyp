@@ -1,0 +1,56 @@
+namespace tiptoptyp
+
+// Resolve once on palette changes. Imported themes, hue shifts and
+// inverted palettes go through the same tokens as the code underneath.
+@derive(Copy,Eq)
+struct EffectColors {
+    ink:ui.Color,muted:ui.Color,accent:ui.Color,number:ui.Color,warning:ui.Color
+    keyword:ui.Color,info:ui.Color,emphasis:ui.Color,success:ui.Color,error:ui.Color
+}
+fn Theme.effect_colors(t:Theme) -> EffectColors {
+    EffectColors { ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),
+        number:t.ink("number"),warning:t.ink("warning"),keyword:t.ink("keyword"),
+        info:t.ink("info"),emphasis:t.ink("emphasis"),success:t.ink("success"),error:t.ink("error") }
+}
+fn EffectColors.rainbow(c:EffectColors,seed:f32) -> ui.Color {
+    if seed<0.22 { c.accent }
+    else if seed<0.37 { c.emphasis }
+    else if seed<0.52 { c.warning }
+    else if seed<0.66 { c.success }
+    else if seed<0.83 { c.info }
+    else { c.keyword }
+}
+fn EffectColors.fire(c:EffectColors,seed:f32) -> ui.Color {
+    if seed<0.33 { c.error } else if seed<0.64 { c.number } else { c.warning }
+}
+fn Spark.color(p:Spark,c:EffectColors) -> ui.Color {
+    match p.kind {
+        .Flame|.Embers|.Stream(.Cinders)=>c.fire(p.tint),
+        .Plasma|.Stardust=>if p.tint<0.34 { c.keyword } else if p.tint<0.68 { c.info } else { c.accent },
+        .Smoke=>c.muted,
+        .Gather=>if p.tint<0.58 { c.emphasis } else { c.number },
+        .Orbit=>if p.tint<0.08 { c.warning } else if p.tint<0.48 { c.info } else { c.accent },
+        .Twinkle=>if p.tint<0.3 { c.warning } else if p.tint<0.55 { c.info } else { c.accent },
+        .Confetti|.Pattern(_)|.Drift(_)|.Stream(_)=>c.rainbow(p.tint),
+        _=>if p.tint<0.14 { c.ink } else if p.tint>0.81 { c.number } else { c.accent },
+    }
+}
+
+test "custom palette feedback follows the theme and each revision refreshes its colors" {
+    let t=default_palette()
+    t.colors.insert("accent","#43B7EB")
+    t.colors.insert("warning","#EE8732")
+    t.colors.insert("emphasis","#BD66FC")
+    t.colors.insert("error","#E34751")
+    let c=t.effect_colors()
+    let p=Spark { kind:.Twinkle,born:0,at:FxPoint {},tint:0.9 }
+    assert p.color(c)==t.ink("accent") && c.accent!=c.emphasis
+    p.tint=0.1
+    assert p.color(c)==t.ink("warning")
+    p.kind=.Gather
+    assert p.color(c)==t.ink("emphasis")
+    p.kind=.Stream(.Cinders)
+    assert p.color(c)==t.ink("error")
+    t.colors.insert("error","#00704A")
+    assert p.color(t.effect_colors())!=p.color(c)
+}

@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 // A visual row keeps a UTF-8 source span and a UTF-16 display origin.
 // A wrap, tab, surrogate pair or collapsed block must never change the source.
-@derive(Copy)
+@derive(Copy,Eq)
 struct ScreenRow {
     span:Span
     offset:u64
@@ -54,20 +54,28 @@ struct TextArea {
     carets:Vec<LeafCaret>=[]
     marked:Option<SourceMark>=.None
 }
-fn TextArea.set(mut a:TextArea,text:str) {
+fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindings=FontBindings {},move hints:Vec<EditorHint>=[]) {
+    let guess=if next is .Some(caret) { std.num.min(a.selection.start,caret.start) } else { a.caret() }
     let sticky=StickyState {}
-    if a.islands.is_empty() && std.mem.replace(mut a.sticky.index,.None) is .Some(index) && index.rebase(a.value,text,a.caret()) {
-        sticky.index=.Some(move index)
+    let edit:Option<RowEdit>=.None
+    if next is .Some(caret) && a.folds.is_empty() && !a.paired {
+        edit=row_edit(a.value,text,a.selection,caret)
     }
-    if std.mem.replace(mut a.delimiters,.None) is .Some(d) && a.islands.is_empty() && a.folds.is_empty() && d.rebase(a.value,text,a.caret()) {
-        a.delimiters=.Some(move d)
+    let retain=a.value.len()>=131072 && a.islands.is_empty()
+    if a.islands.is_empty() && std.mem.replace(mut a.sticky.index,.None) is .Some(index) {
+        if index.rebase(a.value,text,guess) { sticky.index=.Some(move index) }
+        else if retain && edit is .Some(change) { sticky.index=.Some(index.retain_context(change)) }
+    }
+    if std.mem.replace(mut a.delimiters,.None) is .Some(d) && a.islands.is_empty() && a.folds.is_empty() {
+        if d.rebase(a.value,text,guess) { a.delimiters=.Some(move d) }
+        else if retain && edit is .Some(change) { d.retain_context(change);a.delimiters=.Some(move d) }
     }
     a.examples.clear()
     a.grammar.cache.rebase(a.value,text)
-    a.carry_errors(text)
+    a.carry_errors(text,next ?? a.selection)
+    if !a.edit_rows(text,edit,fonts,hints) { a.lines.clear() }
     a.value=text.clone()
-    a.hints.clear()
-    a.lines.clear()
+    a.hints=move hints
     a.paired=false
     a.stripes.clear()
     a.shapes.clear()
@@ -88,6 +96,10 @@ fn TextArea.set(mut a:TextArea,text:str) {
 fn TextArea.select(mut a:TextArea,r:Span,reveal:bool) {
     if r.end<r.start { return }
     let .Some(range)=native_span(a.value,r.start,r.end-r.start) else { return }
+    a.select_bytes(range,reveal)
+}
+fn TextArea.select_bytes(mut a:TextArea,range:Span,reveal:bool) {
+    if !range.valid(a.value) { return }
     if a.selection!=range {
         a.marked=.None
         a.selection=range
@@ -129,7 +141,7 @@ fn display_width(t:str,tab:u64) -> u64 {
     }
     n
 }
-fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec<f32>=[]) -> Vec<ScreenRow> {
+fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec<f32>=[],origin:u64=0) -> Vec<ScreenRow> {
     let rows:Vec<ScreenRow>=[]
     let line=0u64
     let at=0u64
@@ -140,7 +152,7 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec
         let first=true
         loop {
             let j=at
-            let index=hint_after(hints,at)
+            let index=hint_after(hints,at+origin)
             let width=0u64
             let rtl=false
             let measured=0.0f32
@@ -149,7 +161,7 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec
             while j<end {
                 let n=cell_count(source,j,width,tab)
                 let next=cell_end(source,j)
-                while index<hints.len() && hints[index].at<=next {
+                while index<hints.len() && hints[index].at<=next+origin {
                     n+=hints[index].cells
                     index+=1
                 }
@@ -223,9 +235,7 @@ fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,f
     a.width=pt*fonts.advance
     a.height=std.f32.round(pt*2.34)*0.5
     if a.lines.is_empty() {
-        let count=a.value.count("\n")+1
-        a.line_digits=1
-        while count>=10 { count/=10;a.line_digits+=1 }
+        a.line_digits=digits_for_lines(a.value.count("\n")+1)
     }
     a.gutter=if gutter && prefs.enabled("line_numbers",true) { line_number_width(a.line_digits,pt,fonts) } else { 9.0 }
     let cols=if prefs.enabled("line_wrap",true) {

@@ -48,11 +48,20 @@ fn TextArea.sample(a:TextArea,b:ui.Rect) -> Option<CursorSample> {
 struct EffectCounts {
     burst_count:u64=0,cursor_bursts:u64=0,feedback_count:u64=0,emitted_count:u64=0
     last_action:str="",last_style:str="",last_feedback:str=""
-    frames:u64=0,marks:u64=0,peak:u64=0,reused:u64=0
+    frames:u64=0,marks:u64=0,peak:u64=0,reused:u64=0,buffered:u64=0
     intervals_us:Vec<u64>=[]
 }
+// An input owns the next source submission. Only a motion callback can
+// put animation back on that source. Incidental redraws (LSP, preview,
+// status) cannot race the submission or advance the clock early.
+@derive(Copy,Eq)
+enum EffectTurn { Ready, Input, AwaitMotion, Buffered }
 struct Effects {
+    turn:EffectTurn=.Ready
+    cadence:EditCadence=.Idle
+    last:Option<LastEffect>=.None
     options:EditorEffects=EditorEffects {}
+    colors:Option<EffectColors>=.None
     generator:Generator=Generator {}
     pool:Vec<Spark>=[]
     pending:Vec<EditorImpulse>=[]
@@ -68,6 +77,9 @@ struct Effects {
     manual:Option<u64>=.None
 }
 fn Effects.stop(mut fx:Effects) {
+    fx.turn=.Ready
+    fx.cadence=.Idle
+    fx.last=.None
     fx.water.stop()
     fx.pointer=.Outside
     fx.pending.clear()
@@ -80,8 +92,9 @@ fn Effects.stop(mut fx:Effects) {
 fn Effects.live(fx:Effects) -> bool { !fx.pending.is_empty() || !fx.pool.is_empty() || fx.feedback.is_some() || fx.water.time.is_some() || fx.pointer is .Queued {..} }
 fn Effects.configure(mut fx:Effects,move options:EditorEffects,observed:bool) {
     if !options.enabled { fx.stop() }
-    if !options.cursor_afterburner || options.cursor_trail!=fx.options.cursor_trail || options.cursor_input!=fx.options.cursor_input {
+    if options.cursor_afterburner!=fx.options.cursor_afterburner || options.cursor_trail!=fx.options.cursor_trail || options.cursor_input!=fx.options.cursor_input {
         fx.pointer=.Outside
+        fx.last=.None
         fx.water.stop()
         fx.cursor=.None
         fx.nav=false
@@ -90,10 +103,14 @@ fn Effects.configure(mut fx:Effects,move options:EditorEffects,observed:bool) {
     fx.options=move options
     fx.observed=observed
 }
+fn Effects.prioritize(mut fx:Effects) {
+    if fx.options.enabled && (fx.live() || fx.options.cursor_afterburner) { fx.turn=.Input }
+}
 fn Effects.accept(mut fx:Effects,owner:u64,move event:EditorImpulse) {
     if event.owner!=owner || !fx.options.enabled || fx.pending.len()>=64 { return }
     if !fx.options.style(event.action).visible() { return }
     fx.pending.push(move event)
+    fx.prioritize()
 }
 fn Effects.scatter(mut fx:Effects,kind:SparkKind,pos:FxPoint,source:SparkSource,now:u64,n:u64) {
     let count=std.num.min(256u64,n)
@@ -112,10 +129,17 @@ fn Effects.scatter(mut fx:Effects,kind:SparkKind,pos:FxPoint,source:SparkSource,
 fn Effects.emit(mut fx:Effects,action:EffectAction,at:FxPoint,now:u64,bytes:u64) {
     let style=fx.options.style(action)
     if style.particles is .Some(name) {
-        let kind=spark_kind(name)
-        fx.scatter(kind,at,.Edit(action),now,kind.particles(fx.options.count(action,bytes)))
+        if pulse(name) is .Some(brush) { fx.water.pulse(brush,at,now) }
+        else {
+            let kind=spark_kind(name)
+            fx.scatter(kind,at,.Edit(action),now,kind.particles(fx.options.count(action,bytes)))
+        }
     }
-    if style.lingering is .Some(name) { fx.scatter(spark_kind(name),at,.Edit(action),now,fx.options.count(.Typing,1)/4) }
+    if style.lingering is .Some(name) {
+        let kind=spark_kind(name)
+        let count=if kind is .Drift(.Halo) { 3u64 } else { fx.options.count(.Typing,1)/4 }
+        fx.scatter(kind,at,.Edit(action),now,count)
+    }
     if style.shake || style.flash || style.glow {
         fx.feedback=.Some(Impulse { born:now,at,shake:style.shake,flash:style.flash,glow:style.glow })
         if fx.observed { fx.stats.feedback_count+=1;fx.stats.last_feedback=action.label() }
@@ -128,11 +152,10 @@ fn Effects.emit(mut fx:Effects,action:EffectAction,at:FxPoint,now:u64,bytes:u64)
 }
 fn Effects.trail(mut fx:Effects,trail:CursorTrail,at:FxPoint,delta:FxPoint,now:u64) {
     match trail {
-        .Surface(.Wake)=>fx.water.wake(at,delta,now),
-        .Surface(.Ripple)=>if !fx.water.ripple(at,now) { return },
+        .Surface(brush)=>if !fx.water.trace(brush,at,delta,now,mut fx.generator) { return },
         .Particles(style)=>{
             let count=fx.options.count(.Typing,1)
-            count=match style { .Jet=>count/4,_=>count/2 }
+            count=match style { .Jet=>count/4,.Stream(.Neon)=>1,.Stream(.Morse)=>4,.Stream(_)=>std.num.clamp(count/4,4u64,16u64),_=>count/2 }
             fx.scatter(style,at,.Trail(delta),now,std.num.min(count,24u64))
         },
     }
@@ -158,7 +181,6 @@ fn Effects.advance(mut fx:Effects,now:u64,current:CursorSample) {
         }
     }
     fx.nav=false
-    fx.cursor=if visible && fx.options.cursor_afterburner { .Some(current) } else { .None }
     if !fx.pending.is_empty() {
         let events=std.mem.replace(mut fx.pending,[])
         let at=FxPoint { x:std.num.clamp(current.at.x,0.0,current.width),y:std.num.clamp(current.at.y,0.0,current.height) }
@@ -166,6 +188,8 @@ fn Effects.advance(mut fx:Effects,now:u64,current:CursorSample) {
             if visible || event.action!=.Typing { fx.emit(event.action,at,now,event.bytes) }
         }
     }
+    // Pulses also protect the live caret when trails are disabled.
+    fx.cursor=if visible && (fx.options.cursor_afterburner || fx.water.time.is_some()) { .Some(current) } else { .None }
 }
 
 test "cursor motion ignores repeated layouts, viewport changes and distant selections" {
@@ -213,4 +237,22 @@ fn Screen.pointer_trail(mut s:Screen,kind:str,x:f32,y:f32) {
             s.stage.dirty=true
         }
     }
+}
+
+test "an impulse is bounded, consumed once after input and retired with its owner" {
+    let fx=Effects { observed:true }
+    fx.accept(11,EditorImpulse {owner:10,action:.Typing,bytes:1})
+    assert fx.turn==.Ready && !fx.live()
+    for _ in 0..128 { fx.accept(11,EditorImpulse {owner:11,action:.Typing,bytes:1}) }
+    assert fx.turn==.Input && fx.pending.len()==64 && fx.pool.is_empty()
+    let cursor=CursorSample {caret:1,at:FxPoint {x:40.0,y:20.0},width:80.0,height:50.0,scroll:0.0,pan:0.0}
+    fx.advance(200,cursor)
+    assert fx.stats.burst_count==64 && fx.pending.is_empty() && fx.pool.len()<=256
+    fx.advance(210,cursor)
+    assert fx.stats.burst_count==64
+    fx.stop()
+    assert fx.turn==.Ready && !fx.live() && fx.cursor.is_none()
+    fx.accept(12,EditorImpulse {owner:12,action:.Delete,bytes:1})
+    fx.configure(EditorEffects {enabled:false},true)
+    assert fx.turn==.Ready && !fx.live()
 }

@@ -1,0 +1,53 @@
+namespace tiptoptyp
+
+// Opt-in on the isolated drive host. Measure the frame containing the
+// edit itself, not the interval between two subsequent animation frames.
+// No document data, keystroke or wall-clock timestamp leaves the screen.
+@derive(std.Json)
+struct InputFrame { model_us:u64,paint_us:u64,submit_us:u64,first_us:u64,ink:bool,deferred:bool,retained:bool }
+@derive(Copy,Eq)
+enum InputPhase { Waiting, Received { start:u64 }, Painting { start:u64,draw:u64 } }
+struct InputLatency { phase:InputPhase=.Waiting,samples:Vec<InputFrame>=[] }
+fn InputLatency.start(mut meter:InputLatency,now:u64) {
+    if meter.samples.len()<128 { meter.phase=.Received {start:now} }
+}
+fn InputLatency.paint(mut meter:InputLatency,now:u64) {
+    if meter.phase is .Received {start} { meter.phase=.Painting {start,draw:now} }
+}
+fn InputLatency.finish(mut meter:InputLatency,submit:u64,end:u64,ink:bool,deferred:bool,retained:bool=false) {
+    let last=meter.phase
+    meter.phase=.Waiting
+    let .Painting {start,draw}=last else { return }
+    if start>draw || draw>submit || submit>end || meter.samples.len()>=128 { return }
+    meter.samples.push(InputFrame { model_us:(draw-start)/1000,paint_us:(submit-draw)/1000,
+        submit_us:(end-submit)/1000,first_us:(end-start)/1000,ink,deferred,retained })
+}
+fn Screen.input_begin(mut s:Screen) needs { Platform } {
+    if std.mem.replace(mut s.latency,.None) is .Some(meter) {
+        meter.start(Platform.nanos())
+        s.latency=.Some(move meter)
+    }
+}
+fn Screen.latency_control(mut s:Screen,command:str) -> str {
+    if !s.stage.headless { return rejected("Input timing requires a private drive window") }
+    if command=="begin" { s.latency=.Some(InputLatency {});return "{}" }
+    if command=="end" { s.latency=.None;return "{}" }
+    if !command.is_empty() { return rejected("Use latency begin, latency or latency end") }
+    if s.latency is .Some(data) { return "{\"frames\":${std.json.encode(data.samples)}}" }
+    "{\"frames\":[]}"
+}
+test "an input records only its first frame, saturates, and rejects clock rollback" {
+    let meter=InputLatency {}
+    meter.start(51000)
+    meter.paint(5000)
+    meter.finish(71000,81000,true,false)
+    assert meter.samples.is_empty()
+    for _ in 0..136 {
+        meter.start(1000)
+        meter.paint(6000)
+        meter.finish(9100,12000,false,true)
+        meter.finish(1000000,1000002,true,false)
+    }
+    assert meter.samples.len()==128 && meter.phase==.Waiting
+    assert meter.samples[0].first_us==11 && meter.samples[0].submit_us==2 && !meter.samples[0].ink && meter.samples[0].deferred
+}
