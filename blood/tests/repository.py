@@ -191,7 +191,13 @@ def commit_in_shelf(base, opts, theme):
         assert previous == git("rev-parse", "HEAD")
         s.button("shelf.1")
         assert "git.message" not in s.controls()
+        # A status scan must not send the next keystrokes into the document.
+        s.trigger("git.refresh")
         s.trigger("git.commit")
+        composing()
+        s.post("text", "!")
+        s.key("cmd+z")
+        assert s.post("wait", "git", 12000)["git"]["staged"] == [PROOF]
         composing()
         assert "git.submit" in s.controls()
         if opts.capture:

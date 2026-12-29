@@ -686,8 +686,9 @@ mark near a Files row’s right edge to read its staged or working state.
 
 Use `command git.commit` to reveal and focus the inline `git.message`
 field. The pane is `git.message` while composing. Use `text` and
-`key enter` for a multiline message. Inspect the `git.submit` hint in
-`controls` for the operation and path count before choosing
+`key enter` for a multiline message. An existing draft stays editable
+during a status scan. Use `wait git` before submitting. Inspect the
+`git.submit` hint in `controls` for the operation and path count before choosing
 `button git.submit` or `key cmd+enter`. Escape parks the draft.
 A successful commit clears only the submitted revision.
 

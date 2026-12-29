@@ -130,8 +130,11 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
     if action == "refresh" { w.git_refresh(); return }
     if action.ends_with("_hunk") || action == "revert_line" || action == "compare" { w.git_hunk(action,.None); return }
     if w.root.is_empty() { w.message("Open a workspace to use Git"); return }
-    if w.git.phase.busy() || w.git_changed() { w.message("Wait for Git to refresh",.Waiting); return }
     let r: view Review = w.git.snapshot.review
+    // Focusing an existing draft is local, just like clicking its field.
+    // Submitting still requires the accepted result of the current scan.
+    let drafting = action=="commit" && w.git.phase is .Reading(_) && r.commit_scope().available()
+    if w.git_changed() || w.git.phase.busy() && !drafting { w.message("Wait for Git to refresh",.Waiting); return }
     if action == "setup" { w.git_setup_form(); return }
     if r.root.is_empty() { w.git_setup_form(); return }
     match action {
