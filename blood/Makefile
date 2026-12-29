@@ -13,6 +13,7 @@ export DEVELOPER_DIR
 endif
 endif
 
+.DELETE_ON_ERROR:
 .PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input mouse-tools preview-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_MIN := $(shell cat native/macos.version)
@@ -95,4 +96,5 @@ check:
 	$(BLOOD) lint
 
 test: check
-	$(BLOOD) test
+	zstd="$$(python3 -B deployment.py --zstd arm64)" && \
+	    ZSTD_PREFIX="$$zstd" MACOSX_DEPLOYMENT_TARGET="$(MAC_MIN)" $(BLOOD) test
