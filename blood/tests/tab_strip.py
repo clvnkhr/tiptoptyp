@@ -45,6 +45,10 @@ def start(s, source, destination):
     s.post("pointer", "move", *destination)
 
 
+def rest(s):
+    wait_for("tab animation to stop", lambda: not s.post("cues")["scheduled"], timeout=3)
+
+
 def many(opts):
     files = {f"Paper{i:02}.txt": str(i) for i in range(14)}
     with workspace("Original.typ", "= An edition\n", opts, files, PREFS, extra=("--ui-theme", "forest-dark")) as s:
@@ -88,6 +92,7 @@ def many(opts):
         if opts.capture:
             s.snapshot("tab-edge")
         s.post("pointer", "up", *left(s))
+        rest(s)
         expected = [original[-1]] + original[:-1]
         assert order(s) == expected and visible(s)[0] == original[-1], (order(s), visible(s))
         assert s.source() == "13" and chrome(s)["preview_owner"] == initial
@@ -96,6 +101,7 @@ def many(opts):
         start(s, source, right(s))
         wait_for("drag to last slot", lambda: visible(s)[-1] == expected[-1])
         s.post("pointer", "up", *right(s))
+        rest(s)
         expected = [expected[0]] + expected[2:] + [expected[1]]
         assert order(s) == expected and visible(s)[-1] == expected[-1], (order(s), visible(s))
         assert s.source() == "13" and chrome(s)["preview_owner"] == initial
@@ -105,6 +111,7 @@ def many(opts):
         s.post("pointer", "down", *point(hits(s)[-1]))
         s.post("pointer", "up", *point(hits(s, "close")[0]))
         assert order(s)[-len(hits(s))+1] == "Original.typ" and len(order(s)) == 15, (order(s), visible(s))
+        rest(s)
         stable = order(s)
         a = hits(s)[-1]
         s.post("drag", *point(a), 800, 140)
@@ -150,56 +157,94 @@ def labels(opts):
                            text=True, check=True, timeout=12)
 
         native_drag()
+        initial = {part: hits(s, part)[0]["x"] for part in ("select", "pin", "close")}
         event("down", src)
-        event("move", dst)
+        for dx in (8, 27, 13, 36):
+            event("move", (src[0]+dx, src[1]))
+            for part, x in initial.items():
+                assert abs(hits(s, part)[0]["x"] - x - dx) <= 1, (part, dx, hits(s, part))
+            assert point(hits(s)[1]) == dst and order(s) == original
+        if opts.capture:
+            s.snapshot("tab-grab")
+        event("move", (src[0]+99, src[1]))
+        # The grabbed tab moves immediately. The crossed neighbor moves
+        # over subsequent host frames while the pointer stays still.
+        assert abs(hits(s)[0]["x"] - src[0] - 99) <= 1
+        assert s.post("cues")["scheduled"]
+        mid = []
+        end = time.monotonic() + 2
+        while time.monotonic() < end and s.post("cues")["scheduled"]:
+            mid.append(hits(s)[1]["x"])
+            time.sleep(.012)
+        rest(s)
+        last = hits(s)[1]["x"]
+        assert any(last+1 < x < dst[0]-1 for x in mid), (last, mid)
+        assert all(y <= x for x, y in zip(mid, mid[1:]))
         assert shown() == [b, a, c] and order(s) == original, (shown(), order(s))
+        if opts.capture:
+            s.snapshot("tab-crossing")
+        event("move", dst)
         for step in (-1, 0, 1):
             event("move", (dst[0]+step, dst[1]+10))
             assert shown() == [b, a, c]
         if opts.capture:
             s.snapshot("tab-labels")
         event("up", (dst[0], dst[1]+22))
+        assert order(s) == [b, a, c]
+        rest(s)
+        if opts.capture:
+            s.snapshot("tab-landed")
+        print("PASS sub-slot pointer tracking, rigid filename and buttons, eased neighbor motion and landing", flush=True)
         assert shown() == order(s) == [b, a, c]
         native_drag()
         assert s.source() == "Notes" and chrome(s)["preview_owner"] == main
         src, dst = map(point, reversed(hits(s)[:2]))
         event("down", src)
         event("move", dst)
+        rest(s)
         assert shown() == original
         event("up", (dst[0], 110))
         assert shown() == order(s) == [b, a, c]
         event("down", src)
         event("move", dst)
         event("up", dst)
+        rest(s)
         assert shown() == order(s) == original
         assert s.source() == "Notes" and chrome(s)["preview_owner"] == main
         for part in ("pin", "close"):
             native_drag(part)
             src, dst = map(point, hits(s, part)[:2])
             event("down", dst)
+            event("move", (dst[0]-22, dst[1]))
+            assert abs(point(hits(s, part)[1])[0] - dst[0]+22) <= 1
             event("move", src)
+            rest(s)
             assert shown() == [b, a, c] and order(s) == original
             if opts.capture:
                 s.snapshot("tabs-" + part + "-drag")
             # A promoted gesture can never turn back into a click.
             event("move", dst)
             event("up", dst)
+            rest(s)
             assert shown() == order(s) == original and chrome(s)["preview_owner"] == main
             assert not any(t["pinned"] for t in chrome(s)["tabs"])
             event("down", dst)
             event("move", src)
             event("up", src)
+            rest(s)
             assert shown() == order(s) == [b, a, c] and chrome(s)["preview_owner"] == main
             first, second = map(point, hits(s, part)[:2])
             event("down", first)
             event("move", second)
             event("up", second)
+            rest(s)
             assert shown() == order(s) == original and chrome(s)["preview_owner"] == main
             assert not any(t["pinned"] for t in chrome(s)["tabs"])
             event("down", dst)
             event("move", src)
             s.key("escape")
             event("up", dst)
+            rest(s)
             assert shown() == order(s) == original and chrome(s)["preview_owner"] == main
             for delta in [8, 14]:
                 event("down", dst)

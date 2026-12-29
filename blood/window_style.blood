@@ -342,6 +342,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     let presented=s.paper.painted
     if s.versions.is_none() { s.caret_cue() }
     s.draw_previews(place.paper)
+    s.draw_tab_drag()
     s.request_motion()
     s.request_grammar()
     if s.paper.geom.zoom is .New {
@@ -349,7 +350,6 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.paper.geom.zoom=.Settling(s.zoom_serial)
         s.emit("pdf.zoom","",0,0,s.zoom_serial)
     }
-    s.draw_tab_drag()
     s.file_feedback(p)
     s.float_status(p)
     s.paint_undo_hint(p)

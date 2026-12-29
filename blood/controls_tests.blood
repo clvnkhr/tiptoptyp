@@ -89,11 +89,15 @@ test "tab label drops cross neighbors, tolerate drift and still cancel outside t
     let t=TabStrip { slots:[TabSlot {owner:4,x:120.0,end:275.0},TabSlot {owner:9,x:280.0,end:490.0}] }
     let b=rect(0.0,0.0,800.0,32.0)
     assert t.insertion(150.0,56.0,b,9).is_none() && t.insertion(96.0,10.0,b,9).is_none()
-    assert t.insertion(120.0,15.0,b,9) is .Some(a) && a.owner==4 && !a.after
-    assert t.insertion(275.0,15.0,b,4) is .Some(m) && m.owner==9 && !m.after
+    let right=TabHold {owner:4,x:190.0,y:15.0,part:.Title,middle:false,anchor:0,grip:70.0}
+    let left=TabHold {owner:9,x:340.0,y:15.0,part:.Title,middle:false,anchor:0,grip:60.0}
+    t.press=.Some(.Held(right))
+    assert t.insertion(275.0,15.0,b,4) is .Some(m) && m.owner==4 && !m.after
     assert t.insertion(351.0,38.0,b,4) is .Some(r) && r.owner==9 && r.after
-    assert t.insertion(180.0,16.0,b,9) is .Some(l) && l.owner==4 && !l.after
     assert t.insertion(490.0,15.0,b,4) is .Some(z) && z.owner==9 && z.after
+    t.press=.Some(.Dragging {start:left,slide:.None})
+    assert t.insertion(120.0,15.0,b,9) is .Some(a) && a.owner==4 && !a.after
+    assert t.insertion(180.0,16.0,b,9) is .Some(l) && l.owner==4 && !l.after
 }
 test "manual tab scrolling can reveal either end without changing the editor or preview" {
     let w=Workspace {id:1,prefs:Preferences {}}

@@ -87,6 +87,7 @@ struct Frame {
     bars:Vec<Toolbar> = []
     hits:Vec<Hot> = []
     activated:Option<u64> = .None
+    lifted_tab:u64=0
 }
 fn Frame.hit(mut f:Frame,r:ui.Rect,name:str,value:str = "",hint:str = "",owner:u64 = 0u64) {
     if r.w <= 0.0 || r.h <= 0.0 { return }
@@ -109,7 +110,15 @@ fn Frame.at(f:Frame,x:f32,y:f32) -> Option<u64> {
     let i=f.hits.len()
     while i>0 {
         i-=1
-        if covers(f.hits[i].box,x,y) { return .Some(i) }
+        if !covers(f.hits[i].box,x,y) { continue }
+        if f.lifted_tab!=0 && f.hits[i].target==2 && f.hits[i].owner!=f.lifted_tab {
+            // While landing, the lifted face can still overlap its neighbor.
+            for j in 0..i {
+                let h:view Hot=f.hits[j]
+                if h.target==2 && h.owner==f.lifted_tab && covers(h.box,x,y) { return .Some(j) }
+            }
+        }
+        return .Some(i)
     }
     .None
 }
@@ -206,12 +215,16 @@ fn frame_action(mut f:Frame,move msg:ViewEvent,move cmds:ui.Cmds<ViewEvent>) -> 
 }
 fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
     f.hits.retain { h=> h.target==0 }
+    f.lifted_tab=0
     for bar in f.bars {
+        if bar.target==2 { f.lifted_tab=bar.model.drag_owner }
         if bar.bounds.w <= 0.0 || bar.bounds.h <= 0.0 { continue }
         let root=ui.key("window").child(bar.name).child("controls")
         for c in bar.model.items {
             if c.action.is_empty() { continue }
-            let node=root.child(c.key)
+            let node=if !bar.model.placements.is_empty() && c.tab_cell() {
+                ui.key("window").child(bar.name).child("tab.${c.owner}").child("face").child(c.key)
+            } else { root.child(c.key) }
             let .Some(r)=scene.rect_of(node) else { continue }
             if r.w<=0.0 || r.h<=0.0 { continue }
             let value=if c.action=="workspace.main" && bar.model.kind is .Landing(l) { l.source.clone() ?? "" }

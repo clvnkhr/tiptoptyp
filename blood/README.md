@@ -1165,9 +1165,9 @@ document** in Commands to change the preview as you change tabs. Closing the
 preview source chooses the first remaining file that can be built.
 
 Use two-finger scrolling over the tab strip or open **All tabs** to reach
-hidden documents. Drag a title, its eye or its close button over another tab
-to swap positions. Only a click in place activates a button.
-The strip previews the new order until you release. Pause near either edge
+hidden documents. Drag a title, its eye or its close button to move the
+whole tab. The neighboring tabs slide aside to show where it will land.
+Only a click in place activates a button. Pause near either edge
 to scroll. Drag well away from the strip or press Escape to cancel.
 Middle-click a title to close it. Double-click a title
 to rename its file or choose where to save an untitled document.

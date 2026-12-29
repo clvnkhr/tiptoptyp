@@ -15,7 +15,7 @@ fn Hot.tab_part(h:Hot) -> Option<TabPart> {
     match h.name { "tabs.select"=>.Some(.Title),"tabs.pin"=>.Some(.Eye),"tabs.close"=>.Some(.Close),_=>.None }
 }
 @derive(Copy)
-struct TabHold { owner:u64,x:f32,y:f32,part:TabPart,middle:bool,anchor:u64 }
+struct TabHold { owner:u64,x:f32,y:f32,part:TabPart,middle:bool,anchor:u64,grip:f32 }
 @derive(Copy)
 struct TabSlide { ticket:u64,right:bool }
 @derive(Copy)
@@ -23,6 +23,7 @@ enum TabPress { Held(TabHold),Dragging { start:TabHold,slide:Option<TabSlide> } 
 struct TabStrip {
     anchor:u64=0
     slots:Vec<TabSlot>=[]
+    flight:Option<TabFlight>=.None
     clicks:JumpGesture=JumpGesture {}
     press:Option<TabPress>=.None
     serial:u64=0
@@ -33,16 +34,28 @@ struct TabStrip {
 fn TabStrip.insertion(t:TabStrip,x:f32,y:f32,b:ui.Rect,owner:u64) -> Option<TabInsertion> {
     if t.slots.is_empty() || y<b.y-18.0 || y>=b.bottom()+24.0 || x<t.slots[0].x-12.0 || x>t.slots[t.slots.len()-1].end+18.0 { return .None }
     let source=t.slots.find_index { item=>item.owner==owner }
-    let button=t.press is .Some(.Held(h)) && h.part!=.Title ||
-        t.press is .Some(.Dragging {start,..}) && start.part!=.Title
-    for i in 0..t.slots.len() {
-        let slot=t.slots[i]
-        // A press starting on a trailing button crosses the previous tab
-        // over its trailing button, without having to reach its label.
-        let pivot=if source is .Some(from) && from<i { 0.22f32 }
-            else if source is .Some(from) && from>i { if button { 1.0f32 } else { 0.78f32 } }
-            else { 0.5f32 }
-        if x<slot.x+(slot.end-slot.x)*pivot { return .Some(TabInsertion {owner:slot.owner,after:false}) }
+    // The moving edge crosses the neighbor's midpoint. Use the same
+    // displacement for a grab on the name, preview eye or close button.
+    if source is .Some(i) && t.press is .Some(press) {
+        let start=match press { .Held(h)=>h,.Dragging {start:h,..}=>h }
+        if start.owner==owner {
+            let a=t.slots[i]
+            let left=x-start.grip
+            let right=left+(a.end-a.x)
+            let dest=TabInsertion {owner,after:false}
+            for j in 0..t.slots.len() {
+                let neighbor=t.slots[j]
+                let center=(neighbor.x+neighbor.end)*0.5
+                if j<i && left<center { return .Some(TabInsertion {owner:neighbor.owner,after:false}) }
+                if j>i && right>center { dest=TabInsertion {owner:neighbor.owner,after:true} }
+            }
+            return .Some(dest)
+        }
+    }
+    // Once the origin scrolls out of view, use the midpoint of the
+    // visible target. No renderer coordinates enter the drop decision.
+    for slot in t.slots {
+        if x<(slot.x+slot.end)*0.5 { return .Some(TabInsertion {owner:slot.owner,after:false}) }
     }
     .Some(TabInsertion {owner:t.slots[t.slots.len()-1].owner,after:true})
 }
@@ -55,6 +68,7 @@ fn Screen.refresh_tabs(mut s:Screen) {
     s.emit("ui.draw.2",s.tab_viewport(),b.w.to_u64(),b.h.to_u64(),s.generation)
 }
 fn Screen.cancel_tab_drag(mut s:Screen) {
+    if s.strip.flight.is_some() { s.strip.flight=.None;s.stage.dirty=true }
     if std.mem.replace(mut s.strip.press,.None) is .Some(p) {
         if p is .Dragging { start,slide } {
             if slide.is_some() { s.emit("ui.tab.arm") }
@@ -72,7 +86,8 @@ fn Screen.validate_strip(mut s:Screen,c:Chrome) {
         }
     }
     if !same || c.active!=s.chrome.active {
-        if !same || s.strip.press.is_some() { s.cancel_tab_drag() }
+        if s.strip.press.is_some() || c.root!=s.chrome.root || c.tabs.len()!=s.chrome.tabs.len() { s.cancel_tab_drag() }
+        else if !same { s.strip.clicks=JumpGesture {} }
         // Selecting an already-visible tab should not move it under the cursor.
         let visible=same && c.active<c.tabs.len() && s.strip.slots.any({ slot=>slot.owner==c.tabs[c.active].owner })
         if !same && c.root==s.chrome.root && c.tabs.len()==s.chrome.tabs.len() && c.active<c.tabs.len() && s.chrome.active<s.chrome.tabs.len() &&
@@ -85,7 +100,7 @@ fn Screen.validate_strip(mut s:Screen,c:Chrome) {
     }
 }
 fn Screen.collect_tabs(mut s:Screen) {
-    if s.stage.frame.bars.any({ b=>b.target==2 && !b.model.projection.is_empty() }) { return }
+    if s.stage.frame.bars.any({ b=>b.target==2 && !b.model.placements.is_empty() }) { return }
     let slots:Vec<TabSlot>=[]
     for hit in s.stage.frame.hits {
         if hit.target!=2 { continue }
@@ -153,11 +168,14 @@ fn Screen.tab_edge(mut s:Screen,ticket:u64) {
 }
 fn Screen.start_tab(mut s:Screen,h:Hot,part:TabPart,x:f32,y:f32,mods:u64) {
     let middle=ui.engine.button_from_mods(mods.to_u32())==.Middle
-    if !s.strip.slots.any({ slot=>slot.owner==h.owner }) { return }
+    let .Some(i)=s.strip.slots.find_index({ slot=>slot.owner==h.owner }) else { return }
+    let left=if s.strip.flight is .Some(f) && f.tracks.find_index({ t=>t.owner==h.owner }) is .Some(j) {
+        f.tracks[j].shown
+    } else { s.strip.slots[i].x }
     s.stage.down=.None
     if !s.stage.scene.hovered().is_none() { s.stage.input(.Cancel) }
     if part!=.Title || middle { s.strip.clicks=JumpGesture {} }
-    s.strip.press=.Some(.Held(TabHold {owner:h.owner,x,y,part,middle,anchor:s.strip.anchor}))
+    s.strip.press=.Some(.Held(TabHold {owner:h.owner,x,y,part,middle,anchor:s.strip.anchor,grip:x-left}))
     s.stage.dirty=true
 }
 fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
@@ -167,6 +185,7 @@ fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:s
     if p is .Held(_) && (x-start.x).abs()<5.0 && (y-start.y).abs()<5.0 {
         if kind=="up" {
             s.strip.press=.None
+            if s.strip.flight.is_some() { s.stage.dirty=true }
             if s.stage.under(x,y) is .Some(h) && h.owner==start.owner && h.tab_part()==.Some(start.part) {
                 let action=if start.middle || start.part==.Close { "tabs.close" }
                     else if start.part==.Eye { "tabs.pin" }
@@ -178,11 +197,14 @@ fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:s
         return true
     }
     if start.middle { s.cancel_tab_drag();return true }
+    if p is .Held(_) { s.lift_tab(start) }
     s.strip.clicks=JumpGesture {}
     let slide:Option<TabSlide>=match p { .Held(_)=>.None,.Dragging {slide,..}=>slide }
     if kind=="up" {
         if s.strip.insertion(x,y,s.layout.title,start.owner) is .Some(dest) {
             s.strip.press=.None
+            // A final motion can arrive coalesced with the release.
+            s.strip.release(start,x)
             if slide.is_some() { s.emit("ui.tab.arm") }
             s.emit("ui.reorder",if dest.after { "after" } else { "before" },start.owner,dest.owner)
         } else { s.cancel_tab_drag() }
@@ -196,60 +218,4 @@ fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:s
     }
     s.stage.dirty=true
     true
-}
-// Reuse the title bar's real controls so text, file icons, pin and close
-// travel together. No second label covers the first line of the editor.
-fn Controls.project_tabs(mut b:Controls,t:TabStrip,x:f32,y:f32,title:ui.Rect) {
-    b.projection.clear()
-    b.drag_owner=0
-    let .Some(.Dragging {start,..})=t.press else { return }
-    let .Some(dest)=t.insertion(x,y,title,start.owner) else { return }
-    let groups:Vec<u64>=[]
-    for i in 0..b.items.len() {
-        if b.items[i].action!="tabs.select" { continue }
-        if groups.len()>=t.slots.len() || t.slots[groups.len()].owner!=b.items[i].owner { return }
-        groups.push(i)
-    }
-    if groups.len()!=t.slots.len() { return }
-    let .Some(from)=t.slots.find_index({ slot=>slot.owner==start.owner }) else { return }
-    let .Some(to)=t.slots.find_index({ slot=>slot.owner==dest.owner }) else { return }
-    let end=reordered_index(from,to,dest.after)
-    let at=from
-    while at!=end {
-        let next=if at<end { at+1 } else { at-1 }
-        groups.swap(at,next)
-        at=next
-    }
-    let group=0u64
-    for i in 0..b.items.len() {
-        let c:view Control=b.items[i]
-        if c.action=="tabs.select" {
-            let head=groups[group]
-            let j=head
-            while j<b.items.len() && b.items[j].owner==b.items[head].owner {
-                b.projection.push(j)
-                j+=1
-            }
-            group+=1
-        } else if c.action!="tabs.pin" && c.action!="tabs.close" { b.projection.push(i) }
-    }
-    b.drag_owner=start.owner
-}
-fn Screen.draw_tab_drag(mut s:Screen) {
-    let .Some(i)=s.stage.frame.bars.find_index({ b=>b.target==2 }) else { return }
-    let b=s.layout.title
-    s.stage.frame.bars[i].model.project_tabs(s.strip,s.stage.x,s.stage.y,b)
-    // When auto-scroll carries the origin out of the viewport there
-    // are no controls to lift. Mark the actual gap until it comes back.
-    if !s.stage.frame.bars[i].model.projection.is_empty() { return }
-    let .Some(.Dragging {start,..})=s.strip.press else { return }
-    let .Some(dest)=s.strip.insertion(s.stage.x,s.stage.y,b,start.owner) else { return }
-    let .Some(j)=s.strip.slots.find_index({ item=>item.owner==dest.owner }) else { return }
-    let slot=s.strip.slots[j]
-    let x=if dest.after { slot.end+1.5 } else { slot.x-2.5 }
-    let bar=Sheet {bounds:b,overlay:true}
-    let accent=s.stage.frame.bars[i].model.colors.accent
-    bar.fill(rect(x-1.25,4.0,2.5,b.h-8.0),accent,1.25)
-    bar.fill(rect(x-3.0,1.5,6.0,6.0),accent,3.0)
-    s.stage.frame.sheets.push(move bar)
 }

@@ -2686,7 +2686,24 @@ Reconnecting starts a fresh scan. Remote deletions retained for recovery,
 ignored paths, symlinks, generated output and private metadata stay local.
 ### Blood tab strip and preview ownership
 
-The title bar keeps a document ID as its scroll anchor. A click starts a held tab. Motion beyond the drag threshold starts a reorder, with slots measured through each close button. The press keeps the original slot geometry while the title bar projects complete groups of filename, pin and close controls in the proposed order. A drop on the next or previous filename crosses that neighbor. Both preview and release use the same directional threshold, including a small vertical tolerance below the bar. Projected positions never feed back into the decision. A drop well outside the bar cancels and releases the projection. The edge timer belongs to the drag and carries a new ticket after every direction change or advance. Moving out, resizing, Escape, losing focus, opening another surface or changing the tab set invalidates the pending advance. A cancelled drag restores the previous anchor. The workspace accepts a reorder only while both owners exist in this window and keeps the active source by identity.
+The title bar keeps a document ID as its scroll anchor. A held press
+remembers the exact offset within the tab. Movement beyond the click
+threshold lifts the filename, icon, pin and close button as one face. The
+moving edge must cross the center of the adjacent original slot. Displayed
+positions never feed back into the drop decision. Neighboring tabs ease
+toward the open space over 155 ms. Reversing direction starts from the
+last displayed position. A release submits one reorder by owner and the
+lifted tab settles into its new slot. Pressing a moving face holds it
+under the pointer. The window's one-shot motion clock runs only while
+a position is changing.
+
+The edge timer belongs to the drag. Changing direction or taking a step
+issues a new ticket. The lifted face stays visible after its original
+slot scrolls away. A drop well outside the bar, resizing, Escape, losing
+focus, opening another surface or changing the tab set cancels the drag
+and its timer and restores the previous anchor. The workspace accepts
+a reorder only while both owners exist and keeps the active source by
+identity.
 
 The tabbed Metal view opts out of automatic WindowServer movement
 before any event arrives. Otherwise a direct press can reach Blood

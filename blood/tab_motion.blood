@@ -1,0 +1,169 @@
+namespace tiptoptyp
+
+// The strip owns the gesture and the measured drop slots. A frame only
+// borrows the visible cells and their presentation positions. Animation
+// cannot feed the position of a displaced label back into insertion.
+@derive(Copy)
+enum TabCells { Visible {first:u64,last:u64}, Detached }
+@derive(Copy)
+struct TabPlacement { owner:u64,cells:TabCells,x:f32 }
+fn Control.tab_cell(c:Control) -> bool { c.owner!=0 && c.action.starts_with("tabs.") }
+
+@derive(Copy)
+struct TabTrack {
+    owner:u64
+    origin:f32
+    goal:f32
+    shown:f32
+    since:u64=0
+}
+fn tab_at(owner:u64,x:f32) -> TabTrack { TabTrack {owner,origin:x,goal:x,shown:x} }
+fn TabTrack.seek(mut t:TabTrack,x:f32,now:u64) -> bool {
+    // Begin a reversal exactly where the last frame left the tab.
+    if t.goal!=x { t.origin=t.shown;t.goal=x;t.since=now }
+    let elapsed=now-std.num.min(t.since,now)
+    if t.origin==x || elapsed>=155000000 {
+        t.shown=x
+        t.origin=x
+        return false
+    }
+    if elapsed==0 { t.shown=t.origin;return true }
+    let u=1.0-elapsed.to_f32()/155000000.0
+    t.shown=x+(t.origin-x)*u*u*u
+    true
+}
+struct TabFlight {
+    owner:u64
+    width:f32
+    // The grabbed tab remains visible even after edge scrolling has
+    // advanced past its original slot.
+    face:Vec<Control>=[]
+    tracks:Vec<TabTrack>=[]
+    moving:bool=false
+}
+fn TabStrip.animating(t:TabStrip) -> bool { t.flight is .Some(f) && f.moving }
+fn TabStrip.clamp_grab(t:TabStrip,x:f32,width:f32) -> f32 {
+    if t.slots.is_empty() { return x }
+    let left=t.slots[0].x
+    std.num.clamp(x,left,std.num.max(left,t.slots[t.slots.len()-1].end-width))
+}
+fn Screen.lift_tab(mut s:Screen,start:TabHold) {
+    let .Some(i)=s.strip.slots.find_index({ tab=>tab.owner==start.owner }) else { return }
+    let slot=s.strip.slots[i]
+    let lift=TabFlight {owner:start.owner,width:slot.end-slot.x}
+    for bar in s.stage.frame.bars {
+        if bar.target!=2 { continue }
+        for c in bar.model.items { if c.owner==start.owner && c.tab_cell() { lift.face.push(c.clone()) } }
+    }
+    if lift.face.is_empty() { return }
+    if std.mem.replace(mut s.strip.flight,.None) is .Some(old) { lift.tracks=move old.tracks }
+    s.strip.flight=.Some(move lift)
+}
+fn TabStrip.release(mut t:TabStrip,h:TabHold,x:f32) {
+    let .Some(f)=std.mem.replace(mut t.flight,.None) else { return }
+    f.tracks.retain { track=>track.owner!=h.owner }
+    f.tracks.push(tab_at(h.owner,t.clamp_grab(x-h.grip,f.width)))
+    f.moving=true
+    t.flight=.Some(move f)
+}
+fn paint_tab(mut v:ui.View<ViewEvent>,b:Controls,place:TabPlacement,faces:InterfaceFaces) {
+    let box=ui.Box { pad:ui.Insets {left:place.x},h:.Fill,align:.Center,snap:true }
+    let face=if b.drag_owner==place.owner {
+        v.style(ui.Style {overlay:true,blocks_input:false,bg:.Some(b.colors.bg.with_alpha(1.0).over_srgb(b.colors.accent,0.25)),
+            radius:8.0*b.scale,border:.Some(b.colors.accent.with_alpha(0.65)),border_w:0.75,
+            shadow_blur:5.0,shadow_alpha:0.32,shadow_dy:1.5})
+    } else { ui.StyleId.none() }
+    v.row("tab.${place.owner}",box) { mut v=>
+        v.row("face",ui.Box {style:face,w:.Hug,align:.Center,snap:true}) { mut v=>
+            match place.cells {
+                .Detached=>{ for j in 0..b.detached.len() { paint_cell(mut v,b,j,b.detached[j],faces) } },
+                .Visible {first,last}=>{ for j in first..last { paint_cell(mut v,b,j,b.items[j],faces) } },
+            }
+        }
+    }
+}
+// Only fixed cells precede the tabs. Match the horizontal rounding used
+// by paint_cell, including the unscaled one-point toolbar separator.
+fn Controls.tab_slots(b:Controls,mut slots:Vec<TabSlot>) -> Vec<TabPlacement> {
+    let cells:Vec<TabPlacement>=[]
+    slots.clear()
+    let x=0.0f32
+    for i in 0..b.items.len() {
+        let c:view Control=b.items[i]
+        if c.look==.Flexible { break }
+        let w=if c.look==.Rule { 1.0f32 } else { std.f32.round(c.width*b.scale) }
+        if c.action=="tabs.select" {
+            slots.push(TabSlot {owner:c.owner,x,end:x+w})
+            let last=i+1
+            while last<b.items.len() && b.items[last].owner==c.owner { last+=1 }
+            cells.push(TabPlacement {owner:c.owner,cells:.Visible {first:i,last},x})
+        } else if c.tab_cell() && !slots.is_empty() {
+            slots[slots.len()-1].end=x+w
+        }
+        x+=w
+    }
+    move cells
+}
+fn TabStrip.project(mut t:TabStrip,mut b:Controls,x:f32,y:f32,title:ui.Rect,now:u64) {
+    b.placements.clear()
+    b.detached.clear()
+    b.drag_owner=0
+    let .Some(f)=std.mem.replace(mut t.flight,.None) else { return }
+    let cells=b.tab_slots(mut t.slots)
+    if cells.is_empty() { return }
+    let lift:Option<TabPlacement>=.None
+    let dest:Option<TabInsertion>=if t.press is .Some(.Dragging {start,..}) { t.insertion(x,y,title,start.owner) } else { .None }
+    let shift=0.0f32
+    let first=0u64
+    let last=0u64
+    if dest is .Some(d) && t.slots.find_index({ item=>item.owner==f.owner }) is .Some(from)
+        && t.slots.find_index({ item=>item.owner==d.owner }) is .Some(to) {
+        let end=reordered_index(from,to,d.after)
+        first=std.num.min(from,end)
+        last=std.num.max(from,end)
+        let gap=std.f32.round(5.0*b.scale)
+        shift=(f.width+gap)*if end>from { -1.0 } else { 1.0 }
+    }
+    let next:Vec<TabTrack>=[]
+    f.moving=false
+    for i in 0..cells.len() {
+        let cell=cells[i]
+        if cell.owner==f.owner && t.press is .Some(.Dragging {..}) { lift=.Some(cell);continue }
+        let goal=cell.x+if first!=last && i>=first && i<=last { shift } else { 0.0 }
+        let track=if f.tracks.find_index({ z=>z.owner==cell.owner }) is .Some(prev) { f.tracks[prev] } else { tab_at(cell.owner,cell.x) }
+        if t.press is .Some(.Held(_)) { track=tab_at(cell.owner,track.shown) }
+        else if track.seek(goal,now) { f.moving=true }
+        cell.x=track.shown
+        next.push(track)
+        if cell.owner==f.owner { lift=.Some(cell) } else { b.placements.push(cell) }
+    }
+    if t.press is .Some(.Dragging {start,..}) {
+        let at=t.clamp_grab(x-start.grip,f.width)
+        let item=lift ?? TabPlacement {owner:f.owner,cells:.Detached,x:at}
+        if item.cells is .Detached { b.detached=f.face.clone() }
+        item.x=at
+        lift=.Some(item)
+        next.push(tab_at(f.owner,at))
+    } else if !f.moving && t.press.is_none() {
+        b.placements.clear()
+        return
+    }
+    if lift is .Some(item) { b.placements.push(item);b.drag_owner=f.owner }
+    f.tracks=move next
+    t.flight=.Some(move f)
+}
+fn Screen.draw_tab_drag(mut s:Screen) needs { Platform } {
+    let .Some(i)=s.stage.frame.bars.find_index({ b=>b.target==2 }) else { return }
+    s.strip.project(mut s.stage.frame.bars[i].model,s.stage.x,s.stage.y,s.layout.title,Platform.nanos())
+}
+
+test "a retargeted tab moves continuously, reverses and stops requesting frames" {
+    let t=tab_at(2,130.0)
+    assert t.seek(0.0,100) && t.shown==130.0
+    assert t.seek(0.0,55000100) && t.shown>0.0 && t.shown<70.0
+    let mid=t.shown
+    assert t.seek(130.0,56000100) && t.shown==mid
+    assert t.seek(130.0,100000100) && t.shown>mid && t.shown<130.0
+    assert !t.seek(130.0,212000100) && t.shown==130.0
+    assert !t.seek(130.0,212000101)
+}

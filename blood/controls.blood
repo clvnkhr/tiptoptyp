@@ -54,7 +54,8 @@ struct Controls {
     colors: Swatches
     scale: f32
     kind: StripKind = .Bar
-    projection: Vec<u64> = []
+    placements:Vec<TabPlacement>=[]
+    detached:Vec<Control>=[]
     drag_owner:u64=0
 }
 fn Controls.add(mut b: Controls, move item: Control) { b.items.push(move item) }
@@ -68,8 +69,7 @@ fn Workspace.controls(w: Workspace, revision: u64) -> Controls {
     Controls { colors:w.console.palette.swatches(),revision,scale }
 }
 
-fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFaces) {
-    let c: view Control = b.items[i]
+fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:InterfaceFaces) {
     let scale = b.scale
     let w = std.f32.round(c.width*scale)
     let h = if b.kind is .Title { std.num.min(28.0,2.0*std.f32.round(13.0*scale)) }
@@ -84,7 +84,7 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
     }
     let lifted=b.drag_owner!=0 && c.owner==b.drag_owner
     let save=c.action=="build.compile"
-    let fill = if save || c.action=="build.options" { p.accent.with_alpha(0.14) } else if lifted { p.accent.with_alpha(0.30) } else { match c.look {
+    let fill = if save || c.action=="build.options" { p.accent.with_alpha(0.14) } else if lifted { ui.Color.clear() } else { match c.look {
         .Raised => p.surface.with_alpha(0.68),
         .Selected => p.accent.with_alpha(0.15),
         .Accent if c.action=="tabs.pin" => p.accent.with_alpha(0.15),
@@ -134,9 +134,14 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
 fn paint_controls(b: Controls,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
     if b.kind is .Landing(l) { paint_landing(mut v,b,l,faces);return }
     v.row("controls",ui.Box { h:.Fill,align:.Center,snap:true }) { mut v =>
-        if b.projection.is_empty() { for i in 0..b.items.len() { paint_cell(mut v,b,i,faces) } }
-        else { for i in b.projection { paint_cell(mut v,b,i,faces) } }
+        for i in 0..b.items.len() {
+            let c:view Control=b.items[i]
+            if !b.placements.is_empty() && c.tab_cell() {
+                v.spacer(c.key,.Fixed(std.f32.round(c.width*b.scale)),.Fixed(1.0))
+            } else { paint_cell(mut v,b,i,c,faces) }
+        }
     }
+    for place in b.placements { paint_tab(mut v,b,place,faces) }
 }
 fn tab_width(d: Document, uniform: bool) -> f32 {
     if uniform { return 194.0 }
