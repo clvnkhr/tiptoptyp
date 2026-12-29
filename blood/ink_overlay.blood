@@ -1,0 +1,149 @@
+namespace tiptoptyp
+
+// Result labels are also drawing space. A tap chooses the exact result
+// under the press. Travel turns it into a stroke from the original point.
+fn Hot.ink_label(h:Hot) -> bool {
+    h.name.starts_with("ink.result.") || h.name=="ink.pending" || h.name=="ink.retry"
+}
+fn Screen.ink_pointer(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool {
+    if kind=="down" {
+        let .Some(h)=hit else { return false }
+        if h.name!="ink.surface" && !h.ink_label() { return false }
+        s.stage.down=hit.clone()
+        s.drawing.origin=InkPoint {x,y}
+        if h.name=="ink.surface" { s.ink_stroke(kind,h.box,x,y) }
+        return true
+    }
+    let .Some(h)=s.stage.down else { return false }
+    if h.ink_label() {
+        let at=s.drawing.origin
+        if at.square(InkPoint {x,y})<9.0 {
+            if kind=="up" {
+                let choose=hit is .Some(end) && h.name==end.name && h.value==end.value && end.name!="ink.pending"
+                s.stage.down=.None
+                if choose && hit is .Some(to) { s.ink_action(to) }
+            }
+            return true
+        }
+        let .Some(i)=s.stage.frame.hits.find_index({ a=>a.name=="ink.surface" }) else { s.stage.down=.None;return true }
+        let area=s.stage.frame.hits[i].box
+        if !covers(area,at.x,at.y) { s.stage.down=.None;return true }
+        s.stage.down=.Some(s.stage.frame.hits[i].clone())
+        s.ink_stroke("down",area,at.x,at.y)
+    }
+    let .Some(pad)=s.stage.down else { return false }
+    if pad.name!="ink.surface" { return false }
+    let area=pad.box
+    if kind=="up" { s.stage.down=.None }
+    s.ink_stroke(kind,area,x,y)
+    true
+}
+
+@derive(Copy)
+struct InkLayout { pad:ui.Rect,tools:ui.Rect,pitch:f32,slots:u64 }
+fn ink_layout(width:f32,top:f32,bottom:f32,k:f32) -> InkLayout {
+    let tools=rect(7.0,top+1.0,width-14.0,21.0*k)
+    let pad=rect(tools.x,tools.bottom()+1.0,tools.w,bottom-tools.bottom()-4.0)
+    let pitch=19.0*k
+    let slots=std.num.clamp((pad.h*0.45/pitch).to_u64(),1u64,7u64)
+    InkLayout {pad,tools,pitch,slots}
+}
+fn Screen.ink_sidebar(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,p:Swatches) {
+    let box=sheet.bounds
+    let k=s.scale
+    let layout=ink_layout(box.w,top,bottom,k)
+    let area=layout.pad
+    let bar=layout.tools
+    if area.h<layout.pitch+5.0 {
+        let b=rect(6.0,top,box.w-12.0,bottom-top)
+        sheet.text(b,"Expand to draw",p.muted,11.0*k,ui.FACE_REGULAR,.Center)
+        s.stage.frame.hit(ui_box(box,b),"shelf.pop","Draw symbol")
+        return
+    }
+    let height=std.num.min(bar.h,bar.w/5.0)
+    let x=bar.x
+    let count=s.drawing.result.choices.len()
+    let list=std.num.min(count,layout.slots)
+    let first=std.num.min(s.drawing.first,count-list)
+    s.drawing.first=first
+    for tool in [("ink.clear","trash","Clear drawing"),("ink.undo","arrow.uturn.backward","Undo stroke"),("ink.redo","arrow.uturn.forward","Redo stroke"),
+        ("ink.previous","chevron.up","Previous suggestion"),("ink.next","chevron.down","Next suggestion")] {
+        let page=tool.0=="ink.previous" || tool.0=="ink.next"
+        if page && list==count { break }
+        let enabled=match tool.0 {
+            "ink.clear"=>s.drawing.points>0,
+            "ink.undo"=>!s.drawing.undo.is_empty(),
+            "ink.redo"=>!s.drawing.redo.is_empty(),
+            "ink.previous"=>first>0,
+            _=>first+list<count,
+        }
+        let at=rect(x,bar.y,height,bar.h)
+        sheet.symbol(at,tool.1,if enabled { p.ink } else { p.muted.with_alpha(0.52) },if page { 11.0*k } else { 13.5*k })
+        if enabled && (!page || s.drawing.fresh(s.owner)) { s.stage.frame.hit(ui_box(box,at),tool.0,"",tool.2) }
+        x+=height
+    }
+    let engine=if string(s.prefs.get("handwriting"),"engine")=="detypify" { "Detypify" } else { "Detexify" }
+    if bar.right()-x>15.0 {
+        let at=rect(x,bar.y,bar.right()-x-2.0,bar.h)
+        if at.w>53.0*k { sheet.text(at,engine,p.muted,11.0*k,ui.FACE_REGULAR,.Right) }
+        else { sheet.symbol(at,"ellipsis",p.muted,12.0*k) }
+        s.stage.frame.hit(ui_box(box,at),"ink.engine","","Recognition engine")
+    }
+    sheet.stroke(area,p.muted.with_alpha(0.31),6.0)
+    if s.drawing.points==0 && s.drawing.current.is_empty() {
+        sheet.text(area,"Draw a symbol",p.muted,12.0*k,ui.FACE_REGULAR,.Center)
+    } else {
+        let lines=s.drawing.ink.strokes.clone()
+        if !s.drawing.current.is_empty() { lines.push(s.drawing.current.clone()) }
+        sheet.canvas=.Some(InkCanvas { area,lines:move lines,color:p.ink,width:3.5*k })
+    }
+    let absolute=ui_box(box,area)
+    s.stage.frame.hit(absolute,"ink.surface","","Draw a symbol")
+    if list==0 && s.drawing.error.is_empty() && !s.drawing.working { return }
+    // finish_form places this clipped text layer after the Metal canvas.
+    let labels=Sheet {bounds:absolute}
+    let y=std.num.min(4.0f32,(area.h-layout.pitch)*0.5)
+    let right=area.w-5.0
+    let pitch=layout.pitch
+    if list==0 || !s.drawing.error.is_empty() {
+        let retry=!s.drawing.error.is_empty()
+        let msg=if retry { s.drawing.error.clone() } else { "Recognizing…" }
+        let r=rect(6.0,y,area.w-13.0,pitch)
+        labels.floating_text(r,msg,if retry { p.accent } else { p.muted },p.bg,11.5*k,1.0,k,.Right)
+        if retry { s.stage.frame.hit(ui_box(absolute,r),"ink.retry","${s.drawing.generation}","Retry") }
+    } else {
+        let active=s.drawing.fresh(s.owner)
+        for j in first..first+list {
+            let row:view InkChoice=s.drawing.result.choices[j]
+            let glyph=!row.glyph.is_empty() && row.glyph!=row.insert
+            let symbol=if glyph { 23.0*k } else { 0.0f32 }
+            let extent=std.num.min(right-5.0,symbol+8.0*k+row.insert.char_count().to_f32()*7.8*k)
+            let r=rect(right-extent,y,extent,pitch)
+            let name=rect(r.x,y,extent-symbol,pitch)
+            labels.floating_text(name,row.insert,p.ink,p.bg,12.0*k,1.0,k,.Right,ui.FACE_MONO)
+            if glyph {
+                labels.floating_text(rect(right-symbol+3.0*k,y,symbol-3.0*k,pitch),row.glyph,
+                    if j==0 { p.accent } else { p.ink },p.bg,15.0*k,1.0,k,.Center)
+            }
+            if active { s.stage.frame.hit(ui_box(absolute,r),"ink.result.$j","${s.drawing.generation}",row.insert,j) }
+            else { s.stage.frame.hit(ui_box(absolute,r),"ink.pending") }
+            y+=pitch
+        }
+    }
+    sheet.field_ink(move labels,absolute)
+}
+
+test "draw pad uses the full shelf and floating suggestions cannot resize it" {
+    for k in [0.75f32,1.0,1.5] {
+        let large=ink_layout(227.0,0.0,569.0,k)
+        let small=ink_layout(178.0,11.0,108.0,k)
+        assert large.pad.y==large.tools.bottom()+1.0 && large.pad.bottom()==566.0
+        assert large.slots==7 && small.slots>=1 && small.slots<=2 && small.pad.bottom()==105.0
+    }
+}
+test "a displayed handwriting result is not actionable across ink generations or owners" {
+    let d=Drawing { generation:4,result:InkResponse { owner:5,generation:4,choices:[InkChoice {glyph:"Δ",insert:"Delta"}] } }
+    assert d.fresh(5) && !d.fresh(6)
+    d.generation+=1
+    assert !d.fresh(5) && d.result.choices.len()==1
+}

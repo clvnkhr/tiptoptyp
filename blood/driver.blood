@@ -128,7 +128,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "commands"=>return "{\"commands\":${std.json.encode(s.commands)}}",
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "image"=>return s.picture_report(),
-        "drawing"=>return "{\"points\":${s.drawing.points},\"strokes\":${s.drawing.ink.strokes.len()},\"generation\":${s.drawing.generation},\"working\":${s.drawing.working},\"engine\":${quote(s.prefs.pen().engine)},\"failure\":${quote(s.drawing.error)},\"choices\":${std.json.encode(s.drawing.choices)}}",
+        "drawing"=>return "{\"points\":${s.drawing.points},\"strokes\":${s.drawing.ink.strokes.len()},\"generation\":${s.drawing.generation},\"working\":${s.drawing.working},\"engine\":${quote(s.prefs.pen().engine)},\"failure\":${quote(s.drawing.error)},\"choices\":${if s.drawing.fresh(s.owner) { std.json.encode(s.drawing.result.choices) } else { "[]" }}}",
         "stroke" | "drag" if args.len()>=3 && args.len()%2==1 && args.len()<=8193=>{
             let points:Vec<InkPoint>=[]
             for i in 0..args.len()/2 {
@@ -139,7 +139,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             }
             let a=points[0]
             let .Some(hit)=s.stage.frame.at(a.x,a.y) else { return rejected("No control at that point") }
-            if cmd=="stroke" && s.stage.frame.hits[hit].name!="ink.surface" { return rejected("Start the stroke inside the drawing area") }
+            if cmd=="stroke" && s.stage.frame.hits[hit].name!="ink.surface" && !(s.stage.frame.hits[hit].ink_label() && points.any({ p=>p.square(a)>=9.0 })) { return rejected("Start the stroke inside the drawing area") }
             s.pointer("down",a.x,a.y,0,mut clipboard)
             for j in 1..points.len() { s.pointer("move",points[j].x,points[j].y,0,mut clipboard) }
             let end=points[points.len()-1]

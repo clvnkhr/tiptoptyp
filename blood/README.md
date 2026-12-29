@@ -357,7 +357,8 @@ Use Control-Space inside an equation for local TeX snippets. Unclosed equations 
 
 Use Draw Symbol from Commands or open the Draw symbol section in Explorer.
 Draw one or more strokes, then pick a result to insert at the caret. The
-sidebar keeps the sketch when you switch tabs. TeX and miTeX offer TeX
+results float over the pad. Drag through a suggestion to start another
+stroke. The sidebar keeps the sketch when you switch tabs. TeX and miTeX offer TeX
 commands. Standalone LaTeX documents can also add the required package in
 the same undo step. The engine name opens the selector for Detexify and
 Detypify. Both run locally with the [existing model files](../assets/handwriting).
@@ -1007,7 +1008,8 @@ map. The mouse defaults are a double-click in the editor and a single
 click in the preview. Each direction also supports Command-click or
 Disabled. In Preview settings you can configure the source and page cues
 separately with Rings, Pulse or Spotlight, a duration from 250 to 2000 ms,
-and a size from 50 to 200%. The explicit commands still work with cues
+and a size from 50 to 200%. Rings sends out two ripples in quick succession.
+The explicit commands still work with cues
 and mouse gestures disabled.
 
 Editing LaTeX keeps the preview at your reading position by default.

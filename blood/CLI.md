@@ -760,7 +760,10 @@ Use `command editor.handwriting` followed by `controls`. Find
 points. Send one `stroke X Y [X2 Y2 ...]` per line. The starting point must
 be inside the surface. Send up to 4,096 points per drawing. Each stroke
 goes through Blood UI's press, move and release handlers. `drag` also
-accepts a sequence of points, starting on any control.
+accepts a sequence of points, starting on any control. A drag of at least
+three points can start on a result. A tap selects only a current result.
+Labels visible while the next ranking is pending expose `ink.pending`
+and cannot insert text.
 
 `drawing` reports the engine, generation, stroke and point counts,
 `working`, `failure` and ranked `choices`. Wait for the current generation

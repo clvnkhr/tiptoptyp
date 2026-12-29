@@ -1430,6 +1430,11 @@ active owner can publish choices. The canvas also checks the generation.
 Picking a choice rechecks the document, generation, notation at the caret
 and index. The symbol and any preamble edits share one history entry.
 Text changes outside the equation can leave the sketch and results intact.
+The recognition list sits over the top edge of the full drawing surface.
+While a stroke or recognition is pending, the last result for this owner
+and notation can still paint. Only a tap on the same result generation
+can insert. Travel of three points starts a stroke at the original press.
+Clearing, hiding or changing the recipient retires the old result.
 
 ### Blood prose and Harper
 
@@ -1725,6 +1730,8 @@ Each destination owns an independent cue. An explicit reveal starts
 advance the current cues. Selection changes, owner changes, a hidden pane,
 disabled cues and elapsed time can retire the animation. A stale tick
 cannot start a new one. The view requests no more ticks when both are idle.
+Rings share this deadline in both panes. The echo starts 125 ms after
+the leading ring, capped at one fifth of the configured duration.
 
 ### PDF link previews
 
@@ -1786,6 +1793,10 @@ scrolling margin, capped at 256 edits. A request belongs to its document
 key, request number and ordered page of node IDs. Scrolling out of range,
 hiding the section or changing documents retires the pending page. An
 amended typing run has a fresh key even though its node count is unchanged.
+The last completed page and the pending request have independent
+lifetimes. While refreshing, paint a previous caption only for the same
+owner and node ID in a compatible tree. Its old revision has no caption
+hit target. A tree reset, owner switch or hidden section drops both pages.
 The local reply cannot affect grouping or move the cursor. It carries a
 bounded excerpt of each change and preserves missing dates. Only numeric
 timestamps cross into local calendar formatting. The history report omits

@@ -8,7 +8,9 @@ struct UndoTree { key:Key=Key { owner:0,revision:0 },current:u64=0,parents:Vec<u
 struct UndoPoint { lane:u64=0,row:u64=0,active:bool=false,child:u64=0 }
 struct UndoGraph {
     tree:UndoTree=UndoTree {}
-    details:UndoDetails=.Empty
+    // Visible captions survive a new request. Only the current ticket may replace them.
+    details:Option<UndoBatch>=.None
+    requested:Option<UndoPage>=.None
     order:Vec<u64>=[]
     pos:Vec<UndoPoint>=[]
     lanes:u64=0
@@ -29,7 +31,7 @@ fn UndoGraph.load(mut g:UndoGraph,move tree:UndoTree) {
     let n=tree.parents.len()
     if current>=n { return }
     if g.tree.key.owner==tree.key.owner && g.tree.parents==tree.parents && g.tree.current==current {
-        if g.tree.key!=tree.key { g.details=.Empty }
+        if g.tree.key!=tree.key { g.requested=.None }
         g.tree.key=tree.key
         return
     }
@@ -68,7 +70,16 @@ fn UndoGraph.load(mut g:UndoGraph,move tree:UndoTree) {
             j=previous[j]
         }
     }
-    g.details=.Empty
+    // Nodes keep their indices across branching, amending and undo. A
+    // history reset or a different owner must retire even the painted text.
+    let keep=g.tree.key.owner==tree.key.owner && g.tree.parents.len()<=n
+    if keep {
+        for i in 0..g.tree.parents.len() {
+            if g.tree.parents[i]!=tree.parents[i] { keep=false;break }
+        }
+    }
+    if !keep { g.details=.None }
+    g.requested=.None
     g.tree=move tree
     g.order=move order
     g.pos=move pos
@@ -136,7 +147,7 @@ fn Screen.history_report(s:Screen) -> str {
     for h in s.stage.frame.hits {
         if h.name.starts_with("undo.") && !h.name.starts_with("undo.note.") && g.target(h) is .Some(t) { visible.push(t.node) }
     }
-    let notes=if g.details is .Ready(batch) { batch.notes.len() } else { 0u64 }
+    let notes=if g.details is .Some(batch) { batch.notes.len() } else { 0u64 }
     let hint=if s.undo_hint() is .Some(card) { "{\"node\":${card.node},\"bounds\":${std.json.encode(tip_box(card.box))}}" } else { "null" }
     "{\"labels\":${quote(g.labels(s.scale).mode())},\"notes\":$notes,\"hint\":$hint,\"archive\":${std.json.encode(s.archives)},\"tree\":${std.json.encode(g.tree)},\"visible\":${std.json.encode(visible)},\"lanes\":${g.lanes},\"start\":${g.start},\"comparison\":${std.json.encode(s.edit_pair())}}"
 }
@@ -216,11 +227,13 @@ fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf
         let role=if minus && plus { "± Both" } else if minus { "− Earlier" } else if plus { "+ Later" } else if current { "Current" } else { "" }
         let hint=if role.is_empty() { undo_name(n) } else { "$role · ${undo_name(n)}" }
         s.stage.frame.hit(rect(b.x+x-10.0*k,b.y+cy-10.0*k,20.0*k,20.0*k),"undo.$n","${g.tree.key.owner}.${g.tree.key.revision}",hint,shelf)
-        if !(labels is .Hover) && g.details is .Ready(batch) && batch.page.covers(g.tree.key,row,row+1) {
+        if !(labels is .Hover) && g.details is .Some(batch) && batch.page.index(g.tree.key.owner,row,n) is .Some(i) {
             let emphasis:UndoEmphasis=if selected { .Selected } else if current { .Current } else { .Normal }
-            let mode=batch.label(labels,row,start,g.tree.current)
-            let area=sh.undo_caption(mode,batch.notes[row-batch.page.first],cy,k,emphasis,s.theme)
-            s.stage.frame.hit(ui_box(b,area),"undo.note.$n","${g.tree.key.owner}.${g.tree.key.revision}",hint,shelf)
+            let mode=batch.label(labels,i,row==start,g.tree.current)
+            let area=sh.undo_caption(mode,batch.notes[i],cy,k,emphasis,s.theme)
+            if batch.page.key==g.tree.key {
+                s.stage.frame.hit(ui_box(b,area),"undo.note.$n","${g.tree.key.owner}.${g.tree.key.revision}",hint,shelf)
+            }
         }
     }
     if g.visible<g.order.len() && g.visible>0 {

@@ -7,16 +7,16 @@ fn Notice.label(n:Notice,inputs:bool) -> str {
 }
 // Only glyphs cast a shadow. The soft edge uses the theme background so
 // dark text stays legible on light themes and the reverse on dark themes.
-fn Sheet.floating_text(mut sheet:Sheet,box:ui.Rect,text:str,ink:ui.Color,shade:ui.Color,pt:f32,alpha:f32,k:f32) {
+fn Sheet.floating_text(mut sheet:Sheet,box:ui.Rect,text:str,ink:ui.Color,shade:ui.Color,pt:f32,alpha:f32,k:f32,align:ui.TextAlign=.Left,face:u8=ui.FACE_MEDIUM) {
     if text.is_empty() || alpha<=0.0 { return }
     let step=std.num.max(1.0f32,k)
     for i in 0..12 {
         let x=match i { 0|4|6=> -step,1|5|7=>step,8=> -2.0*step,9=>2.0*step,_=>0.0f32 }
         let y=match i { 2|4|5=> -step,3|6|7=>step,10=> -2.0*step,11=>2.0*step,_=>0.0f32 }
         let strength=if i<4 { 0.42f32 } else if i<8 { 0.29f32 } else { 0.13f32 }
-        sheet.text(rect(box.x+x,box.y+y+0.5,box.w,box.h),text,shade.with_alpha(strength*alpha),pt,ui.FACE_MEDIUM)
+        sheet.text(rect(box.x+x,box.y+y+0.5,box.w,box.h),text,shade.with_alpha(strength*alpha),pt,face,align)
     }
-    sheet.text(box,text,ink.with_alpha(alpha),pt,ui.FACE_MEDIUM)
+    sheet.text(box,text,ink.with_alpha(alpha),pt,face,align)
 }
 // Reserve the working area for the document. Older messages can use the
 // bottom third, without covering Find, panel headings or a moved toolbar.

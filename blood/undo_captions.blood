@@ -32,10 +32,9 @@ fn UndoChange.ink(c:UndoChange,t:Theme) -> ui.Color {
 }
 // Repeated timestamps should not consume most of a narrow label. Keep the
 // time on the first row of a minute and on the current checkpoint.
-fn UndoBatch.label(batch:UndoBatch,mode:UndoLabels,row:u64,first:u64,node:u64) -> UndoLabels {
+fn UndoBatch.label(batch:UndoBatch,mode:UndoLabels,i:u64,first:bool,node:u64) -> UndoLabels {
     let .Full(x)=mode else { return mode }
-    let i=row-batch.page.first
-    if i==0 || row==first || batch.page.ids[i]==node { return mode }
+    if i==0 || first || batch.page.ids[i]==node { return mode }
     let stamp:view str=batch.notes[i].date
     let prev:view str=batch.notes[i-1].date
     if stamp.len()==19 && prev.len()==19 && stamp[0..16]==prev[0..16] { .Caption(x) } else { mode }
@@ -67,7 +66,7 @@ fn Screen.undo_hint(s:Screen) -> Option<UndoHint> {
     let g:view UndoGraph=s.graph
     if s.blurred || s.owner!=g.tree.key.owner || g.bounds.h<=0.0 || s.stage.menu.is_some() ||
         s.context_menu.is_some() || s.rail_press.is_some() || s.stage.down.is_some() { return .None }
-    let .Ready(batch)=g.details else { return .None }
+    let .Some(batch)=g.details else { return .None }
     let node=if g.hover is .Some(n) {
         let slot=s.stage.frame.at(s.stage.x,s.stage.y)?
         let hit=g.target(s.stage.frame.hits[slot])?
@@ -81,7 +80,7 @@ fn Screen.undo_hint(s:Screen) -> Option<UndoHint> {
     if !batch.page.covers(g.tree.key,row,row+1) || row<g.start || row>g.start+g.visible ||
         point.lane<g.left || point.lane>=g.left+g.columns { return .None }
     let k=s.scale
-    let cy=g.bounds.y+(14.0+24.0*(row-g.start).to_f32())*k
+    let cy=g.bounds.y+(12.0+20.0*(row-g.start).to_f32())*k
     if cy-10.0*k>=g.bounds.bottom() { return .None }
     let i=row-batch.page.first
     let note:view UndoNote=batch.notes[i]
@@ -98,7 +97,7 @@ fn Sheet.undo_excerpt(mut sh:Sheet,part:UndoFragment,y:f32,sign:str,color:ui.Col
 }
 fn Screen.paint_undo_hint(mut s:Screen,p:Swatches) {
     let .Some(target)=s.undo_hint() else { return }
-    let .Ready(batch)=s.graph.details else { return }
+    let .Some(batch)=s.graph.details else { return }
     let note:view UndoNote=batch.notes[target.row]
     let sh=Sheet { bounds:target.box,overlay:true }
     let k=s.scale

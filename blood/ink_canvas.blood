@@ -10,7 +10,10 @@ struct Drawing {
     working:bool=false
     tex:bool=false
     error:str=""
-    choices:Vec<InkChoice>=[]
+    // The last completed result can still be painted while working.
+    // Its generation never authorizes input for the next drawing.
+    result:InkResponse=InkResponse {owner:0,generation:0}
+    origin:InkPoint=InkPoint {}
     first:u64=0
 }
 fn Drawing.remember(mut d:Drawing) {
@@ -76,11 +79,15 @@ fn Screen.ink_context(mut s:Screen) {
 }
 fn Screen.ink_refresh(mut s:Screen,run:bool) {
     s.drawing.generation+=1
-    s.drawing.first=0
+    let tex=s.ink_tex()
+    let shown=s.chrome.sidebar && s.drawing.points>0 && s.shelves.open.contains("Draw symbol") && s.owner!=0
+    if !shown || s.drawing.tex!=tex || s.drawing.result.owner!=s.owner {
+        s.drawing.first=0
+        s.drawing.result=InkResponse {owner:0,generation:0}
+    }
     s.drawing.error=""
-    s.drawing.choices.clear()
-    s.drawing.tex=s.ink_tex()
-    s.drawing.working=run && s.chrome.sidebar && s.drawing.points>0 && s.shelves.open.contains("Draw symbol") && s.owner!=0
+    s.drawing.tex=tex
+    s.drawing.working=run && shown
     let value=if s.drawing.working { std.json.encode(s.drawing.ink) } else { "" }
     s.pending.retain { m=>m.event.action!="ink.draw" }
     s.emit("ink.draw",value,0,0,s.drawing.generation)
@@ -90,9 +97,13 @@ fn Screen.ink_response(mut s:Screen,json:str) {
     let .Ok(reply)=try std.json.decode<InkResponse>(json) else { return }
     if reply.owner!=s.owner || reply.generation!=s.drawing.generation || !s.drawing.working { return }
     s.drawing.working=false
-    s.drawing.error=move reply.error
-    s.drawing.choices=move reply.choices
-    if s.drawing.error.is_empty() && s.drawing.choices.is_empty() { s.drawing.error="Try another shape" }
+    s.drawing.first=0
+    s.drawing.error=reply.error.clone()
+    s.drawing.result=move reply
+    if s.drawing.error.is_empty() && s.drawing.result.choices.is_empty() { s.drawing.error="Try another shape" }
+}
+fn Drawing.fresh(d:Drawing,owner:u64) -> bool {
+    !d.working && d.result.owner==owner && d.result.generation==d.generation
 }
 fn Screen.ink_stroke(mut s:Screen,op:str,r:ui.Rect,x:f32,y:f32) {
     if op=="down" {
@@ -112,6 +123,7 @@ fn Screen.ink_stroke(mut s:Screen,op:str,r:ui.Rect,x:f32,y:f32) {
 }
 fn Screen.ink_action(mut s:Screen,h:Hot) {
     if h.name.starts_with("ink.result.") {
+        if !s.drawing.fresh(s.owner) || h.value!="${s.drawing.generation}" || h.owner>=s.drawing.result.choices.len() { return }
         s.emit("ink.pick","",h.owner,0,s.drawing.generation)
         s.set_focus(.Source)
         return
@@ -122,80 +134,10 @@ fn Screen.ink_action(mut s:Screen,h:Hot) {
         return
     }
     if h.name=="ink.next" {
-        if s.drawing.first+1<s.drawing.choices.len() { s.drawing.first+=1 }
+        if s.drawing.first+1<s.drawing.result.choices.len() { s.drawing.first+=1 }
     } else if h.name=="ink.previous" {
         s.drawing.first-=std.num.min(1u64,s.drawing.first)
     } else if h.name=="ink.retry" { s.ink_refresh(true) }
     else if s.drawing.history(h.name) { s.ink_refresh(true) }
     s.stage.dirty=true
-}
-fn Screen.ink_sidebar(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,p:Swatches) {
-    let box=sheet.bounds
-    let k=s.scale
-    let w=box.w
-    let r=rect(6.0,top+4.0,w-12.0,bottom-top-8.0)
-    let height=22.0*k
-    if r.h<height*2.0+20.0 {
-        sheet.text(r,"Expand to draw",p.muted,11.0*k,ui.FACE_REGULAR,.Center)
-        s.stage.frame.hit(rect(box.x+r.x,box.y+r.y,r.w,r.h),"shelf.pop","Draw symbol")
-        return
-    }
-    let y=r.y
-    let x=7.0
-    for tool in [("ink.clear","trash","Clear drawing"),("ink.undo","arrow.uturn.backward","Undo stroke"),("ink.redo","arrow.uturn.forward","Redo stroke")] {
-        let enabled=if tool.0=="ink.clear" { s.drawing.points>0 } else if tool.0=="ink.undo" { !s.drawing.undo.is_empty() } else { !s.drawing.redo.is_empty() }
-        sheet.symbol(rect(x,y,height,height),tool.1,if enabled { p.ink } else { p.muted.with_alpha(0.6) },14.0*k)
-        if enabled { s.stage.frame.hit(rect(box.x+x,box.y+y,height,height),tool.0,"",tool.2) }
-        x+=height
-    }
-    let engine=if string(s.prefs.get("handwriting"),"engine")=="detypify" { "Detypify" } else { "Detexify" }
-    if r.w>x+56.0 {
-        sheet.text(rect(x,y,w-12.0-x,height),engine,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
-        s.stage.frame.hit(rect(box.x+x,box.y+y,w-12.0-x,height),"ink.engine","","Recognition engine")
-    }
-    y+=height
-    let headroom=std.f32.max(0.0,r.h*0.40)
-    let count=std.num.min(7u64,(headroom/height).to_u64())
-    let slots=std.num.max(count,1u64)
-    let list=std.num.min(s.drawing.choices.len(),slots)
-    let first=std.num.min(s.drawing.first,s.drawing.choices.len()-list)
-    s.drawing.first=first
-    let compact=slots==1
-    let lead=if s.drawing.choices.len()>slots { if compact { 2.0*height } else { height } } else { 9.0 }
-    if lead>9.0 {
-        for button in [("ink.previous","↑",0.0f32),("ink.next","↓",height)] {
-            let bx=if compact { button.2 } else { 0.0 }
-            let by=if compact { y } else { y+button.2 }
-            sheet.text(rect(bx,by,height,height),button.1,p.accent,12.5*k,ui.FACE_REGULAR,.Center)
-            s.stage.frame.hit(rect(box.x+bx,box.y+by,height,height),button.0)
-        }
-    }
-    if s.drawing.working { sheet.text(rect(10.0,y,r.w-8.0,height),"Recognizing…",p.muted,12.0*k) }
-    else if !s.drawing.error.is_empty() {
-        sheet.text(rect(10.0,y,r.w-8.0,height),s.drawing.error,p.accent,11.5*k)
-        s.stage.frame.hit(rect(box.x+10.0,box.y+y,r.w-8.0,height),"ink.retry","","Retry")
-    }
-    if s.drawing.working || !s.drawing.error.is_empty() { y+=height }
-    for j in first..first+list {
-        let row:view InkChoice=s.drawing.choices[j]
-        let glyph=if row.glyph!=row.insert { row.glyph.clone() } else { "" }
-        let width=if glyph.is_empty() { 0.0 } else { height+6.0 }
-        sheet.text(rect(lead+3.0,y,w-lead-width-16.0,height),row.insert,p.ink,12.5*k,ui.FACE_MONO,.Right)
-        sheet.text(rect(w-width-8.0,y,width,height),glyph,p.ink,15.0*k,ui.FACE_REGULAR,.Center)
-        s.stage.frame.hit(rect(box.x+lead+3.0,box.y+y,w-lead-10.0,height),"ink.result.$j","",row.insert,j)
-        y+=height
-    }
-    // Results settle asynchronously. Keep the artboard fixed between strokes.
-    y=r.y+height*(slots+1).to_f32()
-    let area=rect(9.0,y+2.0,w-18.0,r.bottom()-y-3.0)
-    if area.h<8.0 { return }
-    sheet.stroke(area,p.muted.with_alpha(0.35),4.0)
-    if s.drawing.points==0 && s.drawing.current.is_empty() {
-        sheet.text(area,"Draw a symbol",p.muted,12.0*k,ui.FACE_REGULAR,.Center)
-    } else {
-        let lines=s.drawing.ink.strokes.clone()
-        if !s.drawing.current.is_empty() { lines.push(s.drawing.current.clone()) }
-        sheet.canvas=.Some(InkCanvas { area,lines:move lines,color:p.ink,width:3.5*k })
-    }
-    s.stage.frame.hit(rect(box.x+area.x,box.y+area.y,area.w,area.h),"ink.surface","","Draw a symbol")
 }

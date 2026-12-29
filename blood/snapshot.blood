@@ -106,7 +106,7 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
             "terminal-panel"|"terminal-maximized"|"terminal-icons"=>s.chrome.panel=="Terminal" && s.chrome.maximized==(scene!="terminal-panel"),
             "writing-checks"=>s.chrome.panel=="Problems" && s.lists[0].items.any({ item=>item.source=="Unicode" }),
             "mitex-dollars"=>!s.chrome.sidebar && !s.code.islands.is_empty(),
-            "draw-symbol"=>s.drawing.ink.strokes.len()==2 && !s.drawing.working && !s.drawing.choices.is_empty() &&
+            "draw-symbol"=>s.drawing.ink.strokes.len()==2 && !s.drawing.working && s.drawing.fresh(s.owner) && !s.drawing.result.choices.is_empty() &&
                 s.stage.frame.hits.any({ h=>h.name=="ink.result.0" }),
             "problems-panel"=>s.chrome.panel=="Problems","activity-panel"=>s.chrome.panel=="Activity",
             "tabs"=>s.chrome.tabs.len()>=3 && s.chrome.preview_owner!=s.owner,

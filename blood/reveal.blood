@@ -54,10 +54,20 @@ fn Sheet.circle(mut sh:Sheet,x:f32,y:f32,r:f32,ink:ui.Color,thickness:f32) {
     if thickness<=0.0 { sh.fill(area,ink,r) }
     else { sh.fills.push(ui.PaintRect { at:area,fill:ui.Color.clear(),border_w:thickness,border_color:ink,radius:r }) }
 }
+// Both destinations use a single clock. Launch the echo from the same
+// point after a short beat and finish both waves by the user's deadline.
+fn CueOptions.echo(o:CueOptions,t:f32) -> Option<f32> {
+    let gap=std.num.min(0.20f32,125.0/o.duration_ms.to_f32())
+    if t<gap || t>=1.0 { return .None }
+    .Some((t-gap)/(1.0-gap))
+}
 fn RevealCue.draw(mut c:RevealCue,mut sh:Sheet,x:f32,y:f32,ink:ui.Color) needs { Platform } {
     if c.phase==.Idle { return }
     if x<0.0 || y<0.0 || x>sh.bounds.w || y>sh.bounds.h { c.stop();return }
     let .Some(t)=c.step(Platform.nanos()) else { return }
+    c.paint(mut sh,x,y,ink,t)
+}
+fn RevealCue.paint(mut c:RevealCue,mut sh:Sheet,x:f32,y:f32,ink:ui.Color,t:f32) {
     let unit=c.report.options.size_percent.to_f32()*0.01
     let fade=1.0-t
     let spread=1.0-fade*fade
@@ -76,7 +86,11 @@ fn RevealCue.draw(mut c:RevealCue,mut sh:Sheet,x:f32,y:f32,ink:ui.Color) needs {
         },
         _=>{
             sh.circle(x,y,r,ink.with_alpha(0.78*fade),1.75*unit)
-            sh.circle(x,y,r*0.65,ink.with_alpha(0.94*fade),2.0*unit)
+            if c.report.options.echo(t) is .Some(u) {
+                let tail=1.0-u
+                let inner=(8.0+17.0*(1.0-tail*tail))*unit
+                sh.circle(x,y,inner,ink.with_alpha(0.94*tail),1.9*unit)
+            }
         },
     }
     sh.circle(x,y,3.0*unit,ink.with_alpha(0.9*fade),0.0)
@@ -139,6 +153,28 @@ fn Screen.motion(mut s:Screen,id:u64) needs { Platform,ui.WindowHost } {
     if s.paper.cue.report.live { s.preview_dirty() }
     if s.source_cue.report.live || s.strip.animating() || s.effects.live() { s.stage.dirty=true }
     else if !s.paper.cue.report.live && s.motion_timer is .Drawing(_) { s.motion_timer=.Idle }
+}
+
+test "rings on either side of a seek have separate starts within one lifetime" {
+    for duration in [250u64,900u64,2000u64] {
+        let cue=RevealCue {}
+        let ms=std.num.min(duration/5,125u64)
+        cue.start(CueOptions {duration_ms:duration})
+        let origin=3000000000u64
+        let sheet=Sheet {bounds:rect(2.0,3.0,100.0,100.0)}
+        for offset in [0u64,ms-1,ms,ms+40] {
+            let .Some(t)=cue.step(origin+offset*1000000) else { assert false;return }
+            sheet.fills.clear()
+            cue.paint(mut sheet,50.0,50.0,ui.Color.clear(),t)
+            assert sheet.fills.len()==(if offset<ms { 2u64 } else { 3u64 })
+            if offset>=ms { assert sheet.fills[0].at.w>sheet.fills[1].at.w }
+            assert cue.report.x==52.0 && cue.report.y==53.0
+        }
+        assert cue.step(origin+duration*1000000).is_none() && !cue.report.live
+        cue.start(CueOptions {duration_ms:duration})
+        assert cue.step(origin+duration*1000000)==.Some(0.0f32)
+        assert cue.report.options.echo(0.0).is_none()
+    }
 }
 
 test "a stale or duplicate motion tick cannot consume another frame" {

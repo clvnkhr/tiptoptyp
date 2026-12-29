@@ -121,9 +121,10 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
                 if s.commit.field.wheel(s.stage.frame.hits[i].box,dy) { s.stage.dirty=true;return }
             }
             if s.stage.frame.hits[i].name.starts_with("ink.") {
-                let step=(dy.abs()/(22.0*s.scale)).to_u64()
+                if !s.drawing.fresh(s.owner) { return }
+                let step=(dy.abs()/(19.0*s.scale)).to_u64()
                 let delta=if dy==0.0 { 0u64 } else { std.num.max(1u64,step) }
-                if dy>0.0 { s.drawing.first+=std.num.min(delta,s.drawing.choices.len()) }
+                if dy>0.0 { s.drawing.first+=std.num.min(delta,s.drawing.result.choices.len()) }
                 else { s.drawing.first-=std.num.min(delta,s.drawing.first) }
                 s.stage.dirty=true
                 return
@@ -229,17 +230,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     if s.find_hover!=control { s.find_hover=control;s.stage.dirty=true }
     if hovered!=s.hover_control { s.hover_control=move hovered;s.stage.dirty=true }
     if s.hover_status!=status { s.hover_status=status;s.stage.dirty=true }
-    if kind=="down" && hit is .Some(ink) && ink.name=="ink.surface" {
-        s.stage.down=hit.clone()
-        s.ink_stroke(kind,ink.box,x,y)
-        return
-    }
-    if s.stage.down is .Some(ink) && ink.name=="ink.surface" {
-        let bounds=ink.box
-        if kind=="up" { s.stage.down=.None }
-        s.ink_stroke(kind,bounds,x,y)
-        return
-    }
+    if s.ink_pointer(kind,x,y,hit) { return }
     if s.suggestions.is_some() && s.suggest_pointer(kind,hit) { return }
     if s.diff.open() && s.diff_pointer(kind,x,y,hit) { return }
     if s.terminal_pointer(kind,x,y,mods,hit) { return }

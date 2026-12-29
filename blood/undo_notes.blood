@@ -18,7 +18,6 @@ enum UndoChange {
 struct UndoNote { change:UndoChange,date:str="" }
 @derive(std.Json)
 struct UndoBatch { page:UndoPage,notes:Vec<UndoNote> }
-enum UndoDetails { Empty,Requested(UndoPage),Ready(UndoBatch) }
 
 fn undo_fragment(text:str) -> UndoFragment {
     let size=if text.len()>4096 {
@@ -70,40 +69,49 @@ fn UndoPage.valid(page:UndoPage,key:Key,n:u64) -> bool {
 fn UndoPage.covers(page:UndoPage,key:Key,start:u64,stop:u64) -> bool {
     page.key==key && page.first<=start && page.first+page.ids.len()>=stop
 }
-fn UndoDetails.covers(d:UndoDetails,key:Key,start:u64,stop:u64) -> bool {
-    match d {
-        .Empty=>false,
-        .Requested(page)=>page.covers(key,start,stop),
-        .Ready(batch)=>batch.page.covers(key,start,stop),
+// An old page is paint-only. Check the node too, since a new sibling
+// can change the visit order without changing earlier node identities.
+fn UndoPage.index(page:UndoPage,owner:u64,row:u64,node:u64) -> Option<u64> {
+    if page.key.owner!=owner { return .None }
+    if row>=page.first && row-page.first<page.ids.len() && page.ids[row-page.first]==node {
+        return .Some(row-page.first)
     }
+    page.ids.find_index { id=>id==node }
 }
 fn UndoGraph.accept(mut g:UndoGraph,move batch:UndoBatch) -> bool {
-    if !(g.details is .Requested(p) && p==batch.page) || g.tree.key!=batch.page.key ||
+    if !(g.requested is .Some(p) && p==batch.page) || g.tree.key!=batch.page.key ||
         batch.notes.len()!=batch.page.ids.len() { return false }
-    g.details=.Ready(move batch)
+    g.requested=.None
+    g.details=.Some(move batch)
     true
 }
 fn UndoGraph.request(mut g:UndoGraph,ticket:u64) -> Option<UndoPage> {
     let count=g.order.len()
     if count<2 || g.bounds.h<=0.0 || g.bounds.w<=0.0 || g.start>=count {
-        g.details=.Empty
+        g.details=.None
+        g.requested=.None
         g.hover=.None
         return .None
     }
     let stop=std.num.min(count,g.start+std.num.min(g.visible+1,240u64))
     let key=g.tree.key
-    if g.details.covers(key,g.start,stop) { return .None }
+    if g.details is .Some(batch) && batch.page.covers(key,g.start,stop) {
+        g.requested=.None
+        return .None
+    }
+    if g.requested is .Some(page) && page.covers(key,g.start,stop) { return .None }
     let first=g.start-std.num.min(g.start,8u64)
     let ids:Vec<u64>=[]
     for i in first..std.num.min(count,stop+8) { ids.push(g.order[i]) }
     let page=UndoPage { key,ticket,first,ids:move ids }
-    g.details=.Requested(page.clone())
+    g.requested=.Some(page.clone())
     .Some(move page)
 }
 fn Screen.request_notes(mut s:Screen) {
-    if s.graph.bounds.h==0.0 && s.graph.details is .Empty { return }
+    if s.graph.bounds.h==0.0 && s.graph.details.is_none() && s.graph.requested.is_none() { return }
+    let pending=s.graph.requested.is_some()
     let request=s.graph.request(s.note_ticket+1)
-    if request.is_some() || s.graph.bounds.h==0.0 {
+    if request.is_some() || pending && s.graph.requested.is_none() {
         s.pending.retain { n=>n.event.action!="undo.notes" }
     }
     if request is .Some(page) {
@@ -174,7 +182,7 @@ test "only the requested history page for this exact owner can fill the graph" {
     assert g.request(12).is_some()
     assert !g.accept(batch.clone())
     g.bounds=blank()
-    assert g.request(13).is_none() && g.details is .Empty && !g.accept(move batch)
+    assert g.request(13).is_none() && g.details.is_none() && g.requested.is_none() && !g.accept(move batch)
     g.fit(rect(0.0,0.0,218.0,8192.0),0.75)
     let .Some(large)=g.request(14) else { assert false;return }
     assert large.ids.len()<=256
@@ -197,4 +205,35 @@ test "undo captions give space back to branch lanes and never displace the graph
     let old=p.notice_area(bar,1.0)
     let occupied=p.notice_area(bar,1.0,rect(0.0,575.0,208.0,79.0))
     assert occupied.bottom()<=544.0 && occupied.x==old.x
+}
+
+test "an amended typing run leaves captions on screen until new notes arrive" {
+    let g=UndoGraph {}
+    let key=Key { owner:31,revision:9 }
+    g.load(UndoTree { key,current:1,parents:[0,0] })
+    g.fit(rect(0.0,0.0,216.0,139.0),1.0)
+    let .Some(page)=g.request(71) else { assert false;return }
+    let batch=UndoBatch { page:move page,notes:[UndoNote { change:.Initial },UndoNote { change:.Added(undo_fragment("abc")) }] }
+    assert g.accept(move batch)
+    let next=Key { owner:31,revision:10 }
+    g.load(UndoTree { key:next,current:1,parents:[0,0] })
+    let .Some(request)=g.request(72) else { assert false;return }
+    assert request.key==next && g.details.is_some()
+    let .Some(painted)=g.details else { assert false;return }
+    assert painted.notes[1].change.caption()=="abc"
+    let out=UndoBatch { page:move request,notes:[UndoNote {change:.Initial},UndoNote {change:.Added(undo_fragment("abcd"))}] }
+    assert g.accept(move out)
+    let .Some(updated)=g.details else { assert false;return }
+    assert updated.notes[1].change.caption()=="abcd"
+    g.load(UndoTree { key:Key {owner:31,revision:11},current:2,parents:[0,0,1] })
+    let .Some(replaced)=g.request(73) else { assert false;return }
+    assert g.details.is_some() && g.request(74).is_none()
+    g.load(UndoTree { key:Key {owner:31,revision:12},current:1,parents:[0,0,1] })
+    let .Some(latest)=g.request(75) else { assert false;return }
+    let notes:Vec<UndoNote>=[UndoNote {change:.Initial},UndoNote {change:.Initial},UndoNote {change:.Initial}]
+    assert !g.accept(UndoBatch {page:move replaced,notes:notes.clone()})
+    assert g.requested.is_some() && g.details.is_some()
+    assert g.accept(UndoBatch {page:move latest,notes:move notes})
+    g.load(UndoTree { key:Key {owner:32,revision:12},current:1,parents:[0,0,1] })
+    assert g.details.is_none() && g.requested.is_none()
 }

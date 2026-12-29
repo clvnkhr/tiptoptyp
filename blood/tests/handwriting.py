@@ -77,6 +77,45 @@ def drawing(opts):
     print("PASS Typst symbol names, resize, stroke history, supersession, clear and engine change", flush=True)
 
 
+def overlay(opts):
+    text = "= Notes\n\n$  $"
+    with workspace("overlay.typ", text, opts, profile={"ltex": {"enabled": False}, "floating_status_history": False},
+                   extra=("--ui-theme", "forest-dark" if opts.interactive else "ocean-light")) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.select(text.index("$")+2)
+        s.trigger("editor.handwriting")
+        s.post("resize", 955, 480)
+        box = s.controls()["ink.surface"]
+        top = box["y"]-box["height"]/2
+        engine = s.controls()["ink.engine"]
+        assert 0 <= top-engine["y"]-engine["height"]/2 < 3 and box["height"] > 300, box
+        draw(s, TRIANGLE)
+        recognized(s)
+        item = s.controls()["ink.result.0"]
+        assert top < item["y"] < top+24 and box["x"] < item["x"] < box["x"]+box["width"]/2
+        x, y = item["x"], item["y"]
+        s.post("pointer", "down", x, y)
+        s.post("pointer", "move", x-67, y+64)
+        assert s.source()==text and "ink.pending" in s.controls() and "ink.result.0" not in s.controls()
+        assert not s.post("drawing")["choices"]
+        if opts.capture:
+            s.snapshot("Draw through pending labels")
+        s.post("pointer", "up", x-84, y+72)
+        assert s.post("drawing")["strokes"]==2
+        rows = recognized(s, 2)
+        assert s.controls()["ink.surface"] == box
+        if opts.capture:
+            s.snapshot("Draw overlay")
+        pick = s.controls()["ink.result.0"]
+        s.post("click", pick["x"], pick["y"])
+        assert rows[0]["insert"] in s.source()
+        s.key("cmd+z")
+        s.button("ink.clear")
+        assert "ink.pending" not in s.controls() and s.controls()["ink.surface"] == box
+        assert s.source() == s.path.read_text() == text
+    print("PASS full pad, draw through the result, retain disabled labels, tap new result and clear", flush=True)
+
+
 def tex(opts):
     source = "\\documentclass{article}\n\\begin{document}\n$  $\n\\end{document}\n"
     with workspace("ink.tex", source, opts, profile={"tex": {"build_enabled": False}}) as s:
@@ -125,5 +164,6 @@ def mixed(opts):
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
     drawing(options)
+    overlay(options)
     tex(options)
     mixed(options)
