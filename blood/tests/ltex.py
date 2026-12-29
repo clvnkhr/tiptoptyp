@@ -86,6 +86,10 @@ def autofix(opts):
         s.trigger("view.problems")
         state = s.post("wait", "writing", 60000)
         assert state["harper"] and state["ltex"]
+        snapshot = s.post("memory")
+        amounts = {row["name"]: row["bytes"] for row in snapshot["groups"]}
+        assert amounts["LTeX+"] > 0 and amounts["Harper"] > 0 and amounts["Editor"] > 0
+        assert snapshot["total_bytes"] == sum(amounts.values())
         for provider in ("Harper", "LTeX+"):
             assert any(provider in row["group"] for row in state["issues"]), state
         s.post("focus", "source")
@@ -163,7 +167,18 @@ def idle(opts):
         found = rows(s)
         before = s.post("writing")["writing"]
         assert len(found) == 2 and before["server"] == "ready"
+        s.button("panel.activity")
+        s.button("activity.memory")
+        sample = s.post("panel")["memory"]
+        assert any(g["name"] == "LTeX+" for g in sample["groups"]), sample
         wait_for("Java release", lambda: s.post("writing")["writing"]["server"] == "stopped")
+        from runtime import process_footprints
+        wait_for("Java exit", lambda: all(n != "java" for n, _ in process_footprints(s.app.pid, names=True)))
+        assert all(g["name"] != "LTeX+" for g in s.post("memory")["groups"])
+        assert s.post("panel")["memory"] == sample
+        s.button("memory.refresh")
+        assert all(g["name"] != "LTeX+" for g in s.post("panel")["memory"]["groups"])
+        s.button("panel.problems")
         assert before["findings"] == s.post("writing")["writing"]["findings"]
         verb, = [i for i, r in rows(s) if "Did you mean: 'is'" in r["label"]]
         s.button(f"writing.fix.{verb}")

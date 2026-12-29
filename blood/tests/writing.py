@@ -186,12 +186,15 @@ def dictionary(opts):
         def words():
             return json.loads(json.loads(prefs.read_text())["tiptoptyp.settings.v1"]).get("harper_dictionary", "")
 
-        assert len(findings(s)) == 2
+        def harper_processes():
+            return sum(g["processes"] for g in s.post("memory")["groups"] if g["name"] == "Harper")
+
+        assert len(findings(s)) == 2 and harper_processes() == 1
         s.trigger("file.new_window")
         wait_for("new window", lambda: len(s.post("windows")["windows"]) >= 2)
         s.post("open", str(s.path.with_name("two.typ")))
         wait_for("second window", lambda: s.focused("two.typ"))
-        assert len(findings(s)) == 1
+        assert len(findings(s)) == 1 and harper_processes() == 2
         s.trigger("application.settings")
         wait_for("Settings", lambda: s.focused("Settings"))
         s.button("Grammar & spelling")
@@ -213,6 +216,7 @@ def dictionary(opts):
         s.trigger("window.close")
         wait_for("first window", lambda: s.focused("one.typ"))
         issues = findings(s)
+        assert harper_processes() == 1
         assert len(issues) == 1 and "indefinite" in issues[0][1]["label"], issues
         assert first == s.source() == s.path.read_text()
     print("PASS cross-window personal dictionary checklist, explicit commit and retained grammar", flush=True)

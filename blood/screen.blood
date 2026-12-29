@@ -277,6 +277,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 }
                 if c.root!=s.chrome.root || c.linked!=s.chrome.linked || c.sidebar!=s.chrome.sidebar { s.cancel_rail() }
                 s.validate_strip(c)
+                if c.panel!="Activity" { s.lists[1].memory=.None }
                 s.chrome=move c
                 if rail_changed && s.drawing.points>0 { s.ink_refresh(true) }
                 s.reflow()

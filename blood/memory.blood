@@ -1,0 +1,73 @@
+namespace tiptoptyp
+
+// Tag the launch request, including custom tools. A command named "java"
+// in the terminal is not necessarily LTeX+.
+@derive(std.Json,Copy,Eq)
+enum MemoryFeature { Editor,Tinymist,Typst,Tex,Texlab,Badness,Ltex,Harper,Overleaf,Git,Images,Other }
+fn tool_feature(name:str) -> MemoryFeature {
+    match name {
+        "tinymist"=>.Tinymist,"typst"=>.Typst,"texlab"=>.Texlab,"badness"=>.Badness,
+        "tectonic"|"tex-fmt"=>.Tex,
+        _=>.Other,
+    }
+}
+fn MemoryFeature.label(f:MemoryFeature) -> str {
+    match f {
+        .Editor=>"Editor",.Tinymist=>"Tinymist",.Typst=>"Typst",.Tex=>"TeX",
+        .Texlab=>"TexLab",.Badness=>"Badness",.Ltex=>"LTeX+",.Harper=>"Harper",
+        .Overleaf=>"Overleaf",.Git=>"Git",.Images=>"Images",.Other=>"Other",
+    }
+}
+
+@derive(std.Json,Copy)
+struct ProcessBytes { feature:MemoryFeature,bytes:u64 }
+@derive(std.Json)
+struct ProcessTree { rows:Vec<ProcessBytes>=[],partial:bool }
+@derive(std.Json)
+struct MemoryGroup { name:str,bytes:u64=0,processes:u64=0 }
+@derive(std.Json)
+struct MemorySnapshot {
+    at:str
+    partial:bool
+    total_bytes:u64=0
+    processes:u64=0
+    groups:Vec<MemoryGroup>=[]
+}
+
+fn ProcessTree.group(t:ProcessTree,at:str) -> MemorySnapshot {
+    let result=MemorySnapshot { at:at.clone(),partial:t.partial || t.rows.is_empty() }
+    for row in t.rows {
+        let name=row.feature.label()
+        let slot=result.groups.find_index({ g=>g.name==name }) ?? result.groups.len()
+        if slot==result.groups.len() { result.groups.push(MemoryGroup { name:move name }) }
+        result.groups[slot].bytes+=row.bytes
+        result.groups[slot].processes+=1
+        result.total_bytes+=row.bytes
+        result.processes+=1
+        let i=slot
+        while i>0 && result.groups[i].bytes>result.groups[i-1].bytes {
+            result.groups.swap(i,i-1)
+            i-=1
+        }
+    }
+    move result
+}
+fn memory_snapshot() -> MemorySnapshot needs { Platform } {
+    let sample=std.json.decode<ProcessTree>(platform("footprint","","")) ?? ProcessTree { partial:true }
+    sample.group(platform("statusTime","",""))
+}
+
+test "Memory groups follow tool ownership across wrappers and retain partial samples" {
+    let sample=ProcessTree { partial:true,rows:[
+        ProcessBytes { feature:.Editor,bytes:40 },
+        ProcessBytes { feature:.Ltex,bytes:2 },
+        ProcessBytes { feature:tool_feature("tinymist"),bytes:30 },
+        ProcessBytes { feature:.Ltex,bytes:55 },
+        ProcessBytes { feature:tool_feature("java"),bytes:8 },
+    ] }
+    let s=sample.group("09:41:07")
+    assert s.total_bytes==135 && s.processes==5 && s.partial && s.at=="09:41:07"
+    assert s.groups.len()==4 && s.groups[0].name=="LTeX+" && s.groups[0].processes==2
+    assert s.groups[0].bytes==57 && s.groups[1].name=="Editor" && s.groups[3].name=="Other"
+    assert (ProcessTree { partial:false }).group("").partial
+}

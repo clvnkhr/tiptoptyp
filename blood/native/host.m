@@ -331,6 +331,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         return @"";
     }
     if ([op isEqual:@"thumbnail.cancel"]) { TTCancelThumbnail(current,[data unsignedLongLongValue]);return @""; }
+    if ([op isEqual:@"footprint"]) return TTFootprint(windows.allValues);
     if ([op isEqual:@"jobs"]) return @(current.jobs.count).stringValue;
     if ([op isEqual:@"wake"]) { wakeTarget = [data unsignedLongLongValue]; return @""; }
     if ([op isEqual:@"shellPlan"]) return [current shellPlan:body];

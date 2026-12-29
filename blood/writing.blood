@@ -175,7 +175,7 @@ fn Workspace.check_harper(mut w:Workspace) needs { Native } {
     if w.writing.client.token==0 {
         let token=w.fresh()
         let root="${send("base","")}/blood/services"
-        let job=Process { token,tool:"node",args:["$root/harper.mjs"],cwd:root.clone(),lsp:true,seconds:0 }
+        let job=Process { feature:.Harper,token,tool:"node",args:["$root/harper.mjs"],cwd:root.clone(),lsp:true,seconds:0 }
         if !job.launch(frame(packet)).is_empty() { w.provider_failed(request,"Harper","Cannot start Harper. Check Node.js and run make writing.");return }
         w.writing.client.token=token
     } else { let _=invoke("rpc","${w.writing.client.token}",packet) }

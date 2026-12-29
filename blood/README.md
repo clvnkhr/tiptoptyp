@@ -444,6 +444,12 @@ shows a compact inventory of services. Hover a service for its status
 and role. Use the group and state filters to narrow the list. Active
 includes work in progress, waiting jobs and failures.
 
+Choose **Memory** in Activity to sample the macOS physical footprint of all
+windows and their helpers. The first number is the total in MiB. Hover the
+bar for a breakdown, including helpers that don't fit in the row. Refresh
+to take a new sample. The timestamp stays fixed until then. A ≥ sign
+indicates an incomplete sample. Close the row or leave Activity to clear it.
+
 Each panel keeps its own query, grouping and collapsed sections.
 Reset clears the filters. Escape leaves the search field and F6
 returns to the editor.

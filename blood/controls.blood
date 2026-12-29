@@ -388,6 +388,12 @@ fn Workspace.panel_controls(w: Workspace, rev: u64, width: u64) -> Controls {
         open.owner=log.token
         b.add(open.styled(.Flat))
     }
+    if w.panel=="Activity" {
+        b.rule()
+        b.space(4.0)
+        b.add(control("activity.memory",if narrow { "" } else { "Memory" },"memorychip",if narrow { 28.0 } else { 92.0 },
+            "Show or hide a memory snapshot of all editor windows and their helpers").styled(.Flat))
+    }
     if w.panel == "Terminal" {
         b.space(4.0); b.rule(); b.space(4.0)
         let n = w.console.panes.len()

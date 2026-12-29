@@ -1,0 +1,92 @@
+namespace tiptoptyp
+
+// The visible snapshot is immutable between requests. Selection, service
+// updates, filtering and CLI queries don't make or replace a sample.
+fn PanelList.memory_action(mut l:PanelList,action:str) needs { Platform } {
+    match action {
+        "activity.memory" if l.memory.is_none()=>l.memory=.Some(memory_snapshot()),
+        "activity.memory"|"memory.close"=>l.memory=.None,
+        "memory.refresh" if l.memory.is_some()=>l.memory=.Some(memory_snapshot()),
+        _=>{},
+    }
+}
+fn memory_size(bytes:u64) -> str {
+    let tenths=(bytes*10+524288)/1048576
+    if tenths==0 && bytes>0 { return "<0.1 MiB" }
+    "${tenths/10}.${tenths%10} MiB"
+}
+fn MemorySnapshot.total(s:MemorySnapshot) -> str {
+    if s.processes==0 { "Unavailable" }
+    else if s.partial { "≥ ${memory_size(s.total_bytes)}" }
+    else { memory_size(s.total_bytes) }
+}
+fn memory_color(theme:Theme,i:u64) -> ui.Color {
+    theme.ink(match i%6 { 0=>"heading",1=>"warning",2=>"keyword",3=>"success",4=>"info",_=>"muted" })
+}
+fn MemorySnapshot.draw(s:MemorySnapshot,mut sh:Sheet,mut frame:Frame,t:Theme,p:Swatches,scale:f32,top:f32) -> f32 {
+    let b=sh.bounds
+    let k=std.num.min(scale,b.w/261.0)
+    let height=std.num.min(30.0*k,ui.nonneg_f32(b.h-top))
+    if height<18.0*k || k==0.0 { return 0.0 }
+    let w=b.w/k
+    let h=height-4.0*k
+    let left=12.0*k
+    let right=b.w-58.0*k
+    let stamp=if w<420.0 { s.at.clone() } else { "Sampled ${s.at}" }
+    let side=if w<420.0 { 63.0*k } else { 119.0*k }
+    sh.text(line_box(rect(left,top,96.0*k,h),12.0*k),s.total(),if s.partial { t.ink("warning") } else { p.ink },12.0*k,ui.FACE_SEMIBOLD)
+    sh.text(line_box(rect(right-side,top,side,h),12.0*k),stamp,p.muted,12.0*k,ui.FACE_MEDIUM,.Right)
+    let x=left+96.0*k
+    let edge=left
+    for i in 0..s.groups.len() {
+        let row:view MemoryGroup=s.groups[i]
+        let color=memory_color(t,i)
+        let size=(right-left)*row.bytes.to_f32()/std.num.max(1u64,s.total_bytes).to_f32()
+        sh.fill(rect(edge,top+h,size-1.0,2.5*k),color,1.0*k)
+        edge+=size
+        let label="${row.name}  ${memory_size(row.bytes)}"
+        let width=(26.0+label.char_count().to_f32()*6.8)*k
+        let more=if i+1<s.groups.len() { 26.0*k } else { 0.0 }
+        if x+width+more<=right-side {
+            sh.fill(rect(x,top+h*0.5-3.5*k,7.0*k,7.0*k),color,2.0*k)
+            sh.text(line_box(rect(x+12.0*k,top,width-12.0*k,h),12.0*k),label,p.ink,12.0*k,ui.FACE_MEDIUM)
+            x+=width
+        } else if x<right-side {
+            sh.text(line_box(rect(x,top,right-side-x,h),12.0*k),"+${s.groups.len()-i}",p.muted,12.0*k,ui.FACE_MEDIUM)
+            x=right
+        }
+    }
+    frame.hit(rect(b.x+left,b.y+top,right-left,height),"memory.summary","Memory","All windows and helpers at ${s.at}")
+    for i in 0..2u64 {
+        let refresh=i==0
+        let button=rect(b.w-(54.0-24.0*i.to_f32())*k,top,24.0*k,h)
+        sh.symbol(button,if refresh { "arrow.clockwise" } else { "xmark" },p.muted,if refresh { 13.0*k } else { 11.0*k })
+        frame.hit(rect(b.x+button.x,b.y+top,button.w,h),if refresh { "memory.refresh" } else { "memory.close" },"",
+            if refresh { "Sample memory again" } else { "Hide memory snapshot" })
+    }
+    height
+}
+
+fn MemorySnapshot.tooltip(s:MemorySnapshot,mut frame:Frame,r:ui.Rect,p:Swatches,w:f32,k:f32) -> str {
+    let width=std.num.min(264.0*k,w)
+    let height=(52.0+19.0*s.groups.len().to_f32())*k
+    let left=std.num.min(r.x,w-width)
+    let sh=Sheet { bounds:rect(left,std.num.max(0.0,r.y-height-4.0),width,height),overlay:true }
+    sh.fill(rect(0.0,0.0,width,height),p.surface,7.0)
+    sh.stroke(rect(0.0,0.0,width,height),p.line,7.0)
+    let text="All windows · ${s.processes} ${if s.processes==1 { "process" } else { "processes" }}"
+    sh.text(rect(11.0,4.0*k,width-22.0,20.0*k),text,p.ink,12.0*k,ui.FACE_SEMIBOLD)
+    let y=24.0*k
+    for row in s.groups {
+        let label=if row.processes==1 { row.name.clone() } else { "${row.name} × ${row.processes}" }
+        let size=memory_size(row.bytes)
+        sh.text(rect(11.0,y,width*0.54,19.0*k),label,p.ink,11.9*k)
+        sh.text(rect(width*0.54,y,width*0.46-11.0,19.0*k),size,p.ink,11.9*k,ui.FACE_MEDIUM,.Right)
+        text.push("\n$label  $size")
+        y+=19.0*k
+    }
+    let note=if s.partial { "Incomplete sample · ${s.at}" } else { "Physical footprint · ${s.at}" }
+    sh.text(rect(11.0,y+2.0*k,width-22.0,21.0*k),note,p.muted,11.5*k)
+    frame.sheets.push(move sh)
+    "$text\n$note"
+}

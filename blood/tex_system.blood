@@ -79,7 +79,7 @@ fn Preferences.system_tex(p:Preferences,token:u64,engine:str,working:str,output:
     let env=std.json.decode<Map<str,str>>(custom.environment) ?? Map.new<str,str>()
     if !env.contains("NO_COLOR") { env.insert("NO_COLOR","1") }
     if !env.contains("LC_ALL") { env.insert("LC_ALL","C") }
-    let job=Process { token,tool:if driver { tool.name("latexmk") } else { family.clone() },cwd:move cwd,env:move env }
+    let job=Process { feature:.Tex,token,tool:if driver { tool.name("latexmk") } else { family.clone() },cwd:move cwd,env:move env }
     if driver {
         job.args=["-norc","-pvc-","-pv-","-view=none","-f-"]
         for arg in (argv(tool.arguments) ?? []) {

@@ -6,6 +6,7 @@ struct OverlayFile { relative:str, text:str }
 struct ToolAdapter { name:str,program:str,args:Vec<str> }
 @derive(std.Json)
 struct Process {
+    feature:MemoryFeature=.Other
     tools:Vec<ToolAdapter>=[]
     retry:str=""
     bcf:str=""
@@ -71,7 +72,7 @@ fn Preferences.process(p: Preferences, name: str, token: u64, cwd: str, defaults
     let env = std.json.decode<Map<str, str>>(string(command, "environment")) ?? Map.new<str, str>()
     let directory = string(command, "directory")
     Process {
-        token, tool: move path, env: move env, args: argv(args) ?? [],
+        feature:tool_feature(name),token, tool: move path, env: move env, args: argv(args) ?? [],
         cwd: if directory.is_empty() { cwd.clone() } else { directory.clone() },
     }
 }

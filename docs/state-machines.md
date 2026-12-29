@@ -2770,6 +2770,21 @@ page is present. An automatic update leaves the active guide, focus,
 scroll position and capture receipts in place. Leaving the page drops the
 snapshot. Only requested app surfaces are captured, and only paths from
 the latest attempt can be copied. A partial save reports its actual count.
+### Activity memory snapshot
+
+Each window's Activity list starts with no sample. The Memory button
+captures one process tree for the entire app. Refresh replaces the visible
+snapshot. Closing the row, leaving the panel and closing the window discard
+it. Filtering, resizing, service replies, reading a snapshot and independent
+CLI samples keep the original values and timestamp. There is no timer.
+
+A tool's feature travels with the launch request. Descendants inherit it
+through custom scripts, and unassigned children such as terminal commands
+appear under Other. macOS supplies the physical footprint for the editor
+and up to 127 children. The sampler rejects duplicate or reparented children
+and marks inaccessible or truncated results as partial. The UI receives only
+feature tags and byte counts. A failed sample remains refreshable.
+
 ## Blood Settings destinations and downloaded files
 
 Search resolves a stable destination ID or displayed label to a row key.

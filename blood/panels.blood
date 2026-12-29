@@ -36,6 +36,7 @@ struct PanelGroup { label:str,rows:Vec<u64>=[] }
 @derive(std.Json)
 struct PanelLine { index:u64=0,heading:str="",count:u64=0,closed:bool=false }
 struct PanelList {
+    memory:Option<MemorySnapshot>=.None
     activity:bool=false
     items:Vec<PanelItem>=[]
     indexed:Vec<str>=[]
@@ -156,7 +157,7 @@ fn PanelList.step(mut l:PanelList,m:ListMove) {
 fn PanelList.report(l:PanelList,focused:bool) -> str {
     let show=l.revealed || l.filtered() || focused
     let rows=std.json.encode(l.items)
-    "{\"panel\":${quote(if l.activity { "Activity" } else { "Problems" })},\"filters\":$show,\"query\":${quote(l.query.value())},\"source\":${quote(l.source)},\"state\":${quote(l.state)},\"category\":${quote(l.category)},\"sources\":${std.json.encode(l.sources)},\"states\":${std.json.encode(l.states)},\"categories\":${std.json.encode(l.categories)},\"grouped\":${l.grouped},\"total\":${l.items.len()},\"found\":${l.found},\"first\":${l.start},\"visible\":${l.visible},\"selected\":${std.json.encode(l.selected)},\"lines\":${std.json.encode(l.lines)},\"rows\":$rows}"
+    "{\"panel\":${quote(if l.activity { "Activity" } else { "Problems" })},\"filters\":$show,\"query\":${quote(l.query.value())},\"source\":${quote(l.source)},\"state\":${quote(l.state)},\"category\":${quote(l.category)},\"sources\":${std.json.encode(l.sources)},\"states\":${std.json.encode(l.states)},\"categories\":${std.json.encode(l.categories)},\"grouped\":${l.grouped},\"total\":${l.items.len()},\"found\":${l.found},\"first\":${l.start},\"visible\":${l.visible},\"selected\":${std.json.encode(l.selected)},\"lines\":${std.json.encode(l.lines)},\"rows\":$rows,\"memory\":${std.json.encode(l.memory)}}"
 }
 test "Problems filters preserve publication indexes, facet counts and grouping across updates" {
     let p=PanelList { visible:2 }

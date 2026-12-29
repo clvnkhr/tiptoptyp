@@ -43,6 +43,7 @@ fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swa
     let b=sh.bounds
     frame.hit(b,"panel.body")
     let top=l.bar(mut sh,mut frame,p,focused,k)
+    if l.activity && l.memory is .Some(sample) { top+=sample.draw(mut sh,mut frame,theme,p,k,top) }
     let step=18.0*k
     let available=ui.nonneg_f32(b.h-top)
     if l.activity && !l.lines.is_empty() {

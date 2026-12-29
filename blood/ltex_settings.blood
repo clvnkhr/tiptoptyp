@@ -139,7 +139,7 @@ fn LtexOptions.task(o:LtexOptions,token:u64,root:str,base:str,expanded:bool) -> 
         env.insert("TIPTOPTYP_LTEX_HEAP",env.get("JAVA_OPTS") ?? "-Xms64m -Xmx$heap -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError")
     }
     for arg in (argv(o.command.argv) ?? []) { args.push(arg.clone()) }
-    Process { token,tool:if custom { o.executable.trim() } else { "/bin/sh" },args:move args,
+    Process { feature:.Ltex,token,tool:if custom { o.executable.trim() } else { "/bin/sh" },args:move args,
         cwd:if o.command.directory.is_empty() { root.clone() } else { o.command.directory.clone() },
         env:move env,lsp:true,seconds:0 }
 }

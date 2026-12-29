@@ -235,7 +235,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let edit:Option<u64>=if kind=="move" && hit is .Some(row) && row.name.starts_with("undo.") && s.graph.target(row) is .Some(t) { .Some(t.node) } else { .None }
     if edit!=s.graph.hover { s.graph.hover=edit;s.stage.dirty=true }
     let status=kind=="move" && s.stage.down.is_none() && hit is .Some(tip) && tip.name=="overleaf.status"
-    let hovered=if kind=="move" && s.stage.down.is_none() && hit is .Some(c) && c.name=="service" { c.value.clone() } else { "" }
+    let hovered=if kind=="move" && s.stage.down.is_none() && hit is .Some(c) && (c.name=="service" || c.name=="memory.summary") { c.value.clone() } else { "" }
     let control:Option<FindControl>=if kind=="move" && hit is .Some(h) && covers(s.layout.search,x,y) { find_control(h.name) } else { .None }
     if s.find_hover!=control { s.find_hover=control;s.stage.dirty=true }
     if hovered!=s.hover_control { s.hover_control=move hovered;s.stage.dirty=true }
@@ -419,6 +419,10 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         s.code.highlight(integer(h.value,0),false)
         s.selected("selection")
         s.emit("editor.toggle_fold")
+        return
+    }
+    if h.name=="activity.memory" || h.name.starts_with("memory.") {
+        if s.chrome.panel=="Activity" { s.lists[1].memory_action(h.name);s.stage.dirty=true }
         return
     }
     if h.name=="terminal.select" { s.emit("terminal.id",h.value,0,0,s.terminal);return }

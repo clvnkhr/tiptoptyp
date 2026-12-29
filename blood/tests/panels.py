@@ -169,6 +169,24 @@ def problems(opts):
     print("PASS 48 Harper results, compiler errors, scrolling, filters, groups, reset and original issue identity", flush=True)
 
 
+def sample_memory(s):
+    from runtime import process_footprints
+    current = s.post("memory")
+    assert panel(s)["memory"] is None
+    assert not current["partial"] and current["at"]
+    groups = current["groups"]
+    sizes = [g["bytes"] for g in groups]
+    assert sizes == sorted(sizes, reverse=True)
+    assert current["total_bytes"] == sum(sizes) > 0
+    assert current["processes"] == sum(g["processes"] for g in groups)
+    assert all(set(g) == {"name", "processes", "bytes"} for g in groups)
+    editor, = [g for g in groups if g["name"] == "Editor"]
+    assert editor["processes"] == 1
+    own = next(process_footprints(s.app.pid))[1]
+    assert abs(editor["bytes"] - own) < max(10 * 2**20, own / 4)
+    assert {g["name"] for g in groups}.isdisjoint({"Harper", "LTeX+"})
+
+
 def activity(opts):
     with workspace("panel-activity.typ", SOURCE, opts, profile=PROFILE) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
@@ -194,6 +212,21 @@ def activity(opts):
         s.post("hover", 0, 0)
         if opts.capture:
             s.snapshot("Activity")
+        sample_memory(s)
+        target = s.controls()["activity.memory"]
+        s.post("window", "click", "editor", target["x"], target["y"])
+        wait_for("Memory through the window inbox", lambda: panel(s)["memory"] is not None)
+        sample = panel(s)["memory"]
+        assert sample["total_bytes"] and height(s) == h
+        assert s.post("terminal")["terminal"]["count"] == 0
+        s.post("memory")
+        assert sample == panel(s)["memory"]
+        if opts.capture:
+            s.snapshot("Memory")
+        close = s.controls()["memory.close"]
+        s.post("window", "click", "editor", close["x"], close["y"])
+        wait_for("Memory dismissed", lambda: panel(s)["memory"] is None)
+        assert "memory.summary" not in s.controls() and panel(s)["memory"] is None
         # Make the user's preferred size short enough to force overflow
         # even with all six compact rows visible in a wide window.
         split = s.controls()["split.panel"]
@@ -238,6 +271,21 @@ def activity(opts):
         assert panel(s)["found"] == 1
         if opts.capture:
             s.snapshot("Activity narrow")
+        s.button("activity.memory")
+        assert panel(s)["query"] == "Terminal"
+        summary = s.controls()["memory.summary"]
+        tip = s.post("hover", summary["x"], summary["y"])["hint"]
+        assert "All windows" in tip and "Editor" in tip and "MiB" in tip
+        if opts.capture:
+            s.snapshot("Narrow memory breakdown")
+        s.post("hover", 0, 0)
+        s.button("memory.refresh")
+        s.button("panel.problems")
+        assert "activity.memory" not in s.controls()
+        s.button("panel.activity")
+        assert panel(s)["memory"] is None and panel(s)["query"] == "Terminal"
+        assert s.source() == SOURCE and s.selection() == state["selection"]
+    print("PASS one-shot Activity memory count, filter retention and narrow breakdown", flush=True)
     print("PASS read-only Activity inventory, exact service filtering, grouping, handoff and preserved panel height", flush=True)
 
 

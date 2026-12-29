@@ -1,5 +1,7 @@
 #import "host.h"
 #import <signal.h>
+#import <libproc.h>
+#import <sys/resource.h>
 #import <fcntl.h>
 #import <sys/stat.h>
 #import <sys/sysctl.h>
@@ -525,6 +527,51 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
 }
 @end
 
+// One explicit sample of the editor and its descendants. Children of a
+// launcher inherit its feature, even if the launcher is a custom script.
+// The Blood UI receives neither process identifiers nor command lines.
+NSString *TTFootprint(NSArray<TTContext *> *contexts) {
+    enum { limit = 128 };
+    NSMutableDictionary<NSNumber *, NSString *> *features = [NSMutableDictionary dictionary];
+    for (TTContext *context in contexts) {
+        for (TTTask *job in context.jobs.allValues) {
+            NSTask *task = job.task;
+            if (task.running) features[@(task.processIdentifier)] = job.spec[@"feature"] ?: @"Other";
+        }
+    }
+    pid_t pids[limit] = { getpid() };
+    NSMutableArray<NSString *> *owners = [NSMutableArray arrayWithObject:@"Editor"];
+    NSMutableArray *rows = [NSMutableArray array];
+    BOOL partial = NO;
+    for (NSUInteger i = 0; i < owners.count; i++) {
+        struct rusage_info_v0 usage;
+        if (proc_pid_rusage(pids[i], RUSAGE_INFO_V0, (rusage_info_t *)&usage) == 0) {
+            [rows addObject:@{@"feature":owners[i], @"bytes":@(usage.ri_phys_footprint)}];
+        } else {
+            partial = YES;
+        }
+        pid_t children[limit];
+        int n = proc_listchildpids(pids[i], children, sizeof(children));
+        if (n < 0) { partial = YES; continue; }
+        for (int j = 0; j < n; j++) {
+            if (owners.count == limit) { partial = YES; break; }
+            pid_t pid = children[j];
+            struct proc_bsdshortinfo info;
+            if (pid <= 1 || proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, sizeof(info)) != sizeof(info)
+                || info.pbsi_ppid != (uint32_t)pids[i]) {
+                partial = YES;
+                continue;
+            }
+            BOOL seen = NO;
+            for (NSUInteger k = 0; k < owners.count; k++) if (pids[k] == pid) { seen = YES; break; }
+            if (seen) { partial = YES; continue; }
+            pids[owners.count] = pid;
+            [owners addObject:i == 0 ? (features[@(pid)] ?: @"Other") : owners[i]];
+        }
+    }
+    return TTJSON(@{@"rows":rows, @"partial":@(partial)});
+}
+
 // Worker tokens use the negative of the raster ticket. Workspace process
 // tickets are positive. The decoder never receives a filesystem path.
 dispatch_block_t TTDecodePicture(TTContext *host, NSData *data, NSNumber *ticket, NSUInteger width,
@@ -532,7 +579,7 @@ dispatch_block_t TTDecodePicture(TTContext *host, NSData *data, NSNumber *ticket
     TTTask *job = [TTTask new];
     job.host = host;
     job.token = @(-ticket.longLongValue);
-    job.spec = @{@"tool": NSBundle.mainBundle.executablePath, @"seconds": @15, @"env": @{},
+    job.spec = @{@"feature": @"Images", @"tool": NSBundle.mainBundle.executablePath, @"seconds": @15, @"env": @{},
                  @"args": @[@"--image-worker", @(width).stringValue, @(height).stringValue]};
     job.input = @"";
     job.imageBytes = data;

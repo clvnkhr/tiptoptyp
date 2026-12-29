@@ -72,7 +72,7 @@ fn Workspace.git_start(mut w: Workspace, move plan: GitPlan,revision:u64=0) need
     w.git.phase = .Idle
     if w.root.is_empty() { w.git_panel(); return }
     let job = GitTicket { token:w.fresh(),target:w.git.target.clone() }
-    let process = Process { token:job.token,tool:send("executable",""),args:["--git-worker"],cwd:w.root.clone(),seconds:90 }
+    let process = Process { feature:.Git,token:job.token,tool:send("executable",""),args:["--git-worker"],cwd:w.root.clone(),seconds:90 }
     if plan.action.starts_with("github.") { process.seconds = if plan.action=="github.login" { 1080u64 } else { 390u64 } }
     process.env.insert("GIT_TERMINAL_PROMPT","0")
     process.env.insert("LC_ALL","C")

@@ -115,7 +115,12 @@ fn service_role(name:str) -> str {
 fn Screen.service_hint(mut s:Screen,p:Swatches,w:f32,k:f32) {
     if s.chrome.panel!="Activity" { return }
     let .Some(h)=s.stage.under(s.stage.x,s.stage.y) else { return }
-    if h.name!="service" || h.value!=s.hover_control { return }
+    if h.value!=s.hover_control { return }
+    if h.name=="memory.summary" && s.lists[1].memory is .Some(m) {
+        s.hint=m.tooltip(mut s.stage.frame,h.box,p,w,k)
+        return
+    }
+    if h.name!="service" { return }
     let l:view PanelList=s.lists[1]
     if h.owner>=l.lines.len() { return }
     let entry:view PanelItem=l.items[l.lines[h.owner].index]

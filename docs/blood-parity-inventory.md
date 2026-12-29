@@ -10,7 +10,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 
 | Rust journey | Area | State | Closest Blood checks |
 |---|---|---|---|
-| `activity` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
+| `activity` | Problems and Activity | Port | [panels](../blood/tests/panels.py), [ltex](../blood/tests/ltex.py) |
 | `arxiv_tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py), [form_fields](../blood/tests/form_fields.py) |
 | `background` | Theme choice, light and dark, imported and per-window themes | Port | [appearance](../blood/tests/appearance.py), [theme_gallery](../blood/tests/theme_gallery.py), [window_themes](../blood/tests/window_themes.py), [imported_themes](../blood/tests/imported_themes.py) |
 | `background_fades` | Alpha, glass, soft blur and gradients | Native | [appearance](../blood/tests/appearance.py), [window_alignment](../blood/tests/window_alignment.py) |
@@ -74,7 +74,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `preview_jump` | SyncTeX, source navigation, reveal and follow edits | Port | [preview_jump](../blood/tests/preview_jump.py), [preview_follow](../blood/tests/preview_follow.py), [synctex](../blood/tests/synctex.py) |
 | `preview_keyboard` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py) |
 | `print_pdf` | Print source or PDF | Native | [printing](../blood/tests/printing.py) |
-| `problems_focus` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
+| `problems_focus` | Problems and Activity | Port | [panels](../blood/tests/panels.py), [ltex](../blood/tests/ltex.py) |
 | `rectangle` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
 | `save_conflict` | Disk conflicts, three-way merge and local reload | Port | [reload](../blood/tests/reload.py), [save_conflict](../blood/tests/save_conflict.py), [undo](../blood/tests/undo.py) |
 | `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |

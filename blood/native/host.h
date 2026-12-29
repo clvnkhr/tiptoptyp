@@ -64,6 +64,7 @@ NSString *TTSubmitWrite(TTContext *host, TTDict request, NSString *body);
 BOOL TTCancelWrite(TTContext *host, NSNumber *ticket);
 NSString *TTMovedRoot(TTContext *context, uint64_t token);
 void TTWriteRPC(TTContext *w, NSNumber *token, const uint8_t *bytes, size_t size);
+NSString *TTFootprint(NSArray<TTContext *> *contexts);
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body);
 NSString *TTWeb(NSString *op, TTDict spec, NSString *body);
 NSString *TTHistory(NSString *op, TTDict data, NSString *body);
