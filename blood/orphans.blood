@@ -1,0 +1,134 @@
+namespace tiptoptyp
+
+// Recovery differs from fold discovery. Only report missing *required*
+// partners. In TeX, punctuation in prose and bare vertical bars can stand
+// alone. A math shift may span lines but inline math cannot cross a paragraph.
+fn paragraph_break(s:str,start:u64,end:u64) -> bool {
+    let empty=false
+    for i in start..end {
+        let c=s.byte(i)
+        if c==10 {
+            if empty { return true }
+            empty=true
+        } else if c!=9 && c!=13 && c!=32 { empty=false }
+    }
+    false
+}
+fn close_inline(mut stack:Vec<Opening>,mut orphans:Vec<Span>) {
+    let i=stack.len()
+    while i>0 && stack.len()-i<64 && stack[i-1].math && !stack[i-1].fold && stack[i-1].kind.starts_with("bracket") { i-=1 }
+    if i==0 || stack[i-1].kind!="$$" { return }
+    while stack.len()>=i {
+        let .Ok(delimiter)=try stack.pop() else { break }
+        if delimiter.required { orphans.push(delimiter.span) }
+    }
+}
+fn option_bracket(s:str,at:u64) -> bool {
+    let i=at
+    while i>0 && (s.byte(i-1)==32 || s.byte(i-1)==9) { i-=1 }
+    if i>0 && s.byte(i-1)==42 { i-=1 }
+    let end=i
+    while i>0 && is_alpha(s.byte(i-1)) { i-=1 }
+    i>0 && i<end && s.byte(i-1)==92 && !escaped_at(s,i-1)
+}
+fn typst_group(s:str,at:u64,stack:Vec<Opening>) -> bool {
+    if s.byte(at)!=40 && s.byte(at)!=41 { return true }
+    if !stack.is_empty() && stack[stack.len()-1].required { return true }
+    // A numbered list or a parenthetical in prose is not a code expression.
+    let i=at
+    while i>0 && at-i<512 && s.byte(i-1)!=10 {
+        if s.byte(i-1)==35 && !escaped_at(s,i-1) { return true }
+        i-=1
+    }
+    s[s.floor_char_boundary(i)..at].trim_view().is_empty()
+}
+
+fn orphan_spans(source:str,lang:Language,p:Preferences,islands:Vec<Span>=[]) -> Vec<Span> {
+    if lang!=.Typst && lang!=.TeX { return [] }
+    let parsed=Lexed {}
+    let embedded:Vec<Span>=[]
+    if islands.is_empty() { parsed=lex(source,lang,0,.Inspect) }
+    else {
+        // A miTeX island is one opaque token in its enclosing Typst
+        // expression. Its TeX delimiters cannot close Typst delimiters.
+        let at=0u64
+        for r in islands {
+            if !r.valid(source) || r.empty() || r.start<at { continue }
+            parsed.run(source,at,r.start,.Typst,.Inspect)
+            parsed.tokens.push(Token { span:r,role:"string" })
+            let part=orphan_spans(source[r.start..r.end],.TeX,p)
+            for span in part { embedded.push(Span { start:r.start+span.start,end:r.start+span.end }) }
+            at=r.end
+        }
+        parsed.run(source,at,source.len(),.Typst,.Inspect)
+    }
+    let spans=structure(source,lang,parsed.tokens,.Check).orphans
+    if !embedded.is_empty() {
+        spans.append_move(move embedded)
+        spans.sort_by_key { span=>span.start }
+    }
+    if !spans.is_empty() && source.contains(lang.comment()) {
+        let ignored=comment_guards(source,lang,p,parsed.tokens,false,false)
+        if !ignored.lines.is_empty() { spans.retain { r=>!ignored.silences(r.start) } }
+    }
+    move spans
+}
+
+struct DelimiterIndex { lang:Language, spans:Vec<Span> }
+fn DelimiterIndex.rebase(mut d:DelimiterIndex,before:str,after:str,caret:u64) -> bool {
+    let .Some((old,end))=plain_change(before,after,caret,d.lang) else { return false }
+    if old!=end {
+        for r in mut d.spans {
+            if r.start<old && r.end>old { return false }
+            if r.start>=old { r.start=r.start-old+end;r.end=r.end-old+end }
+        }
+    }
+    true
+}
+fn DelimiterIndex.visible(d:DelimiterIndex,area:Span,index:UnitIndex,base:u64) -> Vec<Span> {
+    let lo=0u64
+    let hi=d.spans.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if d.spans[mid].end<=area.start { lo=mid+1 } else { hi=mid }
+    }
+    let out:Vec<Span>=[]
+    while lo<d.spans.len() && d.spans[lo].start<area.end {
+        let r=d.spans[lo]
+        out.push(Span { start:index.offset(std.num.max(r.start,area.start)-base),end:index.offset(std.num.min(r.end,area.end)-base) })
+        lo+=1
+    }
+    move out
+}
+
+// Merge sorted spans after syntax and literal rules. Preserve the underlying
+// font, weight and background, including inside headings and search results.
+fn Decorations.mark_orphans(mut d:Decorations,broken:Vec<Span>) {
+    if broken.is_empty() { return }
+    let original=std.mem.replace(mut d.marks,[])
+    let i=0u64
+    for span in broken {
+        let at=span.start
+        while i<original.len() && original[i].end<=at { d.marks.push(original[i].clone());i+=1 }
+        if i<original.len() && original[i].start<at {
+            let prior=original[i].clone()
+            prior.end=at
+            d.marks.push(move prior)
+        }
+        while at<span.end {
+            let m=Mark { start:at,end:span.end,role:"syntax_error" }
+            if i<original.len() && original[i].start<=at {
+                m=original[i].clone()
+                m.start=at
+                m.end=std.num.min(m.end,span.end)
+                if original[i].end<=span.end { i+=1 }
+                else { original[i].start=span.end }
+            } else if i<original.len() { m.end=std.num.min(m.end,original[i].start) }
+            at=m.end
+            m.ink.orphan=true
+            m.ink.underline=true
+            d.marks.push(move m)
+        }
+    }
+    while i<original.len() { d.marks.push(original[i].clone());i+=1 }
+}

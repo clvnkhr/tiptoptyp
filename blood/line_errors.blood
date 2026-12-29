@@ -1,0 +1,142 @@
+namespace tiptoptyp
+
+// Spans are in projected UTF-8 bytes. A previous result can label an
+// untouched line while the next diagnostics are in flight. Only current
+// ids may open a result or supply any action.
+@derive(std.Json,Copy,Eq)
+enum ErrorLink { Current(u64), Waiting }
+@derive(std.Json)
+struct LineError { span:Span, line:Span, text:str, provider:str, link:ErrorLink }
+@derive(std.Json)
+struct SourceAnnotations { owner:u64, resolved:str, marks:Vec<Token>=[], errors:Vec<LineError>=[] }
+
+fn error_summary(text:str) -> str {
+    let end=std.num.min(line_end(text,0),text.floor_char_boundary(std.num.min(512u64,text.len())))
+    text[0..end].trim().replace("\t"," ")
+}
+fn error_span(source:str,r:Span) -> Span {
+    if !r.empty() { return r }
+    if r.start<source.len() && source.byte(r.start)!=10 && source.byte(r.start)!=13 {
+        return Span { start:r.start,end:source.next_grapheme(r.start) }
+    }
+    if r.start>0 && source.byte(r.start-1)!=10 && source.byte(r.start-1)!=13 {
+        return Span { start:source.prev_grapheme(r.start),end:r.start }
+    }
+    r
+}
+fn SourceAnnotations.problem(mut batch:SourceAnnotations,issue:Diagnostic,source:str,r:Span) {
+    if !r.valid(source) { return }
+    let start=line_start(source,r.start)
+    let end=line_limit(source,r.start)
+    let provider=if issue.origin.is_some() { "TeX" } else { issue.provider.clone() }
+    let text=error_summary(issue.message)
+    if text.is_empty() { return }
+    batch.errors.push(LineError { span:r,line:Span { start,end },provider:move provider,
+        link:.Current(issue.id),text:move text })
+}
+fn LineError.resolved(e:LineError,provider:str) -> bool {
+    if e.provider==provider { return true }
+    (provider=="Typst" || provider=="tinymist") && (e.provider=="Typst" || e.provider=="tinymist")
+}
+fn TextArea.carry_errors(mut a:TextArea,after:str) {
+    if a.errors.is_empty() { return }
+    if !a.folds.is_empty() { a.errors.clear();return }
+    let patch=difference(a.value,after,Span {},Span {},0)
+    let cut=patch.at+patch.removed.len()
+    let insert=patch.at+patch.added.len()
+    for e in mut a.errors {
+        let shift=e.line.start>=cut
+        if e.line.end>=patch.at && !shift || e.span.end>e.line.end { e.text="";continue }
+        if shift {
+            e.line=Span { start:e.line.start-cut+insert,end:e.line.end-cut+insert }
+            e.span=Span { start:e.span.start-cut+insert,end:e.span.end-cut+insert }
+        }
+        if e.line.start>0 && after.byte(e.line.start-1)!=10 ||
+                e.line.end<after.len() && after.byte(e.line.end)!=10 && after.byte(e.line.end)!=13 {
+            e.text=""
+            continue
+        }
+        e.link=.Waiting
+    }
+    a.errors.retain { e=>!e.text.is_empty() }
+}
+fn TextArea.accept_annotations(mut a:TextArea,move batch:SourceAnnotations) {
+    for prior in a.errors {
+        if prior.link!=.Waiting || prior.resolved(batch.resolved) { continue }
+        if !batch.errors.any({ e=>e.provider==prior.provider && e.span==prior.span }) {
+            batch.errors.push(prior.clone())
+            batch.marks.push(Token { role:"error",span:prior.span })
+        }
+    }
+    batch.errors.sort_by_key { e=>e.line.end }
+    a.annotations=move batch.marks
+    a.errors=move batch.errors
+    a.mark_annotations()
+    a.sticky_annotations()
+}
+fn TextArea.error_at(a:TextArea,end:u64) -> Option<u64> {
+    let lo=0u64
+    let hi=a.errors.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if a.errors[mid].line.end<end { lo=mid+1 } else { hi=mid }
+    }
+    if lo<a.errors.len() && a.errors[lo].line.end==end { .Some(lo) } else { .None }
+}
+fn TextArea.paint_error(a:TextArea,mut sh:Sheet,mut frame:Frame,row:ScreenRow,y:f32,t:Theme,pt:f32,pinned:bool) {
+    // Only the final visual row of the logical source line can match.
+    let .Some(i)=a.error_at(row.span.end) else { return }
+    let note:view LineError=a.errors[i]
+    let b=sh.bounds
+    let right=a.gutter-a.pan+a.advance(row.span.start,row.cells)
+    let x=std.num.max(a.gutter,right)+pt
+    let width=b.w-x-7.0
+    let color=t.ink("error")
+    if note.link==.Waiting { color=color.with_alpha(0.72) }
+    if width<pt {
+        // Never draw over source or change the wrap to make a label fit.
+        if a.gutter>14.0 { sh.fill(rect(a.gutter-6.0,y+3.0,2.0,a.height-6.0),color,1.0) }
+        return
+    }
+    let size=pt*0.82
+    let area=std.num.min(width,pt*0.56*(note.text.char_count()+5).to_f32())
+    sh.symbol(rect(x,y,pt,a.height),"exclamationmark.circle.fill",color,size)
+    if width>=pt*4.0 {
+        let space=width-pt-4.0
+        let caption=short_caption(note.text,16.0+space*7.83/(size*0.54))
+        sh.text(rect(x+pt+4.0,y,space,a.height),caption,color,size,ui.FACE_MEDIUM)
+    }
+    if !pinned && note.link is .Current(id) && id!=0 {
+        let hit=rect(b.x+x,b.y+y,area,a.height)
+        frame.hit(hit,"editor.error.$id","issue:$id",note.text,id)
+    }
+}
+
+test "only untouched lines survive a refresh and their links retire immediately" {
+    let a=TextArea { value:"Hi\nbad name\nmore\n" }
+    let f=Diagnostic { key:Key { owner:4,revision:7 },provider:"tinymist",message:"unknown name\nhint",severity:1,
+        id:9,span:Span { start:3,end:6 } }
+    let batch=SourceAnnotations { owner:4,resolved:"tinymist" }
+    batch.problem(f,a.value,f.span)
+    a.accept_annotations(move batch)
+    assert a.errors.len()==1 && a.errors[0].text=="unknown name" && a.errors[0].link==.Current(9)
+    a.set("猫 Hi\nbad name\nmore\n")
+    assert a.errors.len()==1 && a.errors[0].link==.Waiting && a.errors[0].span.text(a.value)=="bad"
+    a.accept_annotations(SourceAnnotations { owner:4,resolved:"Harper" })
+    assert a.errors.len()==1 && a.annotations.len()==1 && a.annotations[0].span.start==7
+    a.accept_annotations(SourceAnnotations { owner:4,resolved:"Typst" })
+    assert a.errors.is_empty() && a.annotations.is_empty()
+    a.set("Hi\nbad name\nmore\n")
+    let next=SourceAnnotations { owner:4,resolved:"tinymist" }
+    next.problem(f,a.value,f.span)
+    a.accept_annotations(move next)
+    a.set("Hi\nbad names\nmore\n")
+    assert a.errors.is_empty()
+}
+test "diagnostic insertion points use one local grapheme and stay off adjacent lines" {
+    let source="👩‍💻\r\n\nx"
+    let at="👩‍💻".len()
+    assert error_span(source,Span.caret(at)).text(source)=="👩‍💻"
+    assert error_span(source,Span.caret(at+2)).empty()
+    assert error_span(source,Span.caret(at+3)).text(source)=="x"
+}

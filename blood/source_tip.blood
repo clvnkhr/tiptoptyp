@@ -113,6 +113,11 @@ fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool 
     if h.name=="source" || h.name.starts_with("editor.tex_") {
         let b=s.layout.code
         anchor=s.tip_anchor(s.code.point(x-b.x-s.code.width*0.48,y-b.y),false)
+    } else if h.name.starts_with("editor.error.") {
+        if s.code.errors.find_index({ e=>e.link==.Current(h.owner) }) is .Some(i) {
+            let r=s.code.errors[i].span
+            anchor=.Some(TipAnchor { token:s.tip_serial+1,range:r,at:s.tex.projection.original(r).start,origin:h.box,keyboard:false })
+        }
     } else if h.name=="explore" && h.owner==0 && h.value.starts_with("open:") {
         let path=h.tree_target(s.chrome.root)
         if language(path).asset() {

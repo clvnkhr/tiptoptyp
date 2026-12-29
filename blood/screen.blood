@@ -152,7 +152,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.code=TextArea { scroll:model.scroll.to_f32() }
     }
     let language_changed=s.lang!=model.lang
-    if language_changed { s.code.seen=.None;s.before.seen=.None }
+    if language_changed { s.code.seen=.None;s.before.seen=.None;s.code.delimiters=.None;s.before.delimiters=.None }
     s.lang=move model.lang
     let edited=s.code.value!=body
     let header_changed=edited && s.lang=="Text" && grammar_header(s.code.value)!=grammar_header(body)
@@ -175,7 +175,10 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     }
     s.tex.projection.links=move model.projection
     if new_view && s.tex.data.owner==s.owner && s.owner!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
+    if !model.folds.is_empty() || language_changed { s.code.errors.clear() }
+    if s.code.folds.is_empty()!=model.folds.is_empty() || s.code.islands!=model.islands { s.code.delimiters=.None }
     s.code.folds=move model.folds
+    if !s.code.folds.is_empty() { s.code.delimiters=.Some(DelimiterIndex { lang:s.source_kind(),spans:move model.folded_orphans }) }
     if s.code.islands!=model.islands { s.code.seen=.None;s.code.sticky=StickyState {} }
     if switched || new_view || language_changed || s.code.islands!=model.islands {
         s.code.examples=source_examples(body,s.source_kind(),model.islands)
@@ -308,7 +311,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.code.seen=.None;s.before.seen=.None
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
+            s.code.errors.retain { e=>e.link!=.Waiting }
+            let previous=s.prefs.get("comment_controls")
             s.prefs=preferences(json) ?? Preferences {}
+            if previous!=s.prefs.get("comment_controls") { s.code.delimiters=.None;s.before.delimiters=.None }
             s.stage.dialog_keys=s.prefs.dialog_keys()
             s.cancel_rail()
             s.shelf_order=s.prefs.shelf_order()
@@ -430,9 +436,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if target.owner==s.owner && Span.caret(target.at).valid(s.code.value) { s.code.seek=.Some(target.at) }
         },
         "annotations"=>{
-            s.code.annotations=std.json.decode<Vec<Token>>(json) ?? []
-            s.code.mark_annotations()
-            s.code.sticky_annotations()
+            if (try std.json.decode<SourceAnnotations>(json)) is .Ok(batch) && batch.owner==s.owner { s.code.accept_annotations(move batch) }
         },
         "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { let _=s.cancel_tip();s.code.select(r,true);s.ink_context() } },
         "git.chunk"=>if (try std.json.decode<HunkPreview>(json)) is .Ok(data) { s.open_chunk(move data) },

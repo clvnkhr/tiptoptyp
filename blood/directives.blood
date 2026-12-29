@@ -85,14 +85,17 @@ fn Guards.silences(g:Guards,offset:u64) -> bool {
     i<g.lines.len() && g.lines[i].start<=offset
 }
 fn source_guards(source:str,lang:Language,settings:Preferences,formatting:bool,protect_markers:bool=false) -> Guards {
+    if !source.contains(lang.comment()) || !(lang is .Typst | .TeX | .Bib) { return Guards {} }
+    let parsed=lex(source,lang)
+    comment_guards(source,lang,settings,parsed.tokens,formatting,protect_markers)
+}
+fn comment_guards(source:str,lang:Language,settings:Preferences,tokens:Vec<Token>,formatting:bool,protect_markers:bool) -> Guards {
     let result=Guards {}
     let prefix=lang.comment()
-    if !source.contains(prefix) || !(lang is .Typst | .TeX | .Bib) { return result }
     let names=control_names(settings)
     let target=if formatting { 2u64 } else { 4u64 }
     let opened:Option<u64>=.None
-    let parsed=lex(source,lang)
-    for token in parsed.tokens {
+    for token in tokens {
         if token.role!="comment" || !starts_at(source,token.span.start,prefix) { continue }
         let start=line_start(source,token.span.start)
         if !source[start..token.span.start].trim_view().is_empty() { continue }

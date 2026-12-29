@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 // TeX writes one final .log even when the driver ran several passes.
 // Keep raw output separate from the short, navigable warnings.
-struct TexNotice { file:str="",row:u64=0,text:str,provider:str="",severity:u64=2 }
+struct TexNotice { context:str="",file:str="",row:u64=0,text:str,provider:str="",severity:u64=2 }
 struct TexTrace { stack:Vec<str>=[],overflow:u64=0,entry:str }
 fn TexTrace.current(t:TexTrace) -> str {
     if t.overflow>0 { return "" }
@@ -221,7 +221,7 @@ fn Workspace.locate_notices(w:Workspace,b:Build,items:Vec<TexNotice>) -> Vec<Dia
                 let span:Span=source.lines[item.row-1]
                 while span.start<span.end && (d.source.byte(span.start)==32 || d.source.byte(span.start)==9) { span.start+=1 }
                 if source.guards.silences(span.start) { continue }
-                diag.span=span
+                diag.span=item.fault(d.source,span)
                 diag.key=d.key()
                 diag.line=item.row-1
                 diag.origin=.Some(TexOrigin { source:b.source })
@@ -238,7 +238,7 @@ fn Workspace.tex_warnings(mut w:Workspace,b:Build,output:Output) needs { Native 
     let log=raw.strip_prefix("+") ?? ""
     let bibliography=blg.strip_prefix("+") ?? ""
     let console="${output.err}\n${output.out}"
-    let changed=w.clear_tex_warnings(b.source.owner)
+    let _=w.clear_tex_warnings(b.source.owner)
     let items=tex_findings(log,console,bibliography,b.job.entry)
     if !items.is_empty() {
         w.builds.log=compiler_log(b.job.token,"$console\n$log\n$bibliography")
@@ -246,10 +246,10 @@ fn Workspace.tex_warnings(mut w:Workspace,b:Build,output:Output) needs { Native 
         let rows=w.locate_notices(b,items)
         for f in mut rows {
             if !visible && f.message.starts_with("Underfull ") { w.builds.underfull.push(f.clone()) }
-            else { f.id=w.fresh();w.issues.push(f.clone());changed=true }
+            else { f.id=w.fresh();w.issues.push(f.clone()) }
         }
     }
-    if changed { w.annotations() }
+    w.annotations("TeX")
 }
 fn tex_runtime_changed(a:Preferences,b:Preferences) -> bool {
     let left=a.get("tex")

@@ -2,6 +2,7 @@ namespace tiptoptyp
 
 @derive(Copy)
 struct Brush {
+    orphan:bool=false
     accent:bool=false
     fg:Option<ui.Color>=.None
     bg:Option<ui.Color>=.None

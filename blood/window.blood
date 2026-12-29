@@ -212,7 +212,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
 }
 
 @derive(std.Json)
-struct Surface { projection:Vec<FoldLink>=[],owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
+struct Surface { folded_orphans:Vec<Span>=[],projection:Vec<FoldLink>=[],owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
 
 fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
     w.chrome()
@@ -230,6 +230,13 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
         data.selection = p.visible(d.selection).utf16(p.text)
         data.folds = p.marks.clone()
         data.projection=p.links.clone()
+        // The ellipsis cannot prove that the opener on its left is broken.
+        for r in orphan_spans(d.source,d.lang,w.prefs,data.islands) {
+            let shown=p.visible(r)
+            if !shown.empty() && shown.valid(p.text) && p.text[shown.start..shown.end]==d.source[r.start..r.end] {
+                data.folded_orphans.push(shown)
+            }
+        }
         for range in mut data.islands { range=p.visible(range) }
         let _ = invoke("source", std.json.encode(data), p.text)
     }

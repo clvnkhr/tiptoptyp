@@ -242,13 +242,12 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
             return false
         }
         if !live { w.pdf_failure(b.source) }
-        if b.engine!="Typst" && w.clear_tex_warnings(b.source.owner) { w.annotations() }
         w.message("${b.engine} build failed · see Problems",.Problem)
         w.builds.log=compiler_log(b.job.token,errors)
         let messages=b.compiler_problems(errors)
         if messages.is_empty() { messages.push("Compiler did not produce a readable PDF.") }
         if b.engine=="Typst" { w.typst_messages(b,move messages,true) }
-        else { w.problems=CompilerProblems { raw:move messages } }
+        else { w.tex_errors(b,move messages) }
         tell("release", b.temp)
         if !live { w.panel = "Problems" }
         return false

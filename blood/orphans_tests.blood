@@ -1,0 +1,57 @@
+namespace tiptoptyp
+
+fn offending(src:str,language:Language=.TeX) -> Vec<str> {
+    orphan_spans(src,language,Preferences {}).map { r=>r.text(src) }
+}
+test "delimiter recovery does not consume valid pairs after a paragraph or a literal" {
+    for blank in ["\n\n","\n \t\n","\r\n\r\n","\\par "] {
+        let src="λ $$$blank$$x$$ \\$$ \\verb|$$| % $$\n"
+        let bad=orphan_spans(src,.TeX,Preferences {})
+        assert bad.len()==1 && bad[0].start==3 && bad[0].end==4
+    }
+    for src in ["$$x\ny$$","$$x\n% comment $$\ny$$","$$\\parbox{3cm}{a\n\nb}$$","$$$$x\n\ny$$$$","$$x$$$$y$$",
+            "\\[x\\text{ if $$y$$}\\]","$$x\\mbox{a {$$y$$}}$$","\\(x\\text % $$ ignored\n {a $$y$$}\\)",
+            "1) $$[0, 1)$$ \\verb|\\]| % \\(\n\\begin{verbatim}\n{{$$\n\\end{verbatim}"] {
+        assert offending(src).is_empty()
+    }
+    let a:Vec<str>=["$$"]
+    assert offending("$$x$$$$")==a
+    assert offending("$$x\\text{a $$}$$")==a && offending("$$x{a $$}$$")==a
+}
+test "required TeX markers, intervals and diagnostic comment controls" {
+    let s="1) $$[0, 1)$$ \\verb|\\]| % \\(\n\\[ f(x] + \\left. y \\right| + \\begin{aligned}z\\end{gathered}"
+    let expected:Vec<str>=["\\[","(","]","\\begin{aligned}","\\end{gathered}"]
+    assert offending(s)==expected
+    let text="λ $$x$$$$y$$ \\$$ \\verb|$$| % $$\n{orphan $$} \\(a[ \\)\n% diag: off\n$$\n\n% diag: on\n$$\n\n$$z$$\n"
+    let matches:Vec<str>=["$$","[","$$"]
+    assert offending(text)==matches
+    assert offending("$$\\langle x|$$ $$|x\\rangle$$ $$\\langle x|y\\rangle$$ $$\\left. y \\right|$$").is_empty()
+    let angles:Vec<str>=["\\langle","\\rangle"]
+    assert offending("$$\\langle x$$ $$x\\rangle$$")==angles
+}
+test "heading math, Unicode, code comments, literal controls and folded partners" {
+    let s="== this is atest  $$ (\n  (\n  [\n"
+    let broken:Vec<str>=["$$","(","(","["]
+    assert offending(s,.Typst)==broken
+    let good="== 🧑‍🌾 $$ (x) $$\n1) enumeration. // ]\n#let x = \"(()\"\n/* ] */\n```typ\n#show: [\n```\n"
+    assert offending(good,.Typst).is_empty()
+    let source="#foo(\n  [body],\n)\n".repeat(2)
+    assert offending(source,.Typst).is_empty()
+    let long="#foo(\n${"ordinary text\n".repeat(2048)})\n"
+    assert offending(long,.Typst).is_empty()
+    let mi="#emph[$$\\left( a $$]"
+    let spans=orphan_spans(mi,.Typst,Preferences {},[Span { start:6,end:mi.len()-1 }])
+    assert spans.len()==1 && spans[0].text(mi)=="("
+}
+test "orphan paint has priority over literal foreground and rainbow while retaining the background" {
+    let text="== 👋 $$x["
+    let p=Preferences {}
+    p.set("highlight_rules",parse("[{\"text\":\"[\",\"enabled\":true,\"style\":{\"background\":{\"r\":42,\"g\":0,\"b\":0},\"foreground\":{\"r\":1,\"g\":2,\"b\":3}}}]"))
+    for toggle in ["Off","On"] {
+        assert p.change_brackets("rainbow_brackets",toggle)
+        let ix=DelimiterIndex { lang:.Typst,spans:orphan_spans(text,.Typst,p) }
+        let d=highlight_source(text,.Typst,Span {start:0,end:text.len()},0,p,Span {},[],true,[],TypstTints {},.Some(move ix))
+        assert d.marks.any { m=>m.start==8 && m.end==9 && m.ink.orphan && m.ink.underline && m.ink.bg.is_some() }
+        assert d.marks.any { m=>m.start==6 && m.end==7 && m.ink.orphan && m.role=="heading" }
+    }
+}

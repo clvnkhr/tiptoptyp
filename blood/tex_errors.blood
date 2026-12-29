@@ -1,0 +1,79 @@
+namespace tiptoptyp
+
+// A failing TeX job may produce no final log. Its console still contains
+// file:line records plus a short "l.42 ..." context ending at the error.
+struct TexErrors { items:Vec<TexNotice>=[], linked:Set<u64>=Set.new<u64>() }
+fn tex_errors(lines:Vec<str>) -> TexErrors {
+    let out=TexErrors {}
+    let seen=Set.new<str>()
+    let bytes=0u64
+    for i in 0..lines.len() {
+        bytes+=lines[i].len()+1
+        if bytes>4194304 || out.items.len()>=256 { break }
+        if lines[i].len()>4096 { continue }
+        let line=lines[i].trim()
+        let body=line.strip_prefix("error: ") ?? line.clone()
+        let .Some(item)=file_diagnostic(body,false) else { continue }
+        if item.text.is_empty() || item.severity!=1 || item.text.starts_with("==>") { continue }
+        let _=out.linked.insert(i)
+        if !seen.insert("${item.file}\n${item.row}\n${item.text}") { continue }
+        let prefix="l.${item.row} "
+        for j in i+1..std.num.min(lines.len(),i+24) {
+            if lines[j].len()>4096 { break }
+            if (try lines[j].strip_prefix(prefix)) is .Ok(value) {
+                item.context=value.trim()
+                break
+            }
+            if file_diagnostic(lines[j],false).is_some() { break }
+        }
+        out.items.push(move item)
+    }
+    move out
+}
+fn TexNotice.fault(item:TexNotice,source:str,line:Span) -> Span {
+    if item.severity!=1 || line.empty() { return line }
+    let t:view str=source[line.start..line.end]
+    if item.text.starts_with("Undefined control sequence") {
+        let i=0u64
+        let command:Option<Span>=.None
+        let count=0u64
+        while i<t.len() {
+            if t.byte(i)==37 { break }
+            if t.byte(i)!=92 { i+=1;continue }
+            let start=i
+            let end=tex_command_end(t,i)
+            i=tex_skip(t,i)
+            if i!=end || end<=start+1 { continue }
+            let r=Span { start:line.start+start,end:line.start+end }
+            if !item.context.is_empty() && t[0..end]==item.context { return r }
+            if item.context.is_empty() || item.context.ends_with(t[start..end]) { count+=1;command=.Some(r) }
+        }
+        if count==1 && command is .Some(r) { return r }
+    }
+    if (try item.text.strip_prefix("LaTeX Error: Environment ")) is .Ok(rest) &&
+            (try rest.strip_suffix(" undefined.")) is .Ok(name) {
+        let marker="\\begin{$name}"
+        if (try t.find(marker)) is .Ok(at) { return Span { start:line.start+at,end:line.start+at+marker.len() } }
+    }
+    line
+}
+fn Workspace.tex_errors(mut w:Workspace,b:Build,move messages:Vec<str>) needs { Native } {
+    let errors=tex_errors(messages)
+    let _=w.clear_tex_warnings(b.source.owner)
+    let rows=w.locate_notices(b,errors.items)
+    for f in mut rows { f.id=w.fresh() }
+    w.issues.append_move(move rows)
+    w.problems=CompilerProblems { raw:move messages,linked:move errors.linked }
+    w.annotations("TeX")
+}
+test "failed TeX runs keep original output and target the exact undefined command across engines" {
+    let text="  λ \\textbf{x} \\badcmd next"
+    let span=Span { start:2,end:text.len() }
+    let batch=tex_errors(["./math file.tex:8: Undefined control sequence.","l.8 λ \\textbf{x} \\badcmd","                      next",
+        "./math file.tex:8:  ==> Fatal error occurred, no output PDF file produced!","error: other.tex:11: Missing $$ inserted."])
+    assert batch.items.len()==2 && batch.linked.contains(0) && batch.linked.contains(4)
+    assert batch.items[0].file=="math file.tex" && batch.items[0].fault(text,span).text(text)=="\\badcmd"
+    assert batch.items[1].row==11 && batch.items[1].file=="other.tex"
+    let uncertain=TexNotice { text:"Undefined control sequence.",severity:1 }
+    assert uncertain.fault(text,span)==span
+}

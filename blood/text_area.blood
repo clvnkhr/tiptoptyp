@@ -24,12 +24,14 @@ struct TextArea {
     killed:str=""
     folds:Vec<FoldMark> = []
     islands:Vec<Span>=[]
+    delimiters:Option<DelimiterIndex>=.None
     styles:Decorations=Decorations {}
     sticky:StickyState=StickyState {}
     seen:Option<Span>=.None
     seen_offset:u64=0
     styled_at:u64=0
     annotations:Vec<Token>=[]
+    errors:Vec<LineError>=[]
     lines:Vec<ScreenRow> = []
     paired:bool=false
     stripes:Vec<DiffStripe>=[]
@@ -57,8 +59,12 @@ fn TextArea.set(mut a:TextArea,text:str) {
     if a.islands.is_empty() && std.mem.replace(mut a.sticky.index,.None) is .Some(index) && index.rebase(a.value,text,a.caret()) {
         sticky.index=.Some(move index)
     }
+    if std.mem.replace(mut a.delimiters,.None) is .Some(d) && a.islands.is_empty() && a.folds.is_empty() && d.rebase(a.value,text,a.caret()) {
+        a.delimiters=.Some(move d)
+    }
     a.examples.clear()
     a.grammar.cache.rebase(a.value,text)
+    a.carry_errors(text)
     a.value=text.clone()
     a.hints.clear()
     a.lines.clear()

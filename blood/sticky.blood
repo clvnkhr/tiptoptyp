@@ -224,7 +224,7 @@ fn TextArea.style_sticky(mut a:TextArea,lang:Language,options:Preferences,dark:b
             i+=1
         }
         let range=Span { start:first.span.start,end }
-        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands,dark,colors,tints)
+        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands,dark,colors,tints,a.delimiters)
         a.sticky.marks.append_move(move detail.marks)
         a.sticky.folds.append_move(move detail.syntax.folds)
     }
@@ -246,7 +246,7 @@ fn ordinary_line(line:str) -> bool {
     }
     true
 }
-fn StickyIndex.rebase(mut index:StickyIndex,before:str,after:str,caret:u64=0) -> bool {
+fn plain_change(before:str,after:str,caret:u64,lang:Language) -> Option<(u64,u64)> {
     let n=std.num.min(before.len(),after.len())
     let guess=before.floor_char_boundary(std.num.min(caret,n))
     let pos=if guess>0 && after.starts_with(before[0..guess]) { guess } else { 0u64 }
@@ -255,14 +255,18 @@ fn StickyIndex.rebase(mut index:StickyIndex,before:str,after:str,caret:u64=0) ->
     let old=line_end(before,pos)
     let end=line_end(after,pos)
     if !ordinary_line(before[start..old]) || !ordinary_line(after[start..end]) ||
-        before[old..before.len()]!=after[end..after.len()] { return false }
+        before[old..before.len()]!=after[end..after.len()] { return .None }
     // A TeX environment name may itself span lines. The scanner accepts
     // names up to 128 bytes inside braces.
-    if index.lang==.TeX {
+    if lang==.TeX {
         let from=before.floor_char_boundary(start-std.num.min(start,129u64))
         let to=before.floor_char_boundary(std.num.min(before.len(),old+130))
-        if before[from..start].contains("{") && before[old..to].contains("}") { return false }
+        if before[from..start].contains("{") && before[old..to].contains("}") { return .None }
     }
+    .Some((old,end))
+}
+fn StickyIndex.rebase(mut index:StickyIndex,before:str,after:str,caret:u64=0) -> bool {
+    let .Some((old,end))=plain_change(before,after,caret,index.lang) else { return false }
     if old!=end {
         for entry in mut index.scopes {
             if entry.fold.header>old { entry.fold.header=entry.fold.header-old+end }

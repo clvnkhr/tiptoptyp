@@ -2,6 +2,7 @@
 import argparse
 from document import configure, workspace, wait_for
 from sticky import units
+from line_errors import line_errors
 
 SOURCE = '''#set text(font: "Missing Face A")
 🚲β #text(font: "Missing Face B")[A title]
@@ -123,3 +124,4 @@ if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
     exercise(options)
     failures(options)
+    line_errors(options)

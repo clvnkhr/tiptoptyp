@@ -27,8 +27,8 @@ fn add_fold(mut out: Vec<Fold>, lines: Vec<Span>, row: u64, last: u64) {
 }
 @derive(Copy,Eq,std.Json)
 struct DelimiterPair { left:Span,right:Span }
-struct Structure { folds:Vec<Fold>, pairs:Vec<DelimiterPair> }
-struct Opening { row:u64, span:Span, kind:str, fold:bool, math:bool, separator:bool=false }
+struct Structure { folds:Vec<Fold>, pairs:Vec<DelimiterPair>, orphans:Vec<Span>=[] }
+struct Opening { row:u64, span:Span, kind:str, fold:bool, math:bool, separator:bool=false, required:bool=false }
 fn tex_title(s:str) -> u64 {
     match s {
         "\\part"=>1, "\\chapter"=>2, "\\section"=>3, "\\subsection"=>4,
@@ -53,10 +53,15 @@ fn fold_ranges(source:str,lang:Language=.Typst) -> Vec<Fold> {
     let parsed=lex(source,lang)
     structure(source,lang,parsed.tokens).folds
 }
-fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
+@derive(Copy,Eq)
+enum StructureTask { Pairs, Check }
+fn structure(source:str,lang:Language,tokens:Vec<Token>,task:StructureTask=.Pairs) -> Structure {
+    let check=task==.Check
+    let orphans:Vec<Span>=[]
+    let prior=0u64
     let pairs:Vec<DelimiterPair>=[]
     let result: Vec<Fold> = []
-    let lines=source_lines(source)
+    let lines:Vec<Span>=if check { [] } else { source_lines(source) }
     let titles: Vec<(u64,u64)> = []
     let brackets: Vec<Opening> = []
     let skip=0u64
@@ -64,8 +69,12 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
     for token in tokens {
         if token.span.start<skip { continue }
         let at = token.span.start
+        if check && tex && !brackets.is_empty() && (paragraph_break(source,prior,at) ||
+                starts_at(source,at,"\\par") && token.span.end==at+4) { close_inline(mut brackets,mut orphans) }
+        prior=token.span.end
         let row = line_for(lines,at)
         if token.role == "heading" {
+            if check { continue }
             let level = if tex { tex_title(token.span.text(source)) } else { line_marker(source,at,lang) }
             while !titles.is_empty() && titles[titles.len()-1].1 >= level {
                 let prev = titles.pop() ?? (row,level)
@@ -78,10 +87,10 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
             if tex && starts_at(source,at,"\\begin{") && tex_argument(source,at+6) is .Some(group) {
                 let stop="\\end{${group.text(source)}}"
                 if token.span.end>=group.end+1+stop.len() && starts_at(source,token.span.end-stop.len(),stop) {
-                    pairs.push(DelimiterPair { left:Span { start:at,end:group.end+1 },right:Span { start:token.span.end-stop.len(),end:token.span.end } })
-                }
+                    if !check { pairs.push(DelimiterPair { left:Span { start:at,end:group.end+1 },right:Span { start:token.span.end-stop.len(),end:token.span.end } }) }
+                } else if check { orphans.push(Span { start:at,end:group.end+1 }) }
             }
-            add_fold(mut result,lines,row,line_for(lines,token.span.end-1))
+            if !check { add_fold(mut result,lines,row,line_for(lines,token.span.end-1)) }
             continue
         }
         let c=source.byte(at)
@@ -92,13 +101,18 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
         let open=false
         let kind=""
         let fold=true
+        let required=check
         if token.role.starts_with("bracket") {
+            if check && !math {
+                required=if tex { c==123 || c==125 || c==91 && option_bracket(source,at) }
+                    else { typst_group(source,at,brackets) }
+            }
             open=opener(c)
             kind="bracket${bracket(c)}"
             fold=!tex || c==123
             if math && !open && brackets[n-1].kind.starts_with("bracket") {
                 let top=brackets[n-1]
-                if !tex || top.separator && c!=125 && top.kind!="bracket3" { kind=top.kind.clone() }
+                if !tex && !check || top.separator && c!=125 && top.kind!="bracket3" { kind=top.kind.clone() }
             }
         } else if c==36 && (tex || lang==.Typst) {
             kind=span.text(source)
@@ -107,6 +121,12 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
             let level=brackets.len()
             while level>0 && brackets.len()-level<63 && brackets[level-1].math &&
                 (!brackets[level-1].fold || !tex) && brackets[level-1].kind.starts_with("bracket") { level-=1 }
+            if check && tex && at+1<source.len() && source.byte(at+1)==36 &&
+                    (level==0 || brackets[level-1].kind!="$$") {
+                span.end+=1
+                skip=span.end
+                kind=span.text(source)
+            }
             open=level==0 || brackets[level-1].kind!=kind
             fold=span.end-span.start==2 || !tex
             math=true
@@ -114,6 +134,12 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
             if glyph.side=="m" { skip=glyph.token.end;continue }
             kind=if glyph.size=="auto" { "bracket:auto" } else if glyph.sign=="round" { "bracket1" }
                 else if glyph.sign=="square" { "bracket2" } else { "bracket:${glyph.sign}" }
+            if check && glyph.side.is_empty() && (glyph.sign=="bar" || glyph.sign=="double") {
+                required=false
+                if brackets[n-1].kind=="bracket:angle" { brackets[n-1].required=false }
+            }
+            if check && glyph.sign=="angle" && glyph.side=="r" && brackets[n-1].kind=="bracket:bar" &&
+                    !(n>=2 && brackets[n-2].kind=="bracket:angle") { kind="bracket:bar" }
             open=glyph.side=="l" || glyph.side.is_empty() && brackets[n-1].kind!=kind
             fold=false
             span=glyph.token
@@ -137,18 +163,30 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
             } else { continue }
         } else { continue }
         if open {
-            brackets.push(Opening { row,span,kind:move kind,fold,math })
+            brackets.push(Opening { row,span,kind:move kind,fold,math,required })
             continue
         }
         // Recover a surrounding environment when a partially typed inner
         // group has no closer. Bound work on malformed inputs.
         let budget=64u64
         while n>0 && brackets[n-1].kind!=kind && budget>0 { n-=1;budget-=1 }
-        if n==0 || brackets[n-1].kind!=kind { continue }
-        while brackets.len()>n { if (try brackets.pop()) is .Err(_) { break } }
+        if n==0 || brackets[n-1].kind!=kind {
+            if required { orphans.push(span) }
+            continue
+        }
+        while brackets.len()>n {
+            let .Ok(missed)=try brackets.pop() else { break }
+            if missed.required { orphans.push(missed.span) }
+        }
         let .Ok(prev)=try brackets.pop() else { continue }
+        if check { continue }
         pairs.push(DelimiterPair { left:prev.span,right:span })
         if prev.fold { add_fold(mut result,lines,prev.row,row) }
+    }
+    if check {
+        for start in brackets { if start.required { orphans.push(start.span) } }
+        orphans.sort_by_key { r=>r.start }
+        return Structure { folds:[],pairs:[],orphans:move orphans }
     }
     let last = lines.len() - 1
     while last > 0 && lines[last].empty() { last -= 1 }

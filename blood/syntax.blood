@@ -94,7 +94,11 @@ fn typst_keyword(name:str) -> bool {
         _=>false,
     }
 }
-fn lex(s: str, lang: Language, depth:u64=0) -> Lexed {
+// Inspection sees through presentation runs. A heading, italic word or
+// bold phrase can itself contain labels, references or a formula.
+@derive(Copy,Eq)
+enum LexPurpose { Paint, Inspect }
+fn lex(s: str, lang: Language, depth:u64=0,purpose:LexPurpose=.Paint) -> Lexed {
     let result = Lexed { depth }
     if lang.asset() || lang == .Text { return result }
     if lang==.Json { return json_tokens(s) }
@@ -128,7 +132,7 @@ fn lex(s: str, lang: Language, depth:u64=0) -> Lexed {
             i = block_comment_end(s, i)
             role = "comment"
         } else if first && line_marker(s, i, lang) > 0 {
-            i = line_end(s, i)
+            i = if purpose==.Inspect { i+line_marker(s,i,lang) } else { line_end(s,i) }
             role = "heading"
         } else if c == 92 {
             if tex || result.math {
@@ -157,7 +161,7 @@ fn lex(s: str, lang: Language, depth:u64=0) -> Lexed {
             role = "string"
         } else if c == 36 {
             result.math = !result.math
-            i += if tex && next == 36 { 2u64 } else { 1u64 }
+            i += if tex && next == 36 && purpose==.Paint { 2u64 } else { 1u64 }
             role = "math_delimiter"
         } else if typst && c == 35 || c == 64 {
             i += 1
@@ -193,7 +197,7 @@ fn lex(s: str, lang: Language, depth:u64=0) -> Lexed {
         } else {
             i += 1
             if !result.math && !tex && (c == 42 || c == 95) && first && next == 32 { role = "operator" }
-            else if !result.math && !tex && (c == 42 || c == 95) {
+            else if purpose==.Paint && !result.math && !tex && (c == 42 || c == 95) {
                 let end = quoted_end(s, i, c)
                 if end > i && s.byte(end - 1) == c { i = end; role = if c==42 && typst { "strong" } else { "emphasis" } }
             } else if ":=+-*/,;^_&~!|".contains(s[begin..i]) { role=if result.math { "math_operator" } else { "operator" } }

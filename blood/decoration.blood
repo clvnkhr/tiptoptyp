@@ -6,7 +6,7 @@ struct Decorations {
     syntax:SyntaxView=SyntaxView {}
 }
 
-fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[],dark:bool=false,colors:Vec<StyledToken>=[],tints:TypstTints=TypstTints {}) -> Decorations {
+fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[],dark:bool=false,colors:Vec<StyledToken>=[],tints:TypstTints=TypstTints {},delimiters:Option<DelimiterIndex>=.None) -> Decorations {
     let start=visible.start
     let floor=start-std.num.min(2048u64,start)
     while start>floor && source.byte(start-1)!=10 { start-=1 }
@@ -47,6 +47,7 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
     }
     result.examples(colors,index,first,Span { start,end })
     result.customize(slice,lang,options,dark)
+    if delimiters is .Some(d) && !d.spans.is_empty() { result.mark_orphans(d.visible(Span { start,end },index,first)) }
     if (lang==.TeX || lang==.Typst) && options.enabled("highlight_local_uses",false) {
         let name=word_range(source,selection.start).text(source)
         let extra=marks(slice,base,mark_uses(slice,name))
@@ -68,6 +69,9 @@ fn TextArea.style_range(mut a:TextArea,lang:Language,h:f32,options:Preferences) 
     .Some(visible)
 }
 fn TextArea.style_document(mut a:TextArea,mut book:GrammarBook,lang:Language,h:f32,options:Preferences,dark:bool) needs { Platform } {
+    if (lang==.Typst || lang==.TeX) && (a.delimiters.is_none() || a.delimiters is .Some(d) && d.lang!=lang) {
+        a.delimiters=.Some(DelimiterIndex { lang,spans:orphan_spans(a.value,lang,options,a.islands) })
+    }
     if !a.paired && a.plan_sticky(lang,h,options) {
         let colors:Vec<StyledToken>=[]
         if !a.examples.is_empty() {
@@ -84,7 +88,7 @@ fn TextArea.style_document(mut a:TextArea,mut book:GrammarBook,lang:Language,h:f
         a.styles=a.grammar.paint(mut book,a.value,visible,a.seen_offset,options,dark)
     } else {
         let colors=book.example_tokens(a.value,a.examples,visible)
-        a.styles=highlight_source(a.value,lang,visible,a.seen_offset,options,a.selection,a.islands,dark,colors,book.tints)
+        a.styles=highlight_source(a.value,lang,visible,a.seen_offset,options,a.selection,a.islands,dark,colors,book.tints,a.delimiters)
     }
     a.mark_annotations()
 }
@@ -105,23 +109,27 @@ fn add_annotations(mut marks:Vec<Mark>,source:str,items:Vec<Token>,zone:Span,off
         marks.push(Mark { start,end:start+units(source[left..right]),role:item.role.clone() })
     }
 }
-fn Workspace.annotations(w:Workspace) needs { Native } {
+fn Workspace.annotations(w:Workspace,resolved:str="") needs { Native } {
     if w.tabs.is_empty() { return }
     let d:view Document=w.tabs[w.active]
-    let out:Vec<Token>=[]
+    let batch=SourceAnnotations { owner:d.owner,resolved:resolved.clone() }
+    let projection=if d.folds.is_empty() { Projection {} } else { project(d.source,d.folds) }
+    let displayed:view str=if d.folds.is_empty() { d.source } else { projection.text }
     for issue in w.issues {
-        if issue.key!=d.key() || !w.issue_link(issue) { continue }
+        if issue.key!=d.key() || !w.issue_link(issue) || !issue.span.valid(d.source) { continue }
         let role=if issue.provider=="Unicode" { "unicode" } else if issue.severity==1 { "error" } else if issue.severity==2 { "warning" } else { "info" }
-        out.push(Token { span:issue.span,role:move role })
+        let range=if role=="error" { error_span(d.source,issue.span) } else { issue.span }
+        let span=projection.visible(range)
+        if role=="error" && !issue.writing() && (d.folds.is_empty() || span.valid(displayed) &&
+                displayed[span.start..span.end]==d.source[range.start..range.end]) {
+            batch.problem(issue,displayed,span)
+        }
+        batch.marks.push(Token { span,role:move role })
     }
     if d.session is .Some(session) && session.key==d.key() {
         for slot in session.slots {
-            if slot.id==session.active { out.push(Token { span:slot.span,role:"snippet" }) }
+            if slot.id==session.active { batch.marks.push(Token { span:projection.visible(slot.span),role:"snippet" }) }
         }
     }
-    if !out.is_empty() && !d.folds.is_empty() {
-        let p=project(d.source,d.folds)
-        for item in mut out { item.span=p.visible(item.span) }
-    }
-    post("annotations",out)
+    post("annotations",batch)
 }

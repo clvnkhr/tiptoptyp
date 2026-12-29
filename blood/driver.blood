@@ -174,7 +174,9 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let code:view TextArea=s.code
             let pairs=code.matching()
             let style:view SyntaxView=code.styles.syntax
-            return "{\"collaborators\":${std.json.encode(s.stage.frame.collaborators)},\"language\":${quote(s.lang)},\"syntax\":${quote(code.syntax_name(s.lang))},\"syntaxLines\":${code.grammar.cache.parsed},\"syntaxPending\":${code.grammar.cache.target()!=0},\"syntaxLimited\":${code.grammar.cache.limited},\"pair\":${std.json.encode(pairs)},\"headers\":${std.json.encode(style.folds)},\"folds\":${std.json.encode(code.folds)},\"rainbow\":${!style.palettes.is_empty()},\"sticky\":${!code.sticky.rows.is_empty()},\"stickyRows\":${std.json.encode(code.sticky.rows)},\"scroll\":${code.scroll},\"lineHeight\":${code.height},\"cellWidth\":${code.width},\"gutter\":${code.gutter},\"proportional\":${code.proportional},\"guides\":${!style.guide.is_empty()}}"
+            let orphans:Vec<Span>=[]
+            for m in code.styles.marks { if m.ink.orphan { orphans.push(Span { start:m.start,end:m.end }) } }
+            return "{\"collaborators\":${std.json.encode(s.stage.frame.collaborators)},\"language\":${quote(s.lang)},\"syntax\":${quote(code.syntax_name(s.lang))},\"syntaxLines\":${code.grammar.cache.parsed},\"syntaxPending\":${code.grammar.cache.target()!=0},\"syntaxLimited\":${code.grammar.cache.limited},\"pair\":${std.json.encode(pairs)},\"orphans\":${std.json.encode(orphans)},\"lineErrors\":${std.json.encode(code.errors)},\"headers\":${std.json.encode(style.folds)},\"folds\":${std.json.encode(code.folds)},\"rainbow\":${!style.palettes.is_empty()},\"sticky\":${!code.sticky.rows.is_empty()},\"stickyRows\":${std.json.encode(code.sticky.rows)},\"scroll\":${code.scroll},\"lineHeight\":${code.height},\"cellWidth\":${code.width},\"gutter\":${code.gutter},\"proportional\":${code.proportional},\"guides\":${!style.guide.is_empty()}}"
         },
         "display"=>return "{\"display\":${quote(s.code.value)}}",
         "frame"|"snapshot"=>return s.stage.inspect(cmd),

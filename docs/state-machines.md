@@ -2316,11 +2316,31 @@ carry display text only. A new result replaces the previous diagnostics
 for that entry. TexLab, Badness and the bibliography checker remain
 independent.
 
+A failed TeX job that has exhausted recovery keeps its raw transcript.
+File and line records go through the same ownership and path checks.
+For an undefined control sequence the matching context excerpt or a
+single unambiguous command supplies the exact range. Uncertain locations
+keep their line range. Opening a label checks the issue identity again.
+
 The underfull setting moves rows between the panel and a retained list.
 Revealing a row assigns a new action ID after checking both revisions.
 This setting alone leaves service, build and PDF identities unchanged.
 The most recent compiler transcript is independent of filtering and
 addressed by build token. A clean build clears it.
+
+### Blood inline errors
+
+A source view receives the current annotations together. A line error
+uses the provider's span for its underline and the last visible row of
+the logical line for its caption. Neither surface consumes source bytes
+or changes wrapping. At narrow widths a gutter mark replaces the caption.
+Only live error IDs have hover and navigation targets.
+
+An edit can carry an unchanged line through a byte shift. The waiting
+line has no action and a completed report from the corresponding provider
+replaces it, including an empty result. A touched line, fold transition
+or document switch discards the old label. Typst compiler and Tinymist
+reports share a replacement boundary because their findings can merge.
 
 ### Blood Typst compiler diagnostics
 
@@ -2822,6 +2842,15 @@ expression brackets never carry color into the next pair. JSON uses its
 unquoted tokens for unfinished groups while the caret still requires a pair.
 The painting pass preserves typography and leaves literal rules in charge
 of explicit overrides. Switching colors off restores syntax foregrounds.
+
+Orphans are independent of the rainbow setting. A whole-source pass
+checks Typst and TeX delimiters through headings and emphasis, skips
+literal examples and honors diagnostic comment controls. Each miTeX
+island owns its own stack. Folding maps the original unmatched ranges
+into the projection. Scrolling and rewrapping reuse the same index,
+and ordinary prose edits can shift its untouched suffix. The final
+foreground and underline use the error color while preserving weight
+and any custom background. Pinned and scrolling rows share that pass.
 
 Palette menus belong to their current Settings row. Replacing the row or
 turning the feature off invalidates its menu. A selection writes the four

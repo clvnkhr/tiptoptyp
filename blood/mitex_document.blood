@@ -138,9 +138,9 @@ fn Document.tex_context(d:Document,at:u64) -> str {
     }
     snippet_scope(d.source,at,d.lang)
 }
-fn Lexed.run(mut data:Lexed,s:str,start:u64,end:u64,lang:Language) {
+fn Lexed.run(mut data:Lexed,s:str,start:u64,end:u64,lang:Language,purpose:LexPurpose=.Paint) {
     if end<=start { return }
-    let part=lex(s[start..end],lang)
+    let part=lex(s[start..end],lang,0,purpose)
     for t in mut part.tokens { t.span.start+=start;t.span.end+=start }
     data.tokens.append_move(move part.tokens)
 }

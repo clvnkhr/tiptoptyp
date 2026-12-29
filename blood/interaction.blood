@@ -332,6 +332,10 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.dirty=true
 }
 fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if h.name.starts_with("editor.error.") {
+        if s.code.errors.any({ e=>e.link==.Current(h.owner) }) { s.emit("event",h.value) }
+        return
+    }
     if h.name.starts_with("editor.tex_") || h.name.starts_with("tex.label.") || h.name.starts_with("tex.reference.") || h.name.starts_with("tex.heading.") {
         s.tex_activate(h)
         return

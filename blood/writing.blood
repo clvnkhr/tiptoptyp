@@ -137,7 +137,7 @@ fn Workspace.assign_findings(mut w:Workspace,request:WritingTicket,provider:str,
     w.publish_spelling()
     w.writing.settled(request,provider)
     if w.panel=="Problems" { w.render_panel() }
-    w.annotations()
+    w.annotations(provider)
     tell("trace","writing.complete $provider")
 }
 fn Writing.settled(mut g:Writing,request:WritingTicket,provider:str) {

@@ -79,14 +79,12 @@ fn Workspace.typst_messages(mut w:Workspace,b:Build,move raw:Vec<str>,failed:boo
     // The staged entry is absolute. Typst prints a location relative to its cwd.
     let entry=if b.job.entry.is_empty() { "<stdin>" } else { std.path.relative(b.job.cwd,std.path.join(b.job.stage,b.job.entry)) }
     let report=typst_report(w.tabs[i],w.prefs,raw,entry)
-    let before=w.issues.len()
     w.issues.retain { f=>f.provider!="Typst" || f.key.owner!=b.source.owner }
-    let changed=before!=w.issues.len() || !report.items.is_empty()
     merge_typst(mut report.items,b.source,mut w.issues)
     for f in mut report.items { f.id=w.fresh() }
     w.issues.append_move(move report.items)
     if failed { w.problems=CompilerProblems { raw:move raw,linked:move report.linked } }
-    if changed && i==w.active { w.annotations() }
+    if i==w.active { w.annotations("Typst") }
 }
 
 test "Typst short diagnostics keep Unicode columns, severity and the exact entry" {
