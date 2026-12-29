@@ -145,7 +145,7 @@ fn Workspace.incoming(mut w:Workspace,v:std.json.Value) needs { Native } {
     }
     if affected.contains(w.active) {
         w.show(false)
-        if w.find.panel.visible { w.find.scan(w.tabs[w.active]);w.find.paint(false) }
+        if w.find.panel.visible() { w.find.scan(w.tabs[w.active]);w.find.paint(false) }
     }
     w.sync_preview()
     w.git_refresh()

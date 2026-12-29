@@ -224,7 +224,7 @@ fn Workspace.seek_peer(mut w:Workspace,peer:LeafParticipant) -> bool needs { Nat
     if previous!=w.current() {
         w.dismiss_completions()
         w.vim.focus(0)
-        if w.find.panel.visible { w.find.scan(w.tabs[i]);w.find.paint(false) }
+        if w.find.panel.visible() { w.find.scan(w.tabs[i]);w.find.paint(false) }
         w.sync_preview()
         w.render_index()
     }

@@ -19,7 +19,7 @@ fn find_control(name:str) -> Option<FindControl> {
 }
 fn FindControl.hint(c:FindControl,panel:FindPanel) -> str {
     match c {
-        .Toggle=>if panel.replace { "Hide replacement" } else { "Show replacement" },
+        .Toggle=>if panel.replacing() { "Hide replacement" } else { "Show replacement" },
         .Case=>"Match case",.Regex=>"Use regular expression",.Previous=>"Previous match",.Next=>"Next match",
         .Close=>"Close Find",.One=>"Replace current match",.All=>"Replace all matches",
         .Feedback=>panel.outcome.summary(),
@@ -27,7 +27,8 @@ fn FindControl.hint(c:FindControl,panel:FindPanel) -> str {
 }
 fn FindControl.available(c:FindControl,outcome:FindOutcome) -> bool {
     match c {
-        .Previous|.Next|.One|.All=>outcome is .Matches { .. },
+        .Previous|.Next|.All=>outcome is .Matches { .. } | .Found(_) | .Pending,
+        .One=>outcome is .Matches { .. },
         .Feedback=>false,
         _=>true,
     }
@@ -91,7 +92,7 @@ fn Sheet.find_control(mut sh:Sheet,mut frame:Frame,g:FindLayout,c:FindControl,mo
         .Case=>sh.text(line_box(b,12.0*k),"Aa",ink,12.0*k,ui.FACE_SEMIBOLD,.Center),
         .Regex=>sh.text(line_box(b,13.0*k),".*",ink,13.0*k,ui.FACE_MONO,.Center),
         .One|.All=>sh.text(line_box(b,12.5*k),if c==.One { "Replace" } else { "Replace all" },ink,12.5*k,ui.FACE_MEDIUM,.Center),
-        .Toggle=>sh.symbol(b,if model.replace { "chevron.down" } else { "chevron.right" },ink,11.0*k,2u8),
+        .Toggle=>sh.symbol(b,if model.replacing() { "chevron.down" } else { "chevron.right" },ink,11.0*k,2u8),
         .Previous|.Next=>sh.symbol(b,if c==.Previous { "chevron.up" } else { "chevron.down" },ink,12.0*k,2u8),
         .Close=>sh.symbol(b,"xmark",ink,12.5*k,2u8),
         .Feedback=>return,
@@ -105,10 +106,12 @@ fn Sheet.find_feedback(mut sh:Sheet,mut frame:Frame,g:FindLayout,model:FindPanel
     let label=match model.outcome {
         .Idle=>return,
         .Failed(_)=>if compact { "Error" } else if model.regex { "Regex error" } else { "Search error" },
+        .Pending=>"…",
+        .Found(total)=>if compact { "$total found" } else { model.outcome.summary() },
         .Missing=>if compact { "0 found" } else { "No matches" },
         .Matches { current,total }=>if compact && total>=1000 { "$total" } else { "$current / $total" },
     }
-    let ink=if model.outcome is .Matches { .. } { p.accent } else { warning }
+    let ink=if model.outcome is .Pending { p.muted } else if model.outcome is .Matches { .. } | .Found(_) { p.accent } else { warning }
     let pt=if label.len()>=11 || compact && label.len()>7 { 10.5*k } else { 11.5*k }
     let width=std.num.min(b.w,16.0*k+label.len().to_f32()*pt*0.60)
     let pill=rect(b.right()-width,b.y,width,b.h)
@@ -128,7 +131,7 @@ fn Screen.search_bar(mut s:Screen) needs { ui.WindowHost } {
     sh.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.38))
     sh.fill(rect(0.0,b.h-1.0,b.w,1.0),p.line.with_alpha(0.65))
     for part in [FindPart.Query,FindPart.Replacement] {
-        if part is .Replacement && !s.find.replace { break }
+        if part is .Replacement && !s.find.replacing() { break }
         let field=g.field(part)
         let focused=active && s.focus==.Find(part)
         sh.fill(field,p.bg.with_alpha(if focused { 0.94 } else { 0.70 }),8.0*k)
@@ -144,12 +147,12 @@ fn Screen.search_bar(mut s:Screen) needs { ui.WindowHost } {
     sh.fill(rect(nav.x,nav.y,65.0*k,nav.h),p.muted.with_alpha(0.085),7.0*k)
     sh.fill(rect(nav.right(),nav.y+6.0*k,1.0,nav.h-12.0*k),p.muted.with_alpha(0.26))
     for c in [FindControl.Toggle,.Case,.Regex,.Previous,.Next,.Close,.One,.All] {
-        if c==.One && !s.find.replace { break }
+        if c==.One && !s.find.replacing() { break }
         sh.find_control(mut s.stage.frame,g,c,s.find,p,s.find_hover)
     }
     s.stage.frame.sheets.push(move sh)
     s.query.paint_line(mut s.stage.frame,font,ui_box(b,g.text(.Query)),p,active && s.focus==.Find(.Query),"Find")
-    if s.find.replace {
+    if s.find.replacing() {
         s.replacement.paint_line(mut s.stage.frame,font,ui_box(b,g.text(.Replacement)),p,active && s.focus==.Find(.Replacement),"Replace with")
     }
 }

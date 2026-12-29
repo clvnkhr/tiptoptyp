@@ -383,6 +383,10 @@ from the standalone command and from user actions in separate processes.
 In a drive session enter `key cmd+shift+p`, `text code_font_family` and
 `key return` to open the editor font selector. Use `text Menlo`, `menu`
 and `key return` to inspect and select it. For a proportional editor font,
+The `find` summary distinguishes a selected hit (`1 / 3`), a count
+with no selected hit (`3 matches`) and a pending refresh (`Searching…`).
+Wait for the refresh when checking the result after a source edit.
+
 `cellWidth` is the tab and hint unit. Use `ime` after `select` to get the
 measured position of a specific offset. Mixed-direction lines can have
 decreasing x coordinates as the logical offset advances. `select` and

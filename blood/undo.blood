@@ -29,7 +29,7 @@ fn Workspace.compare_edits(mut w:Workspace,pair:UndoPair) needs { Native } {
     if w.table.is_some() || w.tabs[i].lang.asset() || w.review is .Some(v) && v.undo.is_none() { return }
     let .Some(older)=w.tabs[i].checkpoint(pair.earlier) else { return }
     let .Some(newer)=w.tabs[i].checkpoint(pair.later) else { return }
-    if w.find.panel.visible { w.close_search() }
+    if w.find.panel.visible() { w.close_search() }
     w.stop_follow()
     w.stop_map()
     w.cancel_format()

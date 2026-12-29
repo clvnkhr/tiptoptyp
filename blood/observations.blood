@@ -74,7 +74,7 @@ fn Workspace.disk_event(mut w:Workspace,e:Event) needs { Native } {
             .Reloaded=>{
                 if i==w.active {
                     w.show(false)
-                    if w.find.panel.visible { w.find.scan(w.tabs[i]);w.find.paint(false) }
+                    if w.find.panel.visible() { w.find.scan(w.tabs[i]);w.find.paint(false) }
                 }
                 w.sync_preview()
                 w.git_refresh()

@@ -113,7 +113,7 @@ fn Screen.set_focus(mut s:Screen,to:Responder) {
 fn Screen.restore_focus(mut s:Screen,name:str) {
     let to=responder(name) ?? Responder.Source
     let valid=match to {
-        .Find(part)=>s.find.visible && (part is .Query || s.find.replace),
+        .Find(part)=>s.find.visible() && (part is .Query || s.find.replacing()),
         .Panel(p)|.PanelQuery(p)=>s.chrome.panel==p.title(),
         .Terminal|.TerminalQuery=>s.chrome.panel=="Terminal" && (to==.Terminal || s.terminal_search),
         .Preview(part)=>(s.layout.paper.w>0.0 || s.layout.asset.w>0.0) &&

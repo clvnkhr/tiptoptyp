@@ -16,7 +16,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     w.directory_jobs=DirectoryJobs {}
     w.stop_scans()
     w.stop_leaf()
-    if w.find.panel.visible { w.close_search() }
+    if w.find.panel.visible() { w.close_search() }
     if w.git.phase is .Reading(job) { cancel(job.token) }
     w.git = Repository {}
     tell("git.clear","")

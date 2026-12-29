@@ -102,7 +102,7 @@ fn Workspace.import_citation(mut w:Workspace) needs { Native } {
     if w.table.is_some() { w.message("Finish editing the table first.");return }
     w.cancel_format()
     w.dismiss_completions()
-    if w.find.panel.visible { w.close_search() }
+    if w.find.panel.visible() { w.close_search() }
     let target=w.citation_target()
     let destination=w.bibliography_path()
     let q=CitationSearch {}

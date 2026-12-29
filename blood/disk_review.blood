@@ -21,7 +21,7 @@ fn Workspace.adopt_review(mut w:Workspace,i:u64,move text:str) needs { Native } 
     if i==w.active {
         w.cancel_format()
         w.show(false)
-        if w.find.panel.visible { w.find.scan(w.tabs[i]);w.find.paint(false) }
+        if w.find.panel.visible() { w.find.scan(w.tabs[i]);w.find.paint(false) }
         if w.git.comparison.is_some() { w.git_diff() }
     }
     w.sync_preview()

@@ -130,7 +130,7 @@ fn Workspace.latexdiff(mut w:Workspace) needs { Native } {
     if w.table.is_some() { w.message("Finish editing the table first.");return }
     w.cancel_format()
     w.dismiss_completions()
-    if w.find.panel.visible { w.close_search() }
+    if w.find.panel.visible() { w.close_search() }
     let current=if !w.tabs.is_empty() && w.tabs[w.active].lang==.TeX { w.tabs[w.active].path.clone() } else { "" }
     let configured=std.json.decode<DiffSettings>(w.prefs.get("latexdiff").encode()) ?? DiffSettings {}
     let d=DiffForm { newer:current.clone(),output:suggested_diff(current),current:move current,settings:move configured }

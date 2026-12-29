@@ -529,8 +529,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 s.query.reset(s.find.query)
             }
             if s.replacement.value()!=s.find.replacement { s.replacement.reset(s.find.replacement) }
-            if s.find.focus || !s.find.replace && s.focus==.Find(.Replacement) { s.set_focus(.Find(.Query)) }
-            if !s.find.visible && s.focus is .Find(_) { s.set_focus(.Source) }
+            if s.find.focus || !s.find.replacing() && s.focus==.Find(.Replacement) { s.set_focus(.Find(.Query)) }
+            if !s.find.visible() && s.focus is .Find(_) { s.set_focus(.Source) }
             s.reflow()
         },
         "findMarks"=>s.matches=std.json.decode<Vec<Span>>(json) ?? [],

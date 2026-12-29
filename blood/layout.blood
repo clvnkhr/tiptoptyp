@@ -56,8 +56,8 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
     }
     if c.tabs.is_empty() { p.landing=rect(x,top,w,content);return p }
     let y=top
-    if search.visible && !asset {
-        let rh=find_height(w,scale,search.replace)
+    if search.visible() && !asset {
+        let rh=find_height(w,scale,search.replacing())
         p.search=rect(x,top,w,rh)
         content-=rh
         y+=rh

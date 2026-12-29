@@ -81,7 +81,7 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
         let dy=7.5*s.code.height-s.code.scroll
         s.wheel(b.x+0.5*b.w,b.y+0.5*b.h,0.0,dy,0)
         s.draw()
-        if s.code.sticky.rows.is_empty() || scene=="find-sticky-context" && !s.find.replace { return "" }
+        if s.code.sticky.rows.is_empty() || scene=="find-sticky-context" && !s.find.replacing() { return "" }
     } else {
         let ready=match scene {
             "rainbow-brackets"=>!s.chrome.sidebar && s.code.styles.marks.any({ m=>m.role.starts_with("bracket") }),
@@ -105,7 +105,7 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
             "explorer-context-menu"|"explorer-drop"|"explorer-maximized"=>s.explorer_sample(scene),
             "empty-workspace"=>s.chrome.tabs.is_empty(),
             "workspace-chooser"=>s.stage.menu is .Some(m) && m.model.title=="Local workspaces" && m.model.ticket!=0,
-            "find-replace"=>s.find.visible && s.find.replace,
+            "find-replace"=>s.find.visible() && s.find.replacing(),
             "folding"=>!s.code.folds.is_empty(),
             "font-completion"=>s.suggestions is .Some(m) && m.list.rows.any({ r=>r.mark is .Font(_) }),
             "unicode-completion"=>s.suggestions is .Some(m) && m.list.rows.any({ r=>r.mark is .Symbol(_) }),

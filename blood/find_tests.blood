@@ -14,12 +14,13 @@ test "UTF-16 find ranges advance once and reject overlaps and surrogate halves" 
 }
 test "search wraps zero-width matches and never applies stale results" {
     let d = Document { owner: 1, lang: .Typst, source: "xy" }
-    let f = Search { key: .Some(d.key()), selected: .Some(0), matches: [
+    let set=FindResults { key:d.key(),expanded:"",selected:.Some(0),matches:[
         Replacement { span: Span.caret(0), text: "a" },
         Replacement { span: Span.caret(2), text: "b" },
     ] }
-    assert f.pick(d.selection, true, true) == .Some(1)
-    assert f.pick(d.selection, false, true) == .Some(1)
+    assert set.pick(d.selection,.Previous)==.Some(1)
+    assert set.pick(d.selection,.Next)==.Some(1)
+    let f=Search { state:.Ready(move set) }
     assert f.replace(mut d, true) == 2
     assert d.source == "axyb"
     assert f.replace(mut d, true) == 0
@@ -32,24 +33,58 @@ test "search wraps zero-width matches and never applies stale results" {
 test "single replace requires the visible current selection and a valid query" {
     let d = Document { owner: 4, lang: .Markdown, source: "abc" }
     let span = Span { start: 1, end: 2 }
-    let f = Search { key: .Some(d.key()), matches: [Replacement { span, text: "XYZ" }] }
+    let f=Search { state:.Ready(FindResults { key:d.key(),expanded:"",matches:[Replacement { span,text:"XYZ" }] }) }
     assert f.replace(mut d, false) == 0
     d.selection = span
-    f.error = "timeout"
+    let hits=std.mem.replace(mut f.state,.Failed { key:d.key(),reason:"timeout" })
     assert f.replace(mut d, true) == 0
-    f.error = ""
+    f.state=move hits
     assert f.replace(mut d, false) == 1
     assert d.source == "aXYZc"
     assert d.selection == Span.caret(4)
 }
 test "a replacement draft preserves navigation but cannot apply old expansions" {
     let d=Document { owner:7,lang:.Typst,source:"x x",selection:Span {start:0,end:1} }
-    let f=Search { key:.Some(d.key()),selected:.Some(0),expanded:"old",matches:[
+    let set=FindResults { key:d.key(),selected:.Some(0),expanded:"old",matches:[
         Replacement { span:d.selection,text:"old" },Replacement { span:Span {start:2,end:3},text:"old" },
     ] }
+    assert set.pick(d.selection,.Next)==.Some(1)
+    let f=Search { state:.Ready(move set) }
     f.panel.replacement="new"
-    assert f.pick(d.selection,false,true)==.Some(1)
     assert f.replace(mut d,false)==0 && f.replace(mut d,true)==0 && d.source=="x x"
     f.panel.replacement="old"
     assert f.replace(mut d,false)==1 && d.source=="old x"
+}
+test "a delayed Find refresh belongs to its document, revision, ticket and open panel" {
+    let a=Document { owner:17,lang:.Typst,source:"abc" }
+    let b=Document { owner:18,lang:.Typst,source:"abc" }
+    let f=Search { panel:FindPanel { mode:.Query,query:"a" },state:.Waiting(FindWake { key:a.key(),ticket:9 }) }
+    assert f.outcome()==.Pending
+    assert !f.admit(.None,9) && !f.admit(.Some(b.key()),9) && !f.admit(.Some(a.key()),8)
+    assert f.key()==.Some(a.key()) && f.admit(.Some(a.key()),9)
+    assert !f.admit(.Some(a.key()),9) && f.state is .Empty
+    f.state=.Waiting(FindWake { key:a.key(),ticket:10 })
+    let old=a.key()
+    assert a.update("abc abc",Span.caret(0)) && !f.admit(.Some(a.key()),10)
+    f.panel.mode=.Closed
+    assert !f.admit(.Some(old),10) && f.outcome()==.Idle
+    f.panel.mode=.Replace
+    f.state=.Waiting(FindWake { key:a.key(),ticket:11 })
+    assert !f.admit(.Some(old),10) && f.admit(.Some(a.key()),11)
+}
+test "Find distinguishes a result count from a selected result and a failed query" {
+    let a=Document { owner:7,lang:.Typst,source:"axa" }
+    let f=Search { panel:FindPanel { mode:.Replace,query:"a" } }
+    let set=FindResults { key:a.key(),expanded:"",matches:[
+        Replacement { span:Span { start:0,end:1 },text:"" },
+        Replacement { span:Span { start:2,end:3 },text:"" },
+    ] }
+    f.state=.Ready(set.clone())
+    assert f.outcome().summary()=="2 matches" && !FindControl.One.available(f.outcome()) && FindControl.All.available(f.outcome())
+    assert set.pick(Span.caret(1),.Next)==.Some(1) && set.pick(Span.caret(1),.Previous)==.Some(0)
+    set.selected=.Some(1)
+    f.state=.Ready(move set)
+    assert f.outcome().summary()=="2 / 2" && FindControl.One.available(f.outcome())
+    f.state=.Failed { key:a.key(),reason:"invalid" }
+    assert f.outcome().summary()=="invalid" && !FindControl.All.available(f.outcome())
 }

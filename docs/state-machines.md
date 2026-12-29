@@ -2305,6 +2305,18 @@ Refreshing pixels for the same document retains its search and outline.
 
 ### Blood source search
 
+Find uses Closed, Query and Replace modes. A separate scan is empty,
+waiting, ready or failed. Only a ready scan has ranges, the template
+that produced their expansions and a selected index. Moving the source
+selection drops the index unless it spans a match. A result count alone
+allows navigation and Replace All. Replace needs an exact selection.
+
+Editing invalidates both old highlights and the old count. The 140 ms
+refresh carries its own ticket and document key. A newer edit replaces
+the timer. Closing, navigation or a synchronous lookup retires the wake.
+A callback must match the active owner, revision and ticket before it can
+consume the request, so a repeated event cannot disturb a new scan.
+
 Match ranges and the current index belong to the document revision,
 query and options. Editing the replacement field retains that selection.
 A disclosure change retains both drafts, the selected match and the

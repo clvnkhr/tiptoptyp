@@ -1,17 +1,18 @@
 namespace tiptoptyp
 
 @derive(std.Json,Eq)
-enum FindOutcome { Idle, Missing, Failed(str), Matches { current:u64,total:u64 } }
+enum FindOutcome { Idle, Pending, Missing, Failed(str), Found(u64), Matches { current:u64,total:u64 } }
 fn FindOutcome.summary(r:FindOutcome) -> str {
     match r {
-        .Idle=>"",.Missing=>"No matches",.Failed(reason)=>reason.clone(),
+        .Idle=>"",.Pending=>"Searching…",.Found(n)=>if n==1 { "1 match" } else { "$n matches" },.Missing=>"No matches",.Failed(reason)=>reason.clone(),
         .Matches { current,total }=>"$current / $total",
     }
 }
+@derive(std.Json,Copy,Eq)
+enum FindMode { Closed, Query, Replace }
 @derive(std.Json)
 struct FindPanel {
-    visible: bool = false
-    replace: bool = false
+    mode:FindMode=.Closed
     query: str = ""
     replacement: str = ""
     sensitive: bool = false
@@ -19,26 +20,65 @@ struct FindPanel {
     outcome: FindOutcome = .Idle
     focus: bool = false
 }
+fn FindPanel.visible(p:FindPanel) -> bool { p.mode!=.Closed }
+fn FindPanel.replacing(p:FindPanel) -> bool { p.mode==.Replace }
 fn FindPanel.report(p:FindPanel) -> str {
-    "{\"visible\":${p.visible},\"replace\":${p.replace},\"query\":${quote(p.query)},\"replacement\":${quote(p.replacement)},\"sensitive\":${p.sensitive},\"regex\":${p.regex},\"summary\":${quote(p.outcome.summary())},\"focus\":${p.focus}}"
+    "{\"visible\":${p.visible()},\"replace\":${p.replacing()},\"query\":${quote(p.query)},\"replacement\":${quote(p.replacement)},\"sensitive\":${p.sensitive},\"regex\":${p.regex},\"summary\":${quote(p.outcome.summary())},\"focus\":${p.focus}}"
 }
 @derive(std.Json)
 struct Found { start: u64, end: u64, text: str }
 
-struct Search {
-    panel: FindPanel = FindPanel {}
-    key: Option<Key> = .None
-    matches: Vec<Replacement> = []
-    expanded:str=""
-    error: str = ""
-    selected: Option<u64> = .None
+// The panel and its two drafts survive independent document changes.
+// A scan or its one-shot wake belongs to exactly one document revision.
+@derive(Copy,Eq)
+enum FindIntent { Open, Refresh, Next, Previous }
+@derive(Copy,Eq)
+struct FindWake { key:Key,ticket:u64 }
+struct FindResults {
+    key:Key
+    expanded:str
+    matches:Vec<Replacement>
+    selected:Option<u64>=.None
 }
-fn Search.invalidate(mut f: Search) {
-    f.key = .None
-    f.matches.clear()
-    f.expanded=""
-    f.error = ""
-    f.selected = .None
+enum FindScan {
+    Empty
+    Waiting(FindWake)
+    Ready(FindResults)
+    Failed { key:Key,reason:str }
+}
+struct Search {
+    panel:FindPanel=FindPanel {}
+    state:FindScan=.Empty
+}
+fn Search.key(f:Search) -> Option<Key> {
+    match f.state {
+        .Empty=>.None,
+        .Waiting(job)=>.Some(job.key),
+        .Ready(set)=>.Some(set.key),
+        .Failed { key,.. }=>.Some(key),
+    }
+}
+fn Search.invalidate(mut f:Search) needs { Native } {
+    if f.state is .Waiting(_) { schedule("find.refresh",0,0) }
+    f.state=.Empty
+}
+fn Search.admit(mut f:Search,current:Option<Key>,ticket:u64) -> bool {
+    let .Waiting(job)=f.state else { return false }
+    if job.ticket!=ticket || current!=.Some(job.key) || !f.panel.visible() { return false }
+    f.state=.Empty
+    true
+}
+fn Workspace.queue_find(mut w:Workspace,key:Key) needs { Native } {
+    if !w.find.panel.visible() || w.find.panel.query.is_empty() || w.find.key()==.Some(key) { return }
+    let ticket=w.fresh()
+    let clear=!(w.find.state is .Waiting(_))
+    w.find.state=.Waiting(FindWake { key,ticket })
+    schedule("find.refresh",140,ticket)
+    if clear {
+        let marks:Vec<Span>=[]
+        post("findMarks",marks)
+        w.find.paint(false)
+    }
 }
 
 // The ranges from ICU are ordered UTF-16 intervals. Advance one cursor so
@@ -59,86 +99,116 @@ fn decode_results(source: str, found: Vec<Found>) -> Option<Vec<Replacement>> {
 }
 // Editing the replacement changes ICU capture expansion, never the ranges
 // or the current match. Defer the extra scan until an edit is requested.
-fn Search.scan(mut f: Search, d: Document, expand:bool=false) needs { Native } {
-    if f.key == .Some(d.key()) && (!expand || f.expanded==f.panel.replacement) { return }
+fn Search.scan(mut f:Search,d:Document,expand:bool=false) needs { Native } {
+    let key=d.key()
+    if f.state is .Ready(set) && set.key==key && (!expand || set.expanded==f.panel.replacement) { return }
+    if f.state is .Failed { key:old,.. } && old==key { return }
     f.invalidate()
-    f.key = .Some(d.key())
-    f.expanded=f.panel.replacement.clone()
-    let marks: Vec<Span> = []
+    let marks:Vec<Span>=[]
     if !f.panel.query.is_empty() {
-        let result = invoke("findScan", std.json.encode(f.panel), d.source)
-        if result.starts_with("!") { f.error = result[1..result.len()].clone() }
+        let result=invoke("findScan",std.json.encode(f.panel),d.source)
+        if result.starts_with("!") { f.state=.Failed { key,reason:result[1..result.len()].clone() } }
         else if (try std.json.decode<Vec<Found>>(result)) is .Ok(found) {
-            if decode_results(d.source, found) is .Some(matches) {
-                f.matches = move matches
-                for i in 0..std.num.min(found.len(), 5000u64) {
-                    marks.push(Span { start: found[i].start, end: found[i].end })
+            if decode_results(d.source,found) is .Some(matches) {
+                f.state=.Ready(FindResults { key,expanded:f.panel.replacement.clone(),matches:move matches })
+                for i in 0..std.num.min(found.len(),5000u64) {
+                    marks.push(Span { start:found[i].start,end:found[i].end })
                 }
-            } else { f.error = "Invalid match boundary" }
-        } else { f.error = "Could not read matches" }
+            } else { f.state=.Failed { key,reason:"Invalid match boundary" } }
+        } else { f.state=.Failed { key,reason:"Could not read matches" } }
     }
-    if f.panel.visible { post("findMarks", marks) }
+    if f.panel.visible() { post("findMarks",marks) }
 }
-fn Search.pick(f: Search, selection: Span, back: bool, advance: bool) -> Option<u64> {
-    let count = f.matches.len()
-    if count == 0 { return .None }
-    if f.selected is .Some(i) && i < count && f.matches[i].span == selection {
-        if !advance { return .Some(i) }
-        return .Some(if back { (i + count - 1) % count } else { (i + 1) % count })
+fn FindResults.pick(f:FindResults,selection:Span,intent:FindIntent) -> Option<u64> {
+    let count=f.matches.len()
+    if count==0 { return .None }
+    if f.selected is .Some(i) && i<count && f.matches[i].span==selection {
+        return .Some(match intent {
+            .Next=>(i+1)%count,
+            .Previous=>(i+count-1)%count,
+            .Open|.Refresh=>i,
+        })
     }
-    if back {
-        let i = count
-        while i > 0 {
-            i -= 1
-            if f.matches[i].span.start < selection.start { return .Some(i) }
-        }
-        return .Some(count - 1)
+    let pos=f.lower(selection.start)
+    if intent==.Previous { .Some(if pos==0 { count-1 } else { pos-1 }) }
+    else { .Some(pos%count) }
+}
+fn FindResults.lower(f:FindResults,start:u64) -> u64 {
+    let lo=0u64
+    let hi=f.matches.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if f.matches[mid].span.start<start { lo=mid+1 } else { hi=mid }
     }
-    .Some(f.matches.find_index({ m => m.span.start >= selection.start }) ?? 0)
+    lo
 }
-
-fn Search.paint(mut f: Search, focus: bool) needs { Native } {
-    f.panel.focus = focus
-    let count = f.matches.len()
-    let index = if f.selected is .Some(i) { i + 1 } else { 0u64 }
-    f.panel.outcome = if !f.panel.visible || f.panel.query.is_empty() { FindOutcome.Idle }
-        else if !f.error.is_empty() { FindOutcome.Failed(f.error.clone()) }
-        else if count==0 { FindOutcome.Missing } else { FindOutcome.Matches { current:index,total:count } }
-    post("findState", f.panel)
-    f.panel.focus = false
+fn Search.outcome(f:Search) -> FindOutcome {
+    if !f.panel.visible() || f.panel.query.is_empty() { return .Idle }
+    match f.state {
+        .Empty=>.Idle,
+        .Waiting(_)=>.Pending,
+        .Failed { reason,.. }=>.Failed(reason.clone()),
+        .Ready(set)=>{
+            let total=set.matches.len()
+            if total==0 { .Missing }
+            else if set.selected is .Some(i) && i<total { .Matches { current:i+1,total } }
+            else { .Found(total) }
+        },
+    }
 }
-fn Workspace.find_refresh(mut w: Workspace, focus: bool, advance: bool, back: bool) needs { Native } {
-    if w.tabs.is_empty() || w.tabs[w.active].lang.asset() { w.close_search(); return }
-    let i = w.active
+fn Search.paint(mut f:Search,focus:bool) needs { Native } {
+    f.panel.outcome=f.outcome()
+    f.panel.focus=focus
+    post("findState",f.panel)
+    f.panel.focus=false
+}
+fn Search.track(mut f:Search,d:Document) needs { Native } {
+    if !f.panel.visible() || !(f.state is .Ready(hit) && hit.key==d.key()) { return }
+    let .Ready(set)=std.mem.replace(mut f.state,.Empty) else { return }
+    let index=set.lower(d.selection.start)
+    let selected:Option<u64>=if index<set.matches.len() && set.matches[index].span==d.selection { .Some(index) } else { .None }
+    let changed=set.selected!=selected
+    set.selected=selected
+    f.state=.Ready(move set)
+    if changed { f.paint(false) }
+}
+fn Workspace.find_refresh(mut w:Workspace,intent:FindIntent) needs { Native } {
+    if w.tabs.is_empty() || w.tabs[w.active].lang.asset() { w.close_search();return }
+    let i=w.active
     w.find.scan(w.tabs[i])
-    w.find.selected = w.find.pick(w.tabs[i].selection, back, advance)
-    if w.find.selected is .Some(n) { w.select(w.find.matches[n].span) }
-    w.find.paint(focus)
-}
-fn Workspace.close_search(mut w: Workspace) needs { Native } {
-    w.find.invalidate()
-    w.find.panel.visible = false
-    w.find.paint(false)
-    let empty: Vec<Span> = []
-    post("findMarks", empty)
-    tell("focus", "")
-}
-fn Search.replace(f: Search, mut d: Document, all: bool) -> u64 {
-    if f.key != .Some(d.key()) || f.expanded!=f.panel.replacement || !f.error.is_empty() || f.matches.is_empty() { return 0 }
-    if !all {
-        let .Some(i) = f.pick(d.selection, false, false) else { return 0 }
-        let m: view Replacement = f.matches[i]
-        if m.span != d.selection { return 0 }
-        return if d.edit(m.span, m.text, after_edit(m.span, m.text)) { 1 } else { 0 }
+    if w.find.state is .Ready(_) && std.mem.replace(mut w.find.state,.Empty) is .Ready(set) {
+        set.selected=set.pick(w.tabs[i].selection,intent)
+        let target:Option<Span>=if set.selected is .Some(n) { .Some(set.matches[n].span) } else { .None }
+        w.find.state=.Ready(move set)
+        if target is .Some(span) { w.select(span) }
     }
-    let .Some(text) = apply_replacements(d.source, f.matches) else { return 0 }
-    let at = after_edit(f.matches[0].span, f.matches[0].text)
-    if d.update(move text, at) { f.matches.len() } else { 0 }
+    w.find.paint(intent==.Open)
+}
+fn Workspace.close_search(mut w:Workspace) needs { Native } {
+    w.find.invalidate()
+    w.find.panel.mode=.Closed
+    w.find.paint(false)
+    let empty:Vec<Span>=[]
+    post("findMarks",empty)
+    tell("focus","")
+}
+fn Search.replace(f:Search,mut d:Document,all:bool) -> u64 {
+    let .Ready(set)=f.state else { return 0 }
+    if set.key!=d.key() || set.expanded!=f.panel.replacement || set.matches.is_empty() { return 0 }
+    if !all {
+        let .Some(i)=set.pick(d.selection,.Refresh) else { return 0 }
+        let m:view Replacement=set.matches[i]
+        if m.span!=d.selection { return 0 }
+        return if d.edit(m.span,m.text,after_edit(m.span,m.text)) { 1 } else { 0 }
+    }
+    let .Some(text)=apply_replacements(d.source,set.matches) else { return 0 }
+    let at=after_edit(set.matches[0].span,set.matches[0].text)
+    if d.update(move text,at) { set.matches.len() } else { 0 }
 }
 fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Native } {
     if action == "find.close" || action == "escape" { w.close_search(); return }
-    if action=="find.toggle" && w.find.panel.visible {
-        w.find.panel.replace=!w.find.panel.replace
+    if action=="find.toggle" && w.find.panel.visible() {
+        w.find.panel.mode=if w.find.panel.replacing() { .Query } else { .Replace }
         w.find.paint(false)
         return
     }
@@ -151,23 +221,22 @@ fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Nat
     if !w.tabs[i].folds.is_empty() { let _ = w.tabs[i].fold("editor.expand_all"); w.show(false) }
     let replacing = action == "edit.replace_one" || action == "edit.replace_all"
     let opening = action == "edit.find" || action == "edit.find_replace" ||
-        replacing && (!w.find.panel.visible || !w.find.panel.replace) ||
-        !w.find.panel.visible && w.find.panel.query.is_empty()
+        replacing && !w.find.panel.replacing() ||
+        !w.find.panel.visible() && w.find.panel.query.is_empty()
     if opening {
         let r = w.tabs[i].selection
         if !r.empty() && r.end - r.start < 4096 {
             let text = r.text(w.tabs[i].source)
             if !text.contains("\n") { w.find.panel.query = move text }
         }
-        w.find.panel.visible = true
-        w.find.panel.replace = replacing || action == "edit.find_replace"
+        w.find.panel.mode=if replacing || action=="edit.find_replace" { .Replace } else { .Query }
         w.find.invalidate()
-        w.find_refresh(true, false, false)
+        w.find_refresh(.Open)
         return
     }
     match action {
         "edit.find_next" | "edit.find_previous" => {
-            w.find_refresh(false, true, action == "edit.find_previous")
+            w.find_refresh(if action=="edit.find_previous" { .Previous } else { .Next })
             return
         },
         "edit.find_case" => w.find.panel.sensitive = !w.find.panel.sensitive,
@@ -181,11 +250,11 @@ fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Nat
                 w.show(true)
                 w.message("Replaced $count")
             }
-            w.find_refresh(false, false, false)
+            w.find_refresh(.Refresh)
             return
         },
         _ => return,
     }
     w.find.invalidate()
-    w.find_refresh(false, false, false)
+    w.find_refresh(.Refresh)
 }

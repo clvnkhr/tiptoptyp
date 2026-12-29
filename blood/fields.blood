@@ -156,7 +156,7 @@ fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.W
         else { s.emit(if k.mods&2u64!=0 { "edit.find_previous" } else { "edit.find_next" }) }
         return true
     }
-    if k.code==9 && s.find.replace && s.focus is .Find(part) {
+    if k.code==9 && s.find.replacing() && s.focus is .Find(part) {
         s.set_focus(.Find(if part is .Query { FindPart.Replacement } else { FindPart.Query }))
         return true
     }

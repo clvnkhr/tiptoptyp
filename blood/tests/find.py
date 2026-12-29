@@ -291,8 +291,63 @@ def field_pointer(opts):
         print("PASS", engine, "scrolled Find, emoji clusters, stale release and clean history on document change")
 
 
+def refresh(opts):
+    import time
+    original = "seven one seven\n"
+    other = "seven seven seven\n"
+    with workspace("A.typ", original, opts, profile={"auto_save": False, "ltex": {"enabled": False}},
+                   files={"B.typ": other}) as s:
+        engine = "Tinymist" if opts.interactive else "PDFium"
+        s.renderer(engine)
+
+        def summary():
+            return s.post("find")["find"]["summary"]
+
+        s.key("cmd+alt+f")
+        s.post("text", "seven")
+        assert summary() == "1 / 2"
+        s.post("focus", "source")
+        s.post("text", "other")
+        assert summary() in ("Searching…", "1 match"), summary()
+        wait_for("one remaining match", lambda: summary() == "1 match")
+        assert s.selection() == [5, 0]
+        s.button("edit.replace_one")
+        assert s.source() == "other one seven\n" and s.selection() == [5, 0]
+        s.key("cmd+g")
+        assert summary() == "1 / 1" and s.selection() == [10, 5]
+        if opts.capture:
+            s.snapshot("One remaining match")
+        s.select(0)
+        assert summary() == "1 match", summary()
+        s.post("text", "seven ")
+        s.post("text", "seven ")
+        s.post("open", str(s.path.parent / "B.typ"))
+        wait_for("second document", lambda: s.focused("B.typ"))
+        assert summary() == "3 matches" and s.selection() == [0, 0]
+        if opts.capture:
+            s.snapshot("Count on a different document")
+        s.key("cmd+g")
+        assert summary() == "1 / 3" and s.selection() == [0, 5]
+        s.key("cmd+shift+g")
+        assert summary() == "3 / 3" and s.selection() == [12, 5]
+        time.sleep(.22)
+        assert summary() == "3 / 3" and s.source() == other
+        s.key("ctrl+shift+tab")
+        wait_for("original document", lambda: s.focused("A.typ"))
+        s.post("focus", "source")
+        s.select(0)
+        s.post("text", "x")
+        s.key("escape")
+        time.sleep(.22)
+        assert not s.post("find")["find"]["visible"] and not summary()
+        s.restore()
+        assert s.path.read_text() == original and (s.path.parent / "B.typ").read_text() == other
+        print("PASS", engine, "edit refresh, nonselected count, disabled replace, navigation, tab switch and cancellation")
+
+
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
+    refresh(options)
     field_pointer(options)
     field_history(options)
     exercise(options)

@@ -250,7 +250,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     if w.tabs[w.active].lang==.TeX && w.clear_tex_warnings(key.owner) { w.annotations();w.render_panel() }
     w.tabs[w.active].history.stamp_edit()
     w.queue_autosave(w.active)
-    if w.find.panel.visible && w.find.key != .Some(key) { schedule("find.refresh", 140, key.revision) }
+    w.queue_find(key)
     w.sync_preview()
     w.queue_follow()
     if w.sidebar { schedule("reindex", 210, 0) }
@@ -393,6 +393,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         if a == "selection" {
             w.stop_follow()
             w.check_map()
+            w.find.track(w.tabs[i])
             tell("info", w.tabs[i].info())
             return
         }
@@ -442,7 +443,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         return
     }
     if a == "find.refresh" {
-        if w.find.panel.visible && current is .Some(k) && k.revision == e.token {
+        if w.find.admit(current,e.token) {
             w.find.scan(w.tabs[i])
             w.find.paint(false)
         }
@@ -462,7 +463,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if current.is_some() { w.tabs[i].scroll = integer(send("scroll", ""), 0) }
     match a {
         _ if a.starts_with("edit.find") || a.starts_with("find.") || a.starts_with("edit.replace_") ||
-            a == "escape" && w.find.panel.visible => w.find_command(a, e.value),
+            a == "escape" && w.find.panel.visible() => w.find_command(a, e.value),
         "edit.undo" | "edit.redo" | "edit.redo_alternate" | "view.undo_history" | "view.compare_undo_versions" => {
             if w.history_action(a) { w.show(true) }
         },
@@ -478,7 +479,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
             if !w.prefs.enabled("line_numbers",true) || !w.tabs[i].lang.compiles() {
                 w.message("Enable line numbers to fold Typst, TeX or Markdown")
             } else {
-                if w.find.panel.visible { w.close_search() }
+                if w.find.panel.visible() { w.close_search() }
                 if w.tabs[i].fold(a) { w.show(true) } else { w.message("No enclosing fold") }
             }
         },
@@ -552,8 +553,8 @@ fn Workspace.finish_action(mut w:Workspace,current:Option<Key>,a:str) needs { Na
         w.vim.focus(0)
         schedule("vim.flush",0,0)
     }
-    if current != w.current() && w.find.panel.visible && (w.current().is_none() || w.tabs[w.active].lang.asset()) { w.close_search() }
-    if current != w.current() && w.find.panel.visible && w.find.key != w.current() {
+    if current != w.current() && w.find.panel.visible() && (w.current().is_none() || w.tabs[w.active].lang.asset()) { w.close_search() }
+    if current != w.current() && w.find.panel.visible() && w.find.key() != w.current() {
         w.find.scan(w.tabs[w.active])
         w.find.paint(false)
     }

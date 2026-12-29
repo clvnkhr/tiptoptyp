@@ -248,6 +248,7 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
 fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
     if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }
     w.tabs[w.active].selection = r
+    w.find.track(w.tabs[w.active])
     if w.tabs[w.active].uncover(r) { w.show(true); return }
     if w.tabs[w.active].folds.is_empty() { post("select", r.utf16(w.tabs[w.active].source)) }
     else {
