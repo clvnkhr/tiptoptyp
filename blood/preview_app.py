@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import tempfile
 
+from deployment import MINIMUM, check as check_target
+
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / ".tiptoptyp"
 APP = "Tiptoptyp Preview"
@@ -57,6 +59,7 @@ def seed(home):
 
 def bundle():
     binary = ROOT / "blood/out/ttt"
+    check_target(binary, "arm64", exact=True)
     tag = hashlib.sha256(binary.read_bytes()).hexdigest()[:12]
     target = OUTPUT / f"{APP} {tag}.app"
     home = OUTPUT / "blood" / f"preview-{tag}"
@@ -73,7 +76,7 @@ def bundle():
                     "CFBundleIdentifier": f"io.github.clvnkhr.tiptoptyp.blood.preview.{tag}",
                     "CFBundlePackageType": "APPL", "CFBundleIconFile": "Preview.icns",
                     "CFBundleShortVersionString": "0.1", "CFBundleVersion": "1",
-                    "NSHighResolutionCapable": True, "TTTPreviewBuild": tag}
+                    "LSMinimumSystemVersion": MINIMUM, "NSHighResolutionCapable": True, "TTTPreviewBuild": tag}
             (contents / "Info.plist").write_bytes(plistlib.dumps(info))
             subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", bundle], check=True)
             bundle.rename(target)

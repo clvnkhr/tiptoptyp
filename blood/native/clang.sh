@@ -6,7 +6,7 @@ set -eu
 zstd=${ZSTD_PREFIX:-/opt/homebrew/opt/zstd}
 for arg do
     case "$arg" in
-        *.m|*.c) exec xcrun clang -I"$zstd/include" "$@" ;;
+        *.m|*.c) exec xcrun clang -Werror=unguarded-availability -I"$zstd/include" "$@" ;;
     esac
 done
 # Keep the standalone application independent of the local Homebrew prefix.

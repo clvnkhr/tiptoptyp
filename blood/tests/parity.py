@@ -531,7 +531,7 @@ def render():
              "", "[Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, "
              "desktop journeys, tool references, named scenes, source grammars and launch flags. The tables below include workflows outside those registries.",
              "", "The source grammars use system ICU. Check unusual patterns and imported scheme styles against representative files. "
-             "There is also a deployment difference. The [Blood application](../blood/standalone.py) requires macOS 15 "
+             "There is also a deployment difference. The [Blood application](../blood/native/macos.version) targets macOS 14.4 "
              "and the [Rust bundle](../Cargo.toml) declares macOS 12.", "",
              "Native rows describe what still needs a real desktop, service, printer or second Mac. "
              "Narrower checks remain for mixed-direction text, very large images, live citation providers, "

@@ -17,6 +17,17 @@ out/tiptoptyp-dev --check-toolchain
 out/tiptoptyp-dev ../manual-tests/typst-preview.typ
 ```
 
+The build host needs the [Blood 0.0.26 toolchain](https://github.com/anomalyco/blood/blob/v0.0.26/docs/targets.md).
+The app uses the compiler’s minimum supported override of macOS 14.4.
+The build checks the deployment metadata on the static Zstandard
+archive and the linked executable. If Homebrew’s current library
+requires a newer system, the build checks compatible local installs.
+You can select an installation with `ZSTD_PREFIX` or set `ZSTD_SRC`
+to the `lib` directory from a Zstandard source distribution. The
+source build is cached at `out/zstd-<architecture>-14.4`. Use `make -B`
+to rebuild after changing the selected library. Run
+`python3 -B tests/macos_target.py` to exercise both architectures.
+
 Use `make` for the optimized binary at `out/tiptoptyp` and the [command line](CLI.md) at `out/ttt`. Keep the binary in this checkout so it can find the existing templates, icons, Markdown preamble, scripts and fetched tools. The toolchain layout follows the [repository instructions](../README.md#prepare-tools-and-launch). The editor prefers the named `TIPTOPTYP_*` executable overrides, then `toolchain/bin`, then PATH. PDFium lives in `toolchain/pdfium-targets`.
 
 Run `make preview-app` for a signed local playground on macOS. Open the
@@ -35,12 +46,13 @@ newer, with its LICENSE). Omit NODE_BINARY if the Node.js on PATH uses
 only system libraries. Packaging never fetches a missing dependency.
 The signed local build goes to `.tiptoptyp/standalone`. Its name includes
 a digest of the executable, resource inventory and app metadata. Existing
-builds and documents stay in place. The output targets arm64 macOS 15
+builds and documents stay in place. The output targets arm64 macOS 14.4
 or newer and uses an ad hoc signature. It is for local testing.
 
 Use `make universal-app` to include an Intel executable, PDFium, Java,
 Node.js and all six Intel helpers in the same app. The Apple Silicon and
-Intel executables both target macOS 15. Cross-building and verification
+Intel executables both target macOS 14.4. The packager checks each slice
+and fails if a helper, PDFium or Node requires a later OS. Cross-building and verification
 on Apple Silicon use Rosetta and the same Xcode and Blood installation.
 Set the following make variables.
 
@@ -49,7 +61,7 @@ Set the following make variables.
   `out/node-v25.0.0-darwin-x64/bin/node`.
 - `INTEL_ZSTD_SRC` points to the `lib` directory of Zstandard’s C sources.
   Alternatively set `INTEL_ZSTD_PREFIX` to an installation with a static
-  x86_64 archive and headers. The default build location is `out/intel-zstd`.
+  x86_64 archive and headers. The default build location is `out/zstd-x86_64-14.4`.
 
 Prepare the x86_64 tools and PDFium in their usual target locations and
 the matching [Intel Java archive](../build_support/ltex_manifest.rs) in

@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 from preview_app import ROOT, OUTPUT, icon
+from deployment import MINIMUM, check as check_target
 
 TARGET = "aarch64-apple-darwin"
 INTEL = "x86_64-apple-darwin"
@@ -81,9 +82,10 @@ def node_binary(explicit, cpu="arm64"):
     return node
 
 
-def validate_native(path, cpu="arm64"):
+def validate_native(path, cpu="arm64", *, exact=False):
     subprocess.run(["/usr/bin/lipo", path, "-verify_arch", cpu], check=True)
-    libraries = subprocess.check_output(["/usr/bin/otool", "-L", path], text=True).splitlines()
+    check_target(path, cpu, exact=exact)
+    libraries = subprocess.check_output(["/usr/bin/otool", "-arch", cpu, "-L", path], text=True).splitlines()
     for line in libraries[1:]:
         name = line.strip().split(" (compatibility")[0]
         if name.startswith(("/usr/lib/", "/System/Library/")):
@@ -156,7 +158,7 @@ def metadata():
     info = plistlib.loads((ROOT / "packaging/macos-search.plist").read_bytes())
     info.update(CFBundleName="Tiptoptyp", CFBundleDisplayName="Tiptoptyp", CFBundleExecutable="ttt",
                 CFBundlePackageType="APPL", CFBundleIdentifier=IDENTITY, CFBundleIconFile="Tiptoptyp.icns",
-                CFBundleVersion="1", CFBundleShortVersionString="0.1.0", LSMinimumSystemVersion="15.0",
+                CFBundleVersion="1", CFBundleShortVersionString="0.1.0", LSMinimumSystemVersion=MINIMUM,
                 LSApplicationCategoryType="public.app-category.developer-tools", NSHighResolutionCapable=True,
                 TTTStandalone=True, CFBundleDocumentTypes=[
                     dict(CFBundleTypeName=name, CFBundleTypeExtensions=ext.split(),
@@ -170,6 +172,7 @@ def verify(app, universal):
     env = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
     subprocess.run([exe, "--check-runtime"], cwd="/", env=env, check=True, timeout=45)
     for cpu, target in ([("arm64", TARGET), ("x86_64", INTEL)] if universal else [("arm64", TARGET)]):
+        check_target(exe, cpu, exact=True)
         result = subprocess.check_output(["/usr/bin/arch", "-" + cpu, exe, "--check-toolchain"],
                                          cwd="/", env=env, text=True, timeout=45)
         tools = dict(line.split(None, 1) for line in result.splitlines())
@@ -182,7 +185,7 @@ def verify(app, universal):
 def bundle(binary, node, output, intel=None, intel_node=None):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    validate_native(binary)
+    validate_native(binary, exact=True)
     with tempfile.TemporaryDirectory(dir=output) as directory:
         stage = Path(directory)
         app = stage / "Tiptoptyp.app"
@@ -191,7 +194,7 @@ def bundle(binary, node, output, intel=None, intel_node=None):
         resources.mkdir(parents=True)
         executable = contents / "MacOS/ttt"
         if intel:
-            validate_native(intel, "x86_64")
+            validate_native(intel, "x86_64", exact=True)
             executable.parent.mkdir()
             subprocess.run(["/usr/bin/lipo", "-create", binary, intel, "-output", executable], check=True)
         else:

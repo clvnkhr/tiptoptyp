@@ -7,10 +7,14 @@ import plistlib
 import shlex
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
-from document import configure, opened
+from document import configure, opened, wait_for
 from writing import findings
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from deployment import MINIMUM, check
 
 
 def check_signature(app):
@@ -32,6 +36,10 @@ def run(opts, cpu):
         info = plistlib.loads((target / "Contents/Info.plist").read_bytes())
         assert info["TTTStandalone"] and info["CFBundleExecutable"] == exe.name
         assert info["CFBundleAlternateNames"] == ["ttt"]
+        assert info["LSMinimumSystemVersion"] == MINIMUM
+        check(exe, cpu, exact=True)
+        check(resources / "toolchain/bin" / f"node-{triple}", cpu)
+        check(resources / "toolchain/pdfium-targets" / triple / "libpdfium.dylib", cpu)
         declared = {ext: item["CFBundleTypeRole"] for item in info["CFBundleDocumentTypes"]
                     for ext in item["CFBundleTypeExtensions"] if item["LSHandlerRank"] == "Alternate"}
         for ext in "typ tex txt md markdown json toml yaml yml xml html css js ts rs py sh bib".split():
@@ -65,6 +73,7 @@ def run(opts, cpu):
             for tool in "typst tinymist texlab tectonic badness tex-fmt".split():
                 expected = resources / "toolchain/bin" / f"{tool}-{triple}"
                 assert expected.samefile(tools[tool]), (expected, tools[tool])
+                check(expected, cpu)
         print("PASS relocated signature, file associations, repeat preflight and six private tools", flush=True)
         for ext, text in (("typ", "= Local typesetting\n\nA document.\n"), ("md", "# Title\n\nA **word**.\n")):
             source = project / ("Doc." + ext)
@@ -75,6 +84,8 @@ def run(opts, cpu):
         print("PASS Typst and Markdown to real PDFs from a clean home", flush=True)
         source = project / "Portable.typ"
         source.write_text("This are a simple result.\n")
+        script = project / "Reader.py"
+        script.write_text("from pathlib import Path\n\ndef read_log(path: str):\n    return Path(path).read_text('utf-8')\n")
         marker = data / f"helpers/ltex-19-{cpu}.ready"
         assert not marker.exists()
         for interactive in (False, True):
@@ -90,15 +101,22 @@ def run(opts, cpu):
                 if not interactive:
                     stamp = marker.stat().st_mtime_ns
                     runtime = marker.parent / marker.read_text().strip() / "jdk-25.0.5.1+2/bin/java"
-                    subprocess.run(["/usr/bin/lipo", runtime, "-verify_arch", cpu], check=True)
+                    check(runtime, cpu)
+                    check(runtime.parents[1] / "lib/server/libjvm.dylib", cpu)
                 else:
                     assert marker.stat().st_mtime_ns == stamp
                 if opts.capture:
                     s.snapshot("portable")
+                s.post("open", str(script))
+                wait_for(script.name, lambda: s.focused(script.name))
+                syntax = s.post("editor")
+                assert syntax["syntax"] == "Python" and syntax["syntaxLines"] > 0, syntax
+                if opts.capture:
+                    s.snapshot("portable source")
                 s.post("finder", str(project / "Doc.typ"))
                 assert s.focused("Doc.typ") and len(s.post("windows")["windows"]) == 2
                 assert s.source() == (project / "Doc.typ").read_text()
-        print("PASS both Metal previews and bundled LTeX+ with private Java on first use and relaunch", flush=True)
+        print("PASS both Metal previews, Python grammar and bundled LTeX+ with private Java on first use and relaunch", flush=True)
         settings = {"ltex": {"enabled": False}, "english_grammar": True}
         (data / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(settings)}))
         source.write_text("This sentnce repeats the the word.\n\n")
@@ -110,11 +128,13 @@ def run(opts, cpu):
 
         # Corrupt only the disposable copy. Check both a same-size change and
         # a missing executable on a host that also has developer tools.
-        file = resources / "blood/resources/snippets.json"
-        original = file.read_bytes()
-        file.write_bytes(b"!" + original[1:])
-        assert "checksum mismatch blood/resources/snippets.json" in launch("--check-runtime", fail=True)
-        file.write_bytes(original)
+        for asset in ("snippets", "grammars"):
+            name = f"blood/resources/{asset}.json"
+            file = resources / name
+            original = file.read_bytes()
+            file.write_bytes(b"!" + original[1:])
+            assert f"checksum mismatch {name}" in launch("--check-runtime", fail=True)
+            file.write_bytes(original)
         tools = resources / "toolchain/bin"
         (tools / f"typst-{triple}").rename(tools / "typst-disabled")
         assert "typst unavailable" in launch("--check-toolchain", fail=True)

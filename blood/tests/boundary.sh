@@ -9,9 +9,10 @@ if grep -En 'AppKit|Cocoa/|WebKit|PDFKit|NSApplication([^S]|$)|NSWindow|NSView|N
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-zstd=${ZSTD_PREFIX:-/opt/homebrew/opt/zstd}
+zstd=$(python3 -B deployment.py --zstd arm64)
+export MACOSX_DEPLOYMENT_TARGET=$(cat native/macos.version)
 for src in native/*.m; do
-    xcrun clang -I"$zstd/include" -fobjc-arc -c "$src" -o "$tmp/$(basename "$src").o"
+    xcrun clang -Werror=unguarded-availability -I"$zstd/include" -fobjc-arc -c "$src" -o "$tmp/$(basename "$src").o"
 done
 # A standalone link checks the imports of all app-owned translation units.
 # Only the library wake-up function is provided by Blood UI at runtime.

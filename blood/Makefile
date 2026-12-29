@@ -15,7 +15,11 @@ endif
 
 .PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input mouse-tools preview-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
-MAC_BUILD = cd out/mac-ui && "$(MAC_BLOOD)" build tiptoptyp.main
+MAC_MIN := $(shell cat native/macos.version)
+export ZSTD_SRC INTEL_ZSTD_SRC INTEL_ZSTD_PREFIX ZSTD_PREFIX
+MAC_BUILD = zstd="$$(python3 -B deployment.py --zstd $(1))" && cd out/mac-ui && \
+    ZSTD_PREFIX="$$zstd" MACOSX_DEPLOYMENT_TARGET="$(MAC_MIN)" $(2) "$(MAC_BLOOD)" \
+    build tiptoptyp.main --target $(if $(filter arm64,$(1)),macos-arm64,macos-x64)
 all: out/tiptoptyp out/ttt
 
 out/ttt: out/tiptoptyp
@@ -29,8 +33,9 @@ prepare-ui: | out
 	$(BLOOD) pkg fetch --offline
 	python3 patches/workspace.py
 
-out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock Makefile | prepare-ui
-	$(MAC_BUILD) --release -o ../tiptoptyp
+out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock deployment.py Makefile | prepare-ui
+	$(call MAC_BUILD,arm64) --release -o ../tiptoptyp
+	python3 -B deployment.py --check $@ arm64
 
 # Only build the input adapters. Foreground journeys require explicit opt-in.
 mouse-tools: out/tab-mouse out/desktop-ui-driver
@@ -50,22 +55,18 @@ out/window-input out/window-frame: package.lock patches/ui-clear.patch | prepare
 	    -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o $@
 
 preview-app: out/ttt
-	python3 preview_app.py
+	python3 -B preview_app.py
 
 standalone: out/ttt
 	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)")
 
-INTEL_ZSTD_PREFIX ?= $(CURDIR)/out/intel-zstd
 INTEL_NODE_BINARY ?= $(CURDIR)/out/node-v25.0.0-darwin-x64/bin/node
 
 intel: out/ttt-intel
 
-out/ttt-intel: $(wildcard *.blood native/* patches/*) package.lock Makefile | prepare-ui
-	@if [ ! -f "$(INTEL_ZSTD_PREFIX)/lib/libzstd.a" ]; then \
-		sh native/intel-zstd.sh "$(INTEL_ZSTD_SRC)" "$(INTEL_ZSTD_PREFIX)"; \
-	fi
-	/usr/bin/lipo "$(INTEL_ZSTD_PREFIX)/lib/libzstd.a" -verify_arch x86_64
-	cd out/mac-ui && ZSTD_PREFIX="$(INTEL_ZSTD_PREFIX)" "$(MAC_BLOOD)" build tiptoptyp.main --release --target x86_64-apple-darwin -o ../ttt-intel
+out/ttt-intel: $(wildcard *.blood native/* patches/*) package.lock deployment.py Makefile | prepare-ui
+	$(call MAC_BUILD,x86_64) --release -o ../ttt-intel
+	python3 -B deployment.py --check $@ x86_64
 
 universal-app: out/ttt out/ttt-intel
 	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)") --intel-binary out/ttt-intel --intel-node "$(INTEL_NODE_BINARY)"
@@ -77,10 +78,12 @@ services writing:
 	npm ci --prefix services --ignore-scripts --no-fund --no-audit
 
 dev: prepare-ui
-	$(MAC_BUILD) --dev -o ../tiptoptyp-dev
+	$(call MAC_BUILD,arm64) --dev -o ../tiptoptyp-dev
+	python3 -B deployment.py --check out/tiptoptyp-dev arm64
 
 fixtures: prepare-ui
-	cd out/mac-ui && BLOOD_CC="$(CURDIR)/tests/clang-fixtures.sh" "$(MAC_BLOOD)" build tiptoptyp.main --dev -o ../ttt-fixtures
+	$(call MAC_BUILD,arm64,BLOOD_CC="$(CURDIR)/tests/clang-fixtures.sh") --dev -o ../ttt-fixtures
+	python3 -B deployment.py --check out/ttt-fixtures arm64
 	@strings out/ttt-fixtures | grep -q 'TTT_GITHUB_FIXTURE' || { echo "Test-only provider missing"; exit 1; }
 	@strings out/ttt-fixtures | grep -q 'TTT_CITATION_FIXTURE' || { echo "Test-only citation transport missing"; exit 1; }
 

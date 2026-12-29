@@ -1726,6 +1726,15 @@ automatic save never opens the comparison or overwrites an unexpected file.
 
 ### Blood packaged services
 
+A build first selects Zstandard separately for each CPU. An explicit
+prefix takes precedence over sources. A source build uses a local cache
+keyed by architecture, deployment target, build script and source contents.
+With neither option set, the build can reuse a compatible local archive.
+An incompatible explicit choice fails. Only a complete archive whose
+object files target a supported macOS version can reach the link step.
+The resulting executable must match the app minimum in `native/macos.version`.
+Packaging checks each selected helper and each slice of the final binary.
+
 A standalone build unpacks the target payloads in a private staging
 directory, checks manifest sizes and hashes, and signs the helpers before
 sealing the application. It publishes a new path only after both preflight
