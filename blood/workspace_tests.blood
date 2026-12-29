@@ -139,3 +139,73 @@ test "a compiled master becomes stale on an included edit and recovers on the ne
     w.monitoring.epoch+=1
     assert w.status_mark()==.Paused
 }
+test "driver follows the visible asset for pages and the pinned manuscript for export" {
+    let w=Workspace { id:4,prefs:Preferences {},root:"/w" }
+    let preview:WaitFor=.Preview
+    let export:WaitFor=.Export
+    assert preview.target(w).is_none() && export.target(w).is_none()
+    w.add("/w/text.typ",.Typst,"source")
+    let source=w.tabs[0].key()
+    w.preview_choice=.Pinned(source.owner)
+    w.add("/w/figure.pdf",.Pdf,"")
+    let asset=w.tabs[1].key()
+    assert preview.target(w)==.Some(asset) && export.target(w)==.Some(source)
+    assert w.retire(source)
+    assert preview.target(w)==.Some(asset) && export.target(w)==.Some(asset)
+    w.add("/w/photo.png",.Image,"")
+    assert preview.target(w)==w.current() && export.target(w).is_none()
+}
+
+test "a paused driver accepts the current paint only after a one-time refresh" {
+    let w=Workspace { id:5,prefs:Preferences {},root:"/w",layout:.Split,paused:true }
+    w.add("/w/main.typ",.Typst,"source")
+    let key=w.tabs[0].key()
+    assert w.preview_read(key)==.Disabled
+    w.builds.refresh=.Fonts(9,key)
+    assert w.preview_read(key)==.Waiting
+    w.builds.refresh=.Server(7,key)
+    assert w.preview_read(key)==.Waiting
+    w.builds.refresh=.Idle
+    w.servers.push(Server { token:7,name:"tinymist",root:"/w",path:"/w/main.typ",scratch:"",
+        owner:key.owner,viewer:"InteractivePartial",settings:"",phase:.Running(51) })
+    let edition=w.servers[0].edition(key)
+    w.servers[0].pages.work=.Delayed { id:11,edition }
+    w.servers[0].pages.manual=.Some(edition)
+    assert w.preview_read(key)==.Waiting
+    w.servers[0].pages.work=.Idle
+    w.servers[0].pages.manual=.None
+    assert w.preview_read(key)==.Disabled
+    w.servers[0].pages.failed=.Some(edition)
+    assert w.preview_read(key)==.ServerFailed
+    w.servers[0].pages.failed=.None
+    w.servers[0].pages.retained=.Some(edition)
+    let accepted:RenderReceipt=.Tinymist(7,edition)
+    assert w.preview_read(key)==.Paint(accepted)
+    let paper=Paper { owner:key.owner,revision:key.revision,token:7,generation:edition.generation,renderer:"Tinymist",presented:true }
+    let .Ok(frame)=try std.json.decode<PreviewReport>(paper.report()) else { assert false;return }
+    assert !accepted.painted(frame)
+    frame.painted=true
+    assert accepted.painted(frame)
+    frame.renderer_id+=1
+    assert !accepted.painted(frame)
+    frame.renderer_id=7
+    frame.generation+=1
+    assert !accepted.painted(frame)
+    w.servers[0].pages.generation+=1
+    assert w.preview_read(key)==.Disabled
+    w.servers[0].pages.retained=.Some(w.servers[0].edition(key))
+    w.layout=.Code
+    assert w.preview_read(key)==.Disabled
+    let pdf:RenderReceipt=.Pdf(key)
+    assert !pdf.painted(frame)
+    frame.renderer="PDFium"
+    assert !pdf.painted(frame)
+    frame.renderer_id=0
+    frame.generation=0
+    assert pdf.painted(frame)
+    frame.owner+=1
+    assert !pdf.painted(frame)
+    frame.owner=key.owner
+    frame.revision+=1
+    assert !pdf.painted(frame)
+}

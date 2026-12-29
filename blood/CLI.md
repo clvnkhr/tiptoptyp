@@ -73,9 +73,10 @@ END
 | `controls` | List the visible Blood UI controls with their identifiers, labels, center points and dimensions |
 | `window inspect [ID]` | Read one document window's focus, editor owner, preview mode and surface, parking phase, retained panes and counts of pane rebuilds, retained frames and terminal uploads. The window ID comes from `state` or `window inspect` |
 | `window deactivate`, `window activate [ID]` | Dispatch focus loss and return through the hidden Blood UI input path. Activation can switch between open document windows |
-| `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs. `chrome.pdf` reports the preview owner's last saved revision, pending flag and output state |
+| `state`, `windows` | Inspect active tabs, selection, renderer, panel and dialogs. `chrome.status` carries the history message, `chrome.mark` the icon state and `chrome.caption` the footer text. `chrome.pdf` reports the output owner, last saved revision, pending flag and output state |
 | `button build.compile` | Save the preview source’s PDF, then `wait export`. Uses the same action as Command-R in every mode |
-| `button build.options` | Open the attached menu. Use `button menu.item.build.refresh_preview` to update only the private preview, even while automatic preview is paused |
+| `button build.options` | Open the attached menu. Use `button menu.item.build.refresh_preview` to update only the private preview |
+| `command build.refresh_preview` | Request a single private render directly, even while automatic updates are paused. Follow it with `wait preview` |
 | `command view.packages`, `packages` | Open the package page and inspect its query, filter, visible package names, selection, loading status, request number and pending removal |
 | `window activate settings` | Return to the current window’s existing Settings draft through the hidden host focus event |
 | `shortcuts` | Inspect effective application and contextual shortcuts, the active recording and validation in Settings |
@@ -129,14 +130,14 @@ END
 | `panel` | Inspect the visible Problems or Activity list with its filters, counts, original `rows` and filtered `lines`. A line with a `heading` represents a group. A result's `index` refers to its original row |
 | `problems` | List diagnostics and compiler output. Open `view.problems` and use `button problem.0` to jump to the first current finding |
 | `key cmd+f`, `button filter.source`, `button context.Harper` | Search or filter the current panel. Use `filter.type`, `filter.category`, `filter.group`, `filter.fold` and `filter.clear` for severity or state, rule, grouping, collapse and reset |
-| `wait preview [ms]` | Wait for a painted renderer. Interactive rendering can keep an earlier page visible during edits |
+| `wait preview [ms]` | Wait for a current painted page. While paused, a stale preview needs an explicit refresh. The wait itself leaves automatic updates paused |
 | `wait autofix [ms]` | Read the current fix count, completion state, save result and any provider error |
 | `wait bibliography [ms]` | Wait for the current BibTeX check, then read `enabled` and the Problems pane `issues` |
 | `wait format [ms]` | Wait for formatting and inspect provider, completion state, whether source changed, whether it was saved and any error |
 | `overleaf` | Read the active connection state, pending saves, conflicts, collaborators and whether the window is following one. Inside the connection dialog, inspect the proposed form. In a folder comparison, read its phase, ticket, selected index, answers, preview availability and readiness. The window state includes `chrome.locked` and the current `chrome.rejection` warning |
 | `wait overleaf [ms]` | Wait for earlier requests to reach the worker and for a connected project to finish downloading and saving. Offline and sign-in states also return. Check `phase`, `message`, `conflicts`, `queued` and `file_changes`. A `proposal` identifies the queued request that needs attention |
 | `wait git [ms]` | Wait for the current Git selection and read its branch, changed paths, zero-based hunk ranges and any Git error |
-| `wait export [ms]` | Wait for a successful explicit export of the current revision |
+| `wait export [ms]` | Wait for a successful explicit export of the current revision of the PDF source. This follows the pinned manuscript even when an image is active |
 | `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |
 | `hover X Y` | Move the private pointer in the viewport and read the connection status hint. The system pointer stays where it is |
 | `click X Y` | Hit-test a button or field in content points from the top left. Use `click X Y shift` to extend the selection in Find, or `drag X Y X2 Y2` for a selection in either direction |
@@ -476,9 +477,26 @@ an already running editor. Use a Mac with Metal and a graphical session.
 Replies include `active` and `isolated`. The [desktop tests](tests/desktop.py)
 check both fields and use disposable profiles and projects.
 
-The viewport includes the rendered document. `wait preview` requires the
-current document revision to paint. For a pinned Tinymist preview this also
-includes edits to open Typst files in the workspace. The [live tests](tests/live.py)
+The viewport includes the rendered document. For a document preview,
+`wait preview` checks the painted page against the current `owner` and
+`revision`. For Tinymist the reply also includes a numeric `renderer_id`
+and `generation` so a new process or a changed chapter can be distinguished
+even when the pinned main file has the same revision. PDFium checks its
+compiled inputs and uses zero for these two fields. The visible asset and
+the source used for PDF output can be different. Check `chrome.preview_owner`
+and `chrome.pdf.owner` in `state` if you need the latter.
+
+To capture a fresh document preview while automatic updates are paused,
+send these requests in order with a source tab active.
+
+```text
+command build.refresh_preview
+wait preview 30000
+snapshot
+```
+
+The [project checks](tests/projects.py) cover paused TeX and Typst masters
+with unsaved edits in a different tab. The [live tests](tests/live.py)
 cover both directions of source navigation and the full and partial modes.
 Foreground activation, physical input methods, WindowServer composition and
 the system clipboard need separate verification.

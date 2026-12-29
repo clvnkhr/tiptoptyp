@@ -13,7 +13,10 @@ struct PageImage {
     current:bool=true
 }
 @derive(std.Json)
-struct PreviewReport { page:u64,count:u64,renderer:str,painted:bool,presented:bool,zoom:f32,requests:u64,admissions:u64,search:LookupReport }
+struct PreviewReport {
+    page:u64,count:u64,renderer:str,painted:bool,presented:bool,zoom:f32,requests:u64,admissions:u64,search:LookupReport
+    owner:u64,revision:u64,renderer_id:u64,generation:u64
+}
 @derive(std.Json)
 struct PageSample { page:u64,w:f32,h:f32 }
 @derive(std.Json)
@@ -57,7 +60,8 @@ struct Paper {
     jump:Option<u64> = .None
 }
 fn Paper.report(p:Paper) -> str {
-    std.json.encode(PreviewReport { page:p.page,count:p.sizes.len(),zoom:p.zoom,renderer:p.renderer.clone(),painted:p.painted,presented:p.presented,requests:p.serial,admissions:p.admissions,search:p.bar.report() })
+    std.json.encode(PreviewReport { page:p.page,count:p.sizes.len(),zoom:p.zoom,renderer:p.renderer.clone(),painted:p.painted,presented:p.presented,requests:p.serial,admissions:p.admissions,
+        search:p.bar.report(),owner:p.owner,revision:p.revision,renderer_id:p.token,generation:p.generation })
 }
 // Superseding a palette or an edition for the same owner keeps a
 // temporary texture for each visible page. It cannot satisfy wait preview.

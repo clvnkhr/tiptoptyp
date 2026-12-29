@@ -1018,9 +1018,16 @@ clear a held press. A dropdown gets first refusal over its parent.
 Only an explicit drive launch reads standard input. A command occupies the
 single reply slot until delivered. While a modal form owns the responder,
 the same input channel controls that form. A preview or export wait holds
-the exact preview document key, operation and timer ticket. Native renderer
-and build replies use the ordinary ownership checks before the session can
-observe them. Timeout revokes only that ticket. Closing a window cancels
+the exact document key, operation and timer ticket. Preview follows the
+visible surface, including asset tabs. Export follows the manuscript used
+by Save PDF or the standalone PDF when there is no source. A document
+preview wait checks the source revision, accepted build inputs or Tinymist
+edition, and the current paint. The renderer identifier and generation
+must agree with the retained edition. Earlier textures can remain visible
+while a replacement is pending. A paused wait can observe a one-time
+refresh through font discovery, server startup and paint. A stale idle
+preview fails without launching work or enabling automatic updates.
+Timeout revokes only that ticket. Closing a window cancels
 timers, jobs and its private scratch space. The session never takes control
 of an existing window in a different process.
 ### Blood terminal and Metal surfaces

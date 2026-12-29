@@ -4,6 +4,59 @@ namespace tiptoptyp
 // the normal event loop, never by spinning or sleeping the main thread.
 @derive(Copy, Eq)
 enum WaitFor { Preview, Export }
+
+// An image or a PDF tab owns the visible surface, but the Save PDF button
+// still targets the pinned manuscript. A standalone PDF has no manuscript.
+fn WaitFor.target(what:WaitFor,w:Workspace) -> Option<Key> {
+    let i=match what {
+        .Preview=>w.display_index()?,
+        .Export=>{
+            if w.preview_index() is .Some(source) { return .Some(w.tabs[source].key()) }
+            if w.tabs.is_empty() || w.tabs[w.active].lang!=.Pdf { return .None }
+            w.active
+        },
+    }
+    .Some(w.tabs[i].key())
+}
+
+@derive(Copy,Eq)
+enum PreviewRead { Disabled, Waiting, Failed, ServerFailed, Paint(RenderReceipt) }
+
+fn Workspace.preview_read(w:Workspace,doc:Key) -> PreviewRead {
+    let .Some(i)=w.preview_index() else { return .Disabled }
+    if w.layout==.Code || w.tabs[i].key()!=doc { return .Disabled }
+    // A one-time request may be waiting for fonts or the language server
+    // even when automatic preview is paused. Do not accept a retained frame.
+    match w.builds.refresh {
+        .Fonts(_,key) | .Server(_,key) if key==doc=>return .Waiting,
+        _=>{},
+    }
+    if w.builds.live is .Some(b) && b.source==doc { return .Waiting }
+    if w.builds.delayed is .Some(job) && job.1==doc { return .Waiting }
+    if !w.paused && w.fonts.phase is .Reading(_) && (w.tabs[i].lang==.Typst || w.tabs[i].lang==.Markdown) { return .Waiting }
+    let idle:PreviewRead=if w.paused { .Disabled } else { .Waiting }
+    if w.interactive_source(i) {
+        let .Some(k)=w.servers.find_index({ s=>s.name=="tinymist" }) else { return idle }
+        let s:view Server=w.servers[k]
+        let edition=s.edition(doc)
+        if s.pages.failed==.Some(edition) || s.phase==.Failed { return .ServerFailed }
+        if s.pages.retained==.Some(edition) { return .Paint(.Tinymist(s.token,edition)) }
+        if s.pages.manual==.Some(edition) && s.pages.work!=.Idle { return .Waiting }
+        return idle
+    }
+    let receipt:RenderReceipt=.Pdf(doc)
+    if receipt.current(w) { return .Paint(receipt) }
+    if !w.problems.is_empty() { return .Failed }
+    idle
+}
+fn RenderReceipt.painted(r:RenderReceipt,frame:PreviewReport) -> bool {
+    let source=r.source()
+    if !frame.painted || frame.owner!=source.owner || frame.revision!=source.revision { return false }
+    match r {
+        .Pdf(_)=>frame.renderer=="PDFium" && frame.renderer_id==0 && frame.generation==0,
+        .Tinymist(id,edition)=>frame.renderer=="Tinymist" && frame.renderer_id==id && frame.generation==edition.generation,
+    }
+}
 enum PendingRead {
     Leaf { ticket:u64,token:u64 },
     Writing { ticket:u64,key:Key },
@@ -180,14 +233,14 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
-    let .Some(i) = w.display_index() else { drive_error("No preview document"); return }
     let what: WaitFor = match e.value {
         "preview" => .Preview,
         "export" => .Export,
         _ => { drive_error("Choose preview, export, git or github"); return },
     }
+    let .Some(doc)=what.target(w) else { drive_error("No preview document"); return }
     let ticket = w.fresh()
-    w.pending_read = .Some(.Render { ticket,what,doc:w.tabs[i].key() })
+    w.pending_read = .Some(.Render { ticket,what,doc })
     schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
 }
 fn Workspace.check_read(mut w: Workspace) needs { Native } {
@@ -302,7 +355,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         return
     }
     let .Render { doc,what,.. } = p else { return }
-    if !w.owns(doc) || w.display_index() != w.index(doc.owner) {
+    if what.target(w)!=.Some(doc) {
         error = "Preview owner changed"
     } else if what == .Export {
         if w.builds.export.is_some() { return }
@@ -314,26 +367,19 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         if flag(raw,"painted") { result="{\"preview\":$preview}" }
         else if string(raw,"renderer").is_empty() { error="Could not open asset" }
         else { return }
-    } else if w.layout == .Code || w.paused {
-        error = "Enable preview first"
     } else {
-        if w.builds.live.is_some() || w.builds.delayed.is_some() { return }
-        if w.fonts.phase is .Reading(_) && w.preview_index() is .Some(i) && (w.tabs[i].lang==.Typst || w.tabs[i].lang==.Markdown) { return }
-        let preview = send("previewInfo","")
-        let raw = parse(preview)
-        if w.tabs[w.preview_index() ?? 0].lang==.Typst && w.prefs.viewer()!="Pdfium" {
-            let .Some(k)=w.servers.find_index({ s=>s.name=="tinymist" }) else { return }
-            let edition=w.servers[k].edition(doc)
-            if w.servers[k].pages.failed==.Some(edition) || w.servers[k].phase==.Failed { error="Tinymist preview failed" }
-            else if w.servers[k].pages.retained!=.Some(edition) || string(raw,"renderer")!="Tinymist" || !flag(raw,"painted") { return }
-            else { result="{\"preview\":$preview}" }
-        } else if string(raw,"renderer") == "PDFium" && w.tabs[w.preview_index() ?? 0].lang.compiles() &&
-            !(w.builds.retained is .Some(paper) && paper.source == doc && w.valid_inputs(doc,paper.inputs)) {
-            if w.problems.is_empty() { return }
-            error = "Compilation failed"
-        } else if flag(raw,"painted") { result = "{\"preview\":$preview}" }
-        else if !w.problems.is_empty() { error = "Compilation failed" }
-        else { return }
+        match w.preview_read(doc) {
+            .Disabled=>error="Enable preview first",
+            .Waiting=>return,
+            .Failed=>error="Compilation failed",
+            .ServerFailed=>error="Tinymist preview failed",
+            .Paint(receipt)=>{
+                let preview=send("previewInfo","")
+                let .Ok(frame)=try std.json.decode<PreviewReport>(preview) else { return }
+                if !receipt.painted(frame) { return }
+                result="{\"preview\":$preview}"
+            },
+        }
     }
     schedule("drive.timeout",0,0)
     w.pending_read = .None

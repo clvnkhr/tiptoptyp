@@ -28,17 +28,31 @@ def pinned(opts, tex):
         wait_for("open included tab", lambda: s.focused(includes))
         s.trigger("build.toggle_automatic_compilation")
         s.trigger("build.refresh_preview")
-        def rendered():
-            state = s.post("state")
-            return state["chrome"]["mark"] == "Current" and state["documentPreview"]["painted"]
-
-        wait_for("manual preview of pinned master", rendered, 30)
-        s.replace("Revised chapter\n")
+        first = s.post("wait", "preview", 30000)["preview"]
+        assert first["renderer"] == renderer and first["painted"]
+        assert s.post("state")["chrome"]["mark"] == "Current"
+        s.replace("Intermediate chapter\n")
         chrome = s.post("state")["chrome"]
         assert chrome["paused"] and chrome["mark"] == "Paused", (chrome["caption"], chrome["mark"])
         assert chrome["tabs"][chrome["active"]]["owner"] != chrome["preview_owner"]
         if opts.capture:
             s.snapshot("Changed included chapter")
+        try:
+            s.post("wait", "preview", 2000)
+        except RuntimeError as reason:
+            assert "Enable preview first" in str(reason), reason
+        else:
+            raise AssertionError("A stale pinned preview satisfied wait preview")
+        s.trigger("build.refresh_preview")
+        next_page = s.post("wait", "preview", 30000)["preview"]
+        assert next_page["owner"] == first["owner"] == chrome["preview_owner"]
+        assert next_page["revision"] == first["revision"] and next_page["admissions"] > first["admissions"]
+        if renderer == "Tinymist":
+            assert next_page["generation"] > first["generation"]
+        ready = s.post("state")["chrome"]
+        assert ready["paused"] and ready["mark"] == "Current"
+        s.replace("Revised chapter\n")
+        assert s.post("state")["chrome"]["mark"] == "Paused"
         s.trigger("build.toggle_automatic_compilation")
         s.renderer(renderer)
         assert s.post("state")["chrome"]["mark"] == "Current"

@@ -35,6 +35,28 @@ def save(s, dest, phrase):
     return edition(dest)
 
 
+def export_while_viewing_image(opts, renderer):
+    icon = (ROOT / "assets/icons/tiptoptyp-256.png").read_bytes()
+    with workspace("Pinned.typ", PREVIEW_SOURCE, opts, files={"icon.png": icon},
+                   profile={"auto_save": False, "ltex": {"enabled": False}}) as s:
+        s.renderer(renderer)
+        s.trigger("tabs.use_for_preview")
+        source = s.post("state")["owner"]
+        s.post("open", str(s.path.with_name("icon.png")))
+        s.renderer("Image")
+        state = s.post("state")
+        assert state["owner"] != source and state["chrome"]["preview_owner"] == source
+        s.button("build.compile")
+        dest = s.path.with_suffix(".pdf")
+        first = save(s, dest, "Black text on white paper.")
+        assert s.post("wait", "export", 5000)["exported"] and edition(dest) == first
+        s.renderer("Image")
+        assert s.post("state")["owner"] == state["owner"]
+        assert not s.path.with_name("icon.pdf").exists()
+        assert s.path.with_name("icon.png").read_bytes() == icon
+    print("PASS", renderer, "pinned source PDF, active image and repeated wait without republishing")
+
+
 def main():
     opts = configure(argparse.ArgumentParser())
     renderer = "Tinymist" if opts.interactive else "PDFium"
@@ -71,14 +93,13 @@ def main():
         if opts.capture:
             s.snapshot("Paused and stale")
         s.button("menu.item.build.refresh_preview")
-        # A zoom texture from an earlier render can arrive here too.
-        def refreshed():
-            state = s.post("state")
-            pages = state["documentPreview"]
-            return state["chrome"]["mark"] == "Current" and pages["painted"] and pages["admissions"] > current
-
-        wait_for("fresh private pages", refreshed, 20)
+        # A zoom texture for an earlier render cannot satisfy either wait.
+        pages = s.post("wait", "preview", 20000)["preview"]
+        assert pages["renderer"] == renderer and pages["painted"] and pages["admissions"] > current
+        assert (pages["renderer_id"] > 0) == opts.interactive and pages["revision"] > 1
+        assert s.post("wait", "preview", 5000)["preview"]["generation"] == pages["generation"]
         chrome = s.post("state")["chrome"]
+        assert pages["owner"] == chrome["preview_owner"]
         assert chrome["paused"] and chrome["mark"] == "Current" and chrome["caption"] == "Preview ready", chrome
         s.button("build.options")
         s.button("menu.item.build.toggle_automatic_compilation")
@@ -111,6 +132,7 @@ def main():
         assert edition(dest) == final
         s.restore()
     print("PASS", renderer, "PDF receipt, stale on edit, private preview, failure, recovery, renderer switch")
+    export_while_viewing_image(opts, renderer)
 
 
 if __name__ == "__main__":
