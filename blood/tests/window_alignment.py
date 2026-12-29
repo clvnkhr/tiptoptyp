@@ -59,12 +59,20 @@ def measure(binary, event, actual, controls, heading):
     def ink(name, left, right):
         rows = []
         for y in range(scale, int(2*target*scale) - scale):
+            start = len(rows)
             for x in range(round(left*scale), round(right*scale)):
                 i = 4*(y*w+x)
                 r, g, b, a = data[i:i+4]
                 level = .213*r + .715*g + .072*b
+                # Transparent captures carry straight RGB. Low-alpha text-
+                # colored fills are paint, not full-strength glyph ink.
+                level = (level*a + (0 if dark else 255)*(255-a))/255
                 if a and (level > 125 if dark else level < 157):
                     rows.append(y)
+            # The active tab has a continuous accent rule under all its
+            # cells. Exclude only solid rows when measuring glyphs.
+            if name.startswith("tabs.") and len(rows)-start == round(right*scale)-round(left*scale):
+                del rows[start:]
         assert len(rows) >= 10, (label, name, "no visible ink")
         center = (min(rows) + max(rows) + 1) / (2*scale)
         # Descenders on g, y, etc. can extend below the shared cap baseline.

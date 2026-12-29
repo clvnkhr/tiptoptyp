@@ -7,6 +7,7 @@ enum Treatment { Flat, Raised, Selected, Accent, Logo, Space, Flexible, Rule, Te
 
 struct Control {
     tint:Option<ui.Color>=.None
+    eye:Option<TabEye>=.None
     key: str
     action: str = ""
     label: str = ""
@@ -57,6 +58,7 @@ struct Controls {
     placements:Vec<TabPlacement>=[]
     detached:Vec<Control>=[]
     drag_owner:u64=0
+    hover_owner:u64=0
 }
 fn Controls.add(mut b: Controls, move item: Control) { b.items.push(move item) }
 fn Controls.space(mut b: Controls, width: f32) {
@@ -67,6 +69,15 @@ fn Controls.rule(mut b: Controls) { b.add(Control { key:"rule.${b.items.len()}",
 fn Workspace.controls(w: Workspace, revision: u64) -> Controls {
     let scale = std.num.clamp(w.prefs.count("ui_scale_percent",100),75u64,150u64).to_f32()/100.0
     Controls { colors:w.console.palette.swatches(),revision,scale }
+}
+
+@derive(Copy,Eq)
+enum TabEye { Hidden, Automatic, Pinned }
+fn tab_eye(owner:u64,target:u64,pinned:bool) -> TabEye {
+    if owner!=target { .Hidden } else if pinned { .Pinned } else { .Automatic }
+}
+fn TabEye.icon(t:TabEye) -> str {
+    match t { .Pinned=>"eye.fill",.Automatic=>"eye",.Hidden=>"eye.slash" }
 }
 
 fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:InterfaceFaces) {
@@ -84,41 +95,55 @@ fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:Interfac
     }
     let lifted=b.drag_owner!=0 && c.owner==b.drag_owner
     let save=c.action=="build.compile"
-    let fill = if save || c.action=="build.options" { p.accent.with_alpha(0.14) } else if lifted { ui.Color.clear() } else { match c.look {
+    let tab=c.tab_cell()
+    let focused=tab && c.look==.Selected
+    let preview=c.eye is .Some(eye) && eye!=.Hidden
+    let fill = if preview { p.accent.with_alpha(0.17) }
+        else if save || c.action=="build.options" { p.accent.with_alpha(0.14) }
+        else if lifted { ui.Color.clear() } else { match c.look {
         .Raised => p.surface.with_alpha(0.68),
+        .Selected if tab => p.ink.with_alpha(0.04),
         .Selected => p.accent.with_alpha(0.15),
-        .Accent if c.action=="tabs.pin" => p.accent.with_alpha(0.15),
         _ => ui.Color.clear(),
     } }
     let font = ui.Font {
-        face:if c.look == .Logo { ui.FACE_MONO } else if save || c.look == .Text { faces.semibold } else { faces.normal },
+        face:if c.look == .Logo { ui.FACE_MONO } else if save || focused || c.look == .Text { faces.semibold } else { faces.normal },
         explicit_face:true,size_pt:c.size*scale,
     }
-    let ink = if lifted { p.ink } else { c.tint ?? (match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink }) }
+    let ink = c.tint ?? (if preview { p.accent.over_srgb(p.ink,0.24) }
+        else if lifted { p.ink }
+        else if tab && c.action!="tabs.select" { p.muted }
+        else if tab && !focused { p.ink.over_srgb(p.muted,0.38) }
+        else { match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink } })
     let radius=8.0*scale
     let radii:Option<ui.CornerRadii>=match c.action {
-        "tabs.select"|"build.compile"=>.Some(ui.CornerRadii { tl:radius,bl:radius }),
+        "tabs.select"=>.Some(ui.CornerRadii { tl:5.0*scale }),
+        "tabs.close"=>.Some(ui.CornerRadii { tr:5.0*scale }),
+        "build.compile"=>.Some(ui.CornerRadii { tl:radius,bl:radius }),
         "tabs.pin"=>.Some(ui.CornerRadii {}),
-        "tabs.close"|"build.options"=>.Some(ui.CornerRadii { tr:radius,br:radius }),
+        "build.options"=>.Some(ui.CornerRadii { tr:radius,br:radius }),
         _=>.None,
     }
     let backdrop = v.style(ui.Style {
         // Let the window host take the tab gesture before system title-bar
         // tracking. The gaps remain normal window drag regions.
-        overlay:b.kind is .Title && c.owner!=0 && c.action.starts_with("tabs."),
-        radius,radii,bg:.Some(fill),hover_bg:.Some(if b.drag_owner!=0 { fill } else { p.muted.with_alpha(0.19) }),
+        overlay:b.kind is .Title && tab,
+        radius,radii,bg:.Some(fill),hover_bg:.Some(if b.drag_owner!=0 { fill } else if preview { p.accent.with_alpha(0.27) } else { p.muted.with_alpha(0.19) }),
         pressed_bg:.Some(p.accent.with_alpha(0.25)),clip_children:true,
     })
     let body = v.style(ui.Style { color:.Some(ink),font })
     let box = ui.Box { style:backdrop,w:.Fixed(w),h:.Fixed(h),gap:if c.look == .Logo { 0.0 } else { 4.0*scale },align:.Center,justify:.Center,snap:true }
     v.row(c.key,box) { mut v =>
         if !c.action.is_empty() { v.on_click(.Press(i)) }
+        if focused && !lifted {
+            let _=v.paint_rect(ui.PaintRect {at:rect(0.0,h-2.0,w,2.0),fill:p.accent})
+        }
         if c.look == .Logo {
             let accent = v.style(ui.Style { color:.Some(p.accent),font })
             v.text("letters","tt",body)
             v.text("accent","t",accent)
         } else {
-            if !c.symbol.is_empty() {
+            if !c.symbol.is_empty() && (c.eye!=.Some(.Hidden) || c.owner==b.hover_owner) {
                 let small=c.action=="tabs.close" || c.symbol=="chevron.down"
                 let pt = (if small { 12.0 } else if c.action=="tabs.pin" { 14.0 } else { 15.0 })*scale
                 let side=std.num.min(w,pt+4.0*scale)
@@ -188,13 +213,12 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32,anchor:u64) {
         start-=1
         used+=extra
     }
-    let preview=w.preview_index()
+    let preview=if w.preview_index() is .Some(i) { w.tabs[i].owner } else { 0u64 }
     if remaining > 95.0 {
         for i in start..end {
             let d: view Document = w.tabs[i]
             let width = std.num.min(remaining,tab_width(d,uniform))
             let pinned = w.preview_choice==.Pinned(d.owner)
-            let shown=preview==.Some(i)
             let buttons=if d.lang.compiles() { 48.0f32 } else { 23.0f32 }
             let look: Treatment = if i == w.active { .Selected } else { .Flat }
             let name = tab_display(d.name(),width-buttons-27.0,d.dirty())
@@ -202,7 +226,10 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32,anchor:u64) {
             let symbol = match d.lang { .Typst => "textformat", .TeX => "function", .Markdown => "text.alignleft", _ => "doc" }
             b.add(control("tabs.select",name,symbol,width-buttons,hint).styled(look).owner_id(d.owner))
             if d.lang.compiles() {
-                b.add(control("tabs.pin","",if shown { "eye" } else { "eye.slash" },25.0,"Use for preview").styled(if pinned { .Accent } else { look }).owner_id(d.owner))
+                let eye=tab_eye(d.owner,preview,pinned)
+                let pin=control("tabs.pin","",eye.icon(),25.0,if pinned { "Pinned for preview" } else { "Use for preview" }).styled(look).owner_id(d.owner)
+                pin.eye=.Some(eye)
+                b.add(move pin)
             }
             b.add(control("tabs.close","","xmark",23.0,"Close tab").styled(look).owner_id(d.owner))
             if i+1 < end { b.space(5.0) }

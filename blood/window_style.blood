@@ -191,10 +191,9 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
         let row=s.rail[i].visible()[j].clone()
         s.rail_selection(mut sheet,i,j,y,pitch,p)
         if name=="Files" && (row.value.starts_with("dir:") || row.value.starts_with("open:")) {
-            let active=if !s.tree_choice.is_empty() { row.value=="open:${s.tree_choice}" || row.value=="dir:${s.tree_choice}" }
-                else { s.chrome.active<s.chrome.tabs.len() && row.value=="open:${s.chrome.tabs[s.chrome.active].path}" }
+            let state=s.chrome.tree_state(row.value,s.tree_choice)
             let mark:Option<FileMark>=if (try s.file_marks.by_path.get(row.value)) is .Ok(tag) { .Some(tag) } else { .None }
-            sheet.tree_entry(row,y,pitch,k,s.theme,active,mark)
+            sheet.tree_entry(row,y,pitch,k,s.theme,state,mark)
             s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
             y+=pitch
             continue
@@ -344,7 +343,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     let presented=s.paper.painted
     if s.versions.is_none() { s.caret_cue() }
     s.draw_previews(place.paper)
-    s.draw_tab_drag()
+    s.draw_tabs()
     s.request_motion()
     s.request_grammar()
     if s.paper.geom.zoom is .New {

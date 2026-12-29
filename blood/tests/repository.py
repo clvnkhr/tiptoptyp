@@ -10,6 +10,8 @@ import tempfile
 from document import configure, opened, wait_for
 from explorer import target
 from shelves import drag
+import tab_strip
+from window_alignment import pixels
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sample_repository import NAME, MAIN, CHAPTER, PROOF, create_example, git_environment
@@ -126,6 +128,109 @@ def check(s, opts, git):
     s.button("compare.close")
     assert not s.post("comparison")["comparison"]
     print("PASS cancelled second press and direct double-click comparison", flush=True)
+
+
+def open_files(s, opts):
+    engine = "Tinymist" if opts.interactive else "PDFium"
+    s.renderer(engine)
+    s.post("resize", 1344, 928)
+    for name in (CHAPTER, PROOF, "main.typ"):
+        path = s.path.parent / name
+        s.post("open", str(path))
+        wait_for("focus", lambda: s.focused(path.name))
+    s.renderer(engine)
+    assert s.post("wait", "git", 12000)["git"]["staged"] == [PROOF]
+    s.button("shelf.2")
+    for folder, child in [("chapters", "initial.typ"), ("proofs", "duality.typ"), ("figures", "kernel.svg")]:
+        if not target(s, child):
+            click(s, folder)
+        wait_for(child, lambda: target(s, child))
+    s.trigger("tabs.use_for_preview")
+    s.post("hover", 720, 580)
+    main = tab_strip.chrome(s)["preview_owner"]
+
+    def inspect(focus):
+        state = tab_strip.chrome(s)
+        assert state["preview_owner"] == main
+        assert state["tabs"][state["active"]]["name"] == focus
+        assert [tab["name"] for tab in state["tabs"] if tab["pinned"]] == ["main.typ"]
+        tabs = {Path(hit["hint"]).name: hit for hit in tab_strip.hits(s)}
+        rows = {name: target(s, name) for name in (*tabs, "solutions.typ")}
+        assert all(rows.values()) and len(tabs) == 3
+        shot = s.post("snapshot")
+        if opts.capture:
+            print("Capture", engine, focus, "and pinned main", shot["path"], flush=True)
+        data, w, _, k = pixels(opts.binary, shot)
+
+        def sample(x, y):
+            start = 4 * (int(y * k) * w + int(x * k))
+            return data[start:start+3]
+
+        def edge(name):
+            h = tabs[name]
+            return sample(h["x"], h["y"] + h["height"]/2 - 1)
+
+        # Use the actual accent from the active tab for both light and
+        # dark modes. An open ring is smaller than a full-height stripe.
+        accent = edge(focus)
+
+        def ink(x, y, width, height):
+            return sum(max(abs(a-b) for a, b in zip(accent, sample(x+i/k, y+j/k))) < 20
+                       for i in range(round(width*k)) for j in range(round(height*k))) / k**2
+
+        for name, h in rows.items():
+            y = h["y"]
+            marker = ink(1, y-7, 7, 14)
+            if name == focus:
+                assert marker > 28, (name, marker, accent)
+            elif name in tabs:
+                assert 2 < marker < 23 and edge(name) != accent, (name, marker, accent)
+            else:
+                assert not marker, (name, marker)
+            if name == "main.typ":
+                assert ink(h["x"] + h["width"]/2 - 26, y-7, 24, 14) > 18
+            if name == "duality.typ":
+                # The staged A has the same background as the rest of its row.
+                x = h["x"] + h["width"]/2 - 14
+                assert sample(x-7, y) == sample(x-14, y)
+        eyes = dict(zip(tabs, tab_strip.hits(s, "pin"), strict=True))
+        main_eye = eyes["main.typ"]
+        assert sample(main_eye["x"]-9, main_eye["y"]-8) != sample(tabs["main.typ"]["x"], main_eye["y"]-8)
+
+    def eye_pixels(label):
+        cells = tab_strip.hits(s, "pin")
+        shot = s.post("snapshot")
+        if opts.capture:
+            print("Capture", engine, label, shot["path"], flush=True)
+        data, w, _, k = pixels(opts.binary, shot)
+
+        def box(c):
+            return b"".join(data[4*(y*w+round(k*(c["x"]-10))):4*(y*w+round(k*(c["x"]+10)))]
+                            for y in range(round(k*(c["y"]-9)), round(k*(c["y"]+9))))
+
+        return [(tab_strip.point(cell), box(cell)) for cell in cells]
+
+    for name in ("main.typ", "initial.typ"):
+        click(s, name)
+        wait_for("focus", lambda: s.focused(name))
+        inspect(name)
+    before = eye_pixels("Inactive eyes hidden")
+    s.post("window", "move", "editor", *tab_strip.point(tab_strip.hits(s)[2]))
+    over = eye_pixels("Tab hover")
+    assert before[:2] == over[:2] and before[2][0] == over[2][0] and before[2][1] != over[2][1]
+    assert len(set(before[2][1][::4])) == 1
+    s.post("window", "move", "editor", *tab_strip.point(tab_strip.hits(s, "close")[2]))
+    assert eye_pixels("Hover close") == over
+    s.post("window", "move", "editor", 720, 580)
+    assert eye_pixels("Leave tab") == before
+    assert badge(s, "duality.typ") == "Staged · Added"
+    dest = tab_strip.right(s)
+    tab_strip.start(s, tab_strip.hits(s)[0], dest)
+    s.post("pointer", "up", *dest)
+    tab_strip.rest(s)
+    assert tab_strip.order(s)[-1] == "main.typ"
+    inspect("initial.typ")
+    print("PASS", engine, "active stripe, open rings, closed file, pinned preview, Git mark and tab reorder", flush=True)
 
 
 def commit_in_shelf(base, opts, theme):
@@ -448,6 +553,10 @@ def main():
         theme = "ocean-light" if opts.interactive else "forest-dark"
         # The stage/unstage journey checks that no PDF exists. Keep its
         # checkout separate from the output created by the Save PDF journey.
+        files = base / "files"
+        shutil.copytree(base / "prefs", files / "prefs")
+        with opened(root / "main.typ", opts, files, extra=("--ui-theme", theme), env=env) as s:
+            open_files(s, opts)
         commit_in_shelf(base, opts, theme)
         paper = base / "publication"
         shutil.copytree(base / "prefs", paper / "prefs")

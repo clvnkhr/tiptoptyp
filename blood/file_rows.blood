@@ -12,13 +12,28 @@ fn file_symbol(path:str) -> str {
         },
     }
 }
-fn Sheet.change_letter(mut sh:Sheet,box:ui.Rect,t:Theme,area:GitArea,kind:FileChange) {
+fn Sheet.change_letter(mut sh:Sheet,box:ui.Rect,t:Theme,kind:FileChange) {
     let k=box.h/rail_pitch(1.0)
     let ink=kind.ink(t)
-    if area==.Index { sh.fill(rect(box.x,box.y+1.0*k,box.w,box.h-2.0*k),ink.with_alpha(0.16),4.0*k) }
     sh.text(line_box(box,11.5*k),kind.letter(),ink,11.5*k,ui.FACE_SEMIBOLD,.Center)
 }
-fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme,active:bool,mark:Option<FileMark>) {
+// A context-click can select a different path without moving the editor
+// or the build target. Compare full paths, even for collapsed tab strips.
+@derive(Copy,Eq)
+enum FileActivity { Closed, Open { focused:bool, preview:TabEye } }
+@derive(Copy,Eq)
+struct TreeState { activity:FileActivity=.Closed, selected:bool=false }
+fn Chrome.tree_state(c:Chrome,value:str,choice:str) -> TreeState {
+    if (try value.strip_prefix("open:")) is .Ok(path) && !path.is_empty() {
+        let activity:FileActivity=.Closed
+        if c.tabs.find_index({ tab=>tab.path==path }) is .Some(i) {
+            activity=.Open { focused:i==c.active,preview:tab_eye(c.tabs[i].owner,c.preview_owner,c.tabs[i].pinned) }
+        }
+        return TreeState { activity,selected:path==choice }
+    }
+    TreeState { selected:!choice.is_empty() && value=="dir:$choice" }
+}
+fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme,state:TreeState,mark:Option<FileMark>) {
     let w=sh.bounds.w
     let p=theme.swatches()
     let folder=row.value.starts_with("dir:")
@@ -26,9 +41,17 @@ fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme,ac
     let step=15.0*k
     let depth=std.num.min(row.group.len(),(w*0.36/step).to_u64())
     let x=12.0+depth.to_f32()*step
-    let ink=if active || folder { p.accent } else { p.muted }
+    let focused=state.activity is .Open {focused,..} && focused
+    let opened=state.activity!=.Closed
+    let ink=if opened || folder { p.accent } else { p.muted }
     let icon=if folder { if open { "folder.fill" } else { "folder" } } else { file_symbol(row.label) }
-    if active { sh.fill(rect(7.0,y,w-14.0,pitch),p.accent.with_alpha(0.14),5.0) }
+    if focused {
+        sh.fill(rect(0.0,y,w,pitch),p.ink.with_alpha(if theme.dark { 0.035 } else { 0.085 }))
+        sh.fill(rect(2.0*k,y+1.0,3.0*k,pitch-2.0),p.accent,1.5*k)
+    } else {
+        if opened { sh.stroke(rect(2.0*k,y+pitch*0.5-2.5*k,5.0*k,5.0*k),p.accent,2.5*k) }
+        if state.selected { sh.fill(rect(7.0,y,w-14.0,pitch),p.muted.with_alpha(0.11),4.0) }
+    }
     for i in 0..depth {
         let guide=std.f32.round(12.0+(i.to_f32()*15.0+3.0)*k)
         sh.fill(rect(guide,y,1.0,pitch),p.muted.with_alpha(0.22))
@@ -41,19 +64,25 @@ fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme,ac
                 sh.fill(rect(last.x+6.0*k,y+(pitch-6.0*k)*0.5,6.0*k,6.0*k),p.accent.with_alpha(0.8),3.0*k)
                 end=last.x
             },
-            .Single(area,kind)=>{ sh.change_letter(last,theme,area,kind);end=last.x-3.0*k },
+            .Single(_,kind)=>{ sh.change_letter(last,theme,kind);end=last.x-3.0*k },
             .Both { staged,working }=>{
                 let prev=rect(last.x-20.0*k,y,last.w,pitch)
-                sh.change_letter(prev,theme,.Index,staged)
-                sh.change_letter(last,theme,.Worktree,working)
+                sh.change_letter(prev,theme,staged)
+                sh.change_letter(last,theme,working)
                 end=prev.x-3.0*k
             },
         }
     }
+    if state.activity is .Open {preview,..} && preview!=.Hidden {
+        end-=20.0*k
+        sh.symbol(rect(end,y,20.0*k,pitch),preview.icon(),p.accent,13.0*k)
+        end-=2.0*k
+    }
     if folder { sh.symbol(rect(x-3.0*k,y,12.0*k,pitch),if open { "chevron.down" } else { "chevron.right" },p.muted,9.0*k) }
     sh.symbol(rect(x+8.0*k,y,20.0*k,pitch),icon,ink,13.5*k)
     let left=x+32.0*k
-    sh.text(line_box(rect(left,y,end-left,pitch),12.4*k),row.label,p.ink,12.4*k,if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+    let face=if focused { ui.FACE_SEMIBOLD } else if opened { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
+    sh.text(line_box(rect(left,y,ui.nonneg_f32(end-left),pitch),12.4*k),row.label,p.ink,12.4*k,face)
 }
 
 fn FileMarks.measure(mut marks:FileMarks,font:FieldMetrics,value:str) -> f32 needs { ui.WindowHost } {
@@ -100,7 +129,7 @@ fn FileMarks.git_row(mut marks:FileMarks,mut sh:Sheet,row:Choice,y:f32,pitch:f32
     }
     if file {
         let box=rect(end-19.0*k,y,19.0*k,pitch)
-        sh.change_letter(box,t,.Index,kind)
+        sh.change_letter(box,t,kind)
         end=box.x-6.0*k
     } else if !row.detail.is_empty() {
         let reserve=std.num.min(w*0.43,marks.measure(font,row.detail)+4.0*k)

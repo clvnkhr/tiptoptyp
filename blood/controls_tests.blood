@@ -1,5 +1,28 @@
 namespace tiptoptyp
 
+test "file rows follow exact open owners independently of tree clicks, tab order and preview pins" {
+    let c=empty_chrome()
+    let main=TabInfo { owner:17,name:"main.typ",path:"/a/main.typ",dirty:false,pinned:true }
+    let alt=TabInfo { owner:9,name:"main.typ",path:"/b/main.typ",dirty:true,pinned:false }
+    let notes=TabInfo { owner:7,name:"notes.txt",path:"/a/notes.txt",dirty:false,pinned:false }
+    c.tabs=[main.clone(),alt.clone(),notes.clone()]
+    c.active=1
+    c.preview_owner=17
+    let choice="/b"
+    assert c.tree_state("dir:/b",choice)==TreeState { selected:true }
+    assert c.tree_state("open:/a/main.typ",choice).activity==.Open { focused:false,preview:.Pinned }
+    assert c.tree_state("open:/b/main.typ",choice).activity==.Open { focused:true,preview:.Hidden }
+    assert c.tree_state("open:/a/notes.txt",choice).activity==.Open { focused:false,preview:.Hidden }
+    assert c.tree_state("open:/c/main.typ",choice).activity==.Closed
+    c.tabs=[move notes,move main,move alt]
+    c.active=1
+    assert c.tree_state("open:/a/main.typ","").activity==.Open { focused:true,preview:.Pinned }
+    let _=c.tabs.try_remove(1)
+    c.preview_owner=9
+    assert c.tree_state("open:/a/main.typ","/a/main.typ")==TreeState { selected:true }
+    assert c.tree_state("open:/b/main.typ","").activity==.Open { focused:true,preview:.Automatic }
+}
+
 test "Blood UI lays out and routes the toolbar for a narrow window and long active tab" {
     let w = Workspace { id:1,prefs:Preferences {} }
     for i in 0..12 { w.add("/work/a very long document $i.typ",.Typst,"") }

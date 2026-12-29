@@ -152,9 +152,21 @@ fn TabStrip.project(mut t:TabStrip,mut b:Controls,x:f32,y:f32,title:ui.Rect,now:
     f.tracks=move next
     t.flight=.Some(move f)
 }
-fn Screen.draw_tab_drag(mut s:Screen) needs { Platform } {
+fn TabStrip.under(t:TabStrip,x:f32) -> u64 {
+    for slot in t.slots { if slot.x<=x && x<slot.end { return slot.owner } }
+    0
+}
+fn Screen.draw_tabs(mut s:Screen) needs { Platform } {
     let .Some(i)=s.stage.frame.bars.find_index({ b=>b.target==2 }) else { return }
-    s.strip.project(mut s.stage.frame.bars[i].model,s.stage.x,s.stage.y,s.layout.title,Platform.nanos())
+    let x=s.stage.x
+    let y=s.stage.y
+    s.strip.project(mut s.stage.frame.bars[i].model,x,y,s.layout.title,Platform.nanos())
+    // The invisible eye still owns the same physical button and drag
+    // region. Hover anywhere in the tab to reveal it without relayout.
+    let held=s.stage.frame.bars[i].model.drag_owner
+    s.stage.frame.bars[i].model.hover_owner=if s.blurred || !covers(s.layout.title,x,y) ||
+        s.stage.menu.is_some() || s.context_menu.is_some() { 0u64 }
+        else if held!=0 { held } else { s.strip.under(x) }
 }
 
 test "a retargeted tab moves continuously, reverses and stops requesting frames" {
