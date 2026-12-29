@@ -10,7 +10,7 @@ fn package_list(w:f32,h:f32) -> ui.Rect {
     let top=if w<610.0 { 121.0f32 } else { 83.0f32 }
     rect(0.0,top,w,h-top-32.0)
 }
-fn PackagePage.header(page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool) {
+fn PackagePage.header(mut page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool,font:FieldMetrics) needs { ui.WindowHost } {
     let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
     sh.heading("Typst packages",c)
     sh.tool(mut frame,title_slot(79.0,32.0,28.0),"packages.back","Back to Settings","chevron.left",c)
@@ -20,7 +20,8 @@ fn PackagePage.header(page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,fo
         let compact=w<610.0
         let bar=rect(if compact { 14.0 } else { w-363.0 },if compact { 81.0 } else { 42.0 },if compact { w-28.0 } else { 348.0 },30.0)
         let box=rect(14.0,42.0,if compact { w-28.0 } else { bar.x-26.0 },30.0)
-        page.query.paint(mut sh,box,c,page.search && focus,"Search packages or authors",false,true)
+        let editing=page.search && focus
+        sh.field_outline(box,c,editing,.Search)
         frame.hit(box,"packages.search","","Search packages")
         sh.fill(bar,c.muted.with_alpha(0.12),9.0)
         let x=bar.x+2.0
@@ -40,8 +41,9 @@ fn PackagePage.header(page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,fo
         let width=if compact { 88.0f32 } else { 126.0f32 }
         sh.text(line_box(rect(16.0,h-31.0,width,28.0),11.5),if n==1 { "1 package" } else { "$n packages" },c.muted,11.5,ui.FACE_MEDIUM)
         sh.text(line_box(rect(width,h-31.0,w-width-16.0,28.0),11.5),message,if page.notice.is_empty() { c.muted } else { c.ink },11.5,ui.FACE_REGULAR,.Right)
-    }
-    frame.sheets.push(move sh)
+        frame.sheets.push(move sh)
+        page.query.paint_line(mut frame,font,field_inset(box,.Search),c,field_presentation(editing),"Search packages or authors")
+    } else { frame.sheets.push(move sh) }
 }
 fn PackageEntry.line(row:PackageEntry,mut sh:Sheet,mut frame:Frame,y:f32,selected:bool,expanded:bool,c:Swatches) {
     let b=sh.bounds
@@ -109,8 +111,8 @@ fn PackageRemoval.draw(r:PackageRemoval,mut frame:Frame,w:f32,h:f32,c:Swatches) 
     sh.button(mut frame,rect(x+width-132.0,y+154.0,132.0,30.0),"packages.confirm","Move to Trash",c,true)
     frame.sheets.push(move sh)
 }
-fn PackagePage.draw(mut page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool) {
-    page.header(mut frame,w,h,c,focus)
+fn PackagePage.draw(mut page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool,font:FieldMetrics) needs { ui.WindowHost } {
+    page.header(mut frame,w,h,c,focus,font)
     if page.confirm is .Some(r) { r.draw(mut frame,w,h,c);return }
     let b=package_list(w,h)
     let sh=Sheet { bounds:b }

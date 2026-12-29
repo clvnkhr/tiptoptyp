@@ -21,7 +21,7 @@ fn PanelList.bar(l:PanelList,mut sh:Sheet,mut frame:Frame,p:Swatches,focused:boo
     sh.fill(rect(0.0,0.0,b.w,height),p.surface.with_alpha(0.4))
     sh.fill(rect(0.0,height-1.0,b.w,1.0),p.line)
     let x=9.0
-    sh.field_outline(rect(x,3.0,query,h),p,focused,false)
+    sh.field_outline(rect(x,3.0,query,h),p,focused,.Plain)
     frame.hit(rect(b.x+x,b.y+3.0,query,h),"panel.search")
     x+=query+gap
     sh.button(mut frame,rect(x,3.0,each,h),"filter.source",filter_label(l.source,if l.activity { "Group" } else { "Source" }),p,!l.source.is_empty())

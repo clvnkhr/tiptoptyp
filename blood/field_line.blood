@@ -145,16 +145,29 @@ fn FieldLine.highlight(line:FieldLine,mut sh:Sheet,lo:u64,hi:u64,y:f32,h:f32,ink
     if hi<=lo { return }
     sh.visual_selection(line.x,line.runs,lo,hi,-line.scroll,y,h,ink)
 }
-fn FieldLine.paint(line:FieldLine,mut frame:Frame,p:Swatches,sel:ui.doc.Selection,focused:bool,hint:str,overlay:bool) {
+// Menu fields own input and draw above the opening control. A summary
+// shows the start of a parked query without moving its real selection.
+enum FieldPresentation { Inactive,Focused,Menu,Summary }
+fn field_presentation(focused:bool) -> FieldPresentation { if focused { .Focused } else { .Inactive } }
+fn FieldPresentation.editing(style:FieldPresentation) -> bool { style is .Focused | .Menu }
+fn FieldLine.summary(line:FieldLine) -> str {
+    if !line.ordered || line.width<=line.viewport.w { return line.text.clone() }
+    let end=0u64
+    while end+1<line.x.len() && line.x[end+1]+line.font.pt<=line.viewport.w { end+=1 }
+    "${line.text[0..line.bytes[end]]}…"
+}
+fn FieldLine.paint(line:FieldLine,mut frame:Frame,p:Swatches,sel:ui.doc.Selection,style:FieldPresentation,hint:str) {
     let b=line.viewport
     if b.w<=0.0 || b.h<=0.0 { return }
-    let sh=Sheet { bounds:b,overlay }
+    let sh=Sheet { bounds:b,overlay:style is .Menu }
     if line.text.is_empty() {
         sh.text(rect(0.0,0.0,b.w,b.h),hint,p.muted,line.font.pt,line.font.face,.Left,false)
+    } else if style is .Summary {
+        sh.text(rect(line.inset-line.scroll,0.0,b.w,b.h),line.summary(),p.ink,line.font.pt,line.font.face,.Left,false)
     } else {
         sh.text(rect(line.inset-line.scroll,0.0,line.width+4.0,b.h),line.text,p.ink,line.font.pt,line.font.face,.Left,false)
     }
-    if focused {
+    if style.editing() {
         if line.mark is .Some(m) { line.highlight(mut sh,m.first,m.last,b.h-1.5,1.5,p.accent) }
         else if !sel.is_empty() {
             line.highlight(mut sh,line.index(sel.start()),line.index(sel.end()),0.0,b.h,p.accent.with_alpha(0.28))
@@ -201,19 +214,20 @@ test "a large single-line draft shapes only a bounded neighborhood and keeps its
 fn Stage.field_metrics(st:Stage,pt:f32) -> FieldMetrics needs { ui.WindowHost } {
     FieldMetrics { host:st.host.host_handle(),face:st.frame.faces.normal,pt,fonts:st.fonts.interface_generation }
 }
-fn FieldEdit.paint_line(mut f:FieldEdit,mut frame:Frame,font:FieldMetrics,box:ui.Rect,p:Swatches,focused:bool,hint:str,overlay:bool=false) needs { ui.WindowHost } {
+fn FieldEdit.paint_line(mut f:FieldEdit,mut frame:Frame,font:FieldMetrics,box:ui.Rect,p:Swatches,style:FieldPresentation,hint:str) needs { ui.WindowHost } {
     if box.w<=0.0 || box.h<=0.0 { return }
+    let sel=if style is .Summary { ui.doc.Selection { anchor:0,caret:0 } } else { f.selection }
     let stored=std.mem.replace(mut f.line,.None)
-    let line=if stored is .Some(old) && old.reusable(f.doc.rev(),font,f.caret(),f.doc.len()) { move old } else {
+    let line=if stored is .Some(old) && old.reusable(f.doc.rev(),font,sel.caret,f.doc.len()) { move old } else {
         let shape=FieldLine { rev:f.doc.rev(),font }
-        shape.project(f.value(),f.selection,f.composition)
+        shape.project(f.value(),sel,f.composition)
         shape.measure()
         move shape
     }
-    line.reveal(line_box(box,font.pt),f.caret())
-    line.paint(mut frame,p,f.selection,focused,hint,overlay)
+    line.reveal(line_box(box,font.pt),sel.caret)
+    line.paint(mut frame,p,sel,style,hint)
     f.line=.Some(move line)
-    if focused { frame.input=InputLocation { cursor:f.ime(),composing:f.composition.active() } }
+    if style.editing() { frame.input=InputLocation { cursor:f.ime(),composing:f.composition.active() } }
 }
 fn FieldEdit.ime(f:FieldEdit) -> ui.ImeCursor {
     let .Some(line)=f.line else { return ui.ImeCursor.inactive() }

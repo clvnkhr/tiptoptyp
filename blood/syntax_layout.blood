@@ -65,7 +65,7 @@ fn SyntaxEditor.navigation(e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,b:SyntaxLa
         sh.text(rect(b.body.x+2.0,44.0,164.0,24.0),if rules { "Preview appearance" } else { "Appearance" },c.muted,12.5,ui.FACE_MEDIUM)
     } else {
         let r=rect(11.0,41.0,w-193.0,30.0)
-        let title=search_summary(e.roles[e.selected].label,r.w-23.0)
+        let title=short_caption(e.roles[e.selected].label,r.w-23.0)
         sh.fill(r,c.surface.with_alpha(0.85),8.0)
         sh.text(rect(r.x+9.0,45.0,r.w-35.0,22.0),title,c.ink,12.0,ui.FACE_MEDIUM)
         sh.symbol(rect(r.right()-27.0,r.y,22.0,r.h),"chevron.up.chevron.down",c.muted,11.0)
@@ -92,7 +92,7 @@ fn SyntaxEditor.navigation(e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,b:SyntaxLa
         let swatch=rect(18.0,y+9.5,11.0,11.0)
         if on { list.fill(swatch,ink,5.5) }
         list.stroke(swatch,c.ink.with_alpha(0.16),5.5)
-        list.text(rect(39.0,y+4.0,b.rail.w-61.0,22.0),if rules { search_summary(role.label,b.rail.w-46.0) } else { role.label.clone() },if on { c.ink } else { c.muted },12.3,ui.FACE_MEDIUM)
+        list.text(rect(39.0,y+4.0,b.rail.w-61.0,22.0),if rules { short_caption(role.label,b.rail.w-46.0) } else { role.label.clone() },if on { c.ink } else { c.muted },12.3,ui.FACE_MEDIUM)
         if value.len()>0 { list.fill(rect(b.rail.w-21.0,y+13.0,4.0,4.0),c.accent,2.0) }
         frame.setting_hit(b.rail,r,"syntax.role.${role.key}",role.key,role.label,i)
     }

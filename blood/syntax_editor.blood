@@ -266,9 +266,9 @@ fn SettingsPane.syntax_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs {
         else { p.action=e.commit(false) }
     } else if e.phase is .Edit(_) {
         if std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
-            field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+            p.stage.field_clipboard(k,mut clipboard,.Before)
             let _=d.field.key(k,mut clipboard,false)
-            field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+            p.stage.field_clipboard(k,mut clipboard,.After)
             e.phase=.Edit(move d)
         }
     } else if e.phase is .Inspect {

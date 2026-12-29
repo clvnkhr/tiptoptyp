@@ -393,6 +393,9 @@ decreasing x coordinates as the logical offset advances. `select` and
 `ime.selection` use UTF-16 units, including for text with emoji.
 `preedit` takes the UTF-8 byte offset within the proposed text. Escape
 or a click at a different insertion point dismisses the proposal.
+Settings, Help, JSON Find and package search also accept `ime`, `preedit`
+and `commit`. Use `click X Y shift` to extend a query selection or
+`pointer down|move|up X Y` to move its active end.
 
 To inspect the Typst document font picker use
 

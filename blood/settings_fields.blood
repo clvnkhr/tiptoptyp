@@ -1,0 +1,82 @@
+namespace tiptoptyp
+
+// The two form queries share a control, but keep independent documents.
+// A press in one must never extend a selection in the other.
+@derive(Copy,Eq)
+enum SettingsQuery { Preferences,Help,Json,Packages }
+
+fn SettingsPane.query_owner(p:SettingsPane) -> Option<SettingsQuery> {
+    if !p.focus || p.stage.menu.is_some() || p.recording.is_some() || p.reference.is_some() ||
+        p.downloads.is_some() || p.services.is_some() || p.tool.is_some() || p.syntax.is_some() { return .None }
+    if p.packages is .Some(page) {
+        return if page.search && page.confirm.is_none() { .Some(.Packages) } else { .None }
+    }
+    match p.json.page {
+        .Find=>.Some(.Json),
+        .Text=>.None,
+        .Form if p.search.focus is .Search && !p.markdown.editing && p.batch.cursor.is_none()=>
+            if p.group=="Help & Tips" { .Some(.Help) } else { .Some(.Preferences) },
+        _=>.None,
+    }
+}
+fn SettingsPane.sync_query(mut p:SettingsPane) {
+    let owner=p.query_owner()
+    if p.query_capture.held is .Some(hold) && owner!=.Some(hold.key) { p.query_capture.clear() }
+    if !(owner is .Some(.Preferences) | .Some(.Help)) { p.filter.leave() }
+    if !(owner is .Some(.Json)) { p.json.find.leave() }
+    if !p.focus || !(p.json.page is .Text) { p.json.editor.leave() }
+}
+fn SettingsPane.press_query(mut p:SettingsPane,name:str,x:f32,y:f32,mods:u64,now:u64) {
+    p.stage.down=.None
+    match name {
+        "settings.search"=>{
+            let key=if p.group=="Help & Tips" { SettingsQuery.Help } else { SettingsQuery.Preferences }
+            if p.query_owner()!=.Some(key) { p.query_capture.clear();p.begin_filter() }
+            p.query_capture.press(key,mut p.filter,x,y,mods,now)
+        },
+        "settings.json.find"=>{
+            if !(p.json.page is .Find) { p.query_capture.clear();p.json.page=.Find }
+            p.query_capture.press(.Json,mut p.json.find,x,y,mods,now)
+        },
+        "packages.search"=>if std.mem.replace(mut p.packages,.None) is .Some(page) {
+            if !page.search { p.query_capture.clear();page.search=true }
+            p.query_capture.press(.Packages,mut page.query,x,y,mods,now)
+            p.packages=.Some(move page)
+        },
+        _=>return,
+    }
+    p.stage.dirty=true
+}
+fn SettingsPane.move_query(mut p:SettingsPane,kind:str,x:f32) -> bool {
+    if p.query_capture.held.is_none() { return false }
+    if kind=="down" { p.query_capture.held=.None;return false }
+    if p.query_owner() is .Some(key) {
+        match key {
+            .Preferences | .Help=>{ let _=p.query_capture.motion(key,mut p.filter,kind,x) },
+            .Json=>{ let _=p.query_capture.motion(key,mut p.json.find,kind,x) },
+            .Packages=>if std.mem.replace(mut p.packages,.None) is .Some(page) {
+                let _=p.query_capture.motion(key,mut page.query,kind,x)
+                p.packages=.Some(move page)
+            },
+        }
+    } else { p.query_capture.clear() }
+    p.stage.dirty=true
+    true
+}
+fn SettingsPane.mark(mut p:SettingsPane,text:str,clause:u64) {
+    p.query_capture.clear()
+    if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() || p.recording.is_some() { return }
+    if p.stage.menu_text(text,true,clause) { return }
+    if p.tool.is_some() { p.tool_text(text,true) }
+    else if p.packages.is_some() { p.package_text(text,.Some(clause)) }
+    else if p.syntax.is_some() { p.syntax_text(text,true) }
+    else if p.json.page is .Find { p.json.find.preedit(text,clause) }
+    else if p.json.page is .Text { p.json.editor.preedit(text,clause) }
+    else if p.search.focus is .Marker(i) { p.comments.fields[i].preedit(text,clause) }
+    else if p.markdown.editing { p.markdown.field.preedit(text,clause) }
+    else {
+        if !text.is_empty() && !(p.search.focus is .Search) { p.focus_filter() }
+        p.filter.preedit(text,clause)
+    }
+    p.stage.dirty=true
+}

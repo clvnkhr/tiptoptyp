@@ -32,7 +32,7 @@ fn ToolEditor.load(mut d:ToolEditor,p:Preferences) {
     d.fields.clear()
     for s in [v.program.clone(),v.arguments.clone(),v.directory.clone(),v.environment.clone()] {
         let f=FieldEdit {}
-        f.reset(s,false)
+        f.reset(s,.End)
         d.fields.push(move f)
     }
     d.problem=d.spec.problem(v)

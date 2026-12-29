@@ -151,9 +151,9 @@ fn Screen.search_bar(mut s:Screen) needs { ui.WindowHost } {
         sh.find_control(mut s.stage.frame,g,c,s.find,p,s.find_hover)
     }
     s.stage.frame.sheets.push(move sh)
-    s.query.paint_line(mut s.stage.frame,font,ui_box(b,g.text(.Query)),p,active && s.focus==.Find(.Query),"Find")
+    s.query.paint_line(mut s.stage.frame,font,ui_box(b,g.text(.Query)),p,field_presentation(active && s.focus==.Find(.Query)),"Find")
     if s.find.replacing() {
-        s.replacement.paint_line(mut s.stage.frame,font,ui_box(b,g.text(.Replacement)),p,active && s.focus==.Find(.Replacement),"Replace with")
+        s.replacement.paint_line(mut s.stage.frame,font,ui_box(b,g.text(.Replacement)),p,field_presentation(active && s.focus==.Find(.Replacement)),"Replace with")
     }
 }
 fn Screen.find_hint(mut s:Screen,p:Swatches) {

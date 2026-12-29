@@ -115,7 +115,7 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
     for spec in d.inputs {
         let edit=FieldEdit {}
         // A merge keeps the longer document history owned by DiskDialog.
-        edit.reset(spec.value,true,!(d.kind is .Disk(_)))
+        edit.reset(spec.value,.Selected,if d.kind is .Disk(_) { .External } else { .Local })
         d.fields.push(move edit)
     }
     if d.kind is .Disk(v) {

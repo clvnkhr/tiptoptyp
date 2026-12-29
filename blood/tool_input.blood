@@ -15,9 +15,9 @@ fn ToolEditor.tab(mut d:ToolEditor,reverse:bool) {
     d.fields[next].select_all()
 }
 fn ToolEditor.reset_command(mut d:ToolEditor) {
-    d.fields[1].reset(tool_defaults(d.spec.name),false)
-    d.fields[2].reset("",false)
-    d.fields[3].reset("{}",false)
+    d.fields[1].reset(tool_defaults(d.spec.name),.End)
+    d.fields[2].reset("",.End)
+    d.fields[3].reset("{}",.End)
     d.select(1)
     d.changed()
 }
@@ -33,10 +33,10 @@ fn SettingsPane.tool_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { u
         let i=d.active
         let before=d.fields[i].doc.rev()
         let selection=!d.fields[i].selection.is_empty()
-        field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+        p.stage.field_clipboard(k,mut clipboard,.Before)
         if d.fields[i].key(k,mut clipboard,tool_area(i)) { d.reveal=true }
         if before!=d.fields[i].doc.rev() { d.changed() }
-        if selection { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true) }
+        if selection { p.stage.field_clipboard(k,mut clipboard,.After) }
     }
     p.tool=.Some(move d)
 }

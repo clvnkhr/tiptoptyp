@@ -2263,6 +2263,15 @@ selection unit and last pointer position. An editor uses its document
 and responder, while a dropdown uses its menu ticket. A new owner or an
 interrupted gesture cannot consume the old release.
 
+Settings distinguishes the preferences filter, parked Help query, JSON
+Find and package search with `SettingsQuery`. Pressing in an existing
+query moves its selection without recreating its document. A parked
+summary can show the start of the text with a measured ellipsis while
+retaining its selection and history. Resizing, losing focus, changing
+the destination or typing cancels a pending drag. The window that
+received the field key owns both clipboard phases. Drive windows keep
+their clipboard private throughout.
+
 ### Blood directional text and source composition
 
 `CodeView` separates the editable source, a working comparison and a

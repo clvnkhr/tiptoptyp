@@ -147,7 +147,7 @@ fn Dropdown.step(mut d:Dropdown,next:bool,amount:u64,wrap:bool) {
     }
     d.track()
 }
-fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
+fn Dropdown.key(mut d:Dropdown,k:Chord,stage:Stage,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
     if d.legacy.is_some() { return d.legacy_key(k) }
     if std.mem.replace(mut d.reader,.None) is .Some(log) {
         let answer=log.key(k)
@@ -169,7 +169,7 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
     }
     if k.mods==1 && k.code==102 {
         d.search=true
-        d.filter.reset(d.filter.value().to_owned())
+        d.filter.select_all()
         d.track()
         return .Keep
     }
@@ -183,10 +183,10 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
         }
     }
     if k.mods&9u64!=0 && field_binding(k) is .Pass { return .Pass }
-    field_clipboard(k,host,hidden,mut clipboard,false)
+    stage.field_clipboard(k,mut clipboard,.Before)
     let old=d.filter.doc.rev()
     let _=d.filter.key(k,mut clipboard,false)
-    field_clipboard(k,host,hidden,mut clipboard,true)
+    stage.field_clipboard(k,mut clipboard,.After)
     if d.filter.doc.rev()!=old { d.refilter() }
     .Keep
 }
@@ -265,7 +265,7 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) n
     }
     if d.prompt() {
         let bar=rect(9.0,9.0,b.w-18.0,31.0)
-        sh.field_outline(bar,c,true,true)
+        sh.field_outline(bar,c,true,.Search)
         frame.hit(rect(b.x+bar.x,b.y+bar.y,bar.w,bar.h),"menu.query","",d.model.title)
         sh.fill(rect(13.0,45.0,b.w-26.0,0.5),c.muted.with_alpha(0.23))
     } else if d.model.keys {
@@ -308,7 +308,7 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) n
     if d.prompt() {
         let bar=rect(b.x+9.0,b.y+9.0,b.w-18.0,31.0)
         let hint=if d.model.action=="application.command_palette" { "Search commands and settings" } else { "Search ${d.model.title.ascii_lower_str()}" }
-        d.filter.paint_line(mut frame,font,field_inset(bar,true),c,true,hint,true)
+        d.filter.paint_line(mut frame,font,field_inset(bar,.Search),c,.Menu,hint)
     }
 }
 fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect) {
@@ -348,7 +348,7 @@ fn Stage.menu_event(mut st:Stage,move d:Dropdown,move answer:MenuInput) -> MenuI
 fn Stage.menu_key(mut st:Stage,k:Chord,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return .Pass }
     d.gesture.clear()
-    let answer=d.key(k,st.host,st.headless,mut clipboard)
+    let answer=d.key(k,st,mut clipboard)
     st.menu_event(move d,move answer)
 }
 fn Stage.menu_pointer(mut st:Stage,kind:str,x:f32,y:f32,mods:u64=0) -> MenuInput needs { Platform } {

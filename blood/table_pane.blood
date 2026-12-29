@@ -220,10 +220,10 @@ fn TablePane.key(mut p:TablePane,k:Chord,mut clipboard:str) needs { ui.WindowHos
         if code==32 && k.mods&8u64!=0 { let x=p.slot%p.grid.columns;p.select(x,false);p.anchor=(p.grid.rows-1)*p.grid.columns+x;return }
         if p.grid.cells[p.slot].locked { return }
     }
-    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+    p.stage.field_clipboard(k,mut clipboard,.Before)
     if p.input.is_empty() { if p.field.key(k,mut clipboard,true) { p.changed() } }
     else { let _=p.editor.key(k,mut clipboard,p.input=="table.markdown") }
-    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+    p.stage.field_clipboard(k,mut clipboard,.After)
 }
 fn Screen.open_table(mut s:Screen,token:u64,move grid:Grid) -> bool needs { Platform,ui.WindowHost } {
     if s.table.is_some() { return false }

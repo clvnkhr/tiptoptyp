@@ -85,7 +85,7 @@ def workspace(path, content, opts, files=None, profile=None, extra=(), session=D
                 dest.write_text(value)
         if profile:
             import json
-            (root / "prefs").mkdir()
+            (root / "prefs").mkdir(exist_ok=True)
             (root / "prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(profile)}))
         with opened(file, opts, root, extra, session, env) as app:
             assert app.source() == content

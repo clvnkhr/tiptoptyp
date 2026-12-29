@@ -30,7 +30,7 @@ fn section_icon(group:str) -> str {
         _=>"questionmark.circle",
     }
 }
-fn search_summary(value:str,width:f32) -> str {
+fn short_caption(value:str,width:f32) -> str {
     let columns=std.num.max(1u64,(ui.nonneg_f32(width-16.0)/7.83).to_u64())
     let pos=0u64
     let col=0u64
@@ -44,11 +44,19 @@ fn search_summary(value:str,width:f32) -> str {
     value.clone()
 }
 test "an unfocused search keeps its leading name and complete graphemes" {
-    assert search_summary("LTeX+ rule presets",133.0)=="LTeX+ rule pr…"
-    assert search_summary("ab",32.0)=="ab"
-    assert search_summary("a🍎b",40.0)=="a…"
+    assert short_caption("LTeX+ rule presets",133.0)=="LTeX+ rule pr…"
+    assert short_caption("ab",32.0)=="ab"
+    assert short_caption("a🍎b",40.0)=="a…"
 }
-fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
+test "a parked query fits its prefix using measured graphemes" {
+    let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:1 }
+    let line=FieldLine { rev:1,font,text:"ai🍎ef",x:[0.0f32,7.0,11.0,26.0,34.0,39.0],bytes:[0u64,1,2,6,7,8],width:39.0 }
+    line.viewport=rect(0.0,0.0,38.0,20.0)
+    assert line.summary()=="ai…"
+    line.viewport.w=39.0
+    assert line.summary()=="ai🍎ef"
+}
+fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) needs { ui.WindowHost } {
     let w=p.stage.width.to_f32()
     let h=p.stage.height.to_f32()
     let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
@@ -65,13 +73,8 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
     sh.tool(mut p.stage.frame,title_slot(w-47.0,34.0,28.0),"settings.help","Help & Tips","questionmark.circle",c)
     let hint=if guide { "Search help" } else { "Search settings" }
     let area=rect(10.0,42.0,if compact { w-178.0 } else { rail-20.0 },30.0)
-    if p.search.focus is .Search {
-        p.filter.paint(mut sh,area,c,p.focus && p.stage.menu.is_none() && !p.filter.value().is_empty() && !p.markdown.editing,hint,false,true)
-    } else {
-        let label=FieldEdit {}
-        label.reset(search_summary(p.filter.value().to_owned(),search_content(area).w),false,false)
-        label.paint(mut sh,area,c,false,hint,false,true)
-    }
+    let style=if p.search.focus is .Search { field_presentation(p.focus && p.stage.menu.is_none() && !p.markdown.editing && p.batch.cursor.is_none()) } else { FieldPresentation.Summary }
+    sh.field_outline(area,c,style.editing(),.Search)
     p.stage.frame.hit(area,"settings.search","",hint)
     if compact {
         let menu=rect(w-157.0,42.0,146.0,30.0)
@@ -93,6 +96,8 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
         }
     }
     p.stage.frame.sheets.push(move sh)
+    let font=p.stage.field_metrics(13.0)
+    p.filter.paint_line(mut p.stage.frame,font,field_inset(area,.Search),c,style,hint)
 }
 fn SettingsPane.appearance(p:SettingsPane) -> bool { p.group=="Appearance" && !p.searching() }
 fn PrefRow.group_title(f:PrefRow) -> str {
@@ -156,6 +161,7 @@ test "Settings keeps search and sidebar clear of the title area with room for a 
     }
 }
 fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHost } {
+    p.sync_query()
     p.stage.frame.hits.clear()
     p.stage.frame.clear_sheets()
     if p.recording is .Some(r) {
@@ -191,7 +197,8 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         return
     }
     if std.mem.replace(mut p.packages,.None) is .Some(page) {
-        page.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,p.focus)
+        let font=p.stage.field_metrics(13.0)
+        page.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,p.focus,font)
         p.packages=.Some(move page)
         p.stage.present(false)
         return
@@ -204,7 +211,8 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         return
     }
     if p.json.visible() {
-        p.json.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
+        let font=p.stage.field_metrics(13.0)
+        p.json.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,p.focus,font)
         p.stage.present(false)
         return
     }

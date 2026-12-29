@@ -27,6 +27,7 @@ struct SettingsPane {
     json:SettingsJson=SettingsJson {}
     comments:MarkerDraft=MarkerDraft {}
     search:SettingsSearch=SettingsSearch {}
+    query_capture:FieldPointer<SettingsQuery>=FieldPointer.new<SettingsQuery>()
     filter:FieldEdit = FieldEdit {}
     offset:f32 = 0.0
     max_offset:f32 = 0.0
@@ -175,7 +176,7 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
     if p.downloads.is_some() { p.download_pick(hit.name,hit.value);return }
     if p.services.is_some() { p.service_pick(hit.name,hit.value);return }
     if p.tool.is_some() { p.tool_pick(hit,x,y);return }
-    if p.packages.is_some() { p.package_pick(hit,x,y);return }
+    if p.packages.is_some() { p.package_pick(hit);return }
     if p.syntax.is_some() { p.syntax_pick(hit,x,y);return }
     if p.json.visible() { p.json_pick(hit,x,y);return }
     if hit.name=="settings.comments.reset" {
@@ -229,6 +230,7 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
 }
 fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
     p.hide_help()
+    p.query_capture.clear()
     if p.recording.is_some() { p.record_key(k);return }
     if p.stage.capture_key==.Some(k.normal()) { p.action=.Some(.Capture("settings"));return }
     if p.reference.is_some() { p.reference_key(k);return }
@@ -249,11 +251,11 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
     if k.code==27 || (k.code==119 && k.mods==1) { p.action=.Some(.Close);return }
     if k.code==102 && k.mods==1 { p.focus_filter();return }
     if p.markdown.editing {
-        field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+        p.stage.field_clipboard(k,mut clipboard,.Before)
         let before=p.markdown.field.doc.rev()
         let _=p.markdown.field.key(k,mut clipboard,true)
         if p.markdown.field.doc.rev()!=before { p.action=p.markdown.change() }
-        field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+        p.stage.field_clipboard(k,mut clipboard,.After)
         p.stage.dirty=true
         return
     }
@@ -269,7 +271,7 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
         p.stage.dirty=true
         return
     }
-    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+    p.stage.field_clipboard(k,mut clipboard,.Before)
     if !(p.search.focus is .Search) {
         if k.mods==0 && !key_text(k.code,k.mods).is_empty() { p.focus_filter() }
         else { return }
@@ -279,10 +281,11 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
         if p.filter.doc.rev()!=before { p.search.selected="";p.offset=0.0;p.refresh() }
         else { p.stage.dirty=true }
     }
-    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+    p.stage.field_clipboard(k,mut clipboard,.After)
 }
 fn SettingsPane.text(mut p:SettingsPane,value:str) {
     p.hide_help()
+    p.query_capture.clear()
     if p.recording.is_some() { p.record_text(value);return }
     if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() { return }
     if p.tool.is_some() { p.tool_text(value);return }
@@ -392,6 +395,14 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32,mods:u6
         let answer=p.stage.menu_pointer(kind,x,y,mods)
         if p.menu_result(move answer) { return true }
     }
+    if p.move_query(kind,x) { return true }
+    if kind=="down" {
+        if p.stage.under(x,y) is .Some(hit) && matches_name(hit.name,"settings.search settings.json.find packages.search") {
+            p.press_query(hit.name,x,y,mods,Platform.nanos())
+            return true
+        }
+        p.query_capture.clear()
+    }
     if p.recording.is_some() || p.reference.is_some() || p.services.is_some() || p.downloads.is_some() {
         if kind=="down" { let _=p.stage.press(x,y,true) }
         else if kind=="up" { if p.stage.press(x,y,false) is .Some(hit) { p.pick(hit,x,y) } }
@@ -414,13 +425,6 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32,mods:u6
     }
     if kind=="down" {
         p.down(x,y)
-        if p.stage.down is .Some(hit) && hit.name=="settings.search" {
-            let area=search_content(hit.box)
-            if !(p.search.focus is .Search) { p.filter.select(0,false) }
-            let at=p.filter.point(area,x,y,false)
-            p.focus_filter()
-            p.filter.select(at,false)
-        }
     } else if kind=="up" {
         if p.stage.press(x,y,false) is .Some(hit) && hit.name!="settings.markdown.preamble" && hit.name!="settings.search" &&
             (!hit.name.starts_with("settings.comments.") || hit.name=="settings.comments.reset") { p.pick(hit,x,y) }
@@ -430,9 +434,6 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32,mods:u6
         else if p.stage.down is .Some(hit) && hit.name=="settings.markdown.preamble" {
             let offset=p.markdown.field.point(hit.box,x,y,true)
             p.markdown.field.select(offset,true)
-        } else if p.stage.down is .Some(hit) && hit.name=="settings.search" {
-            let at=p.filter.point(search_content(hit.box),x,y,false)
-            p.filter.select(at,true)
         } else { return false }
     } else { return false }
     p.stage.dirty=true
@@ -442,12 +443,13 @@ fn SettingsPane.resize(mut p:SettingsPane,w:u64,h:u64) needs { ui.WindowHost } {
     p.hide_help()
     if w==p.stage.width && h==p.stage.height { return }
     p.stage.down=.None
+    p.query_capture.clear()
     if std.mem.replace(mut p.tool,.None) is .Some(d) { d.reveal=true;p.tool=.Some(move d) }
     p.stage.resize(w,h)
 }
 fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if p.stage.window_event(e) { return }
-    if secondary_event(e) { p.stage.dismiss_menu();p.stage.down=.None;return }
+    if secondary_event(e) { p.query_capture.clear();p.stage.dismiss_menu();p.stage.down=.None;return }
     if e.kind==10u32 { p.action=.Some(.Close);return }
     if e.kind==12u32 { p.resign();return }
     if e.kind==13u32 { p.focus=true;p.stage.dirty=true;return }
@@ -456,12 +458,7 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { return }
     match evt {
         .Commit { text,.. }=>p.text(text),
-        .Preedit { text,cursor_start,.. }=>if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() || p.recording.is_some() {} else if p.stage.menu_text(text,true,cursor_start.to_u64()) {} else if p.tool.is_some() { p.tool_text(text,true) }
-            else if p.packages.is_some() { p.package_text(text,true) }
-            else if p.syntax.is_some() { p.syntax_text(text,true) }
-            else if p.json.page is .Find { p.json.find.preedit(text,cursor_start.to_u64()) }
-            else if p.json.page is .Text { p.json.editor.preedit(text,cursor_start.to_u64()) }
-            else if p.search.focus is .Marker(i) { p.comments.fields[i].preedit(text,cursor_start.to_u64()) } else if p.markdown.editing { p.markdown.field.preedit(text,cursor_start.to_u64()) } else { p.filter.preedit(text,cursor_start.to_u64()) },
+        .Preedit { text,cursor_start,.. }=>p.mark(text,cursor_start.to_u64()),
         .Resize { width,height }=>p.resize(width.to_u64(),height.to_u64()),
         .Move { x,y }=>{ if !p.settings_pointer("move",x,y) { return } },
         .Down { x,y }=>{ let _=p.settings_pointer("down",x,y,e.mods.to_u64()) },
@@ -510,13 +507,14 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
             let .Some(k)=chord(value,arg(args,2)) else { return rejected("Unknown key") }
             p.key(k,mut clipboard)
         },
-        "text"|"type"|"paste"=>p.text(value),
+        "text"|"type"|"paste"|"commit"=>p.text(value),
+        "preedit" if args.len()>=2=>p.mark(value,integer(arg(args,2),value.len())),
         "button"|"click"=>{
             let .Some(hit)=p.stage.control_at(args) else { return rejected("No matching setting") }
             let x=if cmd=="click" { (parse(value).as_f64() ?? 0.0).to_f32() } else { hit.box.x+hit.box.w*0.5 }
             let y=if cmd=="click" { (parse(arg(args,2)).as_f64() ?? 0.0).to_f32() } else { hit.box.y+hit.box.h*0.5 }
             if cmd=="click" || p.stage.menu.is_some() {
-                let _=p.settings_pointer("down",x,y)
+                let _=p.settings_pointer("down",x,y,if arg(args,3)=="shift" { 2u64 } else { 0u64 })
                 let _=p.settings_pointer("up",x,y)
             } else { p.pick(hit,x,y) }
         },

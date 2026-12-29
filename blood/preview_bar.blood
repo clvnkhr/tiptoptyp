@@ -113,11 +113,11 @@ fn Paper.controls(mut p:Paper,mut stage:Stage,area:ui.Rect,theme:Theme,focus:Pre
     if g.page.w>0.0 && focus is .Page {
         let r=g.page
         let inset=rect(r.x+4.0*k,r.y,r.w-8.0*k,r.h)
-        p.bar.page.paint_line(mut stage.frame,font,ui_box(origin,inset),c,true,"")
+        p.bar.page.paint_line(mut stage.frame,font,ui_box(origin,inset),c,.Focused,"")
     }
     if g.line.w>0.0 {
         let hint=if g.line.w>=106.0*k { "Find in preview" } else { "Find" }
-        p.bar.field.paint_line(mut stage.frame,font,ui_box(origin,g.line),c,focus is .Query,hint)
+        p.bar.field.paint_line(mut stage.frame,font,ui_box(origin,g.line),c,field_presentation(focus is .Query),hint)
     }
 }
 test "a stationary drag follows one press across repeated frames and clamps to the viewport" {

@@ -5,12 +5,12 @@ fn SyntaxEditor.highlight_header(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f
     let label=e.roles[e.selected].label.clone()
     if !(e.phase is .Inspect) {
         let adding=e.phase is .Edit(d) && d.key=="add"
-        sh.text(rect(3.0,y+3.0,w-7.0,29.0),if adding { "New highlight" } else { search_summary(label,w) },c.ink,16.0,ui.FACE_SEMIBOLD)
+        sh.text(rect(3.0,y+3.0,w-7.0,29.0),if adding { "New highlight" } else { short_caption(label,w) },c.ink,16.0,ui.FACE_SEMIBOLD)
         return
     }
     let text=rect(2.0,y+2.0,w-122.0,31.0)
     sh.fill(text,c.muted.with_alpha(0.10),8.0)
-    sh.text(rect(11.0,y+6.0,text.w-42.0,23.0),search_summary(label,text.w-36.0),c.ink,13.0,ui.FACE_USER)
+    sh.text(rect(11.0,y+6.0,text.w-42.0,23.0),short_caption(label,text.w-36.0),c.ink,13.0,ui.FACE_USER)
     sh.symbol(rect(text.right()-26.0,text.y,21.0,text.h),"pencil",c.muted,13.0)
     frame.setting_hit(sh.bounds,text,"highlight.text","","Edit matched text",e.selected)
     let check=rect(w-111.0,y+2.0,108.0,31.0)

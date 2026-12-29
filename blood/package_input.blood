@@ -83,6 +83,7 @@ fn SettingsPane.package_h(p:SettingsPane) -> f32 {
 }
 fn SettingsPane.store_page(mut p:SettingsPane,move page:PackagePage,move action:Option<PreferenceAction>) {
     let close=action is .Some(.PageEvent { name,.. }) && name=="packages.close"
+    if !page.search || page.confirm.is_some() { page.query.leave() }
     p.action=move action
     p.stage.down=.None
     p.stage.dirty=true
@@ -91,41 +92,31 @@ fn SettingsPane.store_page(mut p:SettingsPane,move page:PackagePage,move action:
 fn SettingsPane.package_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
     let .Some(page)=std.mem.replace(mut p.packages,.None) else { return }
     let editing=page.confirm.is_none() && (k.code==118 || page.search && !page.query.selection.is_empty())
-    if editing { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false) }
+    if editing { p.stage.field_clipboard(k,mut clipboard,.Before) }
     let action=page.key(k,p.package_h(),mut clipboard)
-    if editing { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true) }
+    if editing { p.stage.field_clipboard(k,mut clipboard,.After) }
     p.store_page(move page,move action)
 }
-fn SettingsPane.package_text(mut p:SettingsPane,value:str,marked:bool=false) {
+fn SettingsPane.package_text(mut p:SettingsPane,value:str,clause:Option<u64>=.None) {
     let .Some(page)=std.mem.replace(mut p.packages,.None) else { return }
     if page.confirm.is_none() {
         page.search=true
-        if marked { page.query.preedit(value) }
+        if clause is .Some(at) { page.query.preedit(value,at) }
         else { page.query.replace(value);page.refilter() }
     }
     p.store_page(move page,.None)
 }
-fn SettingsPane.package_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32,drag:bool=false) {
+fn SettingsPane.package_pick(mut p:SettingsPane,hit:Hot) {
     let .Some(page)=std.mem.replace(mut p.packages,.None) else { return }
-    if hit.name=="packages.search" && page.confirm.is_none() {
-        let at=page.query.point(search_content(hit.box),x,y,false)
-        page.query.select(at,drag)
-        page.search=true
-        p.stage.dirty=true
-        p.packages=.Some(move page)
-        return
-    }
+    if hit.name=="packages.search" && page.confirm.is_none() { page.search=true;page.query.select_all() }
     let action=page.activate(hit.name,hit.value,hit.owner,p.package_h())
     p.store_page(move page,move action)
 }
 fn SettingsPane.package_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
     if kind=="down" {
         let _=p.stage.press(x,y,true)
-        if p.stage.down is .Some(hit) && hit.name=="packages.search" { p.package_pick(hit.clone(),x,y) }
     } else if kind=="up" {
-        if p.stage.press(x,y,false) is .Some(hit) && hit.name!="packages.search" { p.package_pick(hit,x,y) }
-    } else if kind=="move" && p.stage.down is .Some(hit) && hit.name=="packages.search" {
-        p.package_pick(hit.clone(),x,y,true)
+        if p.stage.press(x,y,false) is .Some(hit) && hit.name!="packages.search" { p.package_pick(hit) }
     } else { return false }
     true
 }

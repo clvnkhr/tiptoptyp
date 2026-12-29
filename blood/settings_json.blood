@@ -63,7 +63,7 @@ fn SettingsJson.scan(mut d:SettingsJson) {
 }
 fn SettingsJson.load(mut d:SettingsJson,prefs:Preferences) {
     d.previous=std.json.encode_pretty(prefs.values)
-    d.editor.reset(d.previous,false)
+    d.editor.reset(d.previous,.End)
     d.editor.select(0,false)
     d.editor.scroll=.None
     d.stale=false
@@ -136,7 +136,7 @@ fn Screen.settings_json(mut s:Screen,op:str,json:str,body:str) needs { Platform,
 }
 fn SettingsJson.find_mode(mut d:SettingsJson) {
     d.page=.Find
-    d.find.reset(d.find.value().to_owned())
+    d.find.select_all()
     d.scan()
 }
 fn SettingsJson.key(mut d:SettingsJson,k:Chord,stage:Stage,mut clipboard:str) needs { ui.WindowHost } {
@@ -147,7 +147,7 @@ fn SettingsJson.key(mut d:SettingsJson,k:Chord,stage:Stage,mut clipboard:str) ne
         d.next(k.mods&2u64!=0)
         return
     }
-    field_clipboard(k,stage.host,stage.headless,mut clipboard,false)
+    stage.field_clipboard(k,mut clipboard,.Before)
     if d.page is .Find {
         let before=d.find.doc.rev()
         let _=d.find.key(k,mut clipboard,false)
@@ -157,7 +157,7 @@ fn SettingsJson.key(mut d:SettingsJson,k:Chord,stage:Stage,mut clipboard:str) ne
         let _=d.editor.key(k,mut clipboard,true)
         if d.editor.doc.rev()!=before { d.changed() }
     }
-    field_clipboard(k,stage.host,stage.headless,mut clipboard,true)
+    stage.field_clipboard(k,mut clipboard,.After)
 }
 fn SettingsJson.text(mut d:SettingsJson,value:str) {
     if d.page is .Find { d.find.replace(value);d.scan() }
@@ -168,11 +168,7 @@ fn SettingsJson.pointer(mut d:SettingsJson,hit:Hot,x:f32,y:f32,extend:bool) {
         d.page=.Text
         let n=d.editor.point(hit.box,x,y,true)
         d.editor.select(n,extend)
-    } else if hit.name=="settings.json.find" {
-        d.page=.Find
-        let n=d.find.point(search_content(hit.box),x,y,false)
-        d.find.select(n,extend)
-    }
+    } else if hit.name=="settings.json.find" { d.find_mode() }
 }
 fn SettingsPane.json_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
     match hit.name {
@@ -214,7 +210,7 @@ test "Settings JSON validation, parked changes and single-owner replies" {
     assert !d.acknowledge(6,prefs,true) && d.acknowledge(7,prefs,true)
     assert !d.acknowledge(7,prefs,true) && d.change(7).is_empty()
 }
-fn SettingsJson.draw(d:SettingsJson,mut frame:Frame,w:f32,h:f32,c:Swatches) {
+fn SettingsJson.draw(mut d:SettingsJson,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool,font:FieldMetrics) needs { ui.WindowHost } {
     let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
     sh.heading("Settings",c)
     sh.tool(mut frame,title_slot(w-83.0,34.0,28.0),"settings.json","Show settings form","slider.horizontal.3",c)
@@ -229,7 +225,8 @@ fn SettingsJson.draw(d:SettingsJson,mut frame:Frame,w:f32,h:f32,c:Swatches) {
         sh.text(save,"Save",c.muted,12.0,ui.FACE_MEDIUM,.Center)
     }
     let bar=rect(pad,81.0,w-pad*2.0-77.0,29.0)
-    d.find.paint(mut sh,bar,c,d.page is .Find,"Find in JSON",false,true)
+    let searching=focus && d.page is .Find
+    sh.field_outline(bar,c,searching,.Search)
     frame.hit(bar,"settings.json.find","","Find in JSON")
     let count=d.hits.len()
     if !d.find.value().is_empty() {
@@ -248,4 +245,5 @@ fn SettingsJson.draw(d:SettingsJson,mut frame:Frame,w:f32,h:f32,c:Swatches) {
     let space=if d.find.value().is_empty() { 0.0f32 } else { 104.0f32 }
     sh.text(rect(pad+23.0,h-36.0,w-2.0*pad-space-23.0,24.0),d.message(),color,12.0)
     frame.sheets.push(move sh)
+    d.find.paint_line(mut frame,font,field_inset(bar,.Search),c,field_presentation(searching),"Find in JSON")
 }

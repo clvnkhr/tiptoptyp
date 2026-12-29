@@ -47,6 +47,11 @@ fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     true
 }
 fn SettingsPane.resign(mut p:SettingsPane) {
+    p.query_capture.clear()
+    p.filter.leave()
+    p.json.find.leave()
+    p.json.editor.leave()
+    p.stage.dirty=true
     p.hide_help()
     p.recording=.None
     if std.mem.replace(mut p.downloads,.None) is .Some(page) {

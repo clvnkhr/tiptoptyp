@@ -12,7 +12,7 @@ fn MarkerDraft.replace(mut d:MarkerDraft,values:Vec<str>) {
     d.fields.clear()
     for text in values {
         let field=FieldEdit {}
-        field.reset(text,false)
+        field.reset(text,.End)
         d.fields.push(move field)
     }
 }
@@ -42,10 +42,10 @@ fn SettingsPane.marker_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs {
     let .Marker(i)=p.search.focus else { return }
     if k.code==9 || k.code==13 { p.marker_focus((i+if k.mods&2u64!=0 { 5u64 } else { 1u64 })%6);return }
     let before=p.comments.fields[i].doc.rev()
-    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+    p.stage.field_clipboard(k,mut clipboard,.Before)
     let _=p.comments.fields[i].key(k,mut clipboard,false)
     if before!=p.comments.fields[i].doc.rev() { p.action=p.comments.change() }
-    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+    p.stage.field_clipboard(k,mut clipboard,.After)
     p.stage.dirty=true
 }
 fn SettingsPane.marker_drag(mut p:SettingsPane,hit:Hot,x:f32,y:f32,extend:bool) {

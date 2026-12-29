@@ -147,7 +147,7 @@ test "double-click and reverse drag extend by whole words while Shift preserves 
 }
 test "gesture keys, draft revisions and canceled pointers reject late releases" {
     let f=FieldEdit {}
-    f.reset("abc",false)
+    f.reset("abc",.End)
     let p=FieldPointer.new<u64>()
     let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:1 }
     f.line=.Some(FieldLine { rev:f.doc.rev(),font,source:[0u64,1,2,3],x:[0.0f32,6.0,11.0,18.0] })

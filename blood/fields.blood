@@ -16,10 +16,9 @@ fn FieldEdit.wheel(mut f:FieldEdit,r:ui.Rect,dy:f32) -> bool {
     f.scroll=.Some(top)
     first!=top
 }
-fn search_content(box:ui.Rect) -> ui.Rect {
-    rect(box.x+25.0,box.y,box.w-31.0,box.h)
-}
-fn Sheet.field_outline(mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,search:bool) {
+enum FieldShape { Plain,Search }
+fn Sheet.field_outline(mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,shape:FieldShape) {
+    let search=shape is .Search
     let curve=if search { r.h*0.5 } else { 6.0 }
     sheet.fill(r,if search { p.surface.with_alpha(0.62) } else { p.bg.with_alpha(0.87) },curve)
     sheet.stroke(r,if focused { p.accent.with_alpha(0.82) } else { p.muted.with_alpha(0.19) },curve)
@@ -27,16 +26,17 @@ fn Sheet.field_outline(mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,search:
 }
 // The viewport starts after the optional search icon. Keep the outer box
 // clickable all the way to its horizontal edges.
-fn field_inset(r:ui.Rect,search:bool) -> ui.Rect {
-    let box=if search { search_content(r) } else { r }
-    rect(box.x+8.0,box.y,box.w-16.0,box.h)
+fn field_inset(r:ui.Rect,shape:FieldShape) -> ui.Rect {
+    match shape {
+        .Plain=>rect(r.x+8.0,r.y,r.w-16.0,r.h),
+        .Search=>rect(r.x+33.0,r.y,r.w-47.0,r.h),
+    }
 }
-fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,hint:str,area:bool=false,search:bool=false) {
-    sheet.field_outline(r,p,focused,search)
-    let content=if search { search_content(r) } else { r }
-    let x=content.x+8.0
+fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,hint:str,area:bool=false) {
+    sheet.field_outline(r,p,focused,.Plain)
+    let x=r.x+8.0
     let pt=13.0
-    let w=ui.nonneg_f32(content.w-16.0)
+    let w=ui.nonneg_f32(r.w-16.0)
     let cell:f32=7.83
     let cols=std.num.max(1u64,(w/cell).to_u64())
     let lines=visual_rows(f.value(),if area { cols } else { 999999999u64 },2)
@@ -130,11 +130,15 @@ fn Screen.edit_field(mut s:Screen,text:str,stamp:u64=0) {
     }
     s.stage.dirty=true
 }
-fn field_clipboard(key:Chord,host:ui.Window,hidden:bool,mut clipboard:str,after:bool) needs { ui.WindowHost } {
-    if hidden || key.mods!=1 { return }
-    if key.code==118 && !after { clipboard=host.clipboard_read() ?? "" }
-    if key.code==99 || key.code==120 {
-        if !after { clipboard="" } else if !clipboard.is_empty() { let _=host.clipboard_write(clipboard) }
+// A drive stage always uses its private buffer. Only the stage that handled
+// the key can import a paste or publish a non-empty selection.
+enum ClipboardPhase { Before,After }
+fn Stage.field_clipboard(st:Stage,key:Chord,mut clipboard:str,phase:ClipboardPhase) needs { ui.WindowHost } {
+    if st.headless || key.mods!=1 { return }
+    match phase {
+        .Before=>if key.code==118 { clipboard=st.host.clipboard_read() ?? "" }
+            else if key.code==99 || key.code==120 { clipboard="" },
+        .After=>if (key.code==99 || key.code==120) && !clipboard.is_empty() { let _=st.host.clipboard_write(clipboard) },
     }
 }
 fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
@@ -160,7 +164,7 @@ fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.W
         s.set_focus(.Find(if part is .Query { FindPart.Replacement } else { FindPart.Query }))
         return true
     }
-    field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false)
+    s.stage.field_clipboard(k,mut clipboard,.Before)
     let ok=false
     match s.focus {
         .ShelfQuery(id)=>{
@@ -178,7 +182,7 @@ fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.W
         },
         _=>return false,
     }
-    field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true)
+    s.stage.field_clipboard(k,mut clipboard,.After)
     ok
 }
 fn FieldEdit.point(f:FieldEdit,box:ui.Rect,x:f32,y:f32,area:bool) -> u64 {

@@ -24,9 +24,9 @@ fn Screen.panel_edit(mut s:Screen,panel:ListPanel,k:Chord,mut clipboard:str) -> 
     let i=panel.index()
     if k.code==27 || k.code==9 { s.panel_focus();return true }
     let old=s.lists[i].query.doc.rev()
-    field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false)
+    s.stage.field_clipboard(k,mut clipboard,.Before)
     let ok=s.lists[i].query.key(k,mut clipboard,false)
-    field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true)
+    s.stage.field_clipboard(k,mut clipboard,.After)
     if s.lists[i].query.doc.rev()!=old { s.lists[i].refilter() }
     s.stage.dirty=true
     ok

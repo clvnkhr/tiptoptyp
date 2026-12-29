@@ -59,7 +59,7 @@ fn SyntaxEditor.sample_text(e:SyntaxEditor,width:f32) -> str {
     let sample=if e.phase is .Edit(d) && d.literal() { d.field.value().to_owned() } else { e.roles[e.selected].sample.clone() }
     if sample.is_empty() { return "Sample" }
     if !e.highlights() { return move sample }
-    search_summary(sample.replace("\n"," ").replace("\r"," "),width-22.0)
+    short_caption(sample.replace("\n"," ").replace("\r"," "),width-22.0)
 }
 fn SyntaxEditor.rule_report(e:SyntaxEditor) -> str {
     let .Highlights(rows)=e.options else { return "" }

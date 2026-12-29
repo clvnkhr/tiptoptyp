@@ -50,13 +50,15 @@ fn FieldEdit.place(mut f:FieldEdit,s:ui.doc.Selection) {
     f.selection=s
     f.leave()
 }
-fn FieldEdit.reset(mut f:FieldEdit,s:str,all:bool=true,history:bool=true) {
-    let limit=if history { ui.doc.HistoryLimit {} } else { ui.doc.HistoryLimit { edits:0,bytes:0 } }
+enum FieldStart { Selected,End }
+enum FieldHistory { Local,External }
+fn FieldEdit.reset(mut f:FieldEdit,s:str,start:FieldStart=.Selected,history:FieldHistory=.Local) {
+    let limit=if history is .Local { ui.doc.HistoryLimit {} } else { ui.doc.HistoryLimit { edits:0,bytes:0 } }
     f.doc=ui.doc.Document.new(s.clone(),limit)
     f.steps=[]
     f.line=.None
     f.scroll=.None
-    f.place(ui.doc.Selection { anchor:if all { 0u64 } else { s.len() },caret:s.len() })
+    f.place(ui.doc.Selection { anchor:if start is .Selected { 0u64 } else { s.len() },caret:s.len() })
 }
 fn FieldEdit.select(mut f:FieldEdit,offset:u64,shift:bool) {
     let to=ui.doc.boundary(f.value(),offset,.Before)
@@ -159,7 +161,7 @@ fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool 
 }
 test "field edits remember direction, isolate replacements and abandon forked redo" {
     let f=FieldEdit {}
-    f.reset("one two",false)
+    f.reset("one two",.End)
     let clip=""
     assert f.key(Chord { code:63234,mods:6 },mut clip,false)
     assert f.caret()==4 && f.selection.anchor==7
@@ -218,7 +220,7 @@ test "field history stays in sync when Blood drops old edits and over-limit repl
 
 test "field commands preserve raw whitespace, selected text on empty paste and emoji seams" {
     let f=FieldEdit {}
-    f.reset("a🧑‍🌾b",false)
+    f.reset("a🧑‍🌾b",.End)
     f.select(5,false)
     assert f.caret()==1
     let clip=""

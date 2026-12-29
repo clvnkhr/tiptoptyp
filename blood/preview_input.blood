@@ -124,12 +124,12 @@ fn Paper.type_in_bar(mut p:Paper,focus:PreviewFocus,k:Chord,mut clipboard:str) -
 }
 fn Screen.viewer_key(mut s:Screen,asset:bool,focus:PreviewFocus,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
     if focus is .Canvas || k.mods&12u64!=0 && field_binding(k) is .Pass { return false }
-    if !asset && s.popout is .Some(win) { field_clipboard(k,win.stage.host,win.stage.headless,mut clipboard,false) }
-    else { field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false) }
+    if !asset && s.popout is .Some(win) { win.stage.field_clipboard(k,mut clipboard,.Before) }
+    else { s.stage.field_clipboard(k,mut clipboard,.Before) }
     let action=if asset { s.asset.type_in_bar(focus,k,mut clipboard) }
         else { s.paper.type_in_bar(focus,k,mut clipboard) }
-    if !asset && s.popout is .Some(win) { field_clipboard(k,win.stage.host,win.stage.headless,mut clipboard,true) }
-    else { field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true) }
+    if !asset && s.popout is .Some(win) { win.stage.field_clipboard(k,mut clipboard,.After) }
+    else { s.stage.field_clipboard(k,mut clipboard,.After) }
     match action {
         .Pass=>return false,
         .Handled=>{},

@@ -124,7 +124,7 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
                 if s.stage.frame.hits[j].name!="rail.search" { continue }
                 let box=s.stage.frame.hits[j].box
                 let font=s.stage.field_metrics(std.num.min(13.0*s.scale,box.h*0.67))
-                s.rail[i].filter.paint_line(mut s.stage.frame,font,field_inset(box,true),p,s.focus==.ShelfQuery(i),"Find in $name")
+                s.rail[i].filter.paint_line(mut s.stage.frame,font,field_inset(box,.Search),p,field_presentation(s.focus==.ShelfQuery(i)),"Find in $name")
                 break
             }
         }
@@ -309,7 +309,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
             let box=s.stage.frame.hits[j].box
             let font=s.stage.field_metrics(std.num.min(13.0*k,box.h*0.68))
             let hint=if i==1 { "Search activity" } else { "Search problems" }
-            s.lists[i].query.paint_line(mut s.stage.frame,font,field_inset(box,false),p,s.focus is .PanelQuery(_),hint)
+            s.lists[i].query.paint_line(mut s.stage.frame,font,field_inset(box,.Plain),p,field_presentation(s.focus is .PanelQuery(_)),hint)
         }
     }
     s.retain_panes()
