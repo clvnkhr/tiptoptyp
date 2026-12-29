@@ -414,7 +414,8 @@ preserves the current profile and does not change the selected server mode.
 Use `make writing` from this directory with Node.js and npm to install
 the pinned [Harper](https://writewithharper.com/docs/harperjs/introduction)
 3.2.0 WebAssembly package. Enable Harper in **Grammar & spelling**.
-After installation the checker works offline. The small Node adapter
+After installation the checker works offline. The Node.js 22+ adapter
+loads the full WebAssembly module directly from its installed file and
 reads framed requests on stdin. Blood handles markup, preferences,
 cancellation, document mapping, filtering and edits.
 

@@ -1444,6 +1444,10 @@ and records literal byte runs. The UI retains previous findings as
 non-actionable rows until completion. Owner departure retires those rows.
 
 An independent local Harper process runs one framed request at a time.
+The helper loads one file-backed WebAssembly module, releases its blob
+URL after initialization and reuses the engine across requests. Each
+configuration is validated before replacing the linter. Failed candidates
+and superseded linters are disposed independently.
 Only its own token and request ID can clear a pending slot. The newest
 prepared check can then run. A late reply cannot edit the source or
 replace a newer result. Failure, idle expiry, disabling or configuration

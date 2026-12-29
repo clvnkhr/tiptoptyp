@@ -7,7 +7,7 @@ import platform
 from statistics import median
 import time
 
-from document import configure, EVIDENCE, workspace
+from document import configure, EVIDENCE, ROOT, workspace
 from footprint import fixture
 from handwriting import draw, recognized, TRIANGLE
 from runtime import process_footprints
@@ -72,7 +72,12 @@ if __name__ == "__main__":
     opts = configure(argparse.ArgumentParser())
     result = {"macOS": platform.mac_ver()[0], "machine": platform.machine(),
               "binary": hashlib.sha256(opts.binary.read_bytes()).hexdigest(), "runs": []}
-    output = EVIDENCE / ("feature-memory-"+result["binary"][:12]+".json")
+    # Service code and launcher flags can change independently of ttt.
+    services = ROOT / "blood/services"
+    result["services"] = {name: hashlib.sha256((services / name).read_bytes()).hexdigest()
+                          for name in ("harper.mjs", "ltex.sh", "package-lock.json")}
+    service_id = hashlib.sha256(json.dumps(result["services"], sort_keys=True).encode()).hexdigest()
+    output = EVIDENCE / ("feature-memory-"+result["binary"][:12]+"-"+service_id[:12]+".json")
     for kind, engine, checks in (("txt", "Editor", ("Off",)), ("tex", "PDFium", ("Off", "LTeX+")),
                                  ("typ", "Tinymist", ("Off", "Wake", "LTeX+", "Harper")),
                                  ("typ", "PDFium", ("Off", "Wake"))):

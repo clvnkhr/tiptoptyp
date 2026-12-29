@@ -1,9 +1,58 @@
 """Offline Harper diagnostics through the Blood UI, with real manual math fixtures."""
 import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 
 from document import ROOT, configure, wait_for, workspace
 
 HARPER = {"english_grammar": True, "ltex": {"enabled": False}}
+
+
+def worker_contract(node="node"):
+    # Exercise the full packaged engine in a path that requires URL
+    # decoding. The worker should never load either inlined JS payload.
+    services = ROOT / "blood/services"
+    with tempfile.TemporaryDirectory(prefix="ttt β # 100% ") as folder:
+        package = Path(folder) / "Preview App.app/Contents/Resources/blood/services"
+        package.mkdir(parents=True)
+        worker = package / "harper.mjs"
+        shutil.copyfile(services / worker.name, worker)
+        for name in ("harper.js", "fflate"):
+            entry = Path("node_modules") / name
+            shutil.copytree(services / entry, package / entry,
+                            ignore=shutil.ignore_patterns("*Inlined*", "harper_wasm_slim_bg.wasm"))
+        text = "🌳 This sentnce repeats the the word.\n"
+        params = [{"words": [], "rules": {}, "american": False},
+                  {"words": ["sentnce"], "rules": {}, "american": True},
+                  {"words": [], "rules": {"NotARealHarperRule": True}, "american": False}]
+        frames = bytearray()
+        for i, index in enumerate((0, 1, 2, 1, 0, 0), 1):
+            request = {"id": i, "params": {"text": text, "markdown": False, "options": params[index]}}
+            payload = json.dumps(request, ensure_ascii=False).encode()
+            frames.extend(f"Content-Length: {len(payload)}\r\n\r\n".encode() + payload)
+        process = subprocess.run([node, worker], cwd=package, input=bytes(frames), capture_output=True,
+                                 timeout=45, check=True)
+        replies = []
+        wire = process.stdout
+        while wire:
+            header, wire = wire.split(b"\r\n\r\n", 1)
+            assert header.startswith(b"Content-Length: ")
+            size = int(header.split(b": ")[1])
+            reply = json.loads(wire[:size])
+            assert reply["id"] == len(replies)+1
+            replies.append(reply)
+            wire = wire[size:]
+        assert len(replies) == 6 and "error" in replies[2]
+        a, b = replies[0]["result"], replies[1]["result"]
+        assert replies[3]["result"] == b and a == replies[4]["result"] == replies[5]["result"]
+        assert len(a) == 2 and len(b) == 1, (a, b)
+        typo, = [issue for issue in a if "sentence" in issue["suggestions"]]
+        start = len("🌳 This ".encode())
+        assert typo["span"] == {"start": start, "end": start+7} and typo not in b
+    print("PASS full local Harper, encoded bundle path, framed requests, Unicode spans and failed reload recovery", flush=True)
 
 
 def findings(s, provider="Harper"):
@@ -129,7 +178,6 @@ def boundaries(opts):
 
 
 def dictionary(opts):
-    import json
     first = "The sentnce includes a apple.\n"
     second = "A diffrent document.\n"
     with workspace("one.typ", first, opts, files={"two.typ": second}, profile=HARPER) as s:
@@ -188,6 +236,8 @@ def rules(opts):
 
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
+    if not options.interactive:
+        worker_contract()
     rules(options)
     dictionary(options)
     actions(options)

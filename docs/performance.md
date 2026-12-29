@@ -2538,3 +2538,30 @@ The optional Harper helper dominated this workload. LTeX+ is enabled
 by default and the bundled process retires after 60 idle seconds.
 These totals depend on document and helper state. Short compiler peaks,
 system-wide resources and unrelated processes are outside the samples.
+
+### Harper module memory
+
+The pinned full Harper.js 3.2.0 engine also ships as a standalone
+WebAssembly file. Loading that file through a short-lived file-backed
+blob avoids the base64 data URL and its intermediate copies. The helper
+keeps the initialized module for the lifetime of the process. A service
+change can leave the Blood executable unchanged, so the memory harness
+records a separate digest for the helper scripts and package lock.
+
+On the same Mac with Node 26.15.1, the optimized Blood executable
+`29f5989df7af` ran the 16-section Typst and Tinymist workload above in
+three fresh private windows per adapter. Each cell is the median of the
+three runs, each sampled five times at 200 ms after readiness. The test
+enabled Harper alone and left the mathematical dictionary in place.
+
+| Harper adapter | Node alone, MiB | App and descendants, MiB |
+| --- | ---: | ---: |
+| Inlined module `5594c56f631c` | 865.7 | 1007.5 |
+| File-backed module `77f4a81e9c1f` | 326.9 | 464.7 |
+
+The app total fell by 542.8 MiB. The measurements describe steady state
+on this fixture, not startup peaks. Separate checks compared the same
+four findings and suggestions across both adapters and exercised a
+dictionary change, a failed rule change, UTF-8 offsets and a bundle
+path with spaces and Unicode. LTeX+ was the largest measured helper
+after this change.

@@ -1,16 +1,32 @@
-// Bind the pinned upstream WebAssembly API to the editor's framed stdio.
-// No paths, network calls, document storage or logging of supplied text.
-import { LocalLinter, Dialect, SuggestionKind } from "harper.js"
-import { binaryInlined } from "harper.js/binaryInlined"
+// Bind the pinned WebAssembly API to the editor's framed stdio. The
+// only file input is Harper's own full module. No user paths or network.
+import { openAsBlob } from "node:fs"
+import { createBinaryModuleFromUrl, LocalLinter, Dialect, SuggestionKind } from "harper.js"
+import { binary } from "harper.js/binary"
 
+// Stream the installed file instead of parsing a 26 MiB base64 data URL.
+// A file-backed blob keeps Unicode and spaces in .app paths intact and
+// avoids opening a second (slim) module as part of the full loader.
+async function loadHarper() {
+    const file = await openAsBlob(new URL(binary.url), { type: "application/wasm" })
+    const url = URL.createObjectURL(file)
+    try {
+        const module = createBinaryModuleFromUrl(url, "full")
+        await module.setup()
+        return module
+    } finally {
+        URL.revokeObjectURL(url)
+    }
+}
+
+const engine = await loadHarper()
 let linter
 let configuration
-async function check({ text, options, markdown }) {
-    const fingerprint = JSON.stringify(options)
-    if (configuration !== fingerprint) {
-        const instance = new LocalLinter({
-            binary: binaryInlined, dialect: options.american ? Dialect.American : Dialect.British,
-        })
+async function configure(options) {
+    const instance = new LocalLinter({
+        binary: engine, dialect: options.american ? Dialect.American : Dialect.British,
+    })
+    try {
         await instance.setup()
         const defaults = await instance.getLintConfig()
         for (const key of Object.keys(options.rules)) {
@@ -18,8 +34,20 @@ async function check({ text, options, markdown }) {
         }
         await instance.setLintConfig({ ...defaults, ...options.rules })
         if (options.words.length) await instance.importWords(options.words)
+        return instance
+    } catch (error) {
+        await instance.dispose()
+        throw error
+    }
+}
+
+async function check({ text, options, markdown }) {
+    const fingerprint = JSON.stringify(options)
+    if (configuration !== fingerprint) {
+        const previous = linter
+        linter = await configure(options)
         configuration = fingerprint
-        linter = instance
+        await previous?.dispose()
     }
     const lints = await linter.lint(text, { language: markdown ? "markdown" : "plaintext" })
     const result = []
