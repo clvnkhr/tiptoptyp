@@ -74,7 +74,7 @@ fn grammar_origin(text:str,at:u64) -> u64 {
 fn grammar_near(text:str,from:u64,goal:u64) -> bool {
     goal<=from || goal-from<=4096 && text[from..goal].count("\n")<=48
 }
-fn GrammarCache.prepare(mut c:GrammarCache,b:GrammarBook,entry:u64,text:str,at:u64) -> bool needs { Platform } {
+fn GrammarCache.prepare(mut c:GrammarCache,mut b:GrammarBook,entry:u64,text:str,at:u64) -> bool needs { Platform } {
     let n=c.rows.len()
     let goal=grammar_origin(text,at)
     let known=if n==0 || c.changed { c.origin } else { c.rows[n-1].end }
@@ -90,7 +90,7 @@ fn GrammarCache.prepare(mut c:GrammarCache,b:GrammarBook,entry:u64,text:str,at:u
         }
         return true
     }
-    let point=c.seek_from(b,entry,goal)
+    let point=c.seek_from(mut b,entry,goal)
     c.rows.clear()
     if point.at==goal {
         c.origin=point.at
@@ -99,12 +99,12 @@ fn GrammarCache.prepare(mut c:GrammarCache,b:GrammarBook,entry:u64,text:str,at:u
         return true
     }
     c.progress=.Seeking(GrammarSeek { goal,cursor:move point })
-    c.advance(b,text)
+    c.advance(mut b,text)
 }
-fn GrammarCache.update(mut c:GrammarCache,b:GrammarBook,entry:u64,text:str,visible:Span) needs { Platform } {
+fn GrammarCache.update(mut c:GrammarCache,mut b:GrammarBook,entry:u64,text:str,visible:Span) needs { Platform } {
     let n=c.rows.len()
     if n>0 && !c.changed && visible.start>=c.origin && visible.end<=c.rows[n-1].end { return }
-    if !c.prepare(b,entry,text,visible.start) { return }
+    if !c.prepare(mut b,entry,text,visible.start) { return }
     let old=std.mem.replace(mut c.rows,[])
     let work=GrammarWork { cache:Vec.filled(b.table.expressions.len(),LineMatch {}) }
     let stack=c.initial.clone()
@@ -132,7 +132,7 @@ fn GrammarCache.update(mut c:GrammarCache,b:GrammarBook,entry:u64,text:str,visib
             row.limited=true
         } else {
             let line=text[pos..end].clone()
-            let result=work.parse_line(b,mut stack,line)
+            let result=work.parse_line(mut b,mut stack,line)
             c.parsed+=1
             if work.stopped {
                 // Never retain a half-consumed delimiter or partial rule.
@@ -149,10 +149,10 @@ fn GrammarCache.update(mut c:GrammarCache,b:GrammarBook,entry:u64,text:str,visib
         pos=end
     }
 }
-fn SourceSyntax.paint(mut g:SourceSyntax,b:GrammarBook,text:str,visible:Span,base:u64,options:Preferences,dark:bool) -> Decorations needs { Platform } {
+fn SourceSyntax.paint(mut g:SourceSyntax,mut b:GrammarBook,text:str,visible:Span,base:u64,options:Preferences,dark:bool) -> Decorations needs { Platform } {
     let end=text.floor_char_boundary(std.num.min(visible.end,visible.start+131072))
     let zone=Span { start:visible.start,end }
-    g.cache.update(b,g.entry,text,zone)
+    g.cache.update(mut b,g.entry,text,zone)
     let slice:view str=text[zone.start..zone.end]
     let index=unit_index(slice,base)
     let d=Decorations { range:Span { start:base,end:index.offset(slice.len()) } }
@@ -162,8 +162,8 @@ fn SourceSyntax.paint(mut g:SourceSyntax,b:GrammarBook,text:str,visible:Span,bas
         for run in row.runs {
             let left=std.num.max(row.start+run.start,zone.start)
             let right=std.num.min(row.start+run.end,zone.end)
-            if left>=right || b.roles[run.scope]=="plain" { continue }
-            d.marks.push(Mark { start:index.offset(left-zone.start),end:index.offset(right-zone.start),role:b.roles[run.scope].clone() })
+            if left>=right || !b.pool.draws(run.scope) { continue }
+            d.marks.push(Mark { start:index.offset(left-zone.start),end:index.offset(right-zone.start),role:b.pool.role(run.scope).to_owned(),ink:b.pool.ink(run.scope) })
         }
     }
     d.customize(slice,.Text,options,dark)

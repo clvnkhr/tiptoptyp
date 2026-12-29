@@ -71,7 +71,7 @@ Port	Terminal	app/terminal_panel	terminal terminal_events terminal_input metal	t
 Port	Floating feedback and history	app/status_history	status status_view status_history	status	status_notifications	Transparent status text and shadow, history, copy, timing and selection.
 
 # Settings and tools
-Port	Theme choice, light and dark, imported and per-window themes	theme	themes theme_transform	appearance theme_gallery window_themes	background	System appearance, light and dark choices, theme transforms, window overrides and page colors.
+Port	Theme choice, light and dark, imported and per-window themes	theme	themes theme_transform scheme_colors scheme_palette scheme_scopes grammar_scheme	appearance theme_gallery window_themes imported_themes	background	System appearance, light and dark choices, theme transforms, window overrides and page colors. Sublime and TextMate selectors, style inheritance and readable UI colors, including same-brightness changes.
 Native	Alpha, glass, soft blur and gradients	window_background	backdrop window_style	appearance window_alignment	background_fades	Check renderer alpha, material paths, gradients and native bounds. Desktop compositing and Spaces are outside private viewport captures.
 Port	Typography and document fonts	font_catalog	font_menu document_fonts typography proportional	fonts document_fonts project_fonts	-	UI, code and document fonts, project discovery, family, weight and face selection. Complex bidirectional shaping still needs separate coverage.
 Port	Title bar, menus, toolbar style and compact layouts	app/layout_picker	controls layout	window_alignment window_input toolbar	-	Three toolbar styles, menu visibility and five separate or grouped layout buttons with responsive fallback.

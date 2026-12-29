@@ -1,0 +1,220 @@
+namespace tiptoptyp
+
+// A missing font style inherits. An explicitly empty style resets bold,
+// italic and underline together, independently from the two colors.
+@derive(std.Json,Eq)
+struct SchemeRule {
+    scope:str=""
+    fg:str=""
+    bg:str=""
+    font:Option<str>=.None
+}
+fn SchemeRule.empty(r:SchemeRule) -> bool { r.fg.is_empty() && r.bg.is_empty() && r.font.is_none() }
+fn SchemeRule.adjust(mut r:SchemeRule,tone:Tone) {
+    r.fg=tone.hex(r.fg)
+    r.bg=tone.hex(r.bg)
+}
+fn scheme_ink(hex:str) -> Option<ui.Color> {
+    if hex.is_empty() { return .None }
+    let bits=color.parse_hex(hex)?.to_u64()
+    .Some(ui.Color.srgb((bits>>24u64).to_u8(),((bits>>16u64)&255u64).to_u8(),
+        ((bits>>8u64)&255u64).to_u8(),(bits&255u64).to_f32()/255.0))
+}
+fn SchemeRule.overlay(r:SchemeRule,base:Brush) -> Brush {
+    let ink=base
+    if !r.fg.is_empty() { ink.fg=scheme_ink(r.fg) }
+    if !r.bg.is_empty() { ink.bg=scheme_ink(r.bg) }
+    if r.font is .Some(font) {
+        ink.bold=.Some(false)
+        ink.italic=.Some(false)
+        ink.underline=false
+        for key in font.split(" ") {
+            if key=="bold" { ink.bold=.Some(true) }
+            if key=="italic" { ink.italic=.Some(true) }
+            if key=="underline" { ink.underline=true }
+        }
+    }
+    ink
+}
+fn scheme_normalize(s:str) -> str {
+    s.ascii_lower_str().replace("\t"," ").replace("\n"," ").replace("\r"," ")
+}
+fn scheme_scope(v:std.json.Value) -> str {
+    if v.as_str() is .Some(s) { return scheme_normalize(s) }
+    if !v.is_array() { return "" }
+    let scope=""
+    for i in 0..std.num.min(v.len(),128u64) {
+        if v.at_view(i) is .Some(value) && value.as_str() is .Some(s) {
+            if !scope.is_empty() { scope.push(",") }
+            scope.push(s)
+            if scope.len()>4096 { return "" }
+        }
+    }
+    scheme_normalize(scope)
+}
+struct ScopePath { parts:Vec<str>=[] }
+struct SchemeSelector {
+    rule:u64
+    prior:u64
+    include:ScopePath=ScopePath {}
+    exclude:Vec<ScopePath>=[]
+}
+struct SchemeIndex {
+    rules:Vec<SchemeRule>=[]
+    by_name:Map<str,u64>=Map.new<str,u64>()
+    selectors:Vec<SchemeSelector>=[]
+}
+fn SchemeIndex.register(mut book:SchemeIndex,rule:u64,component:str) {
+    if book.selectors.len()>=16384 { return }
+    let pattern=SchemeSelector { rule,prior:0 }
+    for part in component.split(" ") {
+        if part.is_empty() { continue }
+        if part.starts_with("-") {
+            if pattern.exclude.len()>=16 { return }
+            pattern.exclude.push(ScopePath {})
+            if part.len()==1 { continue }
+            pattern.exclude[pattern.exclude.len()-1].parts.push(part[1..part.len()].clone())
+        } else if pattern.exclude.is_empty() {
+            if pattern.include.parts.len()>=32 { return }
+            pattern.include.parts.push(part.clone())
+        } else {
+            pattern.exclude[pattern.exclude.len()-1].parts.push(part.clone())
+        }
+    }
+    let n=pattern.include.parts.len()
+    if n==0 { return }
+    let name=pattern.include.parts[n-1].clone()
+    pattern.prior=book.by_name.get(name) ?? 0
+    book.selectors.push(move pattern)
+    book.by_name.insert(move name,book.selectors.len())
+}
+fn scheme_index(rules:Vec<SchemeRule>) -> SchemeIndex {
+    let book=SchemeIndex { rules:rules.clone() }
+    for i in 0..rules.len() {
+        let scope=rules[i].scope.replace("|",",")
+        if scope.len()>4096 { continue }
+        for item in scope.split(",") { book.register(i,item) }
+    }
+    move book
+}
+fn scope_contains(scope:str,key:str) -> bool {
+    scope==key || scope.len()>key.len() && scope.byte(key.len())==46 && scope.starts_with(key)
+}
+// Ancestors are ordered, but a selector may skip intermediate scopes.
+fn ScopePath.matches(p:ScopePath,stack:Vec<str>,length:u64,parts:u64) -> bool {
+    let i=0u64
+    for k in 0..length {
+        if i==parts { break }
+        if scope_contains(stack[k],p.parts[i]) { i+=1 }
+    }
+    i==parts
+}
+fn SchemeSelector.matches(p:SchemeSelector,stack:Vec<str>,pos:u64) -> bool {
+    if !p.include.matches(stack,pos,p.include.parts.len()-1) { return false }
+    for path in p.exclude {
+        if path.matches(stack,stack.len(),path.parts.len()) { return false }
+    }
+    true
+}
+struct SchemeSelection {
+    value:SchemeRule=SchemeRule {}
+    foreground:u64=0
+    background:u64=0
+    font:u64=0
+}
+fn SchemeSelection.consider(mut hit:SchemeSelection,r:SchemeRule,score:u64) {
+    if score>hit.foreground && !r.fg.is_empty() { hit.foreground=score;hit.value.fg=r.fg.clone() }
+    if score>hit.background && !r.bg.is_empty() { hit.background=score;hit.value.bg=r.bg.clone() }
+    if score>hit.font && r.font.is_some() { hit.font=score;hit.value.font=r.font.clone() }
+}
+fn SchemeIndex.select(book:SchemeIndex,stack:Vec<str>) -> SchemeRule {
+    let hit=SchemeSelection {}
+    for pos in 0..stack.len() {
+        let name:view str=stack[pos]
+        // Look up each dot-delimited prefix. A bare keyword rule never
+        // matches a different word such as keywords or nonkeyword.
+        for end in 1..name.len()+1 {
+            if end<name.len() && name.byte(end)!=46 { continue }
+            let next=book.by_name.get(name[0..end]) ?? 0
+            while next>0 {
+                let pattern:view SchemeSelector=book.selectors[next-1]
+                if pattern.matches(stack,pos) {
+                    // The deepest matching target wins, followed by target
+                    // specificity, ancestor constraints and declaration order.
+                    let score=(((pos+1)*65536+end)*64+pattern.include.parts.len())*65536+pattern.rule
+                    hit.consider(book.rules[pattern.rule],score)
+                }
+                next=pattern.prior
+            }
+        }
+    }
+    move hit.value
+}
+
+test "scheme selectors combine individual properties, dotted prefixes, arrays, exclusions and ordered ancestors" {
+    let scope=scheme_scope(parse("[\"keyword.control\", \"storage.type\"]"))
+    let index=scheme_index([
+        SchemeRule { scope,fg:"#332211",bg:"#abcdfe",font:.Some("bold italic underline") },
+        SchemeRule { scope:"source.python keyword.control",fg:"#123456" },
+        SchemeRule { scope:"keyword",fg:"#ff00ff" },
+        SchemeRule { scope:"source.python keyword.control - string",font:.Some("") },
+        SchemeRule { scope:"keyword.control",bg:"#123123" }
+    ])
+    let r=index.select(["source.python","meta.block.python","keyword.control.return.python"])
+    assert r.fg=="#123456" && r.bg=="#123123" && r.font==.Some("")
+    let a=r.overlay(Brush { underline:true })
+    assert a.bold==.Some(false) && a.italic==.Some(false) && !a.underline
+    let b=index.select(["source.python","string.quoted","keyword.control.end"]).overlay(Brush {})
+    assert b.bold==.Some(true) && b.italic==.Some(true) && b.underline
+    assert index.select(["keywords.control"]).empty()
+    assert index.select(["storage.type.class"]).fg=="#332211"
+    assert index.select(["source.ruby","keyword.control.return"]).fg=="#332211"
+}
+fn typst_scope(role:str) -> str {
+    match role {
+        "comment"=>"comment.typst",
+        "punctuation"=>"punctuation.typst",
+        "escape"=>"constant.character.escape.typst",
+        "strong"=>"markup.bold.typst",
+        "emphasis"=>"markup.italic.typst",
+        "link"=>"markup.underline.link.typst",
+        "raw"=>"markup.raw.typst",
+        "label"=>"entity.name.label.typst",
+        "reference"=>"markup.other.reference.typst",
+        "heading"=>"markup.heading.typst",
+        "list_marker"=>"punctuation.definition.list.typst",
+        "list_term"=>"markup.list.term.typst",
+        "math_delimiter"=>"punctuation.definition.math.typst",
+        "math_operator"=>"keyword.operator.math.typst",
+        "math_grouping_parens"=>"punctuation.math.typst",
+        "keyword"=>"keyword.typst",
+        "operator"=>"keyword.operator.typst",
+        "number"=>"constant.numeric.typst",
+        "string"=>"string.quoted.double.typst",
+        "function"=>"entity.name.function.typst",
+        "interpolated"=>"meta.interpolation.typst",
+        "error"=>"invalid.typst",
+        _=>""
+    }
+}
+fn Theme.map_typst(mut t:Theme,book:SchemeIndex) {
+    for role in typst_roles() {
+        if role.key=="plain" { continue }
+        let style=book.select([typst_scope(role.key)])
+        if !style.empty() {
+            style.scope=role.key.clone()
+            t.tags.push(move style)
+        }
+    }
+}
+fn Theme.inherited(t:Theme,key:str) -> Brush {
+    let base=Brush { underline:key=="link" }
+    for rule in t.tags { if rule.scope==key { return rule.overlay(base) } }
+    base
+}
+struct TypstTints { mapped:Map<str,Brush>=Map.new<str,Brush>() }
+fn Theme.tints(t:Theme) -> TypstTints {
+    let result=TypstTints {}
+    for rule in t.tags { result.mapped.insert(rule.scope.clone(),t.inherited(rule.scope)) }
+    move result
+}

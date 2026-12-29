@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
 @derive(std.Json)
-struct Theme { id: str, name: str, family: str, dark: bool, colors: Map<str,str> }
+struct Theme { id: str, name: str, family: str, dark: bool, colors: Map<str,str>, rules:Vec<SchemeRule>=[], tags:Vec<SchemeRule>=[] }
 
 fn resources(file: str) -> str needs { Native } {
     file_text(std.path.join(send("base", ""), "blood/resources/$file")) ?? ""
@@ -11,33 +11,6 @@ fn palettes() -> Vec<Theme> needs { Native } {
 }
 fn color_choice(source: str, id: str) -> std.json.Value {
     parse("{\"source\":${quote(source)},\"value\":${quote(id)}}")
-}
-fn scheme_color(text: str, variables: std.json.Value) -> Option<str> {
-    let value = text.trim()
-    for _ in 0..16 {
-        if !value.starts_with("var(") || !value.ends_with(")") { break }
-        value = string(variables, value[4..value.len() - 1].trim())
-    }
-    // Blood's CSS parser handles short and long sRGB with optional alpha.
-    // Normalize shorthand once, before storing colors used by all panes.
-    let _=color.parse_hex(value)?
-    if value.len()==7 || value.len()==9 { return .Some(move value) }
-    let full="#"
-    for i in 1..value.len() {
-        full.push(value[i..i+1])
-        full.push(value[i..i+1])
-    }
-    .Some(move full)
-}
-fn scheme_role(scope: str) -> str {
-    for key in ["comment","string","keyword","operator","number","heading","link","label","emphasis"] {
-        if scope.contains(key) { return key.clone() }
-    }
-    if scope.contains("constant.numeric") { return "number" }
-    if scope.contains("variable") || scope.contains("function") { return "interpolated" }
-    if scope.contains("entity.name") { return "label" }
-    if scope.contains("storage") { return "keyword" }
-    ""
 }
 fn dark_color(hex: str) -> bool {
     if hex.len() < 7 || !hex.starts_with("#") { return false }
@@ -53,32 +26,33 @@ fn import_theme(raw: std.json.Value, path: str, all: Vec<Theme>) -> Option<Theme
         rules = old.clone()
         root = field(old.at_view(0)?, "settings")
     }
-    let bg = scheme_color(string(root, "background"), vars)?
-    let fg = scheme_color(string(root, "foreground"), vars)?
-    let dark = dark_color(bg)
+    if !root.is_object() && !rules.is_array() { return .None }
+    let name=field(raw,"name").as_str() ?? basename(path)
+    let lower=name.ascii_lower_str()
+    let named_dark=lower.contains("dark") || lower.contains("night") || lower.contains("black")
+    let bg=scheme_color(string(root,"background"),vars) ?? if named_dark { "#1e222b" } else { "#fafafc" }
+    let paper=scheme_bits(bg)|255u64
+    let dark=scheme_luminance(paper)<0.35
+    let fg=scheme_color(string(root,"foreground"),vars) ?? if dark { "#d8dee9" } else { "#25313a" }
     let index = all.find_index({ theme => theme.dark == dark })?
     let result = all[index].clone()
     result.id = path.clone()
     result.family = "Imported"
-    result.name = field(raw, "name").as_str() ?? basename(path)
-    result.colors.insert("background", bg.clone())
-    result.colors.insert("foreground", fg.clone())
-    result.colors.insert("surface", bg.clone())
-    result.colors.insert("elevated_surface", bg.clone())
-    for key in ["caret", "accent", "selection", "line_highlight", "gutter", "gutter_foreground"] {
-        if scheme_color(string(root, key), vars) is .Some(color) {
-            let role = match key { "gutter" => "surface", "gutter_foreground" => "muted", "line_highlight" => "current_line", _ => key.clone() }
-            result.colors.insert(move role, move color)
-        }
-    }
+    result.name = move name
     for i in 0..std.num.min(5000u64, rules.len()) {
         let .Some(rule) = rules.at_view(i) else { continue }
-        let scope = string(rule, "scope").ascii_lower_str()
-        let key = scheme_role(scope)
-        if key.is_empty() { continue }
-        let props = if old.is_array() { field(rule, "settings") } else { rule.to_owned() }
-        if scheme_color(string(props, "foreground"), vars) is .Some(color) { result.colors.insert(move key, move color) }
+        let scope=scheme_scope(field(rule,"scope"))
+        if scope.is_empty() || scope.len()>4096 { continue }
+        let props=if old.is_array() { field(rule,"settings") } else { rule.to_owned() }
+        let tint=SchemeRule { scope:move scope,fg:scheme_color(string(props,"foreground"),vars) ?? "",
+            bg:scheme_color(string(props,"background"),vars) ?? "" }
+        if field(props,if old.is_array() { "fontStyle" } else { "font_style" }).as_str() is .Some(font) && font.len()<=256 {
+            tint.font=.Some(scheme_normalize(font))
+        }
+        if tint.empty() { continue }
+        result.rules.push(move tint)
     }
+    result.scheme_palette(root,vars,paper,fg)
     .Some(move result)
 }
 fn resolve_theme(choice: std.json.Value, all: Vec<Theme>) -> Option<Theme> needs { Native } {

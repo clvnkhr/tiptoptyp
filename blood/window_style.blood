@@ -4,7 +4,18 @@ fn shelf_names() -> Vec<str> {
     ["Files","Git","Contents","Subfiles","Symbols","Packages","Labels","References","Draw symbol","Undo History"]
 }
 fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHost } {
-    if s.theme.dark!=t.dark { s.code.seen=.None;s.before.seen=.None }
+    let repaint=!t.rules.is_empty() && (s.theme.colors.get("background") ?? "")!=(t.colors.get("background") ?? "")
+    if s.theme.dark!=t.dark || s.theme.rules!=t.rules || s.theme.tags!=t.tags || repaint {
+        s.code.seen=.None
+        s.before.seen=.None
+        let _=s.cancel_tip()
+        s.cancel_grammar()
+        s.code.grammar.cache=GrammarCache {}
+        s.before.grammar.cache=GrammarCache {}
+        s.grammars.pool.reset(t)
+        s.grammars.tints=t.tints()
+        s.grammars.blocks=ColorBlocks {}
+    }
     s.theme=move t
     let b=backdrop(s.prefs,s.theme.dark)
     s.stage.backing(s.theme,b)

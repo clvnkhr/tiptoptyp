@@ -2,10 +2,11 @@ namespace tiptoptyp
 
 // Payloads are reusable across edits around a fence, but never across a
 // change to either its language tag or its exact UTF-8 bytes.
-struct BlockColors { tag:str,source:str,tokens:Vec<Token>,cost:u64 }
+struct StyledToken { span:Span,role:str,ink:Brush=Brush {} }
+struct BlockColors { tag:str,source:str,tokens:Vec<StyledToken>,cost:u64 }
 struct ColorBlocks { items:Vec<BlockColors>=[],bytes:u64=0 }
-fn ColorBlocks.store(mut cache:ColorBlocks,tag:str,text:str,tokens:Vec<Token>) {
-    let cost=text.len()+tag.len()+tokens.len()*64
+fn ColorBlocks.store(mut cache:ColorBlocks,tag:str,text:str,tokens:Vec<StyledToken>) {
+    let cost=text.len()+tag.len()+tokens.len()*128
     if cost>2097152 { return }
     while cache.items.len()>=32 || cache.bytes+cost>2097152 {
         cache.bytes-=cache.items[0].cost
@@ -14,31 +15,33 @@ fn ColorBlocks.store(mut cache:ColorBlocks,tag:str,text:str,tokens:Vec<Token>) {
     cache.bytes+=cost
     cache.items.push(BlockColors { tag:tag.clone(),source:text.clone(),tokens:tokens.clone(),cost })
 }
-fn GrammarBook.block_tokens(mut b:GrammarBook,language:str,source:str) -> Option<Vec<Token>> needs { Platform } {
+fn GrammarBook.block_tokens(mut b:GrammarBook,language:str,source:str) -> Option<Vec<StyledToken>> needs { Platform } {
     if language.is_empty() || language.len()>96 || source.len()>65536 { return .None }
     let tag=language.trim().ascii_lower_str()
     for item in b.blocks.items {
         if item.tag==tag && item.source==source { return .Some(item.tokens.clone()) }
     }
-    let result:Vec<Token>=[]
+    let result:Vec<StyledToken>=[]
     if tag is "typ" | "typst" | "typc" | "typst-code" | "typst_code" | "typstcode" {
         let depth=if tag=="typ" || tag=="typst" { 0u64 } else { 1u64 }
         let parsed=lex(source,.Typst,depth)
-        result=move parsed.tokens
-        for token in mut result {
-            if token.role.starts_with("bracket") { token.role="punctuation" }
+        for token in parsed.tokens {
+            let key=typst_style_key(token.role)
+            let ink=b.tints.mapped.get(key) ?? Brush { underline:key=="link" }
+            result.push(StyledToken { span:token.span,role:move key,ink })
         }
     } else {
         b.load()
         let id=b.table.fence_id(tag)?
         let cache=GrammarCache {}
-        cache.update(b,b.table.grammars[id].start,source,Span { start:0,end:source.len() })
+        let entry=b.table.grammars[id].start
+        cache.update(mut b,entry,source,Span { start:0,end:source.len() })
         if cache.limited { return .None }
         for row in cache.rows {
             for run in row.runs {
-                if b.roles[run.scope]=="plain" { continue }
+                if !b.pool.draws(run.scope) { continue }
                 let span=Span { start:row.start+run.start,end:row.start+run.end }
-                result.push(Token { span,role:b.roles[run.scope].clone() })
+                result.push(StyledToken { span,role:b.pool.role(run.scope).to_owned(),ink:b.pool.ink(run.scope) })
             }
         }
     }
@@ -68,7 +71,7 @@ fn GrammarBook.tip_colors(mut b:GrammarBook,mut rows:Vec<TipRow>) needs { Platfo
                 let left=std.num.max(pos,token.span.start)
                 let right=std.num.min(end,token.span.end)
                 if right<=left { continue }
-                rows[j].colors.push(Token { span:Span { start:left-pos,end:right-pos },role:token.role.clone() })
+                rows[j].colors.push(StyledToken { span:Span { start:left-pos,end:right-pos },role:token.role.clone(),ink:token.ink })
             }
             pos=end
         }
@@ -81,15 +84,20 @@ fn Sheet.tip_code(mut sh:Sheet,row:TipRow,box:ui.Rect,theme:Theme) {
     while pos<row.text.len() {
         let end=row.text.len()
         let role="plain"
+        let brush=Brush {}
         if i<row.colors.len() {
-            let part:view Token=row.colors[i]
+            let part:view StyledToken=row.colors[i]
             if part.span.start>pos { end=part.span.start }
-            else { end=part.span.end;role=part.role.clone();i+=1 }
+            else { end=part.span.end;role=part.role.clone();brush=part.ink;i+=1 }
         }
         let piece=row.text[pos..end].clone()
-        let brush=Brush {}
-        sh.text(rect(x,box.y,box.x+box.w-x,box.h),piece,theme.ink(style_palette(role)),13.0,brush.face(role))
-        x+=7.83*display_width(piece,2).to_f32()
+        let advance=7.83*display_width(piece,2).to_f32()
+        let width=std.num.min(advance,ui.nonneg_f32(box.x+box.w-x))
+        let fg=brush.fg ?? theme.ink(style_palette(role))
+        if brush.bg is .Some(color) { sh.fill(rect(x,box.y,width,box.h),color) }
+        sh.text(rect(x,box.y,box.x+box.w-x,box.h),piece,fg,13.0,brush.face(role))
+        if brush.underline { sh.fill(rect(x,box.y+box.h-2.0,width,1.0),fg) }
+        x+=advance
         pos=end
     }
 }

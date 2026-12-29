@@ -37,9 +37,10 @@ struct GrammarTable {
     contexts:Vec<GrammarContext>=[]
 }
 struct GrammarBook {
+    tints:TypstTints=TypstTints {}
     blocks:ColorBlocks=ColorBlocks {}
     loaded:bool=false
-    roles:Vec<str>=[]
+    pool:ScopePool=ScopePool {}
     table:GrammarTable=GrammarTable {}
 }
 struct SourceSyntax {
@@ -76,7 +77,8 @@ fn GrammarBook.load(mut book:GrammarBook) needs { Platform } {
     if !result.starts_with("+") || result.len()>4194304 { return }
     let .Ok(data)=try std.json.decode<GrammarTable>(result[1..result.len()]) else { return }
     if data.valid() {
-        book.roles=data.scopes.map { key=>source_role(key) }
+        book.pool.roles=data.scopes.map { key=>source_role(key) }
+        book.pool.names=std.mem.replace(mut data.scopes,[])
         book.table=move data
     }
 }

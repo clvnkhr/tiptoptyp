@@ -88,7 +88,7 @@ fn SyntaxEditor.navigation(e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,b:SyntaxLa
         let on=field(rule,"enabled").as_bool() ?? true
         let value=if rules { field(rule,"style") } else { field(styles,role.key) }
         let palette:view str=if rules { "accent" } else { style_palette(role.key) }
-        let ink=typst_brush(value,role.key).fg ?? theme.ink(palette)
+        let ink=typst_brush(value,role.key,.Some(theme.inherited(role.key))).fg ?? theme.ink(palette)
         let swatch=rect(18.0,y+9.5,11.0,11.0)
         if on { list.fill(swatch,ink,5.5) }
         list.stroke(swatch,c.ink.with_alpha(0.16),5.5)
@@ -164,7 +164,8 @@ fn SyntaxEditor.properties(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,top:f32,c
                 let sample=rect(r.x+9.0,y+6.0,18.0,18.0)
                 let theme:view Theme=e.theme()
                 let palette:view str=if key=="background" { "background" } else { style_palette(e.role()) }
-                let ink=rgba_ink(value) ?? theme.ink(palette)
+                let base=theme.inherited(e.role())
+                let ink=rgba_ink(value) ?? ((if key=="background" { base.bg } else { base.fg }) ?? theme.ink(palette))
                 sh.fill(sample,ink,5.0)
                 sh.stroke(sample,c.ink.with_alpha(0.18),5.0)
             } else {

@@ -106,10 +106,10 @@ fn limited_payload(s:str,body:Span) -> Span {
     }
     Span {start:body.start,end}
 }
-fn example_token(mut out:Vec<Token>,start:u64,end:u64,role:str) {
-    if start<end { out.push(Token { span:Span {start,end},role:role.clone() }) }
+fn example_token(mut out:Vec<StyledToken>,start:u64,end:u64,role:str,ink:Brush=Brush {}) {
+    if start<end { out.push(StyledToken { span:Span {start,end},role:role.clone(),ink }) }
 }
-fn GrammarBook.color_example(mut b:GrammarBook,source:str,example:SourceExample,body:Span,mut out:Vec<Token>) needs { Platform } {
+fn GrammarBook.color_example(mut b:GrammarBook,source:str,example:SourceExample,body:Span,mut out:Vec<StyledToken>) needs { Platform } {
     let map=MiText {}
     if example.quoted { map=decoded_literal(source,body) }
     else { map.identity(source,body.start,body.end) }
@@ -125,13 +125,13 @@ fn GrammarBook.color_example(mut b:GrammarBook,source:str,example:SourceExample,
         let right=std.num.min(body.end,map.byte(end,true))
         if left>=right { continue }
         example_token(mut out,pos,left,"plain")
-        example_token(mut out,left,right,token.role)
+        example_token(mut out,left,right,token.role,token.ink)
         pos=right
     }
     example_token(mut out,pos,body.end,"plain")
 }
-fn GrammarBook.example_tokens(mut b:GrammarBook,text:str,examples:Vec<SourceExample>,visible:Span) -> Vec<Token> needs { Platform } {
-    let out:Vec<Token>=[]
+fn GrammarBook.example_tokens(mut b:GrammarBook,text:str,examples:Vec<SourceExample>,visible:Span) -> Vec<StyledToken> needs { Platform } {
+    let out:Vec<StyledToken>=[]
     let remaining=131072u64
     for example in examples {
         if example.body.start>=visible.end || remaining==0 { break }
@@ -153,7 +153,7 @@ test "embedded code skips comments, unclosed examples and unrecognized call posi
     let md=source_examples("~~~ rust title\nfn main() {}\n~~~",.Markdown,[])
     assert md.len()==1 && md[0].tag=="rust"
 }
-fn Decorations.examples(mut d:Decorations,colors:Vec<Token>,index:UnitIndex,first:u64,visible:Span) {
+fn Decorations.examples(mut d:Decorations,colors:Vec<StyledToken>,index:UnitIndex,first:u64,visible:Span) {
     if colors.is_empty() { return }
     let base=std.mem.replace(mut d.marks,[])
     let i=0u64
@@ -174,7 +174,7 @@ fn Decorations.examples(mut d:Decorations,colors:Vec<Token>,index:UnitIndex,firs
         }
         while i<base.len() && base[i].end<=end { i+=1 }
         if i<base.len() && base[i].start<end { base[i].start=end }
-        d.marks.push(Mark { start,end,role:tint.role.clone(),foreign:true })
+        d.marks.push(Mark { start,end,role:tint.role.clone(),ink:tint.ink,foreign:true })
     }
     while i<base.len() { d.marks.push(base[i].clone());i+=1 }
 }
@@ -183,7 +183,7 @@ test "a colored raw example keeps UTF-16 boundaries and leaves the delimiter sty
     let s="猫😀```py\nreturn 5\n```"
     let items=source_examples(s,.Typst,[])
     let b=items[0].body.start+1
-    let tags:Vec<Token>=[Token {span:Span { start:b,end:b+6 },role:"keyword"}]
+    let tags:Vec<StyledToken>=[StyledToken {span:Span { start:b,end:b+6 },role:"keyword"}]
     let result=highlight_source(s,.Typst,Span {start:0,end:s.len()},0,Preferences {},Span {},[],false,tags)
     assert result.marks.any({ m=>m.start==9 && m.end==15 && m.foreign && m.role=="keyword" })
     assert result.marks.any({ m=>m.start==3 && m.end==9 && m.role=="raw" })

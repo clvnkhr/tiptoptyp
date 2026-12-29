@@ -69,9 +69,13 @@ fn Tone.hex(t:Tone,color:str) -> str {
 }
 fn Theme.adjust(mut t:Theme,settings:Tone) {
     if settings.flat() && !settings.invert && settings.degrees==0 { return }
+    for rule in mut t.rules { rule.adjust(settings) }
+    for rule in mut t.tags { rule.adjust(settings) }
     let items=t.colors.entries()
     for item in items { t.colors.insert(item.0.clone(),settings.hex(item.1)) }
-    if (try t.colors.get("background")) is .Ok(color) { t.dark=dark_color(color) }
+    if (try t.colors.get("background")) is .Ok(color) {
+        t.dark=if t.family=="Imported" { scheme_luminance(scheme_bits(color))<0.35 } else { dark_color(color) }
+    }
 }
 test "theme inversion, hue and tone retain alpha and leave greys neutral" {
     let t=Tone { invert:true }

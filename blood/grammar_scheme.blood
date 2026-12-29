@@ -1,0 +1,94 @@
+namespace tiptoptyp
+
+// Built-in themes use the grammar's integer directly. Only an imported
+// scheme needs to distinguish the same name under different ancestors.
+struct StyledScope {
+    parent:u64
+    raw:u64
+    role:u64
+    ink:Brush
+}
+struct ScopePool {
+    roles:Vec<str>=[]
+    names:Vec<str>=[]
+    scheme:SchemeIndex=SchemeIndex {}
+    paper:u64=0
+    nodes:Vec<StyledScope>=[]
+    cache:Map<u64,u64>=Map.new<u64,u64>()
+}
+fn ScopePool.reset(mut pool:ScopePool,t:Theme) {
+    pool.nodes.clear()
+    pool.cache.clear()
+    pool.scheme=scheme_index(t.rules)
+    let background:str=t.colors.get("background") ?? ""
+    pool.paper=(color.parse_hex(background) ?? 0u32).to_u64()
+}
+fn ScopePool.stack(pool:ScopePool,parent:u64,scope:u64) -> Vec<str> {
+    let ids:Vec<u64>=[scope]
+    let id=parent
+    while id>0 && ids.len()<192 {
+        let node:view StyledScope=pool.nodes[id-1]
+        ids.push(node.raw)
+        id=node.parent
+    }
+    ids.reverse()
+    let path:Vec<str>=[]
+    for key in ids {
+        for item in pool.names[key].split(" ") {
+            if !item.is_empty() { path.push(item.ascii_lower_str()) }
+        }
+    }
+    move path
+}
+fn ScopePool.resolve(mut pool:ScopePool,scope:u64,fallback:u64) -> u64 {
+    if scope==0 { return fallback }
+    if pool.scheme.selectors.is_empty() {
+        if pool.roles[scope].is_empty() { return fallback }
+        return scope
+    }
+    let key=fallback*pool.names.len()+scope
+    if (try pool.cache.get(key)) is .Ok(id) { return id }
+    if pool.nodes.len()>=32768 { return fallback }
+    let path=pool.stack(fallback,scope)
+    let style=pool.scheme.select(path)
+    // A global background resolved into every token would cover the
+    // editor's cursor line, diagnostic tints and translucent backing.
+    if !style.bg.is_empty() && color.parse_hex(style.bg) is .Some(bg) && bg.to_u64()==pool.paper { style.bg="" }
+    let ink=style.overlay(Brush { bold:.Some(false),italic:.Some(false) })
+    let role=if pool.roles[scope].is_empty() && fallback!=0 { pool.nodes[fallback-1].role } else { scope }
+    pool.nodes.push(StyledScope { parent:fallback,raw:scope,role,ink })
+    let id=pool.nodes.len()
+    pool.cache.insert(key,id)
+    id
+}
+fn ScopePool.role(pool:ScopePool,id:u64) -> view str from { pool } {
+    if id==0 { return "plain" }
+    if pool.scheme.selectors.is_empty() { return pool.roles[id] }
+    let role:view str=pool.roles[pool.nodes[id-1].role]
+    if role.is_empty() { "plain" } else { role }
+}
+fn ScopePool.ink(pool:ScopePool,id:u64) -> Brush {
+    if id==0 || pool.scheme.selectors.is_empty() { return Brush {} }
+    pool.nodes[id-1].ink
+}
+fn ScopePool.draws(pool:ScopePool,id:u64) -> bool {
+    if pool.role(id)!="plain" { return true }
+    let ink=pool.ink(id)
+    ink.bg.is_some() || ink.fg.is_some() || ink.underline || ink.bold==.Some(true) || ink.italic==.Some(true)
+}
+test "an imported scope is reusable only with the same parent and scheme and omits the global background" {
+    let pool=ScopePool { roles:["","plain","plain","number"],names:["","source.rust","source.python","constant.numeric"] }
+    pool.scheme=scheme_index([SchemeRule { scope:"source.python constant",bg:"#ff00ff",font:.Some("bold") },
+        SchemeRule { scope:"source.rust constant",bg:"#abcdef" }])
+    pool.paper=0xabcdefffu64
+    let py=pool.resolve(2,0)
+    let rs=pool.resolve(1,0)
+    let a=pool.resolve(3,py)
+    let b=pool.resolve(3,rs)
+    assert a!=b && pool.resolve(3,rs)==b && pool.nodes.len()==4
+    assert pool.ink(a).bold==.Some(true) && pool.ink(a).bg.is_some()
+    assert pool.ink(b).bold==.Some(false) && pool.ink(b).bg.is_none()
+    let t=Theme { id:"",name:"",dark:false,family:"",colors:Map.new<str,str>() }
+    pool.reset(t)
+    assert pool.nodes.is_empty() && pool.resolve(3,2)==3 && pool.ink(3).bold.is_none()
+}

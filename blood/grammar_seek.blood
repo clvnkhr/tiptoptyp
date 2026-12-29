@@ -34,7 +34,7 @@ fn GrammarCache.remember(mut c:GrammarCache,pos:u64,stack:Vec<GrammarLayer>) {
     if n>=128 { let _=c.checkpoints.try_remove(0) }
     c.checkpoints.push(GrammarPoint { at:pos,stack:stack.clone() })
 }
-fn GrammarCache.seek_from(c:GrammarCache,b:GrammarBook,entry:u64,goal:u64) -> GrammarPoint {
+fn GrammarCache.seek_from(c:GrammarCache,mut b:GrammarBook,entry:u64,goal:u64) -> GrammarPoint {
     let i=c.checkpoints.len()
     while i>0 && c.checkpoints[i-1].at>goal { i-=1 }
     let known=if i==0 { 0u64 } else { c.checkpoints[i-1].at }
@@ -53,7 +53,7 @@ fn grammar_line_end(text:str,pos:u64) -> u64 {
     let next=text.find_from("\n",pos) ?? text.len()
     if next<text.len() { next+1 } else { next }
 }
-fn GrammarCache.advance(mut c:GrammarCache,b:GrammarBook,text:str) -> bool needs { Platform } {
+fn GrammarCache.advance(mut c:GrammarCache,mut b:GrammarBook,text:str) -> bool needs { Platform } {
     let .Seeking(task)=std.mem.replace(mut c.progress,.Ready) else { return false }
     if task.goal>text.len() || task.cursor.at>task.goal { return false }
     let work=GrammarWork { cache:Vec.filled(b.table.expressions.len(),LineMatch {}) }
@@ -66,7 +66,7 @@ fn GrammarCache.advance(mut c:GrammarCache,b:GrammarBook,text:str) -> bool needs
         if next-from<=32768 {
             let before=task.cursor.stack.clone()
             let line=text[from..next].clone()
-            let _=work.parse_line(b,mut task.cursor.stack,line)
+            let _=work.parse_line(mut b,mut task.cursor.stack,line)
             c.parsed+=1
             if work.stopped {
                 task.cursor.stack=move before
@@ -121,11 +121,11 @@ fn Screen.continue_grammar(mut s:Screen,token:u64) needs { Platform } {
     let next=s.grammar_demand()
     if !s.grammar_timer.accept(token,next) { return }
     s.parking.invalidate()
-    if next.right>0 && s.code.grammar.cache.advance(s.grammars,s.code.value) {
+    if next.right>0 && s.code.grammar.cache.advance(mut s.grammars,s.code.value) {
         s.code.seen=.None
         s.stage.dirty=true
     }
-    if next.left>0 && s.before.grammar.cache.advance(s.grammars,s.before.value) {
+    if next.left>0 && s.before.grammar.cache.advance(mut s.grammars,s.before.value) {
         s.before.seen=.None
         s.stage.dirty=true
     }

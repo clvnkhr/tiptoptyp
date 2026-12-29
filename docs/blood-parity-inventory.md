@@ -12,7 +12,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 |---|---|---|---|
 | `activity` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
 | `arxiv_tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
-| `background` | Theme choice, light and dark, imported and per-window themes | Port | [appearance](../blood/tests/appearance.py), [theme_gallery](../blood/tests/theme_gallery.py), [window_themes](../blood/tests/window_themes.py) |
+| `background` | Theme choice, light and dark, imported and per-window themes | Port | [appearance](../blood/tests/appearance.py), [theme_gallery](../blood/tests/theme_gallery.py), [window_themes](../blood/tests/window_themes.py), [imported_themes](../blood/tests/imported_themes.py) |
 | `background_fades` | Alpha, glass, soft blur and gradients | Native | [appearance](../blood/tests/appearance.py), [window_alignment](../blood/tests/window_alignment.py) |
 | `citation_import` | Citation import, search and destination | Port | [citation](../blood/tests/citation.py), [providers](../blood/tests/providers.py) |
 | `closing` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |

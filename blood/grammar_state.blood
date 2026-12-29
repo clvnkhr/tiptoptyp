@@ -1,9 +1,9 @@
 namespace tiptoptyp
 
-fn GrammarBook.begin_stack(b:GrammarBook,entry:u64) -> Vec<GrammarLayer> {
+fn GrammarBook.begin_stack(mut b:GrammarBook,entry:u64) -> Vec<GrammarLayer> {
     let c:view GrammarContext=b.table.contexts[entry]
-    let meta=b.resolve(c.meta,0)
-    [GrammarLayer { context:entry,meta,content:b.resolve(c.content,meta) }]
+    let meta=b.pool.resolve(c.meta,0)
+    [GrammarLayer { context:entry,meta,content:b.pool.resolve(c.content,meta) }]
 }
 fn GrammarTable.capture_needed(t:GrammarTable,r:GrammarRule) -> bool {
     if !r.groups.is_empty() || t.contexts[r.inject].capture { return true }
@@ -24,10 +24,10 @@ fn grammar_values(line:str,groups:Vec<u64>) -> Vec<str> {
 
 // op 1 pushes, op 2 replaces the top context and op 3 pops it. A set
 // preserves an enclosing language's termination rule until that layer ends.
-fn GrammarBook.transition(b:GrammarBook,mut stack:Vec<GrammarLayer>,r:GrammarRule,injection:bool,line:str,captures:Vec<u64>) -> u64 {
+fn ScopePool.transition(mut pool:ScopePool,table:GrammarTable,mut stack:Vec<GrammarLayer>,r:GrammarRule,injection:bool,line:str,captures:Vec<u64>) -> u64 {
     let top=stack.len()-1
     let delimiter=stack[top].content
-    if r.op==0 { return b.resolve(r.scope,delimiter) }
+    if r.op==0 { return pool.resolve(r.scope,delimiter) }
     let floor=if injection { stack.len() } else { stack[top].floor }
     let inherited:Vec<u64>=[]
     if r.op==2 || r.op==3 {
@@ -37,22 +37,22 @@ fn GrammarBook.transition(b:GrammarBook,mut stack:Vec<GrammarLayer>,r:GrammarRul
     }
     for i in 0..r.targets.len() {
         let n=r.targets[i]
-        let ctx:view GrammarContext=b.table.contexts[n]
+        let ctx:view GrammarContext=table.contexts[n]
         let base=if ctx.clear>=stack.len() { 0u64 } else { stack[stack.len()-1-ctx.clear].content }
-        let meta=b.resolve(ctx.meta,base)
-        let layer=GrammarLayer { context:n,meta,content:b.resolve(ctx.content,meta),floor }
+        let meta=pool.resolve(ctx.meta,base)
+        let layer=GrammarLayer { context:n,meta,content:pool.resolve(ctx.content,meta),floor }
         if i==0 { layer.injections=inherited.clone() }
         if r.inject!=0 && i+1==r.targets.len() { layer.injections.push(r.inject) }
-        if ctx.capture || layer.injections.any({ p=>b.table.contexts[p].capture }) {
+        if ctx.capture || layer.injections.any({ p=>table.contexts[p].capture }) {
             layer.captures=grammar_values(line,captures)
         }
-        delimiter=b.resolve(ctx.meta,delimiter)
+        delimiter=pool.resolve(ctx.meta,delimiter)
         stack.push(move layer)
     }
-    b.resolve(r.scope,delimiter)
+    pool.resolve(r.scope,delimiter)
 }
 
-fn GrammarWork.parse_line(mut w:GrammarWork,b:GrammarBook,mut stack:Vec<GrammarLayer>,line:str) -> Vec<SyntaxRun> needs { Platform } {
+fn GrammarWork.parse_line(mut w:GrammarWork,mut b:GrammarBook,mut stack:Vec<GrammarLayer>,line:str) -> Vec<SyntaxRun> needs { Platform } {
     let runs:Vec<SyntaxRun>=[]
     let pos=0u64
     let pushed_at=0u64
@@ -97,9 +97,9 @@ fn GrammarWork.parse_line(mut w:GrammarWork,b:GrammarBook,mut stack:Vec<GrammarL
             stalled+=1
             if r.op==1 { pushed_at=pos;pushed_depth=stack.len()+1 }
         } else { stalled=0 }
-        let color=b.transition(mut stack,r,winner.injection,line,w.groups)
+        let color=b.pool.transition(b.table,mut stack,r,winner.injection,line,w.groups)
         let span=Span { start:winner.start,end:winner.end }
-        b.paint_groups(mut runs,r,span,color,w.groups)
+        b.pool.paint_groups(mut runs,r,span,color,w.groups)
         pos=winner.end
     }
     move runs
@@ -108,17 +108,17 @@ fn GrammarWork.parse_line(mut w:GrammarWork,b:GrammarBook,mut stack:Vec<GrammarL
 test "nested grammar phases restore outer styling, retain injections on set and protect the root" {
     let table=GrammarTable { contexts:[GrammarContext {},GrammarContext {},GrammarContext { meta:1 },
         GrammarContext { content:2 },GrammarContext {}] }
-    let b=GrammarBook { table:move table,roles:["","comment","string"] }
+    let b=GrammarBook { table:move table,pool:ScopePool {roles:["","comment","string"]} }
     let stack=b.begin_stack(1)
     let base=stack.clone()
     let push=GrammarRule { regex:1,scope:0,op:1,targets:[2],inject:4 }
     let replace=GrammarRule { regex:2,scope:0,op:2,targets:[3] }
     let pop=GrammarRule { regex:3,scope:0,op:3 }
-    assert b.transition(mut stack,push,false,"",[])==1 && stack[1].content==1
-    let _=b.transition(mut stack,replace,false,"",[])
+    assert b.pool.transition(b.table,mut stack,push,false,"",[])==1 && stack[1].content==1
+    let _=b.pool.transition(b.table,mut stack,replace,false,"",[])
     assert stack.len()==2 && stack[1].content==2 && stack[1].injections==[4u64]
-    let _=b.transition(mut stack,pop,false,"",[])
+    let _=b.pool.transition(b.table,mut stack,pop,false,"",[])
     assert stack==base
-    let _=b.transition(mut stack,pop,false,"",[])
+    let _=b.pool.transition(b.table,mut stack,pop,false,"",[])
     assert stack==base
 }

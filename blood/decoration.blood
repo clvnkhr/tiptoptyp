@@ -6,7 +6,7 @@ struct Decorations {
     syntax:SyntaxView=SyntaxView {}
 }
 
-fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[],dark:bool=false,colors:Vec<Token>=[]) -> Decorations {
+fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[],dark:bool=false,colors:Vec<StyledToken>=[],tints:TypstTints=TypstTints {}) -> Decorations {
     let start=visible.start
     let floor=start-std.num.min(2048u64,start)
     while start>floor && source.byte(start-1)!=10 { start-=1 }
@@ -36,7 +36,13 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
         let role=if lang==.Typst && token.role=="string" && chunk.byte(token.span.start)==96 { "raw" } else { token.role.clone() }
         if role=="bracket" { role="punctuation" }
         if role=="bracket.math" { role="math_grouping_parens" }
-        if lang==.Typst && role=="link" { ink.underline=true }
+        if lang==.Typst {
+            if role=="link" { ink.underline=true }
+            if !tints.mapped.is_empty() && (try tints.mapped.get(typst_style_key(role))) is .Ok(mapped) {
+                ink=mapped
+                if role.starts_with("bracket") { ink.fg=.None }
+            }
+        }
         result.marks.push(Mark { start:span.start,end:span.end,role:move role,ink })
     }
     result.examples(colors,index,first,Span { start,end })
@@ -63,7 +69,7 @@ fn TextArea.style_range(mut a:TextArea,lang:Language,h:f32,options:Preferences) 
 }
 fn TextArea.style_document(mut a:TextArea,mut book:GrammarBook,lang:Language,h:f32,options:Preferences,dark:bool) needs { Platform } {
     if !a.paired && a.plan_sticky(lang,h,options) {
-        let colors:Vec<Token>=[]
+        let colors:Vec<StyledToken>=[]
         if !a.examples.is_empty() {
             for row in a.sticky.rows {
                 let span=Span { start:a.lines[row.first].span.start,end:a.lines[row.last].span.end }
@@ -71,14 +77,14 @@ fn TextArea.style_document(mut a:TextArea,mut book:GrammarBook,lang:Language,h:f
                 colors.append_move(move runs)
             }
         }
-        a.style_sticky(lang,options,dark,colors)
+        a.style_sticky(lang,options,dark,colors,book.tints)
     }
     let .Some(visible)=a.style_range(lang,h,options) else { return }
     if lang==.Text && a.grammar.entry!=0 {
-        a.styles=a.grammar.paint(book,a.value,visible,a.seen_offset,options,dark)
+        a.styles=a.grammar.paint(mut book,a.value,visible,a.seen_offset,options,dark)
     } else {
         let colors=book.example_tokens(a.value,a.examples,visible)
-        a.styles=highlight_source(a.value,lang,visible,a.seen_offset,options,a.selection,a.islands,dark,colors)
+        a.styles=highlight_source(a.value,lang,visible,a.seen_offset,options,a.selection,a.islands,dark,colors,book.tints)
     }
     a.mark_annotations()
 }

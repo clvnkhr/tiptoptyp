@@ -13,6 +13,7 @@ test "scheme imports distinguish legacy scopes, variable references and cycles" 
     let palettes: Vec<Theme> = [Theme { id: "d", name: "Dark", family: "Core", dark: true, colors: Map.new<str,str>() }]
     let old = parse("{\"settings\":[{\"settings\":{\"background\":\"#000\",\"foreground\":\"#fff\"}},{\"scope\":\"entity.name.function\",\"settings\":{\"foreground\":\"#345678\"}}]}")
     let .Some(t) = import_theme(old, "/tmp/Test.tmTheme", palettes) else { assert false; return }
-    assert t.dark && t.colors.get("interpolated")? == "#345678"
+    assert t.dark && t.tags.any({ rule=>rule.scope=="function" && rule.fg=="#345678" })
+    assert t.inherited("function").fg.is_some() && t.inherited("interpolated").fg.is_none()
     assert import_theme(parse("{}"), "broken", palettes).is_none()
 }

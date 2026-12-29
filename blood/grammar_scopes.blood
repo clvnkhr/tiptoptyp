@@ -37,10 +37,6 @@ fn source_role(scopes:str) -> str {
     }
     move result
 }
-fn GrammarBook.resolve(b:GrammarBook,scope:u64,fallback:u64) -> u64 {
-    if scope==0 || b.roles[scope].is_empty() { fallback } else { scope }
-}
-
 @derive(Copy,Eq)
 struct SyntaxRun { start:u64,end:u64,scope:u64 }
 fn add_run(mut runs:Vec<SyntaxRun>,start:u64,end:u64,scope:u64) {
@@ -52,7 +48,7 @@ fn add_run(mut runs:Vec<SyntaxRun>,start:u64,end:u64,scope:u64) {
 
 // Split overlapping captures into ordered, disjoint runs. The innermost
 // capture wins. Lookaround ranges outside the consumed text are ignored.
-fn GrammarBook.paint_groups(b:GrammarBook,mut runs:Vec<SyntaxRun>,rule:GrammarRule,span:Span,scope:u64,groups:Vec<u64>) {
+fn ScopePool.paint_groups(mut b:ScopePool,mut runs:Vec<SyntaxRun>,rule:GrammarRule,span:Span,scope:u64,groups:Vec<u64>) {
     let pos=span.start
     while pos<span.end {
         let next=span.end
@@ -81,7 +77,7 @@ fn GrammarBook.paint_groups(b:GrammarBook,mut runs:Vec<SyntaxRun>,rule:GrammarRu
 }
 
 test "nested captures split exactly once at their boundaries and ignore absent groups" {
-    let b=GrammarBook { roles:["","string","keyword","escape"] }
+    let b=ScopePool { roles:["","string","keyword","escape"] }
     let rule=GrammarRule { regex:1,scope:1,groups:[1,2,2,3,3,1] }
     let runs:Vec<SyntaxRun>=[]
     b.paint_groups(mut runs,rule,Span { start:1,end:8 },1,[1,8,2,7,3,5,10,10])

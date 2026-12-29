@@ -2547,3 +2547,20 @@ the language tag and full payload bytes. A quoted literal maps decoded
 positions back to original document bytes before conversion to UTF-16.
 Only grammar expressions are cached by the native matcher. It releases
 borrowed input before each return.
+### Imported scheme ownership in Blood
+
+The active screen owns its scheme and a bounded table of lexical paths.
+The document and Git baseline share this immutable vocabulary while each
+keeps its own parse state. Imported selectors index the terminal scope
+and resolve any ordered ancestors or exclusions against the full path.
+Foreground, background and font style each use the most specific applicable
+rule. An explicit empty font style clears prior font flags. A background
+matching the scheme paper stays transparent in the generic syntax layer.
+
+An appearance or rule change, including one between schemes on the same
+side of the light/dark pair, invalidates both panes' line caches, timers,
+tooltip and tagged token cache before reusing any style IDs. Each window
+can intern up to 32,768 paths. At the limit, additional scopes inherit
+the parent style. Typst tags use the same scheme with per-property user
+overrides applied last. Settings uses these defaults for drafts without
+writing inherited values to the profile.

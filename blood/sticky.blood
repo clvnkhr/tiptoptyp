@@ -208,7 +208,7 @@ fn TextArea.plan_sticky(mut a:TextArea,lang:Language,h:f32,options:Preferences) 
     a.sticky.rows=move rows
     !reuse
 }
-fn TextArea.style_sticky(mut a:TextArea,lang:Language,options:Preferences,dark:bool,colors:Vec<Token>=[]) {
+fn TextArea.style_sticky(mut a:TextArea,lang:Language,options:Preferences,dark:bool,colors:Vec<StyledToken>=[],tints:TypstTints=TypstTints {}) {
     a.sticky.marks.clear()
     a.sticky.folds.clear()
     // Coalesce adjacent headers but never extend a viewport through a long
@@ -224,7 +224,7 @@ fn TextArea.style_sticky(mut a:TextArea,lang:Language,options:Preferences,dark:b
             i+=1
         }
         let range=Span { start:first.span.start,end }
-        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands,dark,colors)
+        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands,dark,colors,tints)
         a.sticky.marks.append_move(move detail.marks)
         a.sticky.folds.append_move(move detail.syntax.folds)
     }

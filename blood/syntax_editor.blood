@@ -106,9 +106,16 @@ fn SyntaxEditor.edit(mut e:SyntaxEditor,key:str) {
     let previous=field(row,key)
     let draft=StyleDraft {key:key.clone(),previous:previous.clone()}
     let role=e.role().clone()
+    let inherited=e.theme().inherited(role)
+    let color=""
+    for tag in e.theme().tags {
+        if tag.scope==role { color=if key=="background" { tag.bg.clone() } else { tag.fg.clone() } }
+    }
     let value=if key=="weight" {
-        "${previous.as_u64() ?? (if role=="heading" || role=="strong" { 700u64 } else { 400u64 })}"
-    } else if !previous.is_null() { style_hex(previous) } else {
+        let bold=inherited.bold ?? (role=="heading" || role=="strong")
+        "${previous.as_u64() ?? (if bold { 700u64 } else { 400u64 })}"
+    } else if !previous.is_null() { style_hex(previous) }
+    else if !color.is_empty() { move color } else {
         let bg=key=="background"
         let t:view Theme=e.theme()
         let palette:view str=if bg { "accent" } else { style_palette(role) }
@@ -162,9 +169,9 @@ fn SyntaxEditor.preview(e:SyntaxEditor) -> Brush {
     if e.phase is .Edit(d) && d.parsed() is .Some(value) {
         let edited=style_map(row)
         edited.set(d.key,move value)
-        return typst_brush(parse(edited.json()),key)
+        return typst_brush(parse(edited.json()),key,.Some(e.theme().inherited(key)))
     }
-    typst_brush(row,key)
+    typst_brush(row,key,.Some(e.theme().inherited(key)))
 }
 fn SyntaxEditor.choose(mut e:SyntaxEditor,key:str,height:f32) {
     if e.roles.find_index({ role=>role.key==key }) is .Some(i) { e.step(i,height) }

@@ -303,7 +303,7 @@ test "source tip requests use symbol geometry only for a single TexLab glyph" {
     assert card.kind=="CompactSymbol" && card.token==7 && card.text=="Γ"
     assert service_tip(9,"texlab",parse("{\"contents\":\"Greek capital Gamma\"}")).kind=="Markdown"
 }
-struct TipRow { kind:str,text:str,tag:str="",block:u64=0,continued:bool=false,colors:Vec<Token>=[] }
+struct TipRow { kind:str,text:str,tag:str="",block:u64=0,continued:bool=false,colors:Vec<StyledToken>=[] }
 // A long argument list otherwise consumes all fifteen lines before the
 // description. Keep the server text intact for expansion and the CLI.
 fn function_summary(text:str) -> Option<str> {

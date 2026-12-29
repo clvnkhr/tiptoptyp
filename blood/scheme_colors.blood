@@ -1,0 +1,145 @@
+namespace tiptoptyp
+
+// Scheme expressions are evaluated once at import. Both the depth and
+// the total work are bounded since a variable can occur on both sides
+// of a nested blend.
+struct SchemeColors { remaining:u64=64 }
+fn color_function(s:str,name:str) -> Option<str> {
+    if s.len()<name.len()+2 || !s.starts_with(name) || s.byte(name.len())!=40 || !s.ends_with(")") { return .None }
+    .Some(s[name.len()+1..s.len()-1].trim())
+}
+fn scheme_parts(s:str) -> Vec<str> {
+    let depth=0u64
+    let words:Vec<str>=[]
+    let start=0u64
+    for i in 0..s.len() {
+        let c=s.byte(i)
+        if c==40 { depth+=1 }
+        if c==41 {
+            if depth==0 { return [] }
+            depth-=1
+        }
+        if depth==0 && (c==32 || c==10 || c==13 || c==9 || c==44 || c==47) {
+            if start<i { words.push(s[start..i].clone()) }
+            if words.len()>64 { return [] }
+            start=i+1
+        }
+    }
+    if depth!=0 { return [] }
+    if start<s.len() { words.push(s[start..s.len()].clone()) }
+    move words
+}
+fn scheme_number(input:str) -> Option<f32> {
+    if input.is_empty() || input.len()>32 { return .None }
+    let s=if input.starts_with("+") { input[1..input.len()].clone() } else { input.clone() }
+    if s.starts_with(".") { s="0$s" }
+    else if s.starts_with("-.") { s="-0${s[1..s.len()]}" }
+    let v=parse(s).as_f64()?.to_f32()
+    if v.is_finite() { .Some(v) } else { .None }
+}
+fn scheme_fraction(s:str,percentage:bool=false) -> Option<f32> {
+    if s.ends_with("%") { return .Some(std.num.clamp(scheme_number(s[0..s.len()-1])?,0.0,100.0)/100.0) }
+    if percentage { return .None }
+    .Some(std.num.clamp(scheme_number(s)?,0.0,1.0))
+}
+fn scheme_byte(s:str) -> Option<u64> {
+    if s.ends_with("%") { return .Some(channel(scheme_fraction(s)?)) }
+    .Some(std.f32.round(std.num.clamp(scheme_number(s)?,0.0,255.0)).to_u64())
+}
+fn scheme_hsl(args:Vec<str>) -> Option<u64> {
+    let angle:view str=args[0]
+    let hue=if angle.ends_with("deg") { scheme_number(angle[0..angle.len()-3])? } else { scheme_number(angle)? }
+    let sat=scheme_fraction(args[1],true)?
+    let light=scheme_fraction(args[2],true)?
+    let chroma=(1.0-(2.0*light-1.0).abs())*sat
+    let h=std.num.clamp(hue/60.0-std.f32.floor(hue/360.0)*6.0,0.0,6.0)
+    let lo=light-chroma*0.5
+    let hi=lo+chroma
+    let x=chroma*(1.0-(h-2.0*std.f32.floor(h/2.0)-1.0).abs())+lo
+    let rgb=match std.f32.floor(h).to_u64() {
+        0=>(hi,x,lo),1=>(x,hi,lo),2=>(lo,hi,x),3=>(lo,x,hi),4=>(x,lo,hi),_=>(hi,lo,x)
+    }
+    .Some((channel(rgb.0)<<24u64)+(channel(rgb.1)<<16u64)+(channel(rgb.2)<<8u64))
+}
+fn functional_rgba(s:str,name:str) -> Option<u64> {
+    let parts=scheme_parts(color_function(s,name)?)
+    let alpha=name.ends_with("a")
+    if parts.len()!=(if alpha { 4u64 } else { 3u64 }) { return .None }
+    let a=if alpha { channel(scheme_fraction(parts[3])?) } else { 255u64 }
+    if name.starts_with("hsl") { return .Some(scheme_hsl(parts)?+a) }
+    .Some((scheme_byte(parts[0])?<<24u64)+(scheme_byte(parts[1])?<<16u64)+(scheme_byte(parts[2])?<<8u64)+a)
+}
+fn mix_scheme(a:u64,b:u64,amount:f32) -> u64 {
+    let result=0u64
+    for shift in [24u64,16u64,8u64,0u64] {
+        let x=((a>>shift)&255u64).to_f32()
+        let y=((b>>shift)&255u64).to_f32()
+        result+=std.f32.round(x+(y-x)*amount).to_u64()<<shift
+    }
+    result
+}
+fn scheme_hex(rgba:u64) -> str {
+    let digits="0123456789abcdef"
+    let hex="#"
+    for i in 0..8 {
+        if i==6 && rgba&255u64==255 { break }
+        let value=(rgba>>((7u64-i)*4u64))&15u64
+        hex.push(digits[value..value+1])
+    }
+    move hex
+}
+fn SchemeColors.read(mut colors:SchemeColors,text:str,vars:std.json.Value,depth:u64) -> Option<str> {
+    if depth>=16 || colors.remaining==0 || text.is_empty() || text.len()>4096 { return .None }
+    colors.remaining-=1
+    let s=text.trim()
+    if s.starts_with("#") {
+        let _=color.parse_hex(s)?
+        if s.len()==7 || s.len()==9 { return .Some(move s) }
+        let full="#"
+        for i in 1..s.len() {
+            full.push(s[i..i+1])
+            full.push(s[i..i+1])
+        }
+        return .Some(move full)
+    }
+    if color_function(s,"var") is .Some(key) { return colors.read(string(vars,key),vars,depth+1) }
+    if color_function(s,"color") is .Some(body) {
+        let items=scheme_parts(body)
+        if items.is_empty() { return .None }
+        let value=color.parse_hex(colors.read(items[0],vars,depth+1)?)?.to_u64()
+        for i in 1..items.len() {
+            if color_function(items[i],"alpha") is .Some(arg) {
+                value=(value&4294967040u64)+channel(scheme_fraction(arg)?)
+            } else if color_function(items[i],"blend") is .Some(arg) {
+                let pair=scheme_parts(arg)
+                if pair.len()!=2 { return .None }
+                let other=color.parse_hex(colors.read(pair[0],vars,depth+1)?)?.to_u64()
+                value=mix_scheme(value,other,scheme_fraction(pair[1])?)
+            }
+        }
+        return .Some(scheme_hex(value))
+    }
+    for name in ["rgb","rgba","hsl","hsla"] {
+        if functional_rgba(s,name) is .Some(rgba) { return .Some(scheme_hex(rgba)) }
+    }
+    match s.ascii_lower_str() {
+        "transparent"=>.Some("#00000000"),"white"=>.Some("#ffffff"),"black"=>.Some("#000000"),_=>.None
+    }
+}
+fn scheme_color(text:str,variables:std.json.Value) -> Option<str> {
+    let colors=SchemeColors {}
+    colors.read(text,variables,0)
+}
+
+test "Sublime functional colors retain alpha, variable references and nested blend order" {
+    let vars=parse("{\"a\":\"var(b)\",\"b\":\"rgb(30 60 90)\",\"loop\":\"color(black blend(var(loop) 30%))\"}")
+    assert scheme_color("rgba(255, 12, 0, .5)",vars)==.Some("#ff0c0080")
+    assert scheme_color("rgba(20% 80% 0 / 70%)",vars)==.Some("#33cc00b3")
+    assert scheme_color("hsl(-120deg, 100%, 50%)",vars)==.Some("#0000ff")
+    assert scheme_color("hsla(480, 100%, 50%, .2)",vars)==.Some("#00ff0033")
+    assert scheme_color("color(var(a) blend(rgb(0 20 40) 50%) alpha(0.4))",vars)==.Some("#0f284166")
+    assert scheme_color("color(white blend(transparent 50%))",vars)==.Some("#80808080")
+    for invalid in ["var(loop)","color()","rgb(12 44)","rgb💡","hsl(1 2 3)","rgba(0 0 0 nope)","color(#fff blend(#fff))"] {
+        assert scheme_color(invalid,vars).is_none()
+    }
+}

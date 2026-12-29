@@ -113,9 +113,15 @@ fn typst_style_key(role:str) -> str {
     else if role=="syntax_error" { "error" }
     else { role.clone() }
 }
-fn typst_brush(style:std.json.Value,key:str) -> Brush {
+fn typst_brush(style:std.json.Value,key:str,base:Option<Brush>=.None) -> Brush {
+    let inherit=base ?? Brush { underline:key=="link" }
     let ink=brush(style)
-    ink.underline=field(style,"underline").as_bool() ?? (key=="link")
+    if ink.fg.is_none() { ink.fg=inherit.fg }
+    if ink.bg.is_none() { ink.bg=inherit.bg }
+    if ink.bold.is_none() { ink.bold=inherit.bold }
+    if ink.italic.is_none() { ink.italic=inherit.italic }
+    ink.underline=field(style,"underline").as_bool() ?? inherit.underline
+    ink.strike=field(style,"strikethrough").as_bool() ?? inherit.strike
     ink
 }
 test "edits only replace the displayed role on the displayed side, and stale or malformed values cannot commit" {

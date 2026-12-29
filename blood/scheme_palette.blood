@@ -1,0 +1,89 @@
+namespace tiptoptyp
+
+fn scheme_linear(byte:u64) -> f32 {
+    let v=byte.to_f32()/255.0
+    if v<=0.04045 { v/12.92 } else { std.f32.pow((v+0.055)/1.055,2.4) }
+}
+fn scheme_luminance(rgba:u64) -> f32 {
+    scheme_linear((rgba>>24u64)&255u64)*0.2126+scheme_linear((rgba>>16u64)&255u64)*0.7152+
+        scheme_linear((rgba>>8u64)&255u64)*0.0722
+}
+fn scheme_contrast(ink:u64,paper:f32) -> f32 {
+    let light=scheme_luminance(ink)
+    (std.num.max(light,paper)+0.05)/(std.num.min(light,paper)+0.05)
+}
+fn scheme_bits(hex:str) -> u64 { (color.parse_hex(hex) ?? 0u32).to_u64() }
+fn readable_scheme(fg:str,paper:u64) -> str {
+    if fg.is_empty() { return fg.clone() }
+    let value=scheme_bits(fg)
+    let ink=mix_scheme(paper,value,(value&255u64).to_f32()/255.0)|255u64
+    let bg=scheme_luminance(paper)
+    if scheme_contrast(ink,bg)>=4.5 { return fg.clone() }
+    let target=if scheme_contrast(255,bg)>scheme_contrast(4294967295,bg) { 255u64 } else { 4294967295u64 }
+    let lo=0.0f32
+    let hi=1.0f32
+    for _ in 0..12 {
+        let mid=(hi+lo)*0.5
+        if scheme_contrast(mix_scheme(ink,target,mid),bg)>=4.5 { hi=mid } else { lo=mid }
+    }
+    scheme_hex(mix_scheme(ink,target,hi))
+}
+fn semantic_scope(role:str) -> str {
+    match role {
+        "keyword"=>"keyword.control",
+        "comment"=>"comment.line",
+        "error"=>"invalid.illegal",
+        "operator"=>"keyword.operator",
+        "number"=>"constant.numeric",
+        "emphasis"=>"markup.italic",
+        "link"=>"markup.underline.link",
+        "string"=>"string.quoted",
+        "label"=>"entity.name.label",
+        "heading"=>"markup.heading",
+        "interpolated"=>"meta.interpolation",
+        _=>""
+    }
+}
+fn Theme.scheme_palette(mut t:Theme,root:std.json.Value,vars:std.json.Value,paper:u64,foreground:str) {
+    let index=scheme_index(t.rules)
+    let fg=readable_scheme(foreground,paper)
+    let ink=scheme_bits(fg)
+    t.colors.insert("background",scheme_hex(paper))
+    t.colors.insert("foreground",fg.clone())
+    t.colors.insert("surface",scheme_hex(mix_scheme(paper,ink,0.04)))
+    t.colors.insert("elevated_surface",scheme_hex(mix_scheme(paper,ink,0.075)))
+    t.colors.insert("border",scheme_hex(mix_scheme(paper,ink,0.18)))
+    for role in ["keyword","comment","operator","number","emphasis","link","string","label",
+                 "heading","interpolated","error","warning","info","success","muted"] {
+        let scope=semantic_scope(role)
+        let value=if scope.is_empty() { "" } else { index.select([scope]).fg }
+        if value.is_empty() { value=t.colors.get(role) ?? fg.clone() }
+        t.colors.insert(role.clone(),readable_scheme(value,paper))
+    }
+    let caret=scheme_color(string(root,"caret"),vars)
+    let accent=readable_scheme(scheme_color(string(root,"accent"),vars) ?? (caret ?? (t.colors.get("keyword") ?? fg.clone())),paper)
+    t.colors.insert("accent",accent.clone())
+    t.colors.insert("caret",readable_scheme(caret ?? accent.clone(),paper))
+    let muted=scheme_color(string(root,"gutter_foreground"),vars) ?? (t.colors.get("comment") ?? fg.clone())
+    t.colors.insert("muted",readable_scheme(muted,paper))
+    let tint=scheme_bits(accent)&4294967040u64
+    let current=if t.dark { 25u64 } else { 18u64 }
+    t.colors.insert("current_line",scheme_color(string(root,"line_highlight"),vars) ?? scheme_hex(tint+current))
+    t.colors.insert("selection",scheme_color(string(root,"selection"),vars) ?? scheme_hex(tint+72))
+    if scheme_color(string(root,"gutter"),vars) is .Some(gutter) { t.colors.insert("surface",move gutter) }
+    t.map_typst(index)
+}
+
+test "semantic scheme colors have sufficient contrast without changing explicit token colors or leaking a Python scope" {
+    let root=parse("{\"globals\":{\"background\":\"#202430\",\"foreground\":\"#2d303e\",\"accent\":\"#111324\"},\"rules\":[{\"scope\":\"constant.numeric.python\",\"foreground\":\"#ee2633\"}]}")
+    let base=Theme { id:"d",name:"Dark",family:"Core",dark:true,colors:Map.new<str,str>() }
+    let .Some(t)=import_theme(root,"contrast.sublime-color-scheme",[base]) else { assert false;return }
+    let paper=scheme_luminance(scheme_bits("#202430"))
+    for key in ["foreground","accent","caret","muted","number","comment"] {
+        let color=t.colors.get(key)?
+        assert scheme_contrast(scheme_bits(color),paper)>=4.5
+    }
+    assert t.colors.get("number")? != "#ee2633" && t.rules[0].fg=="#ee2633"
+    assert t.inherited("number").fg.is_none()
+    assert readable_scheme("#f3f5f7",scheme_bits("#000000"))=="#f3f5f7"
+}
