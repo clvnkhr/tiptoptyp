@@ -127,12 +127,21 @@ def editor(opts):
             box = s.controls()["source"]
             compare_boxes = [(box["x"]-box["width"]/2, box["y"]-box["height"]/2, box["width"]-12, 10*h)]
             if scene.startswith("find-"):
-                toggle = s.controls()["edit.find_case"]
-                compare_boxes.append((toggle["x"]-15, toggle["y"]-13, 275, 26))
+                controls = s.controls()
+                # Follow the rendered bar, including both input fields, the
+                # match counter, all toggles, navigation and the close target.
+                find = [controls[k] for k in ("find.toggle", "find.query", "find.replacement",
+                                              "find.close", "edit.replace_all")]
+                left = min(c["x"]-c["width"]/2 for c in find)
+                top = min(c["y"]-c["height"]/2 for c in find)
+                right = max(c["x"]+c["width"]/2 for c in find)
+                bottom = max(c["y"]+c["height"]/2 for c in find)
+                compare_boxes.append((left, top, right-left, bottom-top))
+                compare(s, opts, "find-replace", compare_boxes[-1:])
             compare(s, opts, scene, compare_boxes)
             scroll(s, 0)
         assert s.source() == STICKY == s.path.read_text()
-        print("PASS", opts.renderer, "sticky source, stacked signature, match count and highlights match wheel and find input", flush=True)
+        print("PASS", opts.renderer, "sticky source, stacked signature and both complete Find bars match wheel and keyboard input", flush=True)
 
 
 def dialogs(opts):

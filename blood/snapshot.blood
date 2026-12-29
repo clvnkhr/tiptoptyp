@@ -56,6 +56,18 @@ fn Screen.capture_context(mut s:Screen,convert:bool) -> bool needs { Platform,ui
     s.pointer("move",b.x+0.5*b.w,b.y+0.5*b.h,0,mut clipboard)
     s.context_menu is .Some(m) && m.child.is_some()
 }
+// A populated Find and Replace scene ends where typing does. Ordinary
+// snapshots above the key window always retain its current selection.
+fn Screen.capture_find(mut s:Screen) -> bool {
+    if !s.find.replacing() || s.find.outcome is .Pending || s.replacement.value().is_empty() { return false }
+    let end=s.query.doc.len()
+    s.query.select(end,false)
+    let caret=s.replacement.doc.len()
+    s.replacement.select(caret,false)
+    s.set_focus(.Find(.Replacement))
+    s.stage.dirty=true
+    true
+}
 fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform,ui.WindowHost } {
     if s.stage.dirty { s.draw() }
     if scene.is_empty() || scene=="main" { return s.stage.capture(label) }
@@ -76,12 +88,13 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
     } else if change_scene(scene) {
         if !s.capture_change(scene) { return "" }
     } else if sticky_scene(scene) {
+        if scene=="find-sticky-context" && !s.capture_find() { return "" }
         let b=s.layout.code
         if b.h<=0.0 { return "" }
         let dy=7.5*s.code.height-s.code.scroll
         s.wheel(b.x+0.5*b.w,b.y+0.5*b.h,0.0,dy,0)
         s.draw()
-        if s.code.sticky.rows.is_empty() || scene=="find-sticky-context" && !s.find.replacing() { return "" }
+        if s.code.sticky.rows.is_empty() { return "" }
     } else {
         let ready=match scene {
             "rainbow-brackets"=>!s.chrome.sidebar && s.code.styles.marks.any({ m=>m.role.starts_with("bracket") }),
@@ -105,7 +118,7 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
             "explorer-context-menu"|"explorer-drop"|"explorer-maximized"=>s.explorer_sample(scene),
             "empty-workspace"=>s.chrome.tabs.is_empty(),
             "workspace-chooser"=>s.stage.menu is .Some(m) && m.model.title=="Local workspaces" && m.model.ticket!=0,
-            "find-replace"=>s.find.visible() && s.find.replacing(),
+            "find-replace"=>s.capture_find(),
             "folding"=>!s.code.folds.is_empty(),
             "font-completion"=>s.suggestions is .Some(m) && m.list.rows.any({ r=>r.mark is .Font(_) }),
             "unicode-completion"=>s.suggestions is .Some(m) && m.list.rows.any({ r=>r.mark is .Symbol(_) }),
