@@ -205,8 +205,14 @@ def drafts(opts, frames):
             s.post("text", value)
             return s.post("settings")["json"]
 
-        assert toggle(True)["valid"]
+        first = toggle(True)
+        assert first["valid"]
         assert not edit("{broken")["valid"]
+        s.key("cmd+z")
+        restored = s.post("settings")["json"]
+        assert restored["valid"] and restored["bytes"] == first["bytes"] and not restored["edited"]
+        s.key("cmd+shift+z")
+        assert not s.post("settings")["json"]["valid"]
         assert "settings.json.save" not in s.controls()
         s.key("cmd+s")
         capture(s, frames, "json-invalid")

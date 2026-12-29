@@ -21,9 +21,9 @@ fn leaf_dialog(move q:LeafForm) -> Dialog {
 fn Dialog.leaf_answer(d:Dialog,action:str) -> LeafAnswer {
     let .Leaf(q)=d.kind else { return LeafAnswer { action:"",form:LeafForm {} } }
     let form=q.clone()
-    form.url=d.fields[0].value.trim()
-    form.keep=d.fields[1].value=="On"
-    form.directory=d.fields[2].value.trim()
+    form.url=d.fields[0].value().trim()
+    form.keep=d.fields[1].value()=="On"
+    form.directory=d.fields[2].value().trim()
     LeafAnswer { form:move form,action:if action=="accept" { "overleaf.connect" } else { action.clone() } }
 }
 fn Dialog.leaf_change(mut d:Dialog) {
@@ -35,8 +35,8 @@ fn Dialog.leaf_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
     let .Leaf(q)=d.kind else { return }
     let state:view LeafStatus=q.state
     let bound=!state.url.is_empty()
-    let same=bound && state.url==d.fields[0].value.trim()
-    let keep=d.fields[1].value=="On"
+    let same=bound && state.url==d.fields[0].value().trim()
+    let keep=d.fields[1].value()=="On"
     sh.fill(rect(18.0,44.0,w-36.0,1.0),p.line)
     sh.text(rect(19.0,56.0,410.0,23.0),"Project address",p.ink,13.0,ui.FACE_MEDIUM)
     if q.recent { sh.button(mut frame,rect(w-113.0,52.0,94.0,25.0),"overleaf.recent","Recent   ▾",p) }
@@ -54,7 +54,7 @@ fn Dialog.leaf_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
         sh.text(rect(19.0,218.0,w-38.0,24.0),title,p.ink,14.0,ui.FACE_SEMIBOLD)
         let details="${state.files} entries     ${state.remaining} downloading     ${state.queued+state.file_changes+state.pending_drops} pending     ${state.conflicts.len()} conflicts"
         sh.text(rect(19.0,247.0,w-38.0,21.0),details,p.muted,12.5)
-        if same && keep && d.fields[2].value.trim()==q.directory && state.phase=="Offline" && state.pending_drops!=0 {
+        if same && keep && d.fields[2].value().trim()==q.directory && state.phase=="Offline" && state.pending_drops!=0 {
             let uploads=if state.pending_drops==1 { "One dropped item will upload on reconnect." }
                 else { "${state.pending_drops} dropped items will upload on reconnect." }
             sh.text(line_box(rect(19.0,275.0,w-218.0,29.0),13.0),uploads,p.ink,13.0)

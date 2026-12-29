@@ -36,7 +36,7 @@ struct SettingsPane {
 }
 fn SettingsPane.refresh(mut p:SettingsPane) {
     p.hide_help()
-    let query=if p.searching() || p.group=="Help & Tips" { p.filter.value.trim().ascii_lower_str() } else { "" }
+    let query=if p.searching() || p.group=="Help & Tips" { p.filter.value().trim().ascii_lower_str() } else { "" }
     let rows:Vec<(u64,u64)>=[]
     for i in 0..p.data.rows.len() {
         let f:view PrefRow=p.data.rows[i]
@@ -250,9 +250,9 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
     if k.code==102 && k.mods==1 { p.focus_filter();return }
     if p.markdown.editing {
         field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
-        let before=p.markdown.field.value.clone()
+        let before=p.markdown.field.doc.rev()
         let _=p.markdown.field.key(k,mut clipboard,true)
-        if p.markdown.field.value!=before { p.action=p.markdown.change() }
+        if p.markdown.field.doc.rev()!=before { p.action=p.markdown.change() }
         field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
         p.stage.dirty=true
         return
@@ -274,9 +274,9 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
         if k.mods==0 && !key_text(k.code,k.mods).is_empty() { p.focus_filter() }
         else { return }
     }
-    let before=p.filter.value.clone()
+    let before=p.filter.doc.rev()
     if p.filter.key(k,mut clipboard,false) {
-        if p.filter.value!=before { p.search.selected="";p.offset=0.0;p.refresh() }
+        if p.filter.doc.rev()!=before { p.search.selected="";p.offset=0.0;p.refresh() }
         else { p.stage.dirty=true }
     }
     field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)

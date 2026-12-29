@@ -33,13 +33,12 @@ fn SettingsJson.message(d:SettingsJson) -> str {
 fn SettingsJson.report(d:SettingsJson) -> str {
     let saved=d.status is .Saved
     let modified=d.status is .Edited
-    "{\"visible\":${d.visible()},\"valid\":${d.problem.is_empty()},\"stale\":${d.stale},\"edited\":$modified,\"saved\":$saved,\"canSave\":${d.enabled()},\"hits\":${d.hits.len()},\"bytes\":${d.editor.value.len()}}"
+    "{\"visible\":${d.visible()},\"valid\":${d.problem.is_empty()},\"stale\":${d.stale},\"edited\":$modified,\"saved\":$saved,\"canSave\":${d.enabled()},\"hits\":${d.hits.len()},\"bytes\":${d.editor.value().len()}}"
 }
 fn SettingsJson.pick_hit(mut d:SettingsJson,i:u64) {
     if d.hits.is_empty() { return }
     d.index=i%d.hits.len()
-    d.editor.range=d.hits[d.index]
-    d.editor.anchor=d.editor.range.start
+    d.editor.select_range(d.hits[d.index])
     d.editor.scroll=.None
 }
 fn SettingsJson.next(mut d:SettingsJson,reverse:bool) {
@@ -48,9 +47,9 @@ fn SettingsJson.next(mut d:SettingsJson,reverse:bool) {
 fn SettingsJson.scan(mut d:SettingsJson) {
     d.index=0
     d.hits.clear()
-    if d.find.value.is_empty() { return }
-    let needle=d.find.value.ascii_lower_str()
-    let text=d.editor.value.ascii_lower_str()
+    if d.find.value().is_empty() { return }
+    let needle=d.find.value().to_owned().ascii_lower_str()
+    let text=d.editor.value().to_owned().ascii_lower_str()
     let at=0u64
     while at<text.len() && d.hits.len()<10000 {
         let .Ok(pos)=try text.find_from(needle,at) else { break }
@@ -84,9 +83,9 @@ fn SettingsJson.open(mut d:SettingsJson,prefs:Preferences,reload:bool) {
     else { d.refresh(prefs) }
 }
 fn SettingsJson.changed(mut d:SettingsJson) {
-    d.status=if d.editor.value==d.previous { .Clean } else { .Edited }
-    d.problem=if d.editor.value.len()>4000000 { "Settings exceed the size limit" }
-        else if preferences(d.editor.value) is .Some(p) { p.validate() }
+    d.status=if d.editor.value()==d.previous { .Clean } else { .Edited }
+    d.problem=if d.editor.value().len()>4000000 { "Settings exceed the size limit" }
+        else if preferences(d.editor.value()) is .Some(p) { p.validate() }
         else { "Enter a valid JSON object" }
     d.scan()
 }
@@ -95,7 +94,7 @@ fn SettingsJson.submit(mut d:SettingsJson) {
 }
 fn SettingsJson.change(d:SettingsJson,id:u64) -> str {
     if d.status is .Saving(active) && id==active {
-        return std.json.encode(JsonChange { previous:d.previous.clone(),draft:d.editor.value.clone() })
+        return std.json.encode(JsonChange { previous:d.previous.clone(),draft:d.editor.value().to_owned() })
     }
     ""
 }
@@ -137,7 +136,7 @@ fn Screen.settings_json(mut s:Screen,op:str,json:str,body:str) needs { Platform,
 }
 fn SettingsJson.find_mode(mut d:SettingsJson) {
     d.page=.Find
-    d.find.reset(d.find.value.clone())
+    d.find.reset(d.find.value().to_owned())
     d.scan()
 }
 fn SettingsJson.key(mut d:SettingsJson,k:Chord,stage:Stage,mut clipboard:str) needs { ui.WindowHost } {
@@ -150,13 +149,13 @@ fn SettingsJson.key(mut d:SettingsJson,k:Chord,stage:Stage,mut clipboard:str) ne
     }
     field_clipboard(k,stage.host,stage.headless,mut clipboard,false)
     if d.page is .Find {
-        let before=d.find.value.clone()
+        let before=d.find.doc.rev()
         let _=d.find.key(k,mut clipboard,false)
-        if d.find.value!=before { d.scan() }
+        if d.find.doc.rev()!=before { d.scan() }
     } else {
-        let before=d.editor.value.clone()
+        let before=d.editor.doc.rev()
         let _=d.editor.key(k,mut clipboard,true)
-        if d.editor.value!=before { d.changed() }
+        if d.editor.doc.rev()!=before { d.changed() }
     }
     field_clipboard(k,stage.host,stage.headless,mut clipboard,true)
 }
@@ -197,7 +196,7 @@ test "Settings JSON validation, parked changes and single-owner replies" {
     assert !d.enabled() && d.status is .Edited && !d.problem.is_empty()
     d.page=.Form
     d.open(prefs,false)
-    assert d.editor.value=="{broken"
+    assert d.editor.value()=="{broken"
     d.editor.reset("{\"line_wrap\":1}")
     d.changed()
     assert !d.enabled() && !d.problem.is_empty()
@@ -207,9 +206,9 @@ test "Settings JSON validation, parked changes and single-owner replies" {
     assert d.enabled()
     prefs.set("elsewhere",.Bool(true))
     d.refresh(prefs)
-    assert d.stale && !d.enabled() && d.editor.value=="{\"line_wrap\":false}"
+    assert d.stale && !d.enabled() && d.editor.value()=="{\"line_wrap\":false}"
     d.open(prefs,true)
-    assert !d.stale && d.editor.value.contains("elsewhere")
+    assert !d.stale && d.editor.value().contains("elsewhere")
     d.status=.Saving(7)
     assert d.change(6).is_empty() && !d.change(7).is_empty()
     assert !d.acknowledge(6,prefs,true) && d.acknowledge(7,prefs,true)
@@ -233,20 +232,20 @@ fn SettingsJson.draw(d:SettingsJson,mut frame:Frame,w:f32,h:f32,c:Swatches) {
     d.find.paint(mut sh,bar,c,d.page is .Find,"Find in JSON",false,true)
     frame.hit(bar,"settings.json.find","","Find in JSON")
     let count=d.hits.len()
-    if !d.find.value.is_empty() {
+    if !d.find.value().is_empty() {
         let tally=if count==0 { "No matches" } else { "${d.index+1} of $count" }
         sh.text(rect(w-pad-140.0,h-36.0,138.0,24.0),tally,c.muted,12.0,ui.FACE_MEDIUM,.Right)
     }
     sh.tool(mut frame,rect(bar.right()+5.0,81.0,34.0,29.0),"settings.json.prev","Previous match","chevron.up",c)
     sh.tool(mut frame,rect(bar.right()+43.0,81.0,34.0,29.0),"settings.json.next","Next match","chevron.down",c)
     let editor=rect(pad,120.0,w-2.0*pad,h-162.0)
-    d.editor.paint(mut sh,editor,c,d.page is .Text || !d.editor.range.empty(),"Enter a JSON object",true)
+    d.editor.paint(mut sh,editor,c,d.page is .Text || !d.editor.selection.is_empty(),"Enter a JSON object",true)
     frame.hit(editor,"settings.json.editor","","Settings JSON")
     let ok=d.problem.is_empty() && !d.stale
     let color=if ok { c.muted } else { c.accent }
     let icon=if !ok { "exclamationmark.triangle" } else if d.status is .Edited { "pencil" } else { "checkmark.circle" }
     sh.symbol(rect(pad,h-36.0,20.0,24.0),icon,color,13.0)
-    let space=if d.find.value.is_empty() { 0.0f32 } else { 104.0f32 }
+    let space=if d.find.value().is_empty() { 0.0f32 } else { 104.0f32 }
     sh.text(rect(pad+23.0,h-36.0,w-2.0*pad-space-23.0,24.0),d.message(),color,12.0)
     frame.sheets.push(move sh)
 }

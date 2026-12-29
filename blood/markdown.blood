@@ -71,15 +71,15 @@ struct MarkdownEditor {
     error:str=""
 }
 fn MarkdownEditor.load(mut d:MarkdownEditor,value:str) {
-    if d.field.value==value { return }
+    if d.field.value()==value { return }
     d.field.reset(value)
     d.field.select(0,false)
     d.error=""
 }
 fn MarkdownEditor.change(mut d:MarkdownEditor) -> Option<PreferenceAction> {
-    d.error=markdown_error(d.field.value)
+    d.error=markdown_error(d.field.value())
     if !d.error.is_empty() { return .None }
-    .Some(.Change { name:"markdown_preamble",value:d.field.value.clone() })
+    .Some(.Change { name:"markdown_preamble",value:d.field.value().to_owned() })
 }
 fn MarkdownEditor.draw(d:MarkdownEditor,mut sheet:Sheet,mut frame:Frame,index:u64,y:f32,c:Swatches) {
     let b=sheet.bounds

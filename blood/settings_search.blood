@@ -15,7 +15,7 @@ fn SettingsSearch.finish(mut nav:SettingsSearch,id:u64) -> bool {
     false
 }
 fn SettingsPane.searching(p:SettingsPane) -> bool {
-    p.search.focus is .Search && !p.filter.value.trim().is_empty() && p.group!="Help & Tips"
+    p.search.focus is .Search && !p.filter.value().trim().is_empty() && p.group!="Help & Tips"
 }
 fn SettingsPane.focused_row(p:SettingsPane) -> str {
     if p.search.focus is .Control(key) { key.clone() } else { "" }
@@ -49,7 +49,7 @@ fn SettingsPane.search_info(p:SettingsPane) -> str {
     for row in p.data.rows {
         if (try row.name.strip_prefix("settings.profile.")) is .Ok(id) { profiles.insert(id.clone(),row.value.clone()) }
     }
-    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value)},\"selected\":${quote(label)},\"selectedKey\":${quote(p.search.selected)},\"results\":$count,\"highlight\":$glow,\"focus\":${quote(p.responder())},\"profiles\":${std.json.encode(profiles)},\"json\":${p.json.report()}}"
+    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value())},\"selected\":${quote(label)},\"selectedKey\":${quote(p.search.selected)},\"results\":$count,\"highlight\":$glow,\"focus\":${quote(p.responder())},\"profiles\":${std.json.encode(profiles)},\"json\":${p.json.report()}}"
 }
 fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
     let name=f.name
@@ -115,7 +115,7 @@ fn SettingsPane.focus_filter(mut p:SettingsPane) {
     p.batch.cursor=.None
     p.search.focus=.Search
     p.search.highlight=.Idle
-    p.filter.reset(p.filter.value.clone())
+    p.filter.reset(p.filter.value().to_owned())
     p.offset=0.0
     p.refresh()
     p.reveal_row(p.search.selected)
@@ -183,7 +183,7 @@ fn SettingsPane.form_key(mut p:SettingsPane,k:Chord) -> bool {
         // An exact key is also the CLI's direct-edit shortcut. Human
         // searches only move focus. Space or Return then edits the row.
         let key=p.data.rows[index].name.clone()
-        if key==p.filter.value.trim() && (key.contains("_") || key.contains(".")) && key!="comment_controls" && key!="editor_effects" {
+        if key==p.filter.value().trim() && (key.contains("_") || key.contains(".")) && key!="comment_controls" && key!="editor_effects" {
             p.activate(index,"")
         } else { p.select_result(index) }
         return true

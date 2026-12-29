@@ -140,6 +140,8 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.before=TextArea {}
         s.focus="source"
         s.document_focus=false
+        s.query=FieldEdit {}
+        s.replacement=FieldEdit {}
         s.owner=model.owner
         let _=platform("owner","${s.owner}","")
         s.code=TextArea { scroll:model.scroll.to_f32() }
@@ -521,8 +523,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "section"=>s.open_shelf(body),
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}
-            if s.find.focus || s.query.value!=s.find.query { s.query.reset(s.find.query) }
-            if s.replacement.value!=s.find.replacement { s.replacement.reset(s.find.replacement) }
+            if s.find.focus || s.query.value()!=s.find.query { s.query.reset(s.find.query) }
+            if s.replacement.value()!=s.find.replacement { s.replacement.reset(s.find.replacement) }
             if s.find.focus { s.focus="find.query" }
             if !s.find.visible && s.focus.starts_with("find.") { s.focus="source" }
             s.reflow()

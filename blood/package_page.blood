@@ -58,7 +58,7 @@ fn PackagePage.first(page:PackagePage) -> u64 {
     low
 }
 fn PackagePage.refilter(mut page:PackagePage,keep:str="") {
-    let terms=page.query.value.trim().ascii_lower_str().split_whitespace()
+    let terms=page.query.value().trim().ascii_lower_str().split_whitespace()
     page.visible.clear()
     page.cursor=0
     if keep.is_empty() { page.scroll=0.0;page.notice="" }
@@ -123,7 +123,7 @@ fn PackagePage.report(page:PackagePage) -> str {
     let names=page.visible.map { n=>page.rows[n].id.clone() }
     let selected=page.selected()
     let confirmed=if page.confirm is .Some(r) { "${r.id}:${r.copy.version}" } else { "" }
-    "{\"packages\":${std.json.encode(names)},\"loading\":${page.loading()},\"filter\":${quote(page.filter)},\"query\":${quote(page.query.value)},\"selected\":${quote(selected)},\"status\":${quote(page.summary())},\"confirm\":${quote(confirmed)},\"epoch\":${page.epoch},\"skipped\":${page.local.index.skipped}}"
+    "{\"packages\":${std.json.encode(names)},\"loading\":${page.loading()},\"filter\":${quote(page.filter)},\"query\":${quote(page.query.value())},\"selected\":${quote(selected)},\"status\":${quote(page.summary())},\"confirm\":${quote(confirmed)},\"epoch\":${page.epoch},\"skipped\":${page.local.index.skipped}}"
 }
 fn Screen.abandon_detail(mut s:Screen,mut pane:SettingsPane) {
     s.drop_downloads(mut pane)

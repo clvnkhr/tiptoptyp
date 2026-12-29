@@ -1,0 +1,221 @@
+namespace tiptoptyp
+
+// Keep one committed value even in fields that accept literal tabs and
+// newlines (queries, settings JSON, list and cell editors). Blood UI's
+// document owns the bounded text history. Keep just the corresponding
+// directional selections and typing group boundaries here.
+@derive(Copy)
+struct FieldStep {
+    before:ui.doc.Selection
+    after:ui.doc.Selection
+    joined:bool
+}
+struct FieldEdit {
+    doc:ui.doc.Document=ui.doc.Document.new("",ui.doc.HistoryLimit {})
+    steps:Vec<FieldStep>=[]
+    typed_at:u64=0
+    selection:ui.doc.Selection=ui.doc.Selection {}
+    marked:str=""
+    scroll:Option<u64>=.None
+}
+fn FieldEdit.value(f:FieldEdit) -> view str from { f } { f.doc.text() }
+fn FieldEdit.caret(f:FieldEdit) -> u64 { f.selection.caret }
+fn FieldEdit.range(f:FieldEdit) -> Span {
+    Span { start:f.selection.start(),end:f.selection.end() }
+}
+fn FieldEdit.select_range(mut f:FieldEdit,r:Span) {
+    let a=ui.doc.boundary(f.value(),r.start,.Before)
+    let b=if r.empty() { a } else { ui.doc.boundary(f.value(),r.end,.After) }
+    f.place(ui.doc.Selection { anchor:a,caret:b })
+}
+fn FieldEdit.select_all(mut f:FieldEdit) {
+    f.place(ui.doc.Selection { anchor:0,caret:f.doc.len() })
+}
+fn FieldEdit.place(mut f:FieldEdit,s:ui.doc.Selection) {
+    f.selection=s
+    f.marked=""
+    f.typed_at=0
+}
+fn FieldEdit.reset(mut f:FieldEdit,s:str,all:bool=true,history:bool=true) {
+    let limit=if history { ui.doc.HistoryLimit {} } else { ui.doc.HistoryLimit { edits:0,bytes:0 } }
+    f.doc=ui.doc.Document.new(s.clone(),limit)
+    f.steps=[]
+    f.scroll=.None
+    f.place(ui.doc.Selection { anchor:if all { 0u64 } else { s.len() },caret:s.len() })
+}
+fn FieldEdit.select(mut f:FieldEdit,offset:u64,shift:bool) {
+    let to=ui.doc.boundary(f.value(),offset,.Before)
+    f.place(ui.doc.Selection { anchor:if shift { f.selection.anchor } else { to },caret:to })
+}
+fn FieldEdit.change(mut f:FieldEdit,span:ui.doc.Selection,insert:str,stamp:u64) {
+    let before=f.selection
+    let old=f.doc.undo_len()
+    let rev=f.doc.rev()
+    let typing=stamp!=0 && f.marked.is_empty() && !insert.is_empty() && insert.next_grapheme(0)==insert.len()
+    let merge=typing && f.typed_at!=0 && stamp>=f.typed_at && stamp-f.typed_at<=750000000 && before.is_empty()
+    f.scroll=.None
+    let .Some(delta)=f.doc.apply(rev,.Replace { selection:span,text:insert.clone() }) else {
+        f.select(span.end(),false)
+        return
+    }
+    let to=ui.doc.boundary(f.value(),delta.at+delta.inserted_len,.After)
+    f.place(ui.doc.Selection { anchor:to,caret:to })
+    // A replacement drops the redo tail. A large edit can also evict
+    // older steps or leave the document with no undo history at all.
+    while f.steps.len()>old { let _=try f.steps.pop() }
+    let keep=f.doc.undo_len()
+    while !f.steps.is_empty() && f.steps.len()>=keep { let _=f.steps.try_remove(0) }
+    if keep>0 {
+        f.steps.push(FieldStep { before,after:f.selection,joined:merge && keep>1 })
+        if typing { f.typed_at=stamp }
+    }
+}
+fn FieldEdit.replace(mut f:FieldEdit,insert:str,stamp:u64=0) {
+    let span=f.selection
+    f.change(span,insert,stamp)
+}
+fn FieldEdit.history(mut f:FieldEdit,redo:bool) {
+    f.typed_at=0
+    f.marked=""
+    f.scroll=.None
+    loop {
+        let i=f.doc.undo_len()
+        if !redo && i==0 || redo && i>=f.steps.len() { break }
+        let step=f.steps[if redo { i } else { i-1 }]
+        let rev=f.doc.rev()
+        if f.doc.apply(rev,if redo { ui.doc.Edit.Redo } else { ui.doc.Edit.Undo }).is_none() { break }
+        f.place(if redo { step.after } else { step.before })
+        if redo {
+            if i+1>=f.steps.len() || !f.steps[i+1].joined { break }
+        } else if !step.joined { break }
+    }
+}
+fn field_binding(k:Chord) -> ui.EditKey {
+    ui.edit_key(ui.engine.mac_key(k.code),ui.engine.mac_mods(k.mods.to_u32()))
+}
+fn FieldEdit.step(f:FieldEdit,right:bool,unit:ui.CaretUnit) -> u64 {
+    let text=f.value()
+    let pos=f.caret()
+    if unit is .Line { return if right { line_end(text,pos) } else { line_start(text,pos) } }
+    ui.edit_step(text,0,text.len(),pos,right,unit)
+}
+fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool {
+    f.scroll=.None
+    let code=key.code
+    let cmd=key.mods&1u64!=0
+    let shift=key.mods&2u64!=0
+    let at=f.caret()
+    match field_binding(key) {
+        .Undo=>f.history(false),
+        .Redo=>f.history(true),
+        .SelectAll=>f.select_all(),
+        .Copy|.Cut=>{
+            if !f.selection.is_empty() {
+                clipboard=f.range().text(f.value())
+                if code==120 { f.replace("") }
+            }
+        },
+        .Paste=>if !clipboard.is_empty() { f.replace(clipboard) },
+        .Move { unit,right,extend }=>{
+            let dest=if code==63273 { 0u64 } else if code==63275 { f.value().len() }
+                else if !extend && unit is .Grapheme && !f.selection.is_empty() { if right { f.range().end } else { f.range().start } }
+                else { f.step(right,unit) }
+            f.select(dest,extend)
+        },
+        .Delete { unit,right }=>{
+            let span=if !f.selection.is_empty() { f.selection } else { ui.doc.Selection { anchor:at,caret:f.step(right,unit) } }
+            f.change(span,"",0)
+        },
+        .Pass=>match code {
+            13 if !cmd && area=>f.replace("\n"),
+            63232|63233 if area=>{
+                let start=line_start(f.value(),at)
+                let end=line_end(f.value(),at)
+                let next=if code==63232 && start>0 { line_start(f.value(),start-1) }
+                    else if code==63233 && end<f.value().len() { end+1 } else { start }
+                let pos=if cmd { if code==63232 { 0u64 } else { f.value().len() } }
+                    else { std.num.min(line_end(f.value(),next),next+at-start) }
+                f.select(pos,shift)
+            },
+            _ if key.mods&13u64==0 && !key_text(code,key.mods).is_empty()=>f.replace(key_text(code,key.mods)),
+            _=>return false,
+        },
+    }
+    true
+}
+test "field edits remember direction, isolate replacements and abandon forked redo" {
+    let f=FieldEdit {}
+    f.reset("one two",false)
+    let clip=""
+    assert f.key(Chord { code:63234,mods:6 },mut clip,false)
+    assert f.caret()==4 && f.selection.anchor==7
+    assert f.key(Chord { code:120,mods:1 },mut clip,false)
+    assert clip=="two" && f.value()=="one "
+    f.history(false)
+    assert f.caret()==4 && f.selection.anchor==7 && f.value()=="one two"
+    f.history(true)
+    f.history(false)
+    f.replace("three")
+    f.history(true)
+    assert f.value()=="one three"
+    f.reset("same")
+    f.history(false)
+    assert f.value()=="same" && f.steps.is_empty()
+}
+
+test "field history groups contiguous typing but preserves composition, navigation and elapsed time" {
+    let f=FieldEdit {}
+    f.replace("f",1)
+    f.replace("i",100)
+    f.replace("n",500000000)
+    f.replace("d",1800000000)
+    f.select(4,false)
+    f.replace("!",1800000010)
+    f.marked="文"
+    f.replace("文",1800000020)
+    for expected in ["find!","find","fin","",""] {
+        f.history(false)
+        assert f.value()==expected
+    }
+    for expected in ["fin","find","find!","find!文"] {
+        f.history(true)
+        assert f.value()==expected
+    }
+}
+
+test "field history stays in sync when Blood drops old edits and over-limit replacements" {
+    let f=FieldEdit {}
+    for _ in 0..70 { f.replace("a") }
+    assert f.steps.len()==64 && f.doc.undo_len()==64
+    for _ in 0..70 { f.history(false) }
+    assert f.value()=="aaaaaa" && f.caret()==6
+    f.history(true)
+    f.replace("b")
+    f.history(true)
+    assert f.value()=="aaaaaaab"
+    f.replace("x".repeat(1048577))
+    f.history(false)
+    assert f.steps.is_empty() && f.value().len()==1048585
+    f.replace("!")
+    f.history(false)
+    assert f.value().len()==1048585
+}
+
+test "field commands preserve raw whitespace, selected text on empty paste and emoji seams" {
+    let f=FieldEdit {}
+    f.reset("a🧑‍🌾b",false)
+    f.select(5,false)
+    assert f.caret()==1
+    let clip=""
+    assert f.key(Chord { code:63235,mods:2 },mut clip,true)
+    assert f.range().text(f.value())=="🧑‍🌾"
+    assert f.key(Chord { code:118,mods:1 },mut clip,true)
+    assert f.range().text(f.value())=="🧑‍🌾"
+    clip="\tA\r\nB\n"
+    assert f.key(Chord { code:118,mods:1 },mut clip,true)
+    assert f.value()=="a\tA\r\nB\nb"
+    assert f.key(Chord { code:122,mods:1 },mut clip,true)
+    assert f.range().text(f.value())=="🧑‍🌾"
+    assert f.key(Chord { code:101,mods:8 },mut clip,true) && f.caret()==f.value().len()
+    assert f.key(Chord { code:117,mods:8 },mut clip,true) && f.value().is_empty()
+}

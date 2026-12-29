@@ -12,8 +12,7 @@ fn ToolEditor.tab(mut d:ToolEditor,reverse:bool) {
     let next=if reverse { if d.active==start { end-1 } else { d.active-1 } }
         else if d.active+1>=end { start } else { d.active+1 }
     d.select(next)
-    d.fields[next].anchor=0
-    d.fields[next].select(d.fields[next].value.len(),true)
+    d.fields[next].select_all()
 }
 fn ToolEditor.reset_command(mut d:ToolEditor) {
     d.fields[1].reset(tool_defaults(d.spec.name),false)
@@ -32,11 +31,11 @@ fn SettingsPane.tool_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { u
     else if k.code==13 && !tool_area(d.active) { d.tab(false) }
     else {
         let i=d.active
-        let before=d.fields[i].value.clone()
-        let selection=!d.fields[i].range.empty()
+        let before=d.fields[i].doc.rev()
+        let selection=!d.fields[i].selection.is_empty()
         field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
         if d.fields[i].key(k,mut clipboard,tool_area(i)) { d.reveal=true }
-        if before!=d.fields[i].value { d.changed() }
+        if before!=d.fields[i].doc.rev() { d.changed() }
         if selection { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true) }
     }
     p.tool=.Some(move d)

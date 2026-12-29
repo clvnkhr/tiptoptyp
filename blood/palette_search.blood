@@ -45,7 +45,7 @@ fn Dropdown.enabled(d:Dropdown,pos:u64) -> bool {
 }
 fn Dropdown.foot(d:Dropdown) -> f32 { if d.commands() { 32.0 } else { 0.0 } }
 fn Dropdown.match_commands(mut d:Dropdown) {
-    let query=d.filter.value.trim().ascii_lower_str()
+    let query=d.filter.value().trim().ascii_lower_str()
     let words=palette_words(query)
     let parts=words.split(" ")
     let rows:Vec<(u64,u64)>=[]

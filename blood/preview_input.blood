@@ -17,13 +17,12 @@ fn Paper.find_on_page(mut p:Paper,action:str) -> bool {
     let opening=!p.bar.open
     p.bar.open=true
     if action=="edit.find_case" { p.bar.sensitive=!p.bar.sensitive;return true }
-    if !opening && !p.bar.field.value.is_empty() && (action=="edit.find_next" || action=="edit.find_previous") {
+    if !opening && !p.bar.field.value().is_empty() && (action=="edit.find_next" || action=="edit.find_previous") {
         p.step_hit(action=="edit.find_previous")
         return false
     }
-    p.bar.field.anchor=0
-    p.bar.field.select(p.bar.field.value.len(),true)
-    opening && !p.bar.field.value.is_empty() || p.bar.lookup is .Failed
+    p.bar.field.select_all()
+    opening && !p.bar.field.value().is_empty() || p.bar.lookup is .Failed
 }
 fn Screen.page_find(mut s:Screen,asset:bool,action:str) {
     if asset && s.asset.renderer=="Image" { return }
@@ -43,14 +42,14 @@ fn Paper.open_outline(mut p:Paper) -> bool needs { Platform } {
 fn Screen.refresh_bar(mut s:Screen) needs { Platform } {
     if !s.paper.bar.open { return }
     if !(s.paper.bar.outline is .Closed) && s.paper.open_outline() { s.request_index(0) }
-    if !s.paper.bar.field.value.is_empty() { s.queue_query(false) }
+    if !s.paper.bar.field.value().is_empty() { s.queue_query(false) }
 }
 fn Paper.bar_control(mut p:Paper,action:str,value:str) -> str {
     match action {
         "preview.minimize"=>{ p.bar.open=false;p.bar.outline=.Closed;p.bar.anchor=.None },
         "preview.restore"=>p.bar.open=true,
         "preview.page"=>{ p.bar.page.reset("${p.page}");return "preview.page" },
-        "preview.query"=>{ p.bar.field.anchor=0;p.bar.field.select(p.bar.field.value.len(),true);return "preview.query" },
+        "preview.query"=>{ p.bar.field.select_all();return "preview.query" },
         "preview.outline"=>p.bar.outline=.Closed,
         "preview.destination"=>p.jump_to(integer(value,p.page),true),
         "preview.previous_hit"|"preview.next_hit"=>{ p.step_hit(action=="preview.previous_hit");return "preview.query" },
@@ -100,19 +99,19 @@ fn Paper.type_in_bar(mut p:Paper,focus:str,k:Chord,mut clipboard:str) -> (bool,b
     }
     if k.code==13 && k.mods&1u64==0 {
         if focus=="preview.page" {
-            let dest=integer(p.bar.page.value,0)
+            let dest=integer(p.bar.page.value(),0)
             if dest>0 && dest<=p.sizes.len() { p.jump_to(dest,true);return (true,false,"preview") }
             p.bar.page.reset("${p.page}")
         } else { p.step_hit(k.mods&2u64!=0) }
         return (true,false,"")
     }
     if focus=="preview.page" { return (p.bar.page.key(k,mut clipboard,false),false,"") }
-    let before=p.bar.field.value.clone()
+    let before=p.bar.field.doc.rev()
     let ok=p.bar.field.key(k,mut clipboard,false)
-    (ok,before!=p.bar.field.value,"")
+    (ok,before!=p.bar.field.doc.rev(),"")
 }
 fn Screen.viewer_key(mut s:Screen,asset:bool,focus:str,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
-    if !preview_field(focus) || k.mods&12u64!=0 { return false }
+    if !preview_field(focus) || k.mods&12u64!=0 && field_binding(k) is .Pass { return false }
     if !asset && s.popout is .Some(win) { field_clipboard(k,win.stage.host,win.stage.headless,mut clipboard,false) }
     else { field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false) }
     let (ok,changed,next)=if asset { s.asset.type_in_bar(focus,k,mut clipboard) }

@@ -56,7 +56,7 @@ fn SyntaxEditor.edit_literal(mut e:SyntaxEditor,add:bool) {
     e.scroll=0.0
 }
 fn SyntaxEditor.sample_text(e:SyntaxEditor,width:f32) -> str {
-    let sample=if e.phase is .Edit(d) && d.literal() { d.field.value.clone() } else { e.roles[e.selected].sample.clone() }
+    let sample=if e.phase is .Edit(d) && d.literal() { d.field.value().to_owned() } else { e.roles[e.selected].sample.clone() }
     if sample.is_empty() { return "Sample" }
     if !e.highlights() { return move sample }
     search_summary(sample.replace("\n"," ").replace("\r"," "),width-22.0)
@@ -75,7 +75,7 @@ test "highlight drafts belong to an ordered list and survive previews and unrela
     e.select_side(true)
     prefs.set("rainbow_brackets",.Bool(false))
     assert e.dark && !e.refresh(prefs,450.0)
-    assert e.phase is .Edit(d) && d.field.value=="TODO:"
+    assert e.phase is .Edit(d) && d.field.value()=="TODO:"
     assert prefs.adjust_highlights(HighlightChange { previous:options,index:0,edit:.Remove })
     assert e.refresh(prefs,450.0) && e.roles.len()==1 && e.phase is .Inspect
     assert string(e.rule(),"text")=="FIXME:" && e.commit(false).is_none()

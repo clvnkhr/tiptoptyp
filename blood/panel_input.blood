@@ -16,18 +16,18 @@ fn Screen.panel_search(mut s:Screen) {
     let i=s.panel_index()
     s.focus="panel.search"
     s.lists[i].revealed=true
-    let text=s.lists[i].query.value.clone()
+    let text=s.lists[i].query.value().to_owned()
     s.lists[i].query.reset(text)
     s.stage.dirty=true
 }
 fn Screen.panel_edit(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
     let i=s.panel_index()
     if k.code==27 || k.code==9 { s.panel_focus();return true }
-    let old=s.lists[i].query.value.clone()
+    let old=s.lists[i].query.doc.rev()
     field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false)
     let ok=s.lists[i].query.key(k,mut clipboard,false)
     field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true)
-    if s.lists[i].query.value!=old { s.lists[i].refilter() }
+    if s.lists[i].query.doc.rev()!=old { s.lists[i].refilter() }
     s.stage.dirty=true
     ok
 }

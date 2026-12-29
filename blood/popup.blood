@@ -75,8 +75,8 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
             let b=rect(x,y,w-x-18.0,height)
             if x>18.0 { sheet.text(rect(18.0,y,x-26.0,29.0),f.label,p.ink,12.5) }
             if f.kind=="check" || f.kind=="choice" {
-                let label=if f.kind=="check" { if d.fields[i].value=="On" { "✓    On" } else { "Off" } }
-                    else { "${d.fields[i].value}   ▾" }
+                let label=if f.kind=="check" { if d.fields[i].value()=="On" { "✓    On" } else { "Off" } }
+                    else { "${d.fields[i].value()}   ▾" }
                 sheet.button(mut stage.frame,b,if f.kind=="choice" { "form.choice.${f.key}" } else { "field" },label,p,i==d.active,"$i")
             } else {
                 d.fields[i].paint(mut sheet,b,p,i==d.active,"",area)
@@ -126,11 +126,11 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
         "merge" if d.kind is .Disk(_)=>{
             let .Disk(v)=d.kind else { return "{}" }
             let f:view FieldEdit=d.fields[0]
-            return "{\"merge\":{\"editing\":${d.active==0},\"manual\":${v.manual},\"draft\":${quote(f.value)},\"changes\":${v.view.diff.hunks.len()},\"first\":${d.first},\"split\":${v.view.split}}}"
+            return "{\"merge\":{\"editing\":${d.active==0},\"manual\":${v.manual},\"draft\":${quote(f.value())},\"changes\":${v.view.diff.hunks.len()},\"first\":${d.first},\"split\":${v.view.split}}}"
         },
         "definition" if d.kind is .Define=>{
-            let r=d.fields[0].range.utf16(d.fields[0].value)
-            return "{\"definition\":${quote(d.fields[0].value)},\"selection\":[${r.start},${r.end-r.start}]}"
+            let r=d.fields[0].range().utf16(d.fields[0].value())
+            return "{\"definition\":${quote(d.fields[0].value())},\"selection\":[${r.start},${r.end-r.start}]}"
         },
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "frame"|"snapshot"=>return stage.inspect(cmd),
@@ -141,9 +141,8 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
             d.active=index
         },
         "select" if d.active<d.fields.len()=>{
-            let .Some(span)=native_span(d.fields[d.active].value,integer(value,999999999),integer(third,999999999)) else { return rejected("Invalid UTF-16 selection") }
-            d.fields[d.active].range=span
-            d.fields[d.active].anchor=span.start
+            let .Some(span)=native_span(d.fields[d.active].value(),integer(value,999999999),integer(third,999999999)) else { return rejected("Invalid UTF-16 selection") }
+            d.fields[d.active].select_range(span)
         },
         "text"|"type"|"paste" if args.len()==2 && (d.active<d.fields.len() || d.kind is .Review(_))=>{
             if cmd=="paste" { clipboard=value.clone() }

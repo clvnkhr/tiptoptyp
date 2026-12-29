@@ -116,7 +116,7 @@ fn PackagePage.draw(mut page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,
     let sh=Sheet { bounds:b }
     page.scroll=std.num.clamp(page.scroll,0.0,ui.nonneg_f32(page.height-b.h))
     if page.visible.is_empty() {
-        let note=if page.loading() { "Loading packages…" } else if page.filter=="Updates" && page.registry.state==.Ready && page.query.value.is_empty() { "No updates available" } else { "No packages found" }
+        let note=if page.loading() { "Loading packages…" } else if page.filter=="Updates" && page.registry.state==.Ready && page.query.value().is_empty() { "No updates available" } else { "No packages found" }
         sh.text(line_box(rect(10.0,0.0,b.w-20.0,b.h),14.0),note,c.muted,14.0,ui.FACE_MEDIUM,.Center)
     }
     for pos in page.first()..page.visible.len() {

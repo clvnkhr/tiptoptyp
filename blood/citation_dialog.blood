@@ -52,7 +52,7 @@ fn Dialog.citation_state(d:Dialog) -> str {
     let values=Map.new<str,str>()
     for i in 0..d.inputs.len() {
         let name=d.inputs[i].key.strip_prefix("citation.") ?? d.inputs[i].key.clone()
-        values.insert(move name,d.fields[i].value.clone())
+        values.insert(move name,d.fields[i].value().to_owned())
     }
     let extra=match d.kind {
         .CiteSearch { results,.. }=>if results.is_empty() { "\"phase\":\"query\"" } else { "\"phase\":\"results\",\"results\":${std.json.encode(results)}" },
@@ -63,8 +63,8 @@ fn Dialog.citation_state(d:Dialog) -> str {
     "{$extra,\"fields\":${std.json.encode(values)},\"notice\":${quote(d.hint)}}"
 }
 fn Dialog.citation_change(mut d:Dialog,i:u64) needs { Platform } {
-    if d.kind is .CiteSearch { query,.. } && i==0 && d.fields[0].value!=query {
-        d.kind=.CiteSearch { query:d.fields[0].value.clone(),results:[] }
+    if d.kind is .CiteSearch { query,.. } && i==0 && d.fields[0].value()!=query {
+        d.kind=.CiteSearch { query:d.fields[0].value().to_owned(),results:[] }
         d.hint="";d.first=0;d.selected=0
         return
     }
@@ -74,10 +74,10 @@ fn Dialog.citation_change(mut d:Dialog,i:u64) needs { Platform } {
     d.kind=.CiteReview { provider:move provider,manual:keep }
     d.hint=""
     if keep { return }
-    let s=d.fields[3].value.clone()
+    let s=d.fields[3].value().to_owned()
     let .Some(entry)=citation_single(s) else { d.hint="Review one complete standalone BibTeX entry.";return }
-    if d.fields[1].value=="Off" { d.fields[0].reset(entry.key.text(s));return }
-    let .Some(pattern)=key_pattern(d.fields[2].value) else { d.hint="Use a pattern such as ${default_key_pattern()}.";return }
+    if d.fields[1].value()=="Off" { d.fields[0].reset(entry.key.text(s));return }
+    let .Some(pattern)=key_pattern(d.fields[2].value().to_owned()) else { d.hint="Use a pattern such as ${default_key_pattern()}.";return }
     let latin=if s.len()==s.char_count() { s.clone() } else { platform("latin","",s) }
     let key=if citation_single(latin) is .Some(e) { pattern.generate(e,latin) } else { pattern.generate(entry,s) }
     d.fields[0].reset(key)
@@ -90,7 +90,7 @@ fn Dialog.citation_pick(mut d:Dialog,tag:str) needs { Platform } {
     let fields=Map.new<str,str>()
     for i in 0..d.inputs.len() {
         let name=d.inputs[i].key.strip_prefix("citation.") ?? d.inputs[i].key.clone()
-        fields.insert(move name,d.fields[i].value.clone())
+        fields.insert(move name,d.fields[i].value().to_owned())
     }
     if d.kind is .CiteReview { manual,.. } { fields.insert("manual",if manual { "On" } else { "Off" }) }
     let action=if tag=="accept" { if d.kind is .CiteReview { .. } { "citation.import" } else { "citation.lookup" } } else { tag.clone() }
@@ -104,7 +104,7 @@ fn Dialog.field_box(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b
 }
 fn Dialog.check_box(d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect) {
     let title=d.inputs[i].label.clone()
-    let on=d.fields[i].value=="On"
+    let on=d.fields[i].value()=="On"
     sh.button(mut frame,b,d.inputs[i].key,if on { "✓   $title" } else { title.clone() },p,on)
     if i==d.active { sh.stroke(b,p.accent,4.0) }
 }
@@ -117,7 +117,7 @@ fn Dialog.cite_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
     if d.kind is .CiteSearch { .. } {
         sh.text(rect(19.0,46.0,w-38.0,21.0),"Find a paper by title, author, DOI, arXiv ID or article URL",p.muted,13.0)
         d.field_box(mut frame,mut sh,p,0,rect(18.0,77.0,w-184.0,34.0),"Search for a paper…")
-        sh.button(mut frame,rect(w-154.0,77.0,136.0,34.0),"citation.source","${d.fields[1].value}   ▾",p,d.active==1)
+        sh.button(mut frame,rect(w-154.0,77.0,136.0,34.0),"citation.source","${d.fields[1].value()}   ▾",p,d.active==1)
         let .CiteSearch { results,.. }=d.kind else { return }
         let shown=std.num.max(1u64,(ui.nonneg_f32(h-215.0)/56.0).to_u64())
         d.visible=shown

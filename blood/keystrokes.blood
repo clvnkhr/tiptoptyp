@@ -85,7 +85,25 @@ fn TextArea.move_key(mut a:TextArea,code:i32,mods:u64) -> bool {
     a.highlight(n,shift)
     true
 }
+fn field_shortcut(name:str) -> Option<Chord> {
+    let code=match name {
+        "edit.copy"=>99i32,"edit.cut"=>120i32,"edit.paste"=>118i32,"edit.select_all"=>97i32,
+        "edit.undo"|"edit.redo"|"edit.redo_alternate"=>122i32,_=>return .None,
+    }
+    .Some(Chord { code,mods:if name.starts_with("edit.redo") { 3u64 } else { 1u64 } })
+}
 fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.WindowHost } {
+    if field_shortcut(name) is .Some(k) {
+        if s.stage.menu.is_some() {
+            let result=s.stage.menu_key(k,mut clipboard)
+            let _=s.menu_result(move result,mut clipboard)
+            return
+        }
+        if s.field_active() && s.context_menu.is_none() {
+            let _=s.field_key(k,mut clipboard)
+            return
+        }
+    }
     s.stage.dismiss_menu()
     s.dismiss_context()
     if s.chunk.is_some() { s.chunk_action("close") }
@@ -93,8 +111,7 @@ fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.
     if s.focus.starts_with("rail.") && name=="edit.find" && searchable(s.rail_active) { s.find_shelf(s.rail_active);return }
     if s.versions.is_some() && (name.starts_with("edit.") || name.starts_with("editor.")) && !s.in_preview() { return }
     if s.field_active() {
-        let code=match name { "edit.copy"=>99i32,"edit.cut"=>120i32,"edit.paste"=>118i32,"edit.select_all"=>97i32,_=>0i32 }
-        if code>0 { let _=s.field_key(Chord { code,mods:1 },mut clipboard);return }
+        if name.starts_with("editor.") || name.starts_with("edit.") && !name.starts_with("edit.find") && !name.starts_with("edit.replace") { return }
     }
     if s.focus.starts_with("rail.") && (name.starts_with("edit.") || name.starts_with("editor.")) { return }
     if s.in_preview() {
@@ -198,7 +215,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
         }
         return true
     }
-    if preview_field(s.focus) { return true }
+    if s.field_active() { return true }
     if s.code.move_key(code,mods) { s.selected("selection");return true }
     match code {
         13=>s.selected("newline"),

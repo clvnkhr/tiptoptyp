@@ -52,8 +52,7 @@ fn PackagePage.key(mut page:PackagePage,k:Chord,h:f32,mut clipboard:str) -> Opti
     if page.confirm.is_some() { return .None }
     if k.mods==1 && k.code==102 {
         page.search=true
-        page.query.anchor=0
-        page.query.select(page.query.value.len(),true)
+        page.query.select_all()
         return .None
     }
     if k.code==9 { page.search=!page.search;page.reveal(h);return .None }
@@ -74,9 +73,9 @@ fn PackagePage.key(mut page:PackagePage,k:Chord,h:f32,mut clipboard:str) -> Opti
         if k.code==32 || (k.code==63234)==page.expanded.contains(id) { return page.activate("packages.versions",id,0,h) }
         return .None
     }
-    let before=page.query.value.clone()
+    let before=page.query.doc.rev()
     if page.query.key(k,mut clipboard,false) { page.search=true }
-    if before!=page.query.value { page.refilter() }
+    if before!=page.query.doc.rev() { page.refilter() }
     .None
 }
 fn SettingsPane.package_h(p:SettingsPane) -> f32 {
@@ -91,7 +90,7 @@ fn SettingsPane.store_page(mut p:SettingsPane,move page:PackagePage,move action:
 }
 fn SettingsPane.package_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
     let .Some(page)=std.mem.replace(mut p.packages,.None) else { return }
-    let editing=page.confirm.is_none() && (k.code==118 || page.search && !page.query.range.empty())
+    let editing=page.confirm.is_none() && (k.code==118 || page.search && !page.query.selection.is_empty())
     if editing { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false) }
     let action=page.key(k,p.package_h(),mut clipboard)
     if editing { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true) }

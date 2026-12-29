@@ -2213,6 +2213,23 @@ any extra hints on the compiler row for the hover card. A new successful
 build clears the previous failure and updates the entry's warnings.
 Warnings leave PDF receipts and build success intact.
 
+### Blood field editing
+
+The focused field owns its selection, committed text and undo history.
+Keyboard chords and Edit commands go to the open menu, then the active
+field, before the source can receive them. An unavailable Undo or Redo
+inside a field is consumed there. Escape returns ownership to the parent.
+Selecting another document discards both Find field histories. A new
+search or reset starts a new draft. Text retained by the workspace can
+populate a draft without restoring the prior owner's history.
+
+The Blood UI document stores verbatim text, including tabs and line
+breaks. Each retained change has matching before and after selections.
+A fresh edit drops redo and evicted edits lose their selections as well.
+Contiguous typed Find input groups within 750 ms. Explicit selection,
+pastes and multi-character commits end a group. Merge drafts keep their
+existing larger review history instead of recording a second one.
+
 ### Blood source search
 
 Match ranges and the current index belong to the document revision,

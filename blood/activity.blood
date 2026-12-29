@@ -132,5 +132,5 @@ test "Activity samples live owners without starting tools or changing filters" {
     assert list.found==1 && w.servers.is_empty() && w.console.panes.is_empty()
     w.leaf.state.phase="Connected"
     list.replace(w.inventory())
-    assert list.found==0 && list.query.value=="oVerLEAF"
+    assert list.found==0 && list.query.value()=="oVerLEAF"
 }

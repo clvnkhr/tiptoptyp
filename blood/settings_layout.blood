@@ -66,9 +66,10 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
     let hint=if guide { "Search help" } else { "Search settings" }
     let area=rect(10.0,42.0,if compact { w-178.0 } else { rail-20.0 },30.0)
     if p.search.focus is .Search {
-        p.filter.paint(mut sh,area,c,p.focus && p.stage.menu.is_none() && !p.filter.value.is_empty() && !p.markdown.editing,hint,false,true)
+        p.filter.paint(mut sh,area,c,p.focus && p.stage.menu.is_none() && !p.filter.value().is_empty() && !p.markdown.editing,hint,false,true)
     } else {
-        let label=FieldEdit { value:search_summary(p.filter.value,search_content(area).w) }
+        let label=FieldEdit {}
+        label.reset(search_summary(p.filter.value().to_owned(),search_content(area).w),false,false)
         label.paint(mut sh,area,c,false,hint,false,true)
     }
     p.stage.frame.hit(area,"settings.search","",hint)

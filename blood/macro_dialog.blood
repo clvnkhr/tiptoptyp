@@ -3,9 +3,9 @@ namespace tiptoptyp
 @derive(std.Json)
 struct DefinitionDraft { definition:str,help:str }
 fn Dialog.define_action(mut d:Dialog,tag:str) {
-    let text=d.fields[0].value.clone()
+    let text=d.fields[0].value().to_owned()
     if tag=="Make argument" {
-        if make_parameter(text,d.fields[0].range) is .Some(next) {
+        if make_parameter(text,d.fields[0].range()) is .Some(next) {
             d.fields[0].reset(next,false)
             d.hint="Select another part of the body to make it an argument, or preview the matching uses."
         } else { d.hint="Select complete TeX tokens inside the command body. You can define up to nine arguments." }

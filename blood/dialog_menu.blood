@@ -6,7 +6,7 @@ fn Dialog.open_menu(d:Dialog,mut stage:Stage,i:u64) {
     if i==d.inputs.len() && d.kind is .Leaf(_) && !d.projects.is_empty() {
         for h in stage.frame.hits {
             if h.name=="overleaf.recent" {
-                let model=MenuRequest { action:h.name.clone(),title:"Recent Overleaf projects",items:d.projects.clone(),checked:d.fields[0].value.clone() }
+                let model=MenuRequest { action:h.name.clone(),title:"Recent Overleaf projects",items:d.projects.clone(),checked:d.fields[0].value().to_owned() }
                 stage.show_menu(move model,i,h.box)
                 return
             }
@@ -17,7 +17,7 @@ fn Dialog.open_menu(d:Dialog,mut stage:Stage,i:u64) {
     let field:view Input=d.inputs[i]
     for h in stage.frame.hits {
         if h.name!=field.key && h.name!="form.choice.${field.key}" { continue }
-        let model=MenuRequest { action:field.key.clone(),title:field.label.clone(),items:option_rows(field.choices),checked:d.fields[i].value.clone() }
+        let model=MenuRequest { action:field.key.clone(),title:field.label.clone(),items:option_rows(field.choices),checked:d.fields[i].value().to_owned() }
         stage.show_menu(move model,i,h.box)
         return
     }

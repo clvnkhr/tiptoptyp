@@ -74,5 +74,82 @@ def exercise(opts):
         print("PASS", engine, "regex expansion, workspace tab ownership and undo")
 
 
+def field_history(opts):
+    text = "red one two\n"
+    engine = "Tinymist" if opts.interactive else "PDFium"
+    with workspace("Fields.typ", text, opts, profile={"auto_save": False}) as s:
+        s.renderer(engine)
+        s.post("text", "x")
+        changed = "x" + text
+
+        def assert_panel(query, replacement=""):
+            view = s.post("find")["find"]
+            assert view["visible"] and view["query"] == query and view["replacement"] == replacement, view
+            assert s.source() == changed
+
+        s.key("cmd+alt+f")
+        s.key("cmd+z")
+        assert_panel("")
+        s.post("text", "one two")
+        s.key("alt+left")
+        s.post("text", "red ")
+        assert_panel("one red two")
+        s.key("cmd+z")
+        assert_panel("one two")
+        s.key("cmd+shift+z")
+        assert_panel("one red two")
+        s.key("alt+backspace")
+        assert_panel("one two")
+        s.key("alt+shift+right")
+        s.key("cmd+x")
+        assert_panel("one ")
+        assert s.post("clipboard")["clipboard"] == "two"
+        s.trigger("edit.undo")
+        assert_panel("one two")
+        s.trigger("edit.redo")
+        assert_panel("one ")
+        s.key("cmd+z")
+        s.key("tab")
+        s.post("paste", "new 🚲\n\tline")
+        assert_panel("one two", "new 🚲\n\tline")
+        s.key("cmd+z")
+        s.key("cmd+z")
+        assert_panel("one two")
+        s.key("cmd+shift+z")
+        assert_panel("one two", "new 🚲\n\tline")
+        s.key("cmd+a")
+        s.post("text", "two")
+        s.key("tab")
+        s.key("ctrl+a")
+        s.key("ctrl+d")
+        assert_panel("ne two", "two")
+        s.key("cmd+z")
+        assert_panel("one two", "two")
+        if opts.capture:
+            s.snapshot("Local field history")
+        s.key("escape")
+        assert s.source() == changed
+        print("PASS", engine, "Find and Replace isolate undo, redo, cut, Option, Control and multiline paste")
+
+        s.key("cmd+shift+p")
+        wait_for("Commands", lambda: s.menu_open("Commands"))
+        s.post("text", "format document")
+        m = s.post("menu")["menu"]
+        s.key("alt+backspace")
+        assert s.post("menu")["menu"]["query"] == "format "
+        s.key("cmd+z")
+        assert s.post("menu")["menu"]["query"] == "format document"
+        s.trigger("edit.redo")
+        menu = s.post("menu")["menu"]
+        assert menu["ticket"] == m["ticket"] and menu["query"] == "format "
+        s.key("escape")
+        assert s.source() == changed
+        s.key("cmd+z")
+        assert s.source() == text == s.path.read_text()
+        print("PASS", engine, "palette query history, stable menu ownership and return to document undo")
+
+
 if __name__ == "__main__":
-    exercise(configure(argparse.ArgumentParser()))
+    options = configure(argparse.ArgumentParser())
+    field_history(options)
+    exercise(options)

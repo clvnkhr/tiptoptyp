@@ -58,7 +58,7 @@ struct PanelList {
     selected:Option<u64>=.None
 }
 fn PanelList.filtered(l:PanelList) -> bool {
-    !l.source.is_empty() || !l.state.is_empty() || !l.category.is_empty() || !l.query.value.trim_view().is_empty()
+    !l.source.is_empty() || !l.state.is_empty() || !l.category.is_empty() || !l.query.value().trim_view().is_empty()
 }
 fn PanelList.replace(mut l:PanelList,move items:Vec<PanelItem>) {
     if items==l.items { return }
@@ -79,7 +79,7 @@ fn PanelList.refilter(mut l:PanelList,reset:bool=true) {
     if l.activity {
         for state in ["Active","Working","Waiting","Failed","Idle","Inactive"] { types.add(state,false) }
     }
-    let terms=l.query.value.trim().ascii_lower_str().split_whitespace()
+    let terms=l.query.value().trim().ascii_lower_str().split_whitespace()
     let groups:Vec<PanelGroup>=[]
     for i in 0..l.items.len() {
         let item:view PanelItem=l.items[i]
@@ -158,7 +158,7 @@ fn PanelList.step(mut l:PanelList,down:bool,n:u64) {
 fn PanelList.report(l:PanelList,focus:str) -> str {
     let show=l.revealed || l.filtered() || focus=="panel.search"
     let rows=std.json.encode(l.items)
-    "{\"panel\":${quote(if l.activity { "Activity" } else { "Problems" })},\"filters\":$show,\"query\":${quote(l.query.value)},\"source\":${quote(l.source)},\"state\":${quote(l.state)},\"category\":${quote(l.category)},\"sources\":${std.json.encode(l.sources)},\"states\":${std.json.encode(l.states)},\"categories\":${std.json.encode(l.categories)},\"grouped\":${l.grouped},\"total\":${l.items.len()},\"found\":${l.found},\"first\":${l.start},\"visible\":${l.visible},\"selected\":${std.json.encode(l.selected)},\"lines\":${std.json.encode(l.lines)},\"rows\":$rows}"
+    "{\"panel\":${quote(if l.activity { "Activity" } else { "Problems" })},\"filters\":$show,\"query\":${quote(l.query.value())},\"source\":${quote(l.source)},\"state\":${quote(l.state)},\"category\":${quote(l.category)},\"sources\":${std.json.encode(l.sources)},\"states\":${std.json.encode(l.states)},\"categories\":${std.json.encode(l.categories)},\"grouped\":${l.grouped},\"total\":${l.items.len()},\"found\":${l.found},\"first\":${l.start},\"visible\":${l.visible},\"selected\":${std.json.encode(l.selected)},\"lines\":${std.json.encode(l.lines)},\"rows\":$rows}"
 }
 test "Problems filters preserve publication indexes, facet counts and grouping across updates" {
     let p=PanelList { visible:2 }

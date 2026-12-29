@@ -36,7 +36,7 @@ struct Dropdown {
     dragging:bool=false
 }
 fn Dropdown.palette(d:Dropdown) -> bool { d.model.action=="application.command_palette" || d.model.action=="workflow.list" }
-fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value.is_empty() || !d.filter.marked.is_empty() }
+fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value().is_empty() || !d.filter.marked.is_empty() }
 fn Dropdown.pitch(d:Dropdown) -> f32 { if d.palette() { 33.0 } else { 31.0 } }
 fn Dropdown.header(d:Dropdown) -> f32 { if font_picker(d.model.action) { 88.0 } else if d.prompt() { 45.0 } else if d.model.keys { 30.0 } else { 0.0 } }
 fn Dropdown.capacity(d:Dropdown) -> u64 {
@@ -89,10 +89,10 @@ fn Dropdown.track(mut d:Dropdown) {
 fn Dropdown.refilter(mut d:Dropdown) {
     d.first=0
     d.selected=0
-    if d.commands() { d.match_commands() } else { d.results=filtered(d.model.items,d.filter.value) }
+    if d.commands() { d.match_commands() } else { d.results=filtered(d.model.items,d.filter.value()) }
     d.press=.None
     d.dragging=false
-    if d.filter.value.is_empty() && !d.model.checked.is_empty() {
+    if d.filter.value().is_empty() && !d.model.checked.is_empty() {
         d.selected=d.results.find_index({ i=>d.model.items[i].value==d.model.checked }) ?? 0
         d.first=d.selected-std.num.min(d.selected,d.capacity()/2)
     }
@@ -158,7 +158,7 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
         if d.model.back { return d.commit("back") }
         return .Close
     }
-    if d.model.back && d.dialog_keys.returns(k) && (!d.prompt() || d.filter.value.is_empty() || k.mods!=0) {
+    if d.model.back && d.dialog_keys.returns(k) && (!d.prompt() || d.filter.value().is_empty() || k.mods!=0) {
         return d.commit("back")
     }
     if d.dialog_keys.accepts(k) { return d.pick() }
@@ -169,7 +169,7 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
     }
     if k.mods==1 && k.code==102 {
         d.search=true
-        d.filter.reset(d.filter.value.clone())
+        d.filter.reset(d.filter.value().to_owned())
         d.track()
         return .Keep
     }
@@ -182,13 +182,12 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
             _=>{},
         }
     }
-    if k.mods&1u64!=0 && k.code!=97 && k.code!=99 && k.code!=120 && k.code!=118 { return .Pass }
-    if k.mods&8u64!=0 { return .Pass }
+    if k.mods&9u64!=0 && field_binding(k) is .Pass { return .Pass }
     field_clipboard(k,host,hidden,mut clipboard,false)
-    let old=d.filter.value.clone()
+    let old=d.filter.doc.rev()
     let _=d.filter.key(k,mut clipboard,false)
     field_clipboard(k,host,hidden,mut clipboard,true)
-    if d.filter.value!=old { d.refilter() }
+    if d.filter.doc.rev()!=old { d.refilter() }
     .Keep
 }
 fn Dropdown.pointer(mut d:Dropdown,kind:str,x:f32,y:f32,hit:Option<Hot>) -> MenuInput {
@@ -394,7 +393,7 @@ fn Stage.menu_report(st:Stage) -> str {
     if d.reader is .Some(log) { count=log.rows.len();first=log.first;name="status.item.${log.selected}" }
     let legacy=if d.legacy is .Some(v) { v.report() } else { "null" }
     let a=d.anchor
-    "{\"encoding\":$legacy,\"menu\":{${d.command_report()}\"title\":${quote(d.model.title)},\"action\":${quote(d.model.action)},\"owner\":${d.owner},\"ticket\":${d.model.ticket},\"count\":$count,\"selected\":${quote(name)},\"first\":$first,\"query\":${quote(d.filter.value)},\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${a.x},${a.y},${a.w},${a.h}]}}"
+    "{\"encoding\":$legacy,\"menu\":{${d.command_report()}\"title\":${quote(d.model.title)},\"action\":${quote(d.model.action)},\"owner\":${d.owner},\"ticket\":${d.model.ticket},\"count\":$count,\"selected\":${quote(name)},\"first\":$first,\"query\":${quote(d.filter.value())},\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${a.x},${a.y},${a.w},${a.h}]}}"
 }
 test "dropdown stays below native buttons and ignores a release over another row" {
     let model=MenuRequest { action:"view.layout",title:"Layout",items:[item("Code","code"),item("Split","split")] }

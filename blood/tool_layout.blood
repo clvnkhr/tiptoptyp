@@ -108,7 +108,7 @@ fn ToolEditor.draw(mut d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,focus
         if i!=0 {
             sh.text(rect(r.x,r.y-28.0,r.w-116.0,21.0),name,c.ink,13.0,ui.FACE_SEMIBOLD)
             let detail=if i==3 { "JSON object" } else if i==2 { "Optional" }
-                else if argv(d.fields[1].value) is .Some(args) { if args.len()==1 { "1 argument" } else { "${args.len()} arguments" } }
+                else if argv(d.fields[1].value()) is .Some(args) { if args.len()==1 { "1 argument" } else { "${args.len()} arguments" } }
                 else { "Check quotes" }
             sh.text(rect(r.right()-110.0,r.y-28.0,110.0,21.0),detail,c.muted,11.5,ui.FACE_MEDIUM,.Right)
         }

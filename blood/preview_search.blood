@@ -31,7 +31,7 @@ struct LookupReport {
     count:u64=0,limited:bool=false,selected:u64=0,page:u64=0,outline:u64=0
 }
 fn PreviewBar.report(b:PreviewBar) -> LookupReport {
-    let info=LookupReport { open:b.open,query:b.field.value.clone(),sensitive:b.sensitive }
+    let info=LookupReport { open:b.open,query:b.field.value().to_owned(),sensitive:b.sensitive }
     if b.outline is .Shown(rows) { info.outline=rows.len() }
     match b.lookup {
         .Ready(m)=>{
@@ -46,8 +46,8 @@ fn PreviewBar.report(b:PreviewBar) -> LookupReport {
     move info
 }
 fn PreviewBar.reset_lookup(mut b:PreviewBar,ticket:u64) -> bool {
-    if !b.open || b.field.value.is_empty() { b.lookup=.Idle;return false }
-    if b.field.value.len()>4096 || b.field.value.contains("\0") { b.lookup=.Failed;return false }
+    if !b.open || b.field.value().is_empty() { b.lookup=.Idle;return false }
+    if b.field.value().len()>4096 || b.field.value().contains("\0") { b.lookup=.Failed;return false }
     b.lookup=.Waiting(PageRequest { ticket })
     true
 }
@@ -66,7 +66,7 @@ fn Paper.submit(mut p:Paper,ticket:u64,indexed:bool) -> bool needs { Platform } 
         _=>return false,
     }
     let data="{\"request\":$ticket,\"asset\":${p.asset},\"sensitive\":${p.bar.sensitive}}"
-    let response=platform("searchPages",data,p.bar.field.value)
+    let response=platform("searchPages",data,p.bar.field.value().to_owned())
     if response=="index" && !indexed && p.token!=0 {
         p.bar.lookup=.Indexing(request)
         return true

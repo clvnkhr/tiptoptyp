@@ -31,7 +31,7 @@ fn disk_dialog(move q:DiskPrompt) -> Dialog {
         inputs:[multiline("merge","",draft)]}
 }
 fn DiskDialog.allows_merge(v:DiskDialog,d:Dialog) -> bool {
-    !v.manual || d.fields[0].value!=d.inputs[0].value
+    !v.manual || d.fields[0].value()!=d.inputs[0].value
 }
 fn Dialog.disk_pick(mut d:Dialog,action:str) {
     let .Disk(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
@@ -41,7 +41,7 @@ fn Dialog.disk_pick(mut d:Dialog,action:str) {
         "Save a copy"=>d.answer=.Some("copy"),
         "Edit Merge"=>d.active=0,
         "Compare Versions"=>d.active=1,
-        "Save Merge" if v.allows_merge(d)=>d.answer=.Some("merge\n${d.fields[0].value}"),
+        "Save Merge" if v.allows_merge(d)=>d.answer=.Some("merge\n${d.fields[0].value()}"),
         "review.style"=>v.view.text.split=!v.view.text.split,
         "review.next" | "review.previous"=>{
             let n=v.view.blocks.len()
@@ -64,10 +64,10 @@ fn Dialog.disk_wheel(mut d:Dialog,stage:Stage,dy:f32) {
 fn Dialog.disk_text(mut d:Dialog,text:str) {
     if d.active!=0 { return }
     let .Disk(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
-    let old=d.fields[0].value.clone()
-    let selection=d.fields[0].range
+    let old=d.fields[0].value().to_owned()
+    let selection=d.fields[0].range()
     d.fields[0].replace(text)
-    if old!=d.fields[0].value { v.history.record(old,d.fields[0].value,selection,d.fields[0].range) }
+    if old!=d.fields[0].value() { v.history.record(old,d.fields[0].value(),selection,d.fields[0].range()) }
     d.kind=.Disk(move v)
 }
 fn Dialog.disk_key(mut d:Dialog,k:Chord,mut clipboard:str) {
@@ -88,17 +88,16 @@ fn Dialog.disk_key(mut d:Dialog,k:Chord,mut clipboard:str) {
         let h=v.history.cursor
         let target=if k.mods&2u64!=0 { v.history.redo_target(false) ?? h }
             else if h>0 { v.history.nodes[h-1].parent } else { 0u64 }
-        if target!=h && v.history.materialize(d.fields[0].value,target) is .Some(text) {
-            d.fields[0].reset(text,false)
-            d.fields[0].range=v.history.cursor_at(target,Span {})
-            d.fields[0].anchor=d.fields[0].range.start
+        if target!=h && v.history.materialize(d.fields[0].value().to_owned(),target) is .Some(text) {
+            d.fields[0].reset(text,false,false)
+            d.fields[0].select_range(v.history.cursor_at(target,Span {}))
             v.history.cursor=target
         }
     } else {
-        let old=d.fields[0].value.clone()
-        let selection=d.fields[0].range
+        let old=d.fields[0].value().to_owned()
+        let selection=d.fields[0].range()
         let _=d.fields[0].key(k,mut clipboard,true)
-        if old!=d.fields[0].value { v.history.record(old,d.fields[0].value,selection,d.fields[0].range) }
+        if old!=d.fields[0].value() { v.history.record(old,d.fields[0].value(),selection,d.fields[0].range()) }
     }
     d.kind=.Disk(move v)
 }

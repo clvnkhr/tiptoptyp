@@ -7,7 +7,7 @@ struct MarkerDraft {
     fields:Vec<FieldEdit>=[]
     problem:str=""
 }
-fn MarkerDraft.values(d:MarkerDraft) -> Vec<str> { d.fields.map { f=>f.value.clone() } }
+fn MarkerDraft.values(d:MarkerDraft) -> Vec<str> { d.fields.map { f=>f.value().to_owned() } }
 fn MarkerDraft.replace(mut d:MarkerDraft,values:Vec<str>) {
     d.fields.clear()
     for text in values {
@@ -41,10 +41,10 @@ fn SettingsPane.marker_focus(mut p:SettingsPane,i:u64) {
 fn SettingsPane.marker_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
     let .Marker(i)=p.search.focus else { return }
     if k.code==9 || k.code==13 { p.marker_focus((i+if k.mods&2u64!=0 { 5u64 } else { 1u64 })%6);return }
-    let before=p.comments.fields[i].value.clone()
+    let before=p.comments.fields[i].doc.rev()
     field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
     let _=p.comments.fields[i].key(k,mut clipboard,false)
-    if before!=p.comments.fields[i].value { p.action=p.comments.change() }
+    if before!=p.comments.fields[i].doc.rev() { p.action=p.comments.change() }
     field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
     p.stage.dirty=true
 }
@@ -116,8 +116,8 @@ test "unrelated refresh retains invalid markers and a changed publication supers
     draft.fields[0].reset("diag:off")
     assert draft.change().is_none() && !draft.problem.is_empty()
     draft.load(labels)
-    assert draft.fields[0].value=="diag:off"
+    assert draft.fields[0].value()=="diag:off"
     labels[0]="pause"
     draft.load(labels)
-    assert draft.fields[0].value=="pause" && draft.problem.is_empty()
+    assert draft.fields[0].value()=="pause" && draft.problem.is_empty()
 }

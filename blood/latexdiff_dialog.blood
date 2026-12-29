@@ -23,17 +23,17 @@ fn diff_dialog(move d:DiffForm) -> Dialog {
 }
 fn Dialog.diff_form(d:Dialog) -> DiffForm {
     let .Diff(state)=d.kind else { return DiffForm {} }
-    let markup=match d.fields[4].value { "Colour"=>"color","Traditional"=>"traditional",_=>"underline" }
-    let options=ToolOptions { argv:d.fields[3].value.clone(),directory:d.fields[9].value.trim(),environment:d.fields[8].value.clone() }
-    DiffForm { older:d.fields[0].value.trim(),newer:d.fields[1].value.trim(),output:d.fields[2].value.trim(),fixed:state.fixed,
-        advanced:state.advanced,current:state.current.clone(),include:d.fields[6].value=="On",error:d.hint.clone(),
-        settings:DiffSettings { markup:move markup,flatten:d.fields[5].value=="On",command:move options,executable:d.fields[7].value.trim() } }
+    let markup=match d.fields[4].value() { "Colour"=>"color","Traditional"=>"traditional",_=>"underline" }
+    let options=ToolOptions { argv:d.fields[3].value().to_owned(),directory:d.fields[9].value().trim(),environment:d.fields[8].value().to_owned() }
+    DiffForm { older:d.fields[0].value().trim(),newer:d.fields[1].value().trim(),output:d.fields[2].value().trim(),fixed:state.fixed,
+        advanced:state.advanced,current:state.current.clone(),include:d.fields[6].value()=="On",error:d.hint.clone(),
+        settings:DiffSettings { markup:move markup,flatten:d.fields[5].value()=="On",command:move options,executable:d.fields[7].value().trim() } }
 }
 fn Dialog.diff_change(mut d:Dialog,i:u64) {
     let .Diff(state)=std.mem.replace(mut d.kind,.Confirm) else { return }
     d.hint=""
-    if i==2 { state.fixed=!d.fields[2].value.is_empty() }
-    if i==1 && !state.fixed { d.fields[2].reset(suggested_diff(d.fields[1].value)) }
+    if i==2 { state.fixed=!d.fields[2].value().is_empty() }
+    if i==1 && !state.fixed { d.fields[2].reset(suggested_diff(d.fields[1].value())) }
     if i>=7 { state.advanced=true }
     d.kind=.Diff(move state)
 }
@@ -54,7 +54,7 @@ fn Dialog.diff_pick(mut d:Dialog,tag:str) needs { Platform } {
 fn Dialog.diff_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
     let .Diff(state)=d.kind else { return }
     let advanced=state.advanced
-    let include=!state.current.is_empty() && d.fields[1].value==state.current
+    let include=!state.current.is_empty() && d.fields[1].value()==state.current
     sh.fill(rect(18.0,43.0,w-36.0,1.0),p.line)
     for i in 0..3 {
         let y=51.0+i.to_f32()*58.0
@@ -64,7 +64,7 @@ fn Dialog.diff_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
         sh.button(mut frame,rect(w-108.0,y+21.0,90.0,28.0),"latexdiff.choose_$name","Choose…",p)
     }
     sh.text(rect(18.0,230.0,69.0,29.0),"Markup",p.ink,12.5)
-    sh.button(mut frame,rect(82.0,230.0,129.0,29.0),"latexdiff.markup","${d.fields[4].value}   ▾",p,d.active==4)
+    sh.button(mut frame,rect(82.0,230.0,129.0,29.0),"latexdiff.markup","${d.fields[4].value()}   ▾",p,d.active==4)
     d.check_box(mut frame,mut sh,p,5,rect(221.0,230.0,148.0,29.0))
     if include { d.check_box(mut frame,mut sh,p,6,rect(379.0,230.0,158.0,29.0)) }
     sh.text(rect(18.0,269.0,w-36.0,20.0),"Arguments",p.ink,12.5,ui.FACE_MEDIUM)

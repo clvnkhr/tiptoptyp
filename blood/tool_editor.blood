@@ -22,8 +22,8 @@ fn tool_field(index:u64) -> str {
     match index { 0=>"tool.program",1=>"tool.arguments",2=>"tool.directory",_=>"tool.environment" }
 }
 fn ToolEditor.values(d:ToolEditor) -> ToolValues {
-    ToolValues { custom:d.custom,program:if !d.custom && d.spec.shape is .Tex { "" } else { d.fields[0].value.clone() },
-        arguments:d.fields[1].value.clone(),directory:d.fields[2].value.clone(),environment:d.fields[3].value.clone() }
+    ToolValues { custom:d.custom,program:if !d.custom && d.spec.shape is .Tex { "" } else { d.fields[0].value().to_owned() },
+        arguments:d.fields[1].value().to_owned(),directory:d.fields[2].value().to_owned(),environment:d.fields[3].value().to_owned() }
 }
 fn ToolEditor.load(mut d:ToolEditor,p:Preferences) {
     d.previous=p.read(d.spec.key)
@@ -144,13 +144,13 @@ test "command drafts ignore unrelated settings, cancel stale saves and consume o
     d.custom=true
     d.fields[0].reset("/bin/typst")
     d.reset_command()
-    assert d.enabled() && d.custom && d.fields[0].value=="/bin/typst"
+    assert d.enabled() && d.custom && d.fields[0].value()=="/bin/typst"
     p.set("line_wrap",.Bool(false))
     assert !d.refresh(p) && d.enabled()
     p.set("typst",parse("{\"mode\":\"Bundled\"}"))
     assert d.refresh(p) && d.phase is .Stale && !d.enabled()
     d.reset_command()
-    assert !d.enabled() && d.fields[0].value=="/bin/typst"
+    assert !d.enabled() && d.fields[0].value()=="/bin/typst"
     d.load(p)
     d.fields[1].reset("compile --diagnostic-format short --input test=1")
     d.changed()

@@ -1,86 +1,12 @@
 namespace tiptoptyp
 
-struct FieldEdit {
-    value:str = ""
-    range:Span = Span {}
-    anchor:u64 = 0
-    marked:str = ""
-    scroll:Option<u64>=.None
-}
-fn FieldEdit.reset(mut f:FieldEdit,s:str,all:bool=true) {
-    f.value=s.clone()
-    f.range=Span { start:if all { 0u64 } else { s.len() },end:s.len() }
-    f.anchor=f.range.start
-    f.marked=""
-    f.scroll=.None
-}
-fn FieldEdit.replace(mut f:FieldEdit,insert:str) {
-    if !f.range.valid(f.value) { return }
-    f.value=splice(f.value,f.range,insert)
-    f.anchor=f.range.start+insert.len()
-    f.range=Span.caret(f.anchor)
-    f.marked=""
-    f.scroll=.None
-}
-fn FieldEdit.caret(f:FieldEdit) -> u64 {
-    if f.range.start==f.anchor { f.range.end } else { f.range.start }
-}
-fn FieldEdit.select(mut f:FieldEdit,offset:u64,shift:bool) {
-    if !shift { f.anchor=offset }
-    f.range=Span { start:std.num.min(f.anchor,offset),end:std.num.max(f.anchor,offset) }
-}
-fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool {
-    f.scroll=.None
-    let code=key.code
-    let cmd=key.mods&1u64!=0
-    let shift=key.mods&2u64!=0
-    let at=f.caret()
-    match code {
-        97 if cmd=>{ f.anchor=0;f.select(f.value.len(),true) },
-        99|120 if cmd=>{
-            if !f.range.empty() {
-                clipboard=f.range.text(f.value)
-                if code==120 { f.replace("") }
-            }
-        },
-        118 if cmd=>f.replace(clipboard),
-        13 if !cmd && area=>f.replace("\n"),
-        63234|63235|63273|63275=>{
-            let dest=if code==63273 { 0u64 } else if code==63275 { f.value.len() }
-                else if code==63234 && cmd { line_start(f.value,at) }
-                else if code==63235 && cmd { line_end(f.value,at) }
-                else if !shift && !f.range.empty() { if code==63234 { f.range.start } else { f.range.end } }
-                else if code==63234 && at>0 { f.value.prev_grapheme(at) }
-                else if code==63235 && at<f.value.len() { f.value.next_grapheme(at) }
-                else { at }
-            f.select(dest,shift)
-        },
-        63232|63233 if area=>{
-            let start=line_start(f.value,at)
-            let end=line_end(f.value,at)
-            let next=if code==63232 && start>0 { line_start(f.value,start-1) }
-                else if code==63233 && end<f.value.len() { end+1 } else { start }
-            f.select(f.value.floor_char_boundary(std.num.min(line_end(f.value,next),next+at-start)),shift)
-        },
-        127|63272=>{
-            if f.range.empty() {
-                if code==127 && at>0 { f.range.start=if cmd { line_start(f.value,at) } else { f.value.prev_grapheme(at) } }
-                else if code==63272 && at<f.value.len() { f.range.end=f.value.next_grapheme(at) }
-            }
-            f.replace("")
-        },
-        _ if !cmd && key.mods&8u64==0 && !key_text(code,key.mods).is_empty()=>f.replace(key_text(code,key.mods)),
-        _=>return false,
-    }
-    true
-}
 fn FieldEdit.first_row(f:FieldEdit,current:u64,visible:u64,count:u64) -> u64 {
     let first=f.scroll ?? (if current>=visible { current+1-visible } else { 0u64 })
     std.num.min(first,std.num.max(count,visible)-visible)
 }
 fn FieldEdit.wheel(mut f:FieldEdit,r:ui.Rect,dy:f32) -> bool {
     if dy==0.0 { return false }
-    let rows=visual_rows(f.value,std.num.max(1u64,(ui.nonneg_f32(r.w-16.0)/7.83).to_u64()),2)
+    let rows=visual_rows(f.value(),std.num.max(1u64,(ui.nonneg_f32(r.w-16.0)/7.83).to_u64()),2)
     let visible=std.num.max(1u64,(ui.nonneg_f32(r.h-8.0)/18.0).to_u64())
     if visible>=rows.len() { return false }
     let at=f.caret()
@@ -104,30 +30,30 @@ fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool
     let w=ui.nonneg_f32(content.w-16.0)
     let cell:f32=7.83
     let cols=std.num.max(1u64,(w/cell).to_u64())
-    let lines=visual_rows(f.value,if area { cols } else { 999999999u64 },2)
+    let lines=visual_rows(f.value(),if area { cols } else { 999999999u64 },2)
     let visible=std.num.max(1u64,(ui.nonneg_f32(r.h-8.0)/18.0).to_u64())
     let pos=f.caret()
     let current=lines.find_index({ l=> l.span.end>=pos }) ?? 0
     let first=f.first_row(current,visible,lines.len())
     let y=r.y+if area { 4.0 } else { (r.h-18.0)*0.5 }
-    if f.value.is_empty() && f.marked.is_empty() { sheet.text(rect(x,y,w,18.0),hint,p.muted,pt) }
+    if f.value().is_empty() && f.marked.is_empty() { sheet.text(rect(x,y,w,18.0),hint,p.muted,pt) }
     for i in first..std.num.min(lines.len(),first+visible) {
         let row=lines[i]
-        let offset=if current==i && pos>=row.span.start { display_width(f.value[row.span.start..pos],2) } else { 0u64 }
+        let offset=if current==i && pos>=row.span.start { display_width(f.value()[row.span.start..pos],2) } else { 0u64 }
         let skip=if offset>cols { offset-cols } else { 0u64 }
         let at=row.span.start
-        for _ in 0..skip { if at<row.span.end { at=cell_end(f.value,at) } }
-        let start=std.num.max(f.range.start,at)
-        let end=std.num.min(f.range.end,row.span.end)
+        for _ in 0..skip { if at<row.span.end { at=cell_end(f.value(),at) } }
+        let start=std.num.max(f.range().start,at)
+        let end=std.num.min(f.range().end,row.span.end)
         if focused && end>start {
-            let left=display_width(f.value[at..start],2).to_f32()*cell
-            let width=display_width(f.value[start..end],2).to_f32()*cell
+            let left=display_width(f.value()[at..start],2).to_f32()*cell
+            let width=display_width(f.value()[start..end],2).to_f32()*cell
             sheet.fill(rect(x+left,y,std.num.min(w-left,width),18.0),p.accent.with_alpha(0.26))
         }
         let right=at
-        for _ in 0..cols { if right>=row.span.end { break };right=cell_end(f.value,right) }
-        sheet.text(rect(x,y,w,18.0),f.value[at..right].clone(),p.ink,pt,ui.FACE_USER)
-        if focused && current==i && f.range.empty() {
+        for _ in 0..cols { if right>=row.span.end { break };right=cell_end(f.value(),right) }
+        sheet.text(rect(x,y,w,18.0),f.value()[at..right].clone(),p.ink,pt,ui.FACE_USER)
+        if focused && current==i && f.range().empty() {
             let cursor=x+(offset-skip).to_f32()*cell
             sheet.fill(rect(cursor,y+1.0,1.4,16.0),p.accent)
             sheet.text(rect(cursor,y,x+w-cursor,18.0),f.marked,p.accent,pt,ui.FACE_USER)
@@ -175,26 +101,28 @@ fn filtered(items:Vec<Choice>,text:str) -> Vec<u64> {
 }
 fn Screen.field_active(s:Screen) -> bool { preview_field(s.focus) || s.focus=="panel.search" || s.focus=="rail.search" || s.focus=="find.query" || s.focus=="find.replacement" }
 fn Screen.replacement_changed(mut s:Screen) {
-    if s.replacement.value!=s.find.replacement {
-        s.find.replacement=s.replacement.value.clone()
-        s.emit("find.replacement",s.replacement.value)
+    if s.replacement.value()!=s.find.replacement {
+        s.find.replacement=s.replacement.value().to_owned()
+        s.emit("find.replacement",s.find.replacement)
     }
 }
-fn Screen.edit_field(mut s:Screen,text:str) {
+fn Screen.edit_field(mut s:Screen,text:str,stamp:u64=0) {
     if preview_field(s.focus) { s.viewer_text(s.reading_asset(),s.focus.clone(),text);return }
-    if s.focus=="panel.search" { let i=s.panel_index();s.lists[i].query.replace(text);s.lists[i].refilter() }
-    else if s.focus=="rail.search" { let id=s.rail_active;s.rail[id].filter.replace(text);s.update_filter(id) }
-    else if s.focus=="find.query" { s.query.replace(text);s.emit("find.query",s.query.value) }
-    else { s.replacement.replace(text);s.replacement_changed() }
+    if s.focus=="panel.search" { let i=s.panel_index();s.lists[i].query.replace(text,stamp);s.lists[i].refilter() }
+    else if s.focus=="rail.search" { let id=s.rail_active;s.rail[id].filter.replace(text,stamp);s.update_filter(id) }
+    else if s.focus=="find.query" { s.query.replace(text,stamp);s.emit("find.query",s.query.value().to_owned()) }
+    else { s.replacement.replace(text,stamp);s.replacement_changed() }
     s.stage.dirty=true
 }
 fn field_clipboard(key:Chord,host:ui.Window,hidden:bool,mut clipboard:str,after:bool) needs { ui.WindowHost } {
     if hidden || key.mods!=1 { return }
     if key.code==118 && !after { clipboard=host.clipboard_read() ?? "" }
-    if (key.code==99 || key.code==120) && after { let _=host.clipboard_write(clipboard) }
+    if key.code==99 || key.code==120 {
+        if !after { clipboard="" } else if !clipboard.is_empty() { let _=host.clipboard_write(clipboard) }
+    }
 }
 fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
-    if k.mods&12u64!=0 { return false }
+    if k.mods&12u64!=0 && field_binding(k) is .Pass { return false }
     if preview_field(s.focus) { return s.viewer_key(s.reading_asset(),s.focus.clone(),k,mut clipboard) }
     if s.focus=="panel.search" { return s.panel_edit(k,mut clipboard) }
     let rail=s.focus=="rail.search"
@@ -216,13 +144,13 @@ fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.W
     let ok=false
     if rail {
         let id=s.rail_active
-        let old=s.rail[id].filter.value.clone()
+        let old=s.rail[id].filter.doc.rev()
         ok=s.rail[id].filter.key(k,mut clipboard,false)
-        if old!=s.rail[id].filter.value { s.update_filter(id) }
+        if old!=s.rail[id].filter.doc.rev() { s.update_filter(id) }
     }
     else if s.focus=="find.query" {
         ok=s.query.key(k,mut clipboard,false)
-        if s.query.value!=s.find.query { s.emit("find.query",s.query.value) }
+        if s.query.value()!=s.find.query { s.emit("find.query",s.query.value().to_owned()) }
     } else {
         ok=s.replacement.key(k,mut clipboard,false)
         s.replacement_changed()
@@ -260,23 +188,23 @@ fn Screen.search_bar(mut s:Screen) {
 fn FieldEdit.point(f:FieldEdit,box:ui.Rect,x:f32,y:f32,area:bool) -> u64 {
     let cell=7.83f32
     let cols=std.num.max(1u64,(ui.nonneg_f32(box.w-16.0)/cell).to_u64())
-    let rows=visual_rows(f.value,if area { cols } else { 999999999u64 },2)
+    let rows=visual_rows(f.value(),if area { cols } else { 999999999u64 },2)
     let visible=std.num.max(1u64,(ui.nonneg_f32(box.h-8.0)/18.0).to_u64())
     let cursor=f.caret()
     let active=rows.find_index({ r=>r.span.end>=cursor }) ?? 0
     let first=f.first_row(active,visible,rows.len())
     let line=first+if area { (ui.nonneg_f32(y-box.y-4.0)/18.0).to_u64() } else { 0u64 }
-    if line>=rows.len() { return f.value.len() }
+    if line>=rows.len() { return f.value().len() }
     let r=rows[line].span
-    let offset=if active==line && cursor>=r.start { display_width(f.value[r.start..cursor],2) } else { 0u64 }
+    let offset=if active==line && cursor>=r.start { display_width(f.value()[r.start..cursor],2) } else { 0u64 }
     let column=(x-box.x-8.0)/cell+if offset>cols { (offset-cols).to_f32() } else { 0.0 }
     let at=r.start
     let n=0u64
     while at<r.end {
-        let width=cell_count(f.value,at,n,2)
+        let width=cell_count(f.value(),at,n,2)
         if n.to_f32()+width.to_f32()*0.5>column { break }
         n+=width
-        at=cell_end(f.value,at)
+        at=cell_end(f.value(),at)
     }
     at
 }

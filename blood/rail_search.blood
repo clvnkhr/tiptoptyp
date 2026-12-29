@@ -15,14 +15,14 @@ fn rail_panes() -> Vec<RailPane> {
     move panes
 }
 fn searchable(id:u64) -> bool { id==0 || id>=2 && id<=7 }
-fn RailPane.searching(p:RailPane) -> bool { !p.filter.value.trim().is_empty() }
+fn RailPane.searching(p:RailPane) -> bool { !p.filter.value().trim().is_empty() }
 fn RailPane.visible(p:RailPane) -> view Vec<Choice> from { p } {
     if p.searching() { p.hits } else { p.items }
 }
 fn RailPane.refilter(mut p:RailPane,id:u64,path:str) {
     p.hits.clear()
     p.first=.None
-    let query=p.filter.value.trim()
+    let query=p.filter.value().trim()
     if query.is_empty() { return }
     let file_match=id!=5 && rail_match(basename(path),query)
     for row in p.items {
@@ -68,7 +68,7 @@ fn Screen.update_filter(mut s:Screen,id:u64) {
     s.shelf_scroll.insert(names[id].clone(),0)
     s.stage.dirty=true
     if id==0 {
-        let query=s.rail[0].filter.value.trim()
+        let query=s.rail[0].filter.value().trim()
         if query.is_empty() || s.chrome.root.is_empty() { s.inventory_clear();return }
         match s.inventory {
             .Closed=>{
@@ -93,8 +93,8 @@ fn Screen.update_filter(mut s:Screen,id:u64) {
 fn Screen.refresh_refs(mut s:Screen) {
     s.rail[6].cursor=.None
     s.rail[7].cursor=.None
-    s.tex.label_query=s.rail[6].filter.value.trim()
-    s.tex.ref_query=s.rail[7].filter.value.trim()
+    s.tex.label_query=s.rail[6].filter.value().trim()
+    s.tex.ref_query=s.rail[7].filter.value().trim()
     s.tex.refresh()
 }
 fn Screen.find_shelf(mut s:Screen,id:u64,clear:bool=false) {
@@ -108,7 +108,7 @@ fn Screen.find_shelf(mut s:Screen,id:u64,clear:bool=false) {
         s.rail[id].filter=FieldEdit {}
         s.update_filter(id)
     } else {
-        let text=s.rail[id].filter.value.clone()
+        let text=s.rail[id].filter.value().to_owned()
         s.rail[id].filter.reset(text)
     }
     s.stage.dirty=true
@@ -138,11 +138,11 @@ fn Screen.rail_accept(mut s:Screen) {
 }
 fn Screen.rail_field(mut s:Screen,mut sheet:Sheet,id:u64,name:str,y:f32,bottom:f32,c:Swatches) -> f32 {
     let focused=s.rail_active==id && s.focus=="rail.search"
-    if !searchable(id) || id==7 && s.tex.restore.is_some() || !focused && s.rail[id].filter.value.is_empty() { return y }
+    if !searchable(id) || id==7 && s.tex.restore.is_some() || !focused && s.rail[id].filter.value().is_empty() { return y }
     let b=sheet.bounds
     let h=std.num.min(30.0*s.scale,bottom-y)
     if h<18.0 { return y }
-    let value=!s.rail[id].filter.value.is_empty()
+    let value=!s.rail[id].filter.value().is_empty()
     let w=b.w-if value { 38.0 } else { 16.0 }
     let field=rect(8.0,y+2.0,w,h-4.0)
     s.rail[id].filter.paint(mut sheet,field,c,focused,"Find in $name",false,true)

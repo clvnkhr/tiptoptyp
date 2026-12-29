@@ -36,7 +36,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `explorer_scroll` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
 | `explorer_toggle` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
 | `file_versions` | macOS version history and restoration | Native | [versions](../blood/tests/versions.py) |
-| `find` | Find and replace | Port | [find](../blood/tests/find.py), [desktop](../blood/tests/desktop.py) |
+| `find` | Find and replace | Port | [find](../blood/tests/find.py), [desktop](../blood/tests/desktop.py), [settings_search](../blood/tests/settings_search.py) |
 | `focus` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py) |
 | `folding` | Folding, sticky context, wrap and gutter | Port | [sticky](../blood/tests/sticky.py), [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `git_github` | GitHub setup and sign-in | Native | [github](../blood/tests/github.py), [github_fixture](../blood/tests/github_fixture.py) |

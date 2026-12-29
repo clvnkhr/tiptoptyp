@@ -54,13 +54,13 @@ fn TablePane.step(mut p:TablePane,step:u64,back:bool,extend:bool) {
 }
 fn TablePane.changed(mut p:TablePane) {
     if p.grid.cells[p.slot].locked || p.grid.cells[p.slot].cover.is_some() { return }
-    if p.field.value.len()>16384 { p.error="Maximum cell size is 16 KiB";p.field.reset(p.grid.cells[p.slot].text);return }
-    p.grid.cells[p.slot].text=p.field.value.clone()
+    if p.field.value().len()>16384 { p.error="Maximum cell size is 16 KiB";p.field.reset(p.grid.cells[p.slot].text);return }
+    p.grid.cells[p.slot].text=p.field.value().to_owned()
     p.error=""
 }
 fn TablePane.text(mut p:TablePane,s:str) {
     if !p.input.is_empty() {
-        if p.editor.value.len()+s.len()<=8388608 { p.editor.replace(s);p.error="" }
+        if p.editor.value().len()+s.len()<=8388608 { p.editor.replace(s);p.error="" }
     } else if !p.grid.cells[p.slot].locked { p.field.replace(s);p.changed() }
 }
 fn TablePane.resize_grid(mut p:TablePane,rows:u64,columns:u64,removed:Option<u64>) {
@@ -76,7 +76,7 @@ fn TablePane.resize_grid(mut p:TablePane,rows:u64,columns:u64,removed:Option<u64
     p.remove=false
 }
 fn TablePane.commit_input(mut p:TablePane) -> bool {
-    let value=p.editor.value.trim()
+    let value=p.editor.value().trim()
     let n=integer(value,0)
     p.error=""
     match p.input {

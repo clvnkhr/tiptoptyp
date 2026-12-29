@@ -76,7 +76,12 @@ def extract(opts):
         quick(s, at, len(fragment))
         s.key("3")
         wait_for("rename", lambda: s.focused("Define command"))
+        selected = s.post("definition")
         s.post("text", r"\besov")
+        assert s.post("definition")["definition"] == original.REFACTOR_NAMED_DEFINITION
+        s.key("cmd+z")
+        assert s.post("definition") == selected
+        s.key("cmd+shift+z")
         assert s.post("definition")["definition"] == original.REFACTOR_NAMED_DEFINITION
         for i, (before, token, after) in enumerate([
             (original.REFACTOR_NAMED_DEFINITION, "^s", original.REFACTOR_ONE_ARGUMENT),

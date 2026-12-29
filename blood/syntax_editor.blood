@@ -93,11 +93,11 @@ fn style_color(input:str) -> Option<std.json.Value> {
 }
 fn StyleDraft.parsed(d:StyleDraft) -> Option<std.json.Value> {
     if d.literal() {
-        if !valid_literal(d.field.value) || d.field.value.is_empty() { return .None }
-        return .Some(.Str(d.field.value.clone()))
+        if !valid_literal(d.field.value()) || d.field.value().is_empty() { return .None }
+        return .Some(.Str(d.field.value().to_owned()))
     }
-    if d.key!="weight" { return style_color(d.field.value) }
-    let n=std.num.parse_u64(d.field.value.trim()) ?? 0
+    if d.key!="weight" { return style_color(d.field.value()) }
+    let n=std.num.parse_u64(d.field.value().trim()) ?? 0
     if n==0 || n>1000 { return .None }
     .Some(.from_u64(n))
 }
