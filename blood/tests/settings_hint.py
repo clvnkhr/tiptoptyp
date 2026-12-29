@@ -21,15 +21,10 @@ def inspect(s, name):
     return result if result["card"] and result["card"]["name"] == name else None
 
 
-def compare(s, opts, theme, scene):
-    actual = s.post("snapshot")
-    expected = dict(actual, path=standalone(opts, theme, scene))
-    if opts.capture:
-        print("Capture", scene, actual["path"], flush=True)
-    assert pixels(opts.binary, actual) == pixels(opts.binary, expected), (scene, actual["path"], expected["path"])
-
-
 def exercise(opts):
+    # A setting jump highlights the target for 1.8 s. Capture the hover in
+    # that same interaction before starting any independent app processes.
+    frames = {}
     theme = "forest-dark" if opts.interactive else "ocean-light"
     with workspace("Hint.typ", "= Settings\n", opts, extra=("--ui-theme", theme)) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
@@ -38,14 +33,14 @@ def exercise(opts):
         for name in ("Luminosity", "Brightness", "Saturation", "Contrast"):
             h = control(s, name)
             assert 40 <= h["y"] - h["height"]/2 and h["y"] + h["height"]/2 <= 560
-        compare(s, opts, theme, "settings-colors")
+        frames["settings-colors"] = s.post("snapshot")
         original = s.post("controls")
         assert hover(s, "Luminosity")["pending"]
         wait_for("explanation", lambda: inspect(s, "theme_colors.luminosity"))
         tip = inspect(s, "theme_colors.luminosity")
         assert "midtones" in tip["card"]["text"]
         assert s.post("controls") == original
-        compare(s, opts, theme, "settings-tooltip")
+        frames["settings-tooltip"] = s.post("snapshot")
         assert hover(s, "Contrast")["pending"]
         assert hover(s, "Saturation")["pending"]
         wait_for("replacement", lambda: inspect(s, "theme_colors.saturation"))
@@ -64,7 +59,7 @@ def exercise(opts):
         wait_for("Reopened on Editor", lambda: s.focused("Settings"))
         time.sleep(.4)
         assert not s.post("tooltip")["card"]
-        compare(s, opts, theme, "bracket-settings")
+        frames["bracket-settings"] = s.post("snapshot")
         s.post("resize", 370, 290)
         s.post("setting", "auto_pair_delimiters")
         assert hover(s, "Pair delimiters")["pending"]
@@ -77,7 +72,13 @@ def exercise(opts):
         assert not s.post("tooltip")["card"]
         s.key("cmd+w")
         assert s.source() == "= Settings\n"
-        print("PASS Settings destinations, independent pixels, hover handoff, focus, cancellation and compact bounds")
+    for scene, actual in frames.items():
+        if opts.capture:
+            print("Capture", scene, actual["path"], flush=True)
+        expected = dict(actual, path=standalone(opts, theme, scene))
+        assert actual["path"] != expected["path"]
+        assert pixels(opts.binary, actual) == pixels(opts.binary, expected), (scene, actual["path"], expected["path"])
+    print("PASS Settings destinations, independent pixels, hover handoff, focus, cancellation and compact bounds")
 
 
 if __name__ == "__main__":
