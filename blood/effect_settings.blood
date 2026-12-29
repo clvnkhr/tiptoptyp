@@ -8,6 +8,7 @@ struct Sweep {start:u64,x:f32}
 struct TrailTile {area:ui.Rect,clip:ui.Rect,anchor:FxPoint}
 struct EffectControls {
     demo:Effects=Effects {}
+    lens_requested:bool=false
     preview:bool=false
     sample:EffectSample=.Edit(.Typing)
     tile:Option<TrailTile>=.None
@@ -44,6 +45,12 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
     let y=start
     let left=if narrow { w } else { w*0.49 }
     let right=if narrow { 9.0f32 } else { 9.0+left }
+    // A user can try Splash or Wake even when no saved style uses water.
+    // Start the asynchronous Metal build before the first picker selection.
+    if !ctrl.lens_requested {
+        Platform.prime_lens(lens_source())
+        ctrl.lens_requested=true
+    }
     let opts:view EditorEffects=ctrl.demo.options
     sh.effect_control(mut frame,rect(9.0,y,left,22.0),"enabled","Editor effects",opts.enabled,c)
     if narrow { y+=22.0 }

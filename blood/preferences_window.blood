@@ -108,7 +108,6 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
         if row.kind=="markers" { p.comments.load(row.labels) }
         if row.kind=="effects" {
             let values=std.json.decode<EditorEffects>(row.value) ?? EditorEffects {}
-            if cursor_trail(values.cursor_trail) is .Surface(_) || values.water_enabled() { Platform.prime_lens(lens_source()) }
             p.fx.demo.colors=s.effects.colors
             if !fresh && p.fx.changed(values) is .Some(sample) { p.fx.reset();p.fx.sample=sample;p.fx.preview=true }
             p.fx.demo.configure(move values,s.stage.headless)

@@ -2650,7 +2650,10 @@ the field fixed in editor coordinates. The rendered pane, caret, sticky
 headers and gutter bound refraction. The last impulse expires after
 920 ms. Cancellation or expiration detaches the native Metal hook before
 its host or data is released. No window shares mutable waves with another.
-The shader pipeline is immutable and warms on a background queue. The
+The immutable shader pipeline warms in the background when the editor has
+a water effect enabled or the Effects controls first appear. Opening the
+picker can then reuse the pipeline even when no water style is selected.
+Changing a sample clears the wave and retains the pipeline request. The
 render callback reads a snapshot and the command buffer retains its own
 upload. Only isolated drive windows support a manual effect clock, which
 advances the same code in bounded steps and suppresses timer requests.
