@@ -78,10 +78,12 @@ Intel run cannot check hardware-specific behavior on a physical Intel Mac.
 
 The app includes six native compiler and language tools, PDFium, the
 Markdown preamble, templates, palettes, fonts, symbol data, Harper,
-the Overleaf bridge and LTeX+ with Java. The grammar service installs
-verified working files in the app’s support directory. First use of a
-TeX package can still require a download. Custom tool paths, the full
-TeX Live suite, GitHub access and browser sign-in remain external.
+the Overleaf bridge and LTeX+ with Java. Only the full Harper WebAssembly
+module ships with the app. The slim and inlined copies stay in the build
+checkout. LTeX+ installs verified working files in the app’s support
+directory. First use of a TeX package can still require a download.
+Custom tool paths, the full TeX Live suite, GitHub access and browser
+sign-in remain external.
 
 The executable at `Contents/MacOS/ttt` provides the same CLI. Run
 `--check-runtime` to read and verify the signed resource inventory,

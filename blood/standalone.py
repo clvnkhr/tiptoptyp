@@ -60,14 +60,14 @@ def copy(source, target):
     target.chmod(0o755 if source.stat().st_mode & 0o111 else 0o644)
 
 
-def copy_tree(folder, output):
+def copy_tree(folder, output, *, omit=()):
     if not folder.is_dir() or folder.is_symlink():
         raise ValueError(f"Expected directory at {folder}")
     for child in sorted(folder.iterdir()):
-        if child.name.startswith("."):
+        if child.name.startswith(".") or child in omit:
             continue
         if child.is_dir():
-            copy_tree(child, output / child.name)
+            copy_tree(child, output / child.name, omit=omit)
         else:
             copy(child, output / child.name)
 
@@ -152,7 +152,18 @@ def helpers(resources, node):
         folder = ROOT / service / name
         if json.loads((folder / "package.json").read_text())["version"] != expected["version"]:
             raise ValueError(f"Run make services for {name}")
-        copy_tree(folder, resources / service / name)
+        omit = ()
+        if name == "node_modules/harper.js":
+            # harper.mjs imports the file-backed full engine. Leave the
+            # alternative entry points and their payloads out of the bundle.
+            dist = folder / "dist"
+            omit = (dist / "harper_wasm_slim_bg.wasm", *dist.glob("slimBinary.*"),
+                    *dist.glob("*Inlined.*"))
+        target = resources / service / name
+        copy_tree(folder, target, omit=omit)
+        if name == "node_modules/harper.js" and not (target / "dist/harper_wasm_bg.wasm").is_file():
+            raise ValueError("Missing full Harper module. Run make services.")
+
 
 def metadata():
     info = plistlib.loads((ROOT / "packaging/macos-search.plist").read_bytes())

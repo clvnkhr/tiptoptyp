@@ -21,6 +21,14 @@ def check_signature(app):
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app], check=True)
 
 
+def check_harper(resources):
+    package = resources / "blood/services/node_modules/harper.js"
+    assert (package / "LICENSE").is_file()
+    dist = package / "dist"
+    assert [file.name for file in dist.glob("*.wasm")] == ["harper_wasm_bg.wasm"]
+    assert not list(dist.glob("*Inlined.js"))
+
+
 def run(opts, cpu):
     print("Test architecture", cpu, flush=True)
     triple = "aarch64-apple-darwin" if cpu == "arm64" else "x86_64-apple-darwin"
@@ -48,6 +56,7 @@ def run(opts, cpu):
             assert declared[ext] == "Viewer"
         assert not any(p.name.startswith(".") or p.is_symlink() for p in resources.rglob("*"))
         assert not (resources / "blood/out").exists() and not (resources / "assets/liquid").exists()
+        check_harper(resources)
         subprocess.run(["/usr/bin/lipo", exe, "-verify_arch", cpu], check=True)
         program = folder / "test-arch"
         program.write_text(f'#!/bin/sh\nexec /usr/bin/arch -{cpu} {shlex.quote(str(exe))} "$@"\n')
