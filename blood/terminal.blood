@@ -88,12 +88,12 @@ struct Console {
 fn Console.current(c: Console) -> u64 {
     if c.active >= c.panes.len() { 0u64 } else { c.panes[c.active].id }
 }
-fn terminal_color(t: Theme, key: str, fallback: ui.terminal.Srgb) -> ui.terminal.Srgb {
+fn terminal_color(t: Theme, key: str, fallback: vt.Rgb) -> vt.Rgb {
     let .Ok(s) = try t.colors.get(key) else { return fallback }
     if s.len() < 7 { return fallback }
     let parsed: Option<u64> = try std.num.parse_u64_radix(s[1..7],16)
     let .Some(rgb) = parsed else { return fallback }
-    ui.terminal.Srgb { r: (rgb >> 16u64).to_u8(), g: ((rgb >> 8u64) & 255u64).to_u8(), b: (rgb & 255u64).to_u8() }
+    vt.Rgb { r: (rgb >> 16u64).to_u8(), g: ((rgb >> 8u64) & 255u64).to_u8(), b: (rgb & 255u64).to_u8() }
 }
 fn terminal_theme(t: Theme) -> ui.terminal.ThemeKind { if t.dark { .Dark } else { .Light } }
 fn Shell.paint_theme(mut t: Shell, palette: Theme) -> bool {

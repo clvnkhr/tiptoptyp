@@ -25,11 +25,13 @@ def write(path, data):
         path.write_bytes(data)
 
 
-def dependencies(lock):
+def dependencies(lock, toolchain):
     packages = re.findall(r'hash: "blake3:([0-9a-f]{64})"\s+path: "(pkg/[\w/]+)"', lock)
     if len(packages) != lock.count("LockedDep {") or not any(folder == "pkg/ui" for _, folder in packages):
         raise ValueError("Unexpected Blood lock format")
-    version = lock.encode() + b"".join(p.read_bytes() for _, p in PATCHES) + Path(__file__).read_bytes()
+    if set(re.findall(r'ref: "refs/tags/v([^"]+)"', lock)) != {toolchain}:
+        raise ValueError("Update the Blood packages to match the compiler pin")
+    version = lock.encode() + toolchain.encode() + b"".join(p.read_bytes() for _, p in PATCHES) + Path(__file__).read_bytes()
     stamp = OUT / ".sources"
     if stamp.exists() and stamp.read_bytes() == version:
         return
@@ -60,17 +62,22 @@ def dependencies(lock):
             (OUT / "pkg").rename(base / "previous")
         (base / "pkg").rename(OUT / "pkg")
     members = ["app", *[folder for _, folder in packages]]
-    write(OUT / "workspace.blood", ("Workspace { members: " + json.dumps(members) + " }\n").encode())
+    workspace = f'Workspace {{ toolchain: "{toolchain}", members: {json.dumps(members)} }}\n'
+    write(OUT / "workspace.blood", workspace.encode())
     write(stamp, version)
 
 
 def prepare():
     app = OUT / "app"
     (app / "native").mkdir(parents=True, exist_ok=True)
-    dependencies((ROOT / "package.lock").read_text())
+    manifest = (ROOT / "package.blood").read_text()
+    pin = re.search(r'^    toolchain: "([0-9]+[.][0-9]+[.][0-9]+)"\n', manifest, re.MULTILINE)
+    if not pin:
+        raise ValueError("Expected a Blood compiler pin in package.blood")
+    dependencies((ROOT / "package.lock").read_text(), pin[1])
+    manifest = manifest[:pin.start()] + manifest[pin.end():]
     # Grants and callback approvals apply to external edges only. Local
     # workspace members have their own caps and keep each Dep's caps.
-    manifest = (ROOT / "package.blood").read_text()
     manifest = manifest.replace(",source:.Blood", "").replace(',allow_callbacks:["blood_ui_live_relayout_cb"]', "")
     manifest = re.sub(r"    grants: \[\n.*?    \]\n", "", manifest, flags=re.DOTALL)
     write(app / "package.blood", manifest.encode())

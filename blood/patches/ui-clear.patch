@@ -14,7 +14,7 @@
 +    CAGradientLayer   *glass_mask;
      UiMetal         *metal;
      bool               metal_trace;
-@@ -755,4 +759,10 @@
+@@ -754,4 +758,10 @@
      }
      if (s->content_bg) s->content_bg.frame = NSMakeRect(side, 0, size.width - side, size.height);
 +    if (s->glass_mask && !CGSizeEqualToSize(s->glass_mask.bounds.size, size)) {
@@ -25,17 +25,20 @@
 +    }
  }
 
-@@ -835,7 +845,15 @@
+@@ -836,5 +846,7 @@
      bool want_frost = fop > 0.002;
      bool want_glass = gop > 0.002;
 -    bool want = want_glass || want_frost;
-+    // Clear is also useful with no material. A Metal window can then
-+    // remain translucent even with blur turned completely off.
++    // A clear Metal backing is also useful with both materials off.
 +    bool clear = !s->is_panel && k->style == GlassStyle_Clear;
 +    bool want = clear || want_glass || want_frost;
      NSView *root = s->window.contentView;
--    if (!root || (!want && !s->glass_view && !s->frost_view)) return;
-+    if (!root || (!want && !s->glass_was_active && !s->glass_view && !s->frost_view)) return;
+     if (!root) return;
+@@ -844,5 +856,10 @@
+         : 0.0;
+     bool had_radius = root.layer && root.layer.cornerRadius > 0.0;
+-    if (!want && !s->glass_view && !s->frost_view && radius <= 0.0 && !had_radius) return;
++    if (!want && !s->glass_was_active && !s->glass_view && !s->frost_view && radius <= 0.0 && !had_radius) return;
 +    if (!s->is_panel && s->window.opaque == clear) {
 +        s->window.opaque = !clear;
 +        s->window.backgroundColor = clear ? NSColor.clearColor : NSColor.windowBackgroundColor;
@@ -43,7 +46,7 @@
 +    }
      NSRect full = root.bounds;
      if (!s->frost_view && want_frost) {
-@@ -874,4 +892,32 @@
+@@ -879,4 +896,32 @@
      }
      NSView *gv = s->glass_view;
 +    NSView *material = want_glass ? gv : (want_frost ? s->frost_view : nil);
@@ -76,7 +79,7 @@
 +    }
      if (gv) {
          gv.alphaValue = gop;
-@@ -1178,4 +1224,7 @@
+@@ -1236,4 +1281,7 @@
  }
 
 +// An interactive Blood overlay can live directly on the base Metal
@@ -84,13 +87,13 @@
 +enum { UI_DIRECT_DRAG = 3u };
  static bool shell_overlay_has_hits(MacShell *s) {
      if (!s) return false;
-@@ -1376,4 +1425,5 @@
+@@ -1434,4 +1482,5 @@
  }
  @property (nonatomic, assign) uint64_t shellHandle;
 +@property (nonatomic) BOOL hasTabStrip;
  - (void)pushNonPanelMouseDown:(NSEvent *)e button:(uint32_t)button;
  @end
-@@ -1435,4 +1485,44 @@
+@@ -1493,4 +1542,44 @@
 
  @implementation UiMetalView
 +// WindowServer can start moving a transparent title bar before the app
@@ -135,7 +138,7 @@
 +}
  - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
  - (BOOL)isFlipped { return YES; }
-@@ -1970,4 +2060,9 @@
+@@ -2096,4 +2185,9 @@
 
  @implementation UiAppDelegate
 +- (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls {
@@ -145,7 +148,7 @@
 +}
  - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
      (void)sender;
-@@ -2123,26 +2218,28 @@
+@@ -2249,26 +2343,28 @@
      NSWindow *target = n ? (NSWindow *)n.object : nil;
      if (!target) return;
 -    bool wake = false;
@@ -184,20 +187,20 @@
 +    if (notify) (void)blood_ui_post_event(self.shellHandle, 207, 0, 0, 0);
  }
  - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
-@@ -2288,4 +2385,5 @@
+@@ -2414,4 +2510,5 @@
      s->vibrancy = nil;
      s->content_bg = nil;
 +    s->glass_mask = nil;
      s->glass_view = nil;
      s->frost_view = nil;
-@@ -2666,4 +2764,6 @@
+@@ -2868,4 +2965,6 @@
          UiMetalView *mv = [[UiMetalView alloc] initWithFrame:rect];
          mv.shellHandle = handle;
 +        mv.hasTabStrip = s->tabbed;
 +        if (s->tabbed) [mv registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
          mv.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
          mv.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
-@@ -3216,5 +3316,6 @@
+@@ -3439,5 +3538,6 @@
                              // native resize-edge tracking, titlebar hover, and cursor rects stay live
                              // without leaking through an active overlay.
 -                            if (!dst->is_panel && !over_overlay && !sibling_drag) {
@@ -205,7 +208,7 @@
 +                                !(is_btn_drag && *owner_ptr == UI_DIRECT_DRAG)) {
                                  end_shell_borrow(dst);
                                  dst = NULL;
-@@ -3231,8 +3332,21 @@
+@@ -3454,8 +3554,21 @@
                          NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
                              : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_sibling : &dst->middle_drag_sibling);
 -                        NSView *hit_v = (overlay_active || has_sibling) ? shell_hit_view(dst, e.locationInWindow) : nil;
@@ -230,21 +233,21 @@
 +                            *owner_ptr = direct || over_overlay ? UI_DIRECT_DRAG : 1u;
                              *sib_ptr = nil;
                              dst->pointer_on_sibling = false;
-@@ -3245,5 +3359,5 @@
+@@ -3468,5 +3581,5 @@
                              NSWindow *win = dst->window;
                              NSView *mv = dst->metal_view;
 -                            bool need_key = !dst->is_panel && btn == UI_BUTTON_LEFT && win && !win.isKeyWindow;
 +                            bool need_key = !dst->is_panel && btn == UI_BUTTON_LEFT && win.isVisible && !win.isKeyWindow;
                              bool need_resign = win && mv && win.firstResponder != mv
                                  && [win.firstResponder isKindOfClass:[NSView class]]
-@@ -3309,5 +3423,5 @@
+@@ -3532,5 +3645,5 @@
                                  }
                              }
 -                            if (!over_overlay) {
 +                            if (!over_overlay && drag_owner != UI_DIRECT_DRAG) {
                                  end_shell_borrow(dst);
                                  dst = NULL;
-@@ -3878,5 +3992,30 @@
+@@ -4116,5 +4229,30 @@
      BORROW_SHELL(s, host);
      if (!s || !knobs || count < 1) return 0;
 +    // One record is uniform. Four describe TL, TR, BL, BR in content

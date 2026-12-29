@@ -1,14 +1,14 @@
 --- a/render.blood
 +++ b/render.blood
-@@ -1293,4 +1293,5 @@
+@@ -1328,4 +1328,5 @@
      state: PaneState,
      run: vt.CellRun,
 +    next_blank: bool,
      row_idx: u64,
      vis_cols: u64,
-@@ -1345,5 +1346,19 @@
+@@ -1381,5 +1382,19 @@
              } else {
-                 let ink: Srgb = rn_effective_cell_ink(cur_col, step, fg, block_cursor_col, cursor_text, sel_span, state.selection_fg_override)
+                 let ink: vt.Rgb = rn_effective_cell_ink(cur_col, step, fg, block_cursor_col, cursor_text, sel_span, state.selection_fg_override, active)
 -                rn_emit_text_at(mut v, x, step.to_f32() * step_cw + step_cw * 4.0, text_h, slide_y, glyph, font, ink)
 +                // Terminal hosts opting into the app's five-slot quartet + symbol
 +                // layout keep icon metrics independent of the regular text face.
@@ -27,7 +27,7 @@
 +                }
              }
              cur_col += step
-@@ -1722,5 +1737,6 @@
+@@ -1748,5 +1763,6 @@
              //    emoji and cached custom-glyph child nodes wait until after the loop.
              let deferred: Vec<RnDeferredChild> = Vec.new<RnDeferredChild>()
 -            for run in row.runs {
@@ -35,14 +35,14 @@
 +                let run: view vt.CellRun = row.runs[i]
                  if run.end_col <= run.start_col || run.start_col >= vis_cols || run.style.has_attr(vt.ATTR_HIDDEN) {
                      continue
-@@ -1729,4 +1745,6 @@
+@@ -1755,4 +1771,6 @@
                  let font: ui.Font = rn_font_for_style(state, run.style, row_font_pt)
                  if run.pinned {
 +                    let next_blank = i+1u64 < row.runs.len() && row.runs[i+1u64].start_col == run.end_col &&
 +                        row.runs[i+1u64].style.bg == run.style.bg && row.runs[i+1u64].text.starts_with(" ")
                      rn_emit_pinned_run(
                          mut v,
-@@ -1735,4 +1753,5 @@
+@@ -1761,4 +1779,5 @@
                          state,
                          run,
 +                        next_blank,

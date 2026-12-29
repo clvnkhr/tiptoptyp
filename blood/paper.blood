@@ -272,7 +272,7 @@ fn Screen.raster(mut s:Screen,token:u64) needs { Platform,ui.WindowHost } {
     s.stage.dirty=true
 }
 fn rgb(t:Theme,name:str) -> Vec<u64> {
-    let color=terminal_color(t,name,ui.terminal.Srgb { r:0u8,g:0u8,b:0u8 })
+    let color=terminal_color(t,name,vt.Rgb { r:0u8,g:0u8,b:0u8 })
     [color.r.to_u64(),color.g.to_u64(),color.b.to_u64()]
 }
 fn page_dark(t:Theme,prefs:Preferences) -> bool {
