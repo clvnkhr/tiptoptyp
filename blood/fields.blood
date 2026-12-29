@@ -36,7 +36,7 @@ fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool
     let current=lines.find_index({ l=> l.span.end>=pos }) ?? 0
     let first=f.first_row(current,visible,lines.len())
     let y=r.y+if area { 4.0 } else { (r.h-18.0)*0.5 }
-    if f.value().is_empty() && f.marked.is_empty() { sheet.text(rect(x,y,w,18.0),hint,p.muted,pt) }
+    if f.value().is_empty() && !f.composition.active() { sheet.text(rect(x,y,w,18.0),hint,p.muted,pt) }
     for i in first..std.num.min(lines.len(),first+visible) {
         let row=lines[i]
         let offset=if current==i && pos>=row.span.start { display_width(f.value()[row.span.start..pos],2) } else { 0u64 }
@@ -56,7 +56,7 @@ fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool
         if focused && current==i && f.range().empty() {
             let cursor=x+(offset-skip).to_f32()*cell
             sheet.fill(rect(cursor,y+1.0,1.4,16.0),p.accent)
-            sheet.text(rect(cursor,y,x+w-cursor,18.0),f.marked,p.accent,pt,ui.FACE_USER)
+            if f.composition is .Marked { text,.. } { sheet.text(rect(cursor,y,x+w-cursor,18.0),text,p.accent,pt,ui.FACE_USER) }
         }
         y+=18.0
     }
@@ -171,33 +171,6 @@ fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.W
     }
     field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true)
     ok
-}
-fn Screen.search_bar(mut s:Screen) {
-    let b=s.layout.search
-    if b.h<=0.0 { return }
-    let sh=Sheet { bounds:b }
-    let p=s.theme.swatches()
-    let width=std.num.max(70.0,b.w-310.0)
-    let h=if s.find.replace { b.h*0.5 } else { b.h }
-    let x=width+17.0
-    sh.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.55))
-    sh.fill(rect(0.0,b.h-1.0,b.w,1.0),p.line)
-    sh.text(rect(4.0,0.0,width,h),"",p.muted,13.0)
-    s.query.paint(mut sh,rect(7.0,4.0,width,h-8.0),p,s.focus==.Find(.Query),"Find")
-    s.stage.frame.hit(rect(b.x+7.0,b.y+4.0,width,h-8.0),"find.query")
-    sh.button(mut s.stage.frame,rect(x,4.0,30.0,h-8.0),"edit.find_case","Aa",p,s.find.sensitive)
-    sh.button(mut s.stage.frame,rect(x+35.0,4.0,30.0,h-8.0),"edit.find_regex",".*",p,s.find.regex)
-    sh.text(rect(x+72.0,0.0,105.0,h),s.find.summary,p.muted,12.0)
-    sh.button(mut s.stage.frame,rect(x+179.0,4.0,30.0,h-8.0),"edit.find_previous","↑",p)
-    sh.button(mut s.stage.frame,rect(x+215.0,4.0,30.0,h-8.0),"edit.find_next","↓",p)
-    sh.button(mut s.stage.frame,rect(x+251.0,4.0,30.0,h-8.0),"find.close","×",p)
-    if s.find.replace {
-        s.replacement.paint(mut sh,rect(7.0,h+4.0,width,h-8.0),p,s.focus==.Find(.Replacement),"Replace with")
-        s.stage.frame.hit(rect(b.x+7.0,b.y+h+4.0,width,h-8.0),"find.replacement")
-        sh.button(mut s.stage.frame,rect(x,h+4.0,93.0,h-8.0),"edit.replace_one","Replace",p)
-        sh.button(mut s.stage.frame,rect(x+100.0,h+4.0,100.0,h-8.0),"edit.replace_all","Replace all",p)
-    }
-    s.stage.frame.sheets.push(move sh)
 }
 fn FieldEdit.point(f:FieldEdit,box:ui.Rect,x:f32,y:f32,area:bool) -> u64 {
     let cell=7.83f32

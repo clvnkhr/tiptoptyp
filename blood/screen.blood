@@ -53,6 +53,8 @@ struct Screen {
     git_generation:u64 = 0
     markers:Vec<Marker> = []
     prefix:Option<PanePrefix>=.None
+    field_pointer:FieldPointer=FieldPointer {}
+    find_hover:Option<FindControl>=.None
     query:FieldEdit = FieldEdit {}
     replacement:FieldEdit = FieldEdit {}
     rail_layout:RailLayout=RailLayout {}
@@ -126,6 +128,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     if switched {
         s.stage.dismiss_menu()
         s.prefix=.None
+        s.field_pointer=FieldPointer {}
         s.source_clicks=JumpGesture {}
         s.page_clicks=JumpGesture {}
         s.graph=UndoGraph {}
@@ -306,6 +309,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.notices.configure(s.prefs.float_options())
             if s.tex.data.ticket!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
             if s.parking.delay!=s.prefs.park_delay() { s.park_after_focus() }
+            s.field_pointer=FieldPointer {}
             s.source_clicks=JumpGesture {}
             s.page_clicks=JumpGesture {}
             if !s.prefs.cue("source_reveal_animation").enabled { s.source_cue.stop() }
@@ -521,7 +525,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "section"=>s.open_shelf(body),
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}
-            if s.find.focus || s.query.value()!=s.find.query { s.query.reset(s.find.query) }
+            if s.find.focus || s.query.value()!=s.find.query {
+                s.field_pointer=FieldPointer {}
+                s.query.reset(s.find.query)
+            }
             if s.replacement.value()!=s.find.replacement { s.replacement.reset(s.find.replacement) }
             if s.find.focus || !s.find.replace && s.focus==.Find(.Replacement) { s.set_focus(.Find(.Query)) }
             if !s.find.visible && s.focus is .Find(_) { s.set_focus(.Source) }

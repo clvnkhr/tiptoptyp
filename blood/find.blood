@@ -1,5 +1,13 @@
 namespace tiptoptyp
 
+@derive(std.Json,Eq)
+enum FindOutcome { Idle, Missing, Failed(str), Matches { current:u64,total:u64 } }
+fn FindOutcome.summary(r:FindOutcome) -> str {
+    match r {
+        .Idle=>"",.Missing=>"No matches",.Failed(reason)=>reason.clone(),
+        .Matches { current,total }=>"$current / $total",
+    }
+}
 @derive(std.Json)
 struct FindPanel {
     visible: bool = false
@@ -8,8 +16,11 @@ struct FindPanel {
     replacement: str = ""
     sensitive: bool = false
     regex: bool = false
-    summary: str = ""
+    outcome: FindOutcome = .Idle
     focus: bool = false
+}
+fn FindPanel.report(p:FindPanel) -> str {
+    "{\"visible\":${p.visible},\"replace\":${p.replace},\"query\":${quote(p.query)},\"replacement\":${quote(p.replacement)},\"sensitive\":${p.sensitive},\"regex\":${p.regex},\"summary\":${quote(p.outcome.summary())},\"focus\":${p.focus}}"
 }
 @derive(std.Json)
 struct Found { start: u64, end: u64, text: str }
@@ -90,9 +101,9 @@ fn Search.paint(mut f: Search, focus: bool) needs { Native } {
     f.panel.focus = focus
     let count = f.matches.len()
     let index = if f.selected is .Some(i) { i + 1 } else { 0u64 }
-    f.panel.summary = if !f.error.is_empty() { f.error.clone() }
-        else if f.panel.query.is_empty() { "" }
-        else if count == 0 { "No matches" } else { "$index / $count" }
+    f.panel.outcome = if !f.panel.visible || f.panel.query.is_empty() { FindOutcome.Idle }
+        else if !f.error.is_empty() { FindOutcome.Failed(f.error.clone()) }
+        else if count==0 { FindOutcome.Missing } else { FindOutcome.Matches { current:index,total:count } }
     post("findState", f.panel)
     f.panel.focus = false
 }
@@ -126,6 +137,11 @@ fn Search.replace(f: Search, mut d: Document, all: bool) -> u64 {
 }
 fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Native } {
     if action == "find.close" || action == "escape" { w.close_search(); return }
+    if action=="find.toggle" && w.find.panel.visible {
+        w.find.panel.replace=!w.find.panel.replace
+        w.find.paint(false)
+        return
+    }
     if w.tabs.is_empty() { return }
     let i = w.active
     if w.tabs[i].lang.asset() || w.layout == .Preview {

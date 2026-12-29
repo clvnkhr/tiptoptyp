@@ -149,7 +149,150 @@ def field_history(opts):
         print("PASS", engine, "palette query history, stable menu ownership and return to document undo")
 
 
+def field_pointer(opts):
+    text = "= Language\n\nA quick word here.\n\nA Quick word there.\n"
+    engine = "Tinymist" if opts.interactive else "PDFium"
+    with workspace("Find.typ", text, opts, files={"Other.typ": "quick word\n"},
+                   profile={"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}) as s:
+        s.renderer(engine)
+
+        def find():
+            return s.post("find")["find"]
+
+        def position(start, end):
+            ime = s.post("ime")
+            assert ime["enabled"] and ime["selection"] == [start, end], ime
+            return ime["x"], ime["y"]+ime["height"]*0.5
+
+        def check_layout():
+            controls = s.controls()
+            def box(name):
+                b = controls[name]
+                return b["x"]-b["width"]/2, b["x"]+b["width"]/2
+            assert box("find.toggle")[1] < box("find.query")[0]
+            assert box("find.query")[1] < box("edit.find_previous")[0] < box("edit.find_next")[0] < box("find.close")[0]
+            assert box("edit.find_case")[1] <= box("edit.find_regex")[0]
+            if "find.message" in controls:
+                assert box("find.message")[1] <= box("edit.find_case")[0]
+            if "find.replacement" in controls:
+                assert box("find.replacement")[1] < box("edit.replace_one")[0] < box("edit.replace_all")[0]
+            return controls
+
+        s.key("cmd+f")
+        s.post("text", "quick word")
+        assert find()["summary"] == "1 / 2"
+        assert "find.replacement" not in check_layout()
+        s.button("find.toggle")
+        assert "find.replacement" in check_layout()
+        s.key("cmd+left")
+        start = position(0, 0)
+        s.key("alt+right")
+        word = position(5, 5)
+        s.key("cmd+right")
+        end = position(10, 10)
+        s.post("drag", *start, *word)
+        position(0, 5)
+        s.post("preedit", "にほん", 3)
+        x, _ = position(0, 5)
+        assert start[0] < x < word[0] and s.post("ime")["composing"]
+        assert find()["query"] == "quick word" and s.source() == text
+        if opts.capture:
+            s.snapshot("Find Japanese composition")
+        s.post("commit", "日本")
+        assert find()["query"] == "日本 word" and find()["summary"] == "No matches"
+        assert not s.post("ime")["composing"]
+        s.key("cmd+z")
+        assert find()["query"] == "quick word"
+        position(0, 5)
+        s.post("click", *end)
+        s.post("click", *word, "shift")
+        position(5, 10)
+        s.post("preedit", "temporary", 2)
+        s.post("window", "deactivate")
+        assert not s.post("ime")["composing"] and not s.post("ime")["enabled"]
+        s.post("window", "activate")
+        position(5, 10)
+        assert find()["query"] == "quick word"
+        s.post("drag", *end, *start)
+        position(0, 10)
+        mid = ((start[0]+word[0])/2, start[1])
+        s.post("click", *mid)
+        s.post("click", *mid)
+        position(0, 5)
+        s.post("click", *mid)
+        position(0, 10)
+        print("PASS", engine, "Find drag, reverse, Shift, repeated clicks, marked range, commit, blur and local undo")
+
+        s.button("edit.find_next")
+        assert find()["summary"] == "2 / 2"
+        s.key("tab")
+        draft = "🦋\ttext\r\nline"
+        s.post("paste", draft)
+        position(13, 13)
+        for _ in range(2):
+            s.button("find.toggle")
+            assert "find.replacement" not in check_layout()
+            assert s.post("state")["pane"] == "find.query"
+            assert find()["summary"] == "2 / 2" and find()["query"] == "quick word"
+            s.button("find.toggle")
+            assert "find.replacement" in check_layout()
+            assert find()["replacement"] == draft
+        s.key("tab")
+        s.key("cmd+z")
+        assert find()["replacement"] == ""
+        s.key("cmd+shift+z")
+        assert find()["replacement"] == draft
+        s.post("resize", 640, 460)
+        s.post("appearance", "dark")
+        s.button("edit.find_case")
+        s.button("edit.find_regex")
+        assert find()["summary"] == "1 / 1" and find()["regex"] and find()["sensitive"]
+        check_layout()
+        if opts.capture:
+            s.snapshot("Find compact dark")
+        s.post("focus", "find.query")
+        s.key("cmd+a")
+        s.post("text", "(")
+        error = find()["summary"]
+        b = check_layout()["find.message"]
+        assert "match" not in error and error and s.post("hover", b["x"], b["y"])["hint"] == error
+        if opts.capture:
+            s.snapshot("Find expression error")
+        s.button("edit.replace_all")
+        assert s.source() == text
+        print("PASS", engine, "Find disclosure, insensitive query, independent drafts, compact layout and invalid regex")
+
+        s.button("edit.find_regex")
+        s.key("cmd+a")
+        long = "abc 👩‍💻 " * 60
+        s.post("paste", long)
+        count = len(long.encode("utf-16-le"))//2
+        x, y = position(count, count)
+        assert x < check_layout()["find.message"]["x"]
+        s.key("left")
+        s.key("left")
+        emoji = position(count-6, count-6)
+        s.post("drag", *emoji, x, y)
+        position(count-6, count)
+        s.post("commit", "word")
+        assert find()["query"] == long[:-4]+"word"
+        s.key("cmd+left")
+        pos = position(0, 0)
+        s.post("pointer", "down", *pos)
+        s.post("open", str(s.path.with_name("Other.typ")))
+        wait_for("other file", lambda: s.focused("Other.typ"))
+        s.post("pointer", "up", x, y)
+        assert s.post("state")["pane"] == "source"
+        s.post("focus", "find.query")
+        s.key("cmd+z")
+        assert find()["query"] == long[:-4]+"word"
+        assert s.source() == "quick word\n"
+        s.key("escape")
+        print("PASS", engine, "scrolled Find, emoji clusters, stale release and clean history on document change")
+
+
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
+    field_pointer(options)
     field_history(options)
     exercise(options)

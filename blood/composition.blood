@@ -12,18 +12,44 @@ fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
     ui.ImeCursor.at(rect(b.x+left,b.y+top,1.5,a.height),sel.start.to_u32(),sel.end.to_u32())
 }
 fn Screen.ime(mut s:Screen) needs { ui.WindowHost } {
-    let cursor=if s.focus==.Source && s.versions.is_none() && s.owner>0 && s.context_menu.is_none() && s.stage.menu.is_none() && !s.blurred { s.code.ime(s.layout.code) }
-        else { ui.ImeCursor.inactive() }
+    let cursor=if s.context_menu.is_some() || s.blurred || s.stage.menu.is_some() { ui.ImeCursor.inactive() }
+        else { match s.focus {
+            .Source if s.versions.is_none() && s.owner>0=>s.code.ime(s.layout.code),
+            .Find(.Query) if s.layout.search.h>0.0=>s.query.ime(),
+            .Find(.Replacement) if s.layout.search.h>0.0 && s.find.replace=>s.replacement.ime(),
+            _=>ui.ImeCursor.inactive(),
+        } }
     if cursor!=s.ime_cursor {
         if s.stage.host.set_ime_cursor(cursor) || s.stage.headless { s.ime_cursor=cursor }
     }
 }
+fn Screen.composing(s:Screen) -> bool {
+    if s.stage.menu is .Some(menu) { return menu.filter.composition.active() }
+    match s.focus {
+        .Source=>!s.code.preedit.is_empty(),
+        .Find(.Query)=>s.query.composition.active(),
+        .Find(.Replacement)=>s.replacement.composition.active(),
+        .ShelfQuery(i)=>s.rail[i].filter.composition.active(),
+        .PanelQuery(panel)=>s.lists[panel.index()].query.composition.active(),
+        .Preview(.Query)=>if s.reading_asset() { s.asset.bar.field.composition.active() } else { s.paper.bar.field.composition.active() },
+        .Preview(.Page)=>if s.reading_asset() { s.asset.bar.page.composition.active() } else { s.paper.bar.page.composition.active() },
+        _=>false,
+    }
+}
 fn Screen.compose(mut s:Screen,text:str,clause:u64) {
-    if s.stage.menu_text(text,true) { return }
-    if s.focus is .ShelfQuery(id) { s.rail[id].filter.marked=text.clone();s.stage.dirty=true;return }
-    if s.focus is .Preview(part) { s.viewer_text(s.reading_asset(),part,text,true);return }
+    if s.blurred || s.context_menu.is_some() { return }
+    s.field_pointer=FieldPointer {}
+    if s.stage.menu_text(text,true,clause) { return }
+    if s.focus is .Find(part) {
+        if part is .Query { s.query.preedit(text,clause) } else { s.replacement.preedit(text,clause) }
+        s.stage.dirty=true
+        return
+    }
+    if s.focus is .PanelQuery(panel) { s.lists[panel.index()].query.preedit(text,clause);s.stage.dirty=true;return }
+    if s.focus is .ShelfQuery(id) { s.rail[id].filter.preedit(text,clause);s.stage.dirty=true;return }
+    if s.focus is .Preview(part) { s.viewer_text(s.reading_asset(),part,text,true,clause);return }
     if s.terminal_active() { s.emit("terminal.ime",text,clause,0,s.terminal);return }
-    if s.versions.is_some() || s.focus!=.Source || s.blurred || s.context_menu.is_some() { return }
+    if s.versions.is_some() || s.focus!=.Source { return }
     s.code.preedit=text.clone()
     s.code.clause=text.floor_char_boundary(std.num.min(text.len(),clause))
     s.stage.dirty=true

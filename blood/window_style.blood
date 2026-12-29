@@ -335,6 +335,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.stage.frame.sheets.push(move tip)
         s.hint=move hint
     }
+    if s.find_hover.is_some() && s.context_menu.is_none() { s.find_hint(p) }
     if !s.hover_control.is_empty() && s.context_menu.is_none() { s.service_hint(p,w,k) }
     if !s.chrome.rejection.is_empty() && place.code.w>120.0 {
         let width=std.num.min(place.code.w-16.0,480.0*k)

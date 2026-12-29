@@ -36,7 +36,7 @@ fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
 fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { "" } }
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","appearance light|dark|system","window activate|deactivate|inspect [ID]","window activate settings","window click TARGET X Y [right|middle|ctrl]","window down|move|up TARGET X Y","window key TARGET CHORD","commands","command ID","open PATH","text TEXT",
-        "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd|middle]","resize WIDTH HEIGHT",
+        "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd|shift|middle]","resize WIDTH HEIGHT",
         "source","display","find","reading [expire TICKET]","mitex","overleaf","topics","settings","setting TARGET","shortcuts","tool","services","downloads","reference","syntax","packages","menu","drawing","image","stroke X Y ...","tex-hints","completion","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","comparison","chunk","merge","watch","saving","wait save [ms]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","finder PATH ...","drag-files X Y|cancel","drop-files X Y PATH ...","imports","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
@@ -166,9 +166,9 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "commit" if args.len()==2=>s.commit_text(value),
         "ime"=>{
             let c=s.ime_cursor
-            return "{\"composing\":${!s.code.preedit.is_empty()},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"height\":${c.h},\"selection\":[${c.sel_start},${c.sel_end}]}"
+            return "{\"composing\":${s.composing()},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"height\":${c.h},\"selection\":[${c.sel_start},${c.sel_end}]}"
         },
-        "find"=>return "{\"find\":${std.json.encode(s.find)}}",
+        "find"=>return "{\"find\":${s.find.report()}}",
         "chunk"=>return s.chunk_report(),
         "comparison"=>return s.diff_report(),
         "editor"=>{
@@ -195,6 +195,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let w=integer(value,0)
             let h=integer(third,0)
             if w<640 || w>4096 || h<400 || h>4096 { return rejected("Window dimensions out of range") }
+            s.field_pointer=FieldPointer {}
             s.cancel_tab_drag()
             s.cancel_rail()
             s.dismiss_context()
@@ -231,7 +232,8 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             }
             if s.stage.frame.at(x,y).is_none() { return rejected("No control at that point") }
             let mods=if cmd=="click" && arg(args,3)=="middle" { (2u32<<ui.engine.BUTTON_SHIFT).to_u64() }
-                else if cmd=="click" && arg(args,3)=="cmd" { 1u64 } else { 0u64 }
+                else if cmd=="click" && arg(args,3)=="cmd" { 1u64 }
+                else if cmd=="click" && arg(args,3)=="shift" { 2u64 } else { 0u64 }
             s.pointer("down",x,y,mods,mut clipboard)
             s.pointer("up",x,y,mods,mut clipboard)
         },

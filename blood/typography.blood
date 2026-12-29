@@ -66,6 +66,7 @@ struct FontBindings {
     mono:bool=false
     code_epoch:u64=0
     interface_epoch:u64=0
+    interface_generation:u64=0
     advance:f32=0.6021
     proportional:bool=false
     widths:Vec<f32>=[]
@@ -128,6 +129,7 @@ fn Stage.bind_interface(mut stage:Stage,req:FontRequest,faces:Vec<FontMatch>,mon
         slots.push(id)
     }
     stage.frame.faces=InterfaceFaces { normal:slots[0],medium:slots[1],semibold:slots[2],bold:slots[3] }
+    stage.fonts.interface_generation+=1
     stage.fonts.interface=.Some(req.clone())
     stage.fonts.mono=mono
 }

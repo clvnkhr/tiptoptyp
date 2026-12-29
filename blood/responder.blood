@@ -100,6 +100,7 @@ fn Screen.leave_focus(mut s:Screen) {
         .Comparison|.History|.Versions|.Shelf(_)|.Panel(_)|.Terminal|.TerminalQuery=>{},
     }
     s.prefix=.None
+    s.field_pointer=FieldPointer {}
     s.stage.dirty=true
 }
 fn Screen.set_focus(mut s:Screen,to:Responder) {
@@ -126,7 +127,6 @@ fn Screen.restore_focus(mut s:Screen,name:str) {
     }
     s.set_focus(if valid { to } else { Responder.Source })
 }
-fn FieldEdit.leave(mut f:FieldEdit) { f.marked="";f.typed_at=0 }
 fn PreviewBar.leave(mut b:PreviewBar) { b.page.leave();b.field.leave() }
 fn Screen.take_prefix(mut s:Screen,now:u64) -> bool {
     let .Some(press)=std.mem.replace(mut s.prefix,.None) else { return false }

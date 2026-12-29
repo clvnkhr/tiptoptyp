@@ -81,7 +81,7 @@ fn TablePane.live(mut p:TablePane,e:ui.engine.HostEvent,mut clipboard:str) needs
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { p.stage.dirty=false;return }
     match evt {
         .Commit { text,.. }=>p.text(text),
-        .Preedit { text,.. }=>if p.input.is_empty() { p.field.marked=text.clone() } else { p.editor.marked=text.clone() },
+        .Preedit { text,cursor_start,.. }=>if p.input.is_empty() { p.field.preedit(text,cursor_start.to_u64()) } else { p.editor.preedit(text,cursor_start.to_u64()) },
         .Resize { width,height }=>p.stage.resize(width.to_u64(),height.to_u64()),
         .Move { x,y }=>{ p.stage.x=x;p.stage.y=y;p.stage.dirty=false },
         .Down { x,y }=>{ let _=p.stage.press(x,y,true) },

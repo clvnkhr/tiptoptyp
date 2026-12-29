@@ -208,7 +208,7 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
     else if stage.host.event_input(event,stage.x,stage.y) is .Some(evt) {
         match evt {
             .Commit { text,.. }=>if !stage.menu_text(text) { d.text(text) },
-            .Preedit { text,.. }=>{ if !stage.menu_text(text,true) && d.active<d.fields.len() { d.fields[d.active].marked=text.clone() } },
+            .Preedit { text,cursor_start,.. }=>{ if !stage.menu_text(text,true,cursor_start.to_u64()) && d.active<d.fields.len() { d.fields[d.active].preedit(text,cursor_start.to_u64()) } },
             .Move { x,y }=>{
                 stage.x=x;stage.y=y
                 if d.menu_pointer(mut stage,"move",x,y) { return }

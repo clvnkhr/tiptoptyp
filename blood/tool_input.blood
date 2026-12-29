@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 fn tool_area(i:u64) -> bool { i==1 || i==3 }
 fn ToolEditor.select(mut d:ToolEditor,i:u64) {
-    d.fields[d.active].marked=""
+    d.fields[d.active].leave()
     d.active=i
     d.reveal=true
 }
@@ -42,7 +42,7 @@ fn SettingsPane.tool_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { u
 }
 fn SettingsPane.tool_text(mut p:SettingsPane,s:str,marked:bool=false) {
     let .Some(d)=std.mem.replace(mut p.tool,.None) else { return }
-    if marked { d.fields[d.active].marked=s.clone() }
+    if marked { d.fields[d.active].preedit(s) }
     else { d.fields[d.active].replace(s);d.changed() }
     d.reveal=true
     p.stage.down=.None

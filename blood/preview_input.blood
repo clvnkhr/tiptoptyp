@@ -77,17 +77,17 @@ fn Screen.viewer_button(mut s:Screen,asset:bool,name:str,value:str) needs { Plat
     if name=="preview.minimize" || name=="preview.restore" { s.queue_query(asset) }
     s.set_preview_focus(asset,focus)
 }
-fn PreviewBar.insert(mut b:PreviewBar,focus:PreviewFocus,text:str,marked:bool) -> bool {
+fn PreviewBar.insert(mut b:PreviewBar,focus:PreviewFocus,text:str,marked:bool,clause:u64=0) -> bool {
     if focus is .Page {
-        if marked { b.page.marked=text.clone() } else { b.page.replace(text) }
+        if marked { b.page.preedit(text,clause) } else { b.page.replace(text) }
     } else if focus is .Query {
-        if marked { b.field.marked=text.clone() }
+        if marked { b.field.preedit(text,clause) }
         else { b.field.replace(text);return true }
     }
     false
 }
-fn Screen.viewer_text(mut s:Screen,asset:bool,focus:PreviewFocus,text:str,marked:bool=false) {
-    let search=if asset { s.asset.bar.insert(focus,text,marked) } else { s.paper.bar.insert(focus,text,marked) }
+fn Screen.viewer_text(mut s:Screen,asset:bool,focus:PreviewFocus,text:str,marked:bool=false,clause:u64=0) {
+    let search=if asset { s.asset.bar.insert(focus,text,marked,clause) } else { s.paper.bar.insert(focus,text,marked,clause) }
     if search { s.queue_query(asset) }
     s.preview_dirty()
 }

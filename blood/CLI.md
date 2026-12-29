@@ -58,7 +58,7 @@ END
 | `open PATH`, `save`, `save-as PATH` | Open a document or workspace, start a save or choose a destination |
 | `saving`, `command file.cancel_save` | Read the window’s pending write count and the active document’s owner and ticket (zero when idle). Cancel the active write before replacement starts |
 | `wait save [ms]` | Wait for outstanding writes in this window. `saved` tells whether the originally selected document matches the disk baseline. A newer edit keeps it false. Use `wait format` or `wait autofix` for follow-up work |
-| `find` | Read the source search bar, including its query, replacement, regex and case flags and visible match count |
+| `find` | Read the query, replacement, regex, case, disclosure state and match count. Use `button find.toggle` to reveal or collapse Replace without starting another search |
 | `command ID` | Invoke an installed menu item, for example `command editor.toggle_vim_mode` |
 | `key cmd+shift+p` | Dispatch one local keyboard shortcut. Use `ctrl`, `alt`, `shift`, `cmd`, a letter, `enter`, `tab`, `esc` or an arrow name |
 | `text TEXT` | Insert committed text through the focused responder |
@@ -109,7 +109,7 @@ END
 | `preview-window context X Y` | Open the detached preview menu. Choose `preview-window button context.preview.reveal_source` or dismiss with Escape |
 | `wheel DX DY [X Y [cmd\|ctrl]]` | Scroll at the point or in the active editor or preview. Hold Command or Control to zoom at the point |
 | `geometry`, `geometry asset`, `preview-window geometry` | Read the displayed source revision, mapped page point, automatic navigation flag, visible page rectangles relative to the viewport in points, scale, scroll, held divider and zoom state, pending requests, texture admissions, feedback counts, Tinymist source density in ppi and the number of higher-resolution exports accepted for this edition |
-| `preedit TEXT [BYTE]`, `commit TEXT`, `ime` | Set marked text and its UTF-8 clause offset, commit it, or inspect composition state and candidate placement |
+| `preedit TEXT [BYTE]`, `commit TEXT`, `ime` | Set marked text and its UTF-8 clause offset, commit it, or inspect composition state and candidate placement. In Find, `selection` holds the UTF-16 start and end of the original replacement range. `x` follows the provisional caret |
 | `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |
 | `await TEXT [ms]` | Wait for visible terminal output. Send a JSON array when the expected text contains spaces |
 | `completion` | Read the selection, count, first visible index, bounds and visible rows. Each row reports its label, detail, kind, Unicode symbol and whether a font sample loaded. A closed list returns null |
@@ -137,7 +137,7 @@ END
 | `wait export [ms]` | Wait for a successful explicit export of the current revision |
 | `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |
 | `hover X Y` | Move the private pointer in the viewport and read the connection status hint. The system pointer stays where it is |
-| `click X Y` | Hit-test a button in content points from the top left |
+| `click X Y` | Hit-test a button or field in content points from the top left. Use `click X Y shift` to extend the selection in Find, or `drag X Y X2 Y2` for a selection in either direction |
 | `click X Y middle` | Close a tab by middle-clicking its title. Double-clicking a title renames the file or opens Save As. Use `wheel` over a title to move through hidden tabs and `pointer down`, `pointer move`, `pointer up` to hold a drag near either end |
 | `resize WIDTH HEIGHT` | Resize the current window in points |
 | `appearance light\|dark\|system` | Simulate a system appearance change in this isolated driver process. Choose `system` to resume using the host appearance |

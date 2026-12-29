@@ -459,9 +459,9 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
         .Preedit { text,.. }=>if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() || p.recording.is_some() {} else if p.stage.menu_text(text,true) {} else if p.tool.is_some() { p.tool_text(text,true) }
             else if p.packages.is_some() { p.package_text(text,true) }
             else if p.syntax.is_some() { p.syntax_text(text,true) }
-            else if p.json.page is .Find { p.json.find.marked=text.clone() }
-            else if p.json.page is .Text { p.json.editor.marked=text.clone() }
-            else if p.search.focus is .Marker(i) { p.comments.fields[i].marked=text.clone() } else if p.markdown.editing { p.markdown.field.marked=text.clone() } else { p.filter.marked=text.clone() },
+            else if p.json.page is .Find { p.json.find.preedit(text) }
+            else if p.json.page is .Text { p.json.editor.preedit(text) }
+            else if p.search.focus is .Marker(i) { p.comments.fields[i].preedit(text) } else if p.markdown.editing { p.markdown.field.preedit(text) } else { p.filter.preedit(text) },
         .Resize { width,height }=>p.resize(width.to_u64(),height.to_u64()),
         .Move { x,y }=>{ if !p.settings_pointer("move",x,y) { return } },
         .Down { x,y }=>{ let _=p.settings_pointer("down",x,y) },

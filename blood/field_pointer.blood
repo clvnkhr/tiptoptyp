@@ -1,0 +1,91 @@
+namespace tiptoptyp
+
+// Selection gestures belong to the draft that was under the initial press.
+// Keep the original word span, even if the moving end reverses direction.
+@derive(Copy,Eq)
+enum FieldOrigin { Point(u64),Word(Span),All }
+@derive(Copy)
+struct FieldHold { owner:u64,focus:Responder,revision:u64,origin:FieldOrigin,last_x:f32 }
+struct FieldPointer {
+    tracker:ui.terminal.ClickTracker=ui.terminal.ClickTracker.new()
+    held:Option<FieldHold>=.None
+}
+fn field_word(text:str,at:u64) -> Span {
+    let (start,end)=ui.edit_run(text,0,text.len(),at)
+    Span { start,end }
+}
+fn FieldOrigin.selection(o:FieldOrigin,text:str,at:u64) -> ui.doc.Selection {
+    match o {
+        .Point(anchor)=>ui.doc.Selection { anchor,caret:at },
+        .Word(span)=>{
+            if at<span.start { ui.doc.Selection { anchor:span.end,caret:field_word(text,at).start } }
+            else if at>span.end { ui.doc.Selection { anchor:span.start,caret:field_word(text,text.prev_grapheme(at)).end } }
+            else { ui.doc.Selection { anchor:span.start,caret:span.end } }
+        },
+        .All=>ui.doc.Selection { anchor:0,caret:text.len() },
+    }
+}
+fn FieldEdit.press_line(mut f:FieldEdit,owner:u64,focus:Responder,x:f32,click:ui.terminal.ClickKind,extend:bool) -> Option<FieldHold> {
+    let .Some(line)=f.line else { return .None }
+    if f.doc.rev()!=line.rev { return .None }
+    let at=line.hit(x)
+    let origin=if extend { FieldOrigin.Point(f.selection.anchor) } else {
+        match click {
+            .Single=>FieldOrigin.Point(at),
+            .Double=>FieldOrigin.Word(field_word(f.value(),at)),
+            .Triple=>FieldOrigin.All,
+        }
+    }
+    let selection=origin.selection(f.value(),at)
+    f.place(selection)
+    .Some(FieldHold { owner,focus,revision:f.doc.rev(),origin,last_x:x })
+}
+fn FieldEdit.drag_line(mut f:FieldEdit,hold:FieldHold,x:f32) -> bool {
+    let .Some(line)=f.line else { return false }
+    if hold.revision!=f.doc.rev() || line.rev!=hold.revision { return false }
+    let selection=hold.origin.selection(f.value(),line.hit(x))
+    f.place(selection)
+    true
+}
+fn Screen.field_press(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64,now:u64) -> bool {
+    let to=match h.name {
+        "find.query"=>Responder.Find(.Query),
+        "find.replacement"=>Responder.Find(.Replacement),
+        _=>return false,
+    }
+    s.set_focus(to)
+    let shift=mods&2u64!=0
+    if shift { s.field_pointer.tracker=ui.terminal.ClickTracker.new() }
+    let click=s.field_pointer.tracker.record(.Left,x,y,now)
+    s.field_pointer.held=match to {
+        .Find(.Query)=>s.query.press_line(s.owner,to,x,click,shift),
+        .Find(.Replacement)=>s.replacement.press_line(s.owner,to,x,click,shift),
+        _=>.None,
+    }
+    s.stage.down=.None
+    s.stage.dirty=true
+    true
+}
+fn Screen.field_motion(mut s:Screen,kind:str,x:f32) -> bool {
+    let .Some(hold)=std.mem.replace(mut s.field_pointer.held,.None) else { return false }
+    if kind=="down" { return false }
+    if hold.owner!=s.owner || hold.focus!=s.focus { return true }
+    if kind=="up" && hold.last_x==x { return true }
+    let valid=match hold.focus {
+        .Find(.Query)=>s.query.drag_line(hold,x),
+        .Find(.Replacement)=>s.replacement.drag_line(hold,x),
+        _=>false,
+    }
+    if kind=="move" && valid { s.field_pointer.held=.Some(FieldHold { last_x:x,..hold }) }
+    s.stage.dirty=true
+    true
+}
+test "double-click and reverse drag extend by whole words while Shift preserves the fixed end" {
+    let text="one two 日本"
+    let origin=FieldOrigin.Word(field_word(text,5))
+    assert origin.selection(text,5)==ui.doc.Selection { anchor:4,caret:7 }
+    assert origin.selection(text,2)==ui.doc.Selection { anchor:7,caret:0 }
+    assert origin.selection(text,11)==ui.doc.Selection { anchor:4,caret:14 }
+    assert FieldOrigin.Point(5).selection(text,0)==ui.doc.Selection { anchor:5,caret:0 }
+    assert FieldOrigin.All.selection(text,2)==ui.doc.Selection { anchor:0,caret:14 }
+}

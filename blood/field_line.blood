@@ -1,0 +1,216 @@
+namespace tiptoptyp
+
+// The platform can deliver an empty preedit and then a commit. Keep that
+// boundary so a one-character commit never joins ordinary typing.
+enum FieldComposition {
+    Idle
+    Marked { text:str,clause:u64 }
+    Ended
+}
+fn FieldComposition.active(c:FieldComposition) -> bool { c is .Marked { .. } }
+
+@derive(Copy,Eq)
+struct FieldMetrics { host:u64,face:u8,pt:f32,fonts:u64 }
+@derive(Copy,Eq)
+struct MarkStops { first:u64,last:u64,caret:u64 }
+
+// A single-line projection and its glyph positions, never a second editor.
+// Each stop maps a displayed grapheme back to the original UTF-8 document.
+// This preserves tabs, CRLF and multiline regexes through every edit.
+struct FieldLine {
+    rev:u64
+    font:FieldMetrics
+    text:str=""
+    source:Vec<u64>=[]
+    bytes:Vec<u64>=[0u64]
+    x:Vec<f32>=[]
+    ordered:bool=true
+    width:f32=0.0
+    scroll:f32=0.0
+    viewport:ui.Rect=blank()
+    mark:Option<MarkStops>=.None
+}
+fn FieldLine.push(mut line:FieldLine,cell:str,end:u64) {
+    if cell=="\n" || cell=="\r" || cell=="\r\n" || cell=="\u{2028}" || cell=="\u{2029}" { line.text.push("↵") }
+    else if cell=="\t" { line.text.push("⇥") }
+    else if cell.len()==1 && (cell.byte(0)<32 || cell.byte(0)==127) { line.text.push("·") }
+    else { line.text.push(cell) }
+    line.source.push(end)
+    line.bytes.push(line.text.len())
+}
+fn FieldLine.append(mut line:FieldLine,text:str,lo:u64,hi:u64) {
+    let i=lo
+    while i<hi {
+        let j=text.next_grapheme(i)
+        line.push(text[i..j],j)
+        i=j
+    }
+}
+fn FieldLine.project(mut line:FieldLine,text:str,selection:ui.doc.Selection,composition:FieldComposition) {
+    // Shape a bounded neighborhood on either side of very large pastes.
+    // Moving within the retained window does not invalidate its glyphs.
+    let start=if composition.active() { selection.start() } else { selection.caret }
+    let end=if composition.active() { selection.end() } else { selection.caret }
+    let lo=if start<=4096 { 0u64 } else { ui.doc.boundary(text,start-4096,.Before) }
+    let hi=ui.doc.boundary(text,std.num.min(text.len(),end+4096),.After)
+    line.source.push(lo)
+    if composition is .Marked { text:marked,clause } {
+        line.append(text,lo,start)
+        let first=line.source.len()-1
+        let point=first
+        let at=if clause<=4096 { 0u64 } else { ui.doc.boundary(marked,clause-4096,.Before) }
+        while at<std.num.min(marked.len(),clause+4096) {
+            let j=marked.next_grapheme(at)
+            line.push(marked[at..j],if j==marked.len() { end } else { start })
+            if j<=clause { point=line.source.len()-1 }
+            at=j
+        }
+        line.mark=.Some(MarkStops { first,last:line.source.len()-1,caret:point })
+        line.append(text,end,hi)
+    } else { line.append(text,lo,hi) }
+}
+fn FieldLine.reusable(line:FieldLine,rev:u64,font:FieldMetrics,caret:u64,len:u64) -> bool {
+    if line.rev!=rev || line.font!=font || line.source.is_empty() { return false }
+    if line.mark.is_some() { return true }
+    let first=line.source[0]
+    let last=line.source[line.source.len()-1]
+    (first==0 || caret>=first+1024) && (last==len || caret+1024<=last)
+}
+fn FieldLine.measure(mut line:FieldLine) needs { ui.WindowHost } {
+    let f=line.font
+    let n=if f.host==0 || line.text.is_empty() { 0u64 } else {
+        ui.host_field_offsets(f.host,std.bytes.of_str(line.text),f.pt,f.face.to_u64(),line.bytes,mut line.x)
+    }
+    if n!=line.source.len() {
+        line.x=[0.0f32]
+        for i in 1..line.bytes.len() {
+            let cells=std.text.grapheme_width(line.text[line.bytes[i-1]..line.bytes[i]])
+            line.x.push(line.x[i-1]+cells.to_f32()*f.pt*0.56)
+        }
+    }
+    for x in line.x {
+        if x<line.width { line.ordered=false }
+        line.width=std.num.max(line.width,x)
+    }
+}
+fn FieldLine.index(line:FieldLine,byte:u64) -> u64 {
+    let lo=0u64
+    let hi=line.source.len()
+    while lo+1<hi {
+        let mid=(lo+hi)/2
+        if line.source[mid]<=byte { lo=mid } else { hi=mid }
+    }
+    lo
+}
+fn FieldLine.hit(line:FieldLine,x:f32) -> u64 {
+    let target=x-line.viewport.x+line.scroll
+    let lo=0u64
+    if line.ordered {
+        let hi=line.x.len()-1
+        while lo<hi {
+            let mid=(lo+hi)/2
+            if target<(line.x[mid]+line.x[mid+1])*0.5 { hi=mid } else { lo=mid+1 }
+        }
+    } else {
+        for i in 1..line.x.len() {
+            if std.f32.abs(line.x[i]-target)<std.f32.abs(line.x[lo]-target) { lo=i }
+        }
+    }
+    line.source[lo]
+}
+fn FieldLine.caret_x(line:FieldLine,byte:u64) -> f32 {
+    let i=if line.mark is .Some(m) { m.caret } else { line.index(byte) }
+    line.x[i]-line.scroll
+}
+fn FieldLine.reveal(mut line:FieldLine,viewport:ui.Rect,at:u64) {
+    line.viewport=viewport
+    let w=ui.nonneg_f32(viewport.w-1.5)
+    let margin=std.num.min(14.0,w*0.2)
+    let left=line.caret_x(at)
+    if left<0.0 { line.scroll+=left-margin }
+    else if left>w { line.scroll+=left-w+margin }
+    line.scroll=std.num.clamp(line.scroll,0.0,ui.nonneg_f32(line.width-w))
+}
+fn FieldLine.highlight(line:FieldLine,mut sh:Sheet,lo:u64,hi:u64,y:f32,h:f32,ink:ui.Color) {
+    if hi<=lo { return }
+    let start=line.x[lo]-line.scroll
+    let end=line.x[hi]-line.scroll
+    sh.fill(rect(std.num.min(start,end),y,std.f32.abs(end-start),h),ink)
+}
+fn FieldLine.paint(line:FieldLine,mut frame:Frame,p:Swatches,sel:ui.doc.Selection,focused:bool,hint:str) {
+    let b=line.viewport
+    if b.w<=0.0 || b.h<=0.0 { return }
+    let sh=Sheet { bounds:b }
+    if line.text.is_empty() {
+        sh.text(rect(0.0,0.0,b.w,b.h),hint,p.muted,line.font.pt,line.font.face,.Left,false)
+    } else {
+        sh.text(rect(-line.scroll,0.0,line.width+4.0,b.h),line.text,p.ink,line.font.pt,line.font.face,.Left,false)
+    }
+    if focused {
+        if line.mark is .Some(m) { line.highlight(mut sh,m.first,m.last,b.h-1.5,1.5,p.accent) }
+        else if !sel.is_empty() {
+            line.highlight(mut sh,line.index(sel.start()),line.index(sel.end()),0.0,b.h,p.accent.with_alpha(0.28))
+        }
+        if sel.is_empty() || line.mark.is_some() {
+            sh.fill(rect(line.caret_x(sel.caret),1.0,1.5,b.h-2.0),p.accent)
+        }
+    }
+    frame.sheets.push(move sh)
+}
+test "field projection preserves original byte boundaries through marks, CRLF and emoji" {
+    let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:1 }
+    let text="Q\t👨‍💻\r\n原"
+    let s=ui.doc.Selection { anchor:13,caret:2 }
+    let line=FieldLine { rev:1,font }
+    line.project(text,s,.Idle)
+    assert line.text=="Q⇥👨‍💻↵原" && line.source==[0u64,1,2,13,15,18]
+    let marked=FieldLine { rev:1,font }
+    marked.project(text,s,.Marked { text:"にほん",clause:3 })
+    assert marked.text=="Q⇥にほん↵原"
+    assert marked.mark==.Some(MarkStops { first:2,last:5,caret:3 })
+    assert marked.source==[0u64,1,2,2,2,13,15,18]
+}
+test "field caret and hit testing share the scrolled viewport and nonmonotonic positions" {
+    let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:1 }
+    let line=FieldLine { rev:1,font,x:[0.0f32,4.0,13.0,29.0],width:29.0,source:[0u64,1,5,6] }
+    let box=rect(108.0,30.0,20.0,16.0)
+    line.reveal(box,6)
+    assert line.hit(box.x+line.caret_x(5))==5 && line.caret_x(6)<=box.w
+    line.ordered=false
+    line.x=[29.0f32,15.0,7.0,0.0]
+    assert line.hit(box.x+line.caret_x(1))==1 && line.hit(box.x+line.caret_x(5))==5
+}
+test "a large single-line draft shapes only a bounded neighborhood and keeps its byte origin" {
+    let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:1 }
+    let text="word ".repeat(5000)
+    let line=FieldLine { rev:13,font }
+    line.project(text,ui.doc.Selection { anchor:0,caret:15000 },.Idle)
+    assert line.text.len()<=8192 && line.source[0]==10904 && line.source[line.source.len()-1]==19096
+    assert line.reusable(13,font,18072,text.len()) && !line.reusable(13,font,18073,text.len())
+    assert line.reusable(13,font,11928,text.len()) && !line.reusable(13,font,11927,text.len())
+    assert !line.reusable(14,font,14000,text.len()) && !line.reusable(13,font,0,text.len())
+}
+fn Stage.field_metrics(st:Stage,pt:f32) -> FieldMetrics needs { ui.WindowHost } {
+    FieldMetrics { host:st.host.host_handle(),face:st.frame.faces.normal,pt,fonts:st.fonts.interface_generation }
+}
+fn FieldEdit.paint_line(mut f:FieldEdit,mut frame:Frame,font:FieldMetrics,box:ui.Rect,p:Swatches,focused:bool,hint:str) needs { ui.WindowHost } {
+    if box.w<=0.0 || box.h<=0.0 { return }
+    let stored=std.mem.replace(mut f.line,.None)
+    let line=if stored is .Some(old) && old.reusable(f.doc.rev(),font,f.caret(),f.doc.len()) { move old } else {
+        let shape=FieldLine { rev:f.doc.rev(),font }
+        shape.project(f.value(),f.selection,f.composition)
+        shape.measure()
+        move shape
+    }
+    line.reveal(line_box(box,font.pt),f.caret())
+    line.paint(mut frame,p,f.selection,focused,hint)
+    f.line=.Some(move line)
+}
+fn FieldEdit.ime(f:FieldEdit) -> ui.ImeCursor {
+    let .Some(line)=f.line else { return ui.ImeCursor.inactive() }
+    if line.rev!=f.doc.rev() { return ui.ImeCursor.inactive() }
+    let r=line.viewport
+    let x=std.num.clamp(line.caret_x(f.caret()),0.0,r.w)
+    let sel=f.range().utf16(f.value())
+    ui.ImeCursor.at(rect(r.x+x,r.y,1.5,r.h),sel.start.to_u32(),sel.end.to_u32())
+}

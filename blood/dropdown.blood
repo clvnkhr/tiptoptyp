@@ -36,7 +36,7 @@ struct Dropdown {
     dragging:bool=false
 }
 fn Dropdown.palette(d:Dropdown) -> bool { d.model.action=="application.command_palette" || d.model.action=="workflow.list" }
-fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value().is_empty() || !d.filter.marked.is_empty() }
+fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value().is_empty() || d.filter.composition.active() }
 fn Dropdown.pitch(d:Dropdown) -> f32 { if d.palette() { 33.0 } else { 31.0 } }
 fn Dropdown.header(d:Dropdown) -> f32 { if font_picker(d.model.action) { 88.0 } else if d.prompt() { 45.0 } else if d.model.keys { 30.0 } else { 0.0 } }
 fn Dropdown.capacity(d:Dropdown) -> u64 {
@@ -332,10 +332,10 @@ fn Stage.dismiss_menu(mut st:Stage) {
     st.down=.None
     st.dirty=true
 }
-fn Stage.menu_text(mut st:Stage,value:str,marked:bool=false) -> bool {
+fn Stage.menu_text(mut st:Stage,value:str,marked:bool=false,clause:u64=0) -> bool {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return false }
     if d.reader.is_some() || d.legacy.is_some() { st.menu=.Some(move d);return true }
-    if marked { d.filter.marked=value.clone();d.track() }
+    if marked { d.filter.preedit(value,clause);d.track() }
     else { d.filter.replace(value);d.refilter() }
     st.dirty=true
     st.menu=.Some(move d)

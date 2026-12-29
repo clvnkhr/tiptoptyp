@@ -2249,6 +2249,22 @@ existing larger review history instead of recording a second one.
 
 Match ranges and the current index belong to the document revision,
 query and options. Editing the replacement field retains that selection.
+A disclosure change retains both drafts, the selected match and the
+query options. Collapsing Replace moves its responder to Find. Idle,
+missing, failed and counted results publish distinct feedback. Pointer
+presses capture the document, field, revision and fixed end or word.
+Selection stops at release. Keyboard input, blur, navigation or a new
+document cancels an unfinished gesture.
+
+The text viewport reuses grapheme stops across selection and resize.
+A change of text, face, point size, host, composition or measurement
+window replaces the line. The presentation maps visible break and tab
+markers to their original byte ranges. Marked text replaces the selection
+only for display. The IME gets that selection in UTF-16 and the clause
+position in window points. A clear immediately before commit still ends
+the previous typing group. Cancelling a composition leaves the committed
+query and source matches intact.
+
 The cached expansion records the template that produced it. Replace
 expands captures again if that template has changed and only applies
 results for the current revision and template. Returning to an empty

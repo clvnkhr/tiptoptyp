@@ -284,7 +284,7 @@ fn SettingsPane.syntax_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs {
 fn SettingsPane.syntax_text(mut p:SettingsPane,value:str,marked:bool=false) {
     let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return }
     if e.phase is .Edit(_) && std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
-        if marked { d.field.marked=value.clone() } else { d.field.replace(value) }
+        if marked { d.field.preedit(value) } else { d.field.replace(value) }
         e.phase=.Edit(move d)
     } else if e.phase is .Inspect && !marked && !value.is_empty() {
         let query=value.ascii_lower_str()

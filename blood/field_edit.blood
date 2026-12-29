@@ -15,7 +15,8 @@ struct FieldEdit {
     steps:Vec<FieldStep>=[]
     typed_at:u64=0
     selection:ui.doc.Selection=ui.doc.Selection {}
-    marked:str=""
+    composition:FieldComposition=.Idle
+    line:Option<FieldLine>=.None
     scroll:Option<u64>=.None
 }
 fn FieldEdit.value(f:FieldEdit) -> view str from { f } { f.doc.text() }
@@ -31,15 +32,29 @@ fn FieldEdit.select_range(mut f:FieldEdit,r:Span) {
 fn FieldEdit.select_all(mut f:FieldEdit) {
     f.place(ui.doc.Selection { anchor:0,caret:f.doc.len() })
 }
+fn FieldEdit.leave(mut f:FieldEdit) {
+    if f.composition.active() { f.line=.None }
+    f.composition=.Idle
+    f.typed_at=0
+}
+fn FieldEdit.preedit(mut f:FieldEdit,text:str,clause:u64=0) {
+    let active=f.composition.active()
+    if text.is_empty() && !active { return }
+    f.line=.None
+    f.typed_at=0
+    f.composition=if text.is_empty() { FieldComposition.Ended } else {
+        FieldComposition.Marked { text:text.clone(),clause:ui.doc.boundary(text,std.num.min(text.len(),clause),.Before) }
+    }
+}
 fn FieldEdit.place(mut f:FieldEdit,s:ui.doc.Selection) {
     f.selection=s
-    f.marked=""
-    f.typed_at=0
+    f.leave()
 }
 fn FieldEdit.reset(mut f:FieldEdit,s:str,all:bool=true,history:bool=true) {
     let limit=if history { ui.doc.HistoryLimit {} } else { ui.doc.HistoryLimit { edits:0,bytes:0 } }
     f.doc=ui.doc.Document.new(s.clone(),limit)
     f.steps=[]
+    f.line=.None
     f.scroll=.None
     f.place(ui.doc.Selection { anchor:if all { 0u64 } else { s.len() },caret:s.len() })
 }
@@ -51,7 +66,7 @@ fn FieldEdit.change(mut f:FieldEdit,span:ui.doc.Selection,insert:str,stamp:u64) 
     let before=f.selection
     let old=f.doc.undo_len()
     let rev=f.doc.rev()
-    let typing=stamp!=0 && f.marked.is_empty() && !insert.is_empty() && insert.next_grapheme(0)==insert.len()
+    let typing=stamp!=0 && f.composition is .Idle && !insert.is_empty() && insert.next_grapheme(0)==insert.len()
     let merge=typing && f.typed_at!=0 && stamp>=f.typed_at && stamp-f.typed_at<=750000000 && before.is_empty()
     f.scroll=.None
     let .Some(delta)=f.doc.apply(rev,.Replace { selection:span,text:insert.clone() }) else {
@@ -75,8 +90,7 @@ fn FieldEdit.replace(mut f:FieldEdit,insert:str,stamp:u64=0) {
     f.change(span,insert,stamp)
 }
 fn FieldEdit.history(mut f:FieldEdit,redo:bool) {
-    f.typed_at=0
-    f.marked=""
+    f.leave()
     f.scroll=.None
     loop {
         let i=f.doc.undo_len()
@@ -171,7 +185,8 @@ test "field history groups contiguous typing but preserves composition, navigati
     f.replace("d",1800000000)
     f.select(4,false)
     f.replace("!",1800000010)
-    f.marked="文"
+    f.preedit("文")
+    f.preedit("")
     f.replace("文",1800000020)
     for expected in ["find!","find","fin","",""] {
         f.history(false)

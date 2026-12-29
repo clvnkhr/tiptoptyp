@@ -1,0 +1,193 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum FindControl { Toggle, Case, Regex, Previous, Next, Close, One, All, Feedback }
+fn FindControl.id(c:FindControl) -> str {
+    match c {
+        .Toggle=>"find.toggle",.Case=>"edit.find_case",.Regex=>"edit.find_regex",
+        .Previous=>"edit.find_previous",.Next=>"edit.find_next",.Close=>"find.close",
+        .One=>"edit.replace_one",.All=>"edit.replace_all",.Feedback=>"find.message",
+    }
+}
+fn find_control(name:str) -> Option<FindControl> {
+    match name {
+        "find.toggle"=>.Some(.Toggle),"edit.find_case"=>.Some(.Case),"edit.find_regex"=>.Some(.Regex),
+        "edit.find_previous"=>.Some(.Previous),"edit.find_next"=>.Some(.Next),"find.close"=>.Some(.Close),
+        "edit.replace_one"=>.Some(.One),"edit.replace_all"=>.Some(.All),"find.message"=>.Some(.Feedback),
+        _=>.None,
+    }
+}
+fn FindControl.hint(c:FindControl,panel:FindPanel) -> str {
+    match c {
+        .Toggle=>if panel.replace { "Hide replacement" } else { "Show replacement" },
+        .Case=>"Match case",.Regex=>"Use regular expression",.Previous=>"Previous match",.Next=>"Next match",
+        .Close=>"Close Find",.One=>"Replace current match",.All=>"Replace all matches",
+        .Feedback=>panel.outcome.summary(),
+    }
+}
+fn FindControl.available(c:FindControl,outcome:FindOutcome) -> bool {
+    match c {
+        .Previous|.Next|.One|.All=>outcome is .Matches { .. },
+        .Feedback=>false,
+        _=>true,
+    }
+}
+// Preserve the text viewport at compact widths. The same measurements
+// drive painting, hit testing and the editor's top edge.
+fn find_scale(w:f32,k:f32) -> f32 { std.num.min(k,w/394.0) }
+fn find_height(w:f32,k:f32,replace:bool) -> f32 {
+    std.f32.round((if replace { 74.0 } else { 40.0 })*find_scale(w,k))
+}
+@derive(Copy)
+struct FindLayout { k:f32,query:ui.Rect,replacement:ui.Rect,feedback:ui.Rect }
+fn find_layout(w:f32,scale:f32) -> FindLayout {
+    let k=find_scale(w,scale)
+    let query=rect(32.0*k,6.0*k,w-142.0*k,28.0*k)
+    let replacement=rect(query.x,40.0*k,w-226.0*k,query.h)
+    let width=if w<480.0*k { 58.0*k } else { 94.0*k }
+    let feedback=rect(query.right()-71.0*k-width,query.y+3.5*k,width,21.0*k)
+    FindLayout { k,query,replacement,feedback }
+}
+fn FindLayout.field(g:FindLayout,part:FindPart) -> ui.Rect {
+    if part is .Query { g.query } else { g.replacement }
+}
+fn FindLayout.text(g:FindLayout,part:FindPart) -> ui.Rect {
+    let b=g.field(part)
+    let x=b.x+30.0*g.k
+    let right=if part is .Query { g.feedback.x-5.0*g.k } else { b.right()-9.0*g.k }
+    rect(x,b.y,right-x,b.h)
+}
+fn FindLayout.control(g:FindLayout,c:FindControl) -> ui.Rect {
+    let k=g.k
+    let q=g.query
+    let r=g.replacement
+    match c {
+        .Toggle=>rect(3.0*k,q.y,27.0*k,q.h),
+        .Case=>rect(q.right()-62.0*k,q.y+3.0*k,29.0*k,q.h-6.0*k),
+        .Regex=>rect(q.right()-32.0*k,q.y+3.0*k,29.0*k,q.h-6.0*k),
+        .Previous=>rect(q.right()+7.0*k,q.y,32.0*k,q.h),
+        .Next=>rect(q.right()+40.0*k,q.y,32.0*k,q.h),
+        .Close=>rect(q.right()+76.0*k,q.y,28.0*k,q.h),
+        .One=>rect(r.right()+7.0*k,r.y,82.0*k,r.h),
+        .All=>rect(r.right()+95.0*k,r.y,93.0*k,r.h),
+        .Feedback=>g.feedback,
+    }
+}
+fn Sheet.find_control(mut sh:Sheet,mut frame:Frame,g:FindLayout,c:FindControl,model:FindPanel,p:Swatches,hover:Option<FindControl>) {
+    let b=g.control(c)
+    let k=g.k
+    let active=c==.Case && model.sensitive || c==.Regex && model.regex
+    let enabled=c.available(model.outcome)
+    let hovered=hover==.Some(c) && enabled
+    let ink=if active || hovered { ui.Color.mix_srgb(p.accent,p.ink,0.32) } else if enabled { p.ink } else { p.muted.with_alpha(0.74) }
+    if c==.One || c==.All {
+        sh.fill(b,if enabled && c==.All { p.accent.with_alpha(if hovered { 0.24 } else { 0.15 }) }
+            else { p.muted.with_alpha(if hovered { 0.16 } else { 0.085 }) },7.0*k)
+        sh.stroke(b,if enabled && c==.All { p.accent.with_alpha(0.35) } else { p.muted.with_alpha(0.18) },7.0*k)
+    } else if active || hovered {
+        sh.fill(b,p.accent.with_alpha(if active { 0.18 } else { 0.095 }),5.0*k)
+    }
+    match c {
+        .Case=>sh.text(line_box(b,12.0*k),"Aa",ink,12.0*k,ui.FACE_SEMIBOLD,.Center),
+        .Regex=>sh.text(line_box(b,13.0*k),".*",ink,13.0*k,ui.FACE_MONO,.Center),
+        .One|.All=>sh.text(line_box(b,12.5*k),if c==.One { "Replace" } else { "Replace all" },ink,12.5*k,ui.FACE_MEDIUM,.Center),
+        .Toggle=>sh.symbol(b,if model.replace { "chevron.down" } else { "chevron.right" },ink,11.0*k,2u8),
+        .Previous|.Next=>sh.symbol(b,if c==.Previous { "chevron.up" } else { "chevron.down" },ink,12.0*k,2u8),
+        .Close=>sh.symbol(b,"xmark",ink,12.5*k,2u8),
+        .Feedback=>return,
+    }
+    frame.hit(ui_box(sh.bounds,b),c.id(),"",c.hint(model))
+}
+fn Sheet.find_feedback(mut sh:Sheet,mut frame:Frame,g:FindLayout,model:FindPanel,p:Swatches,warning:ui.Color) {
+    let b=g.feedback
+    let k=g.k
+    let compact=b.w<75.0*k
+    let label=match model.outcome {
+        .Idle=>return,
+        .Failed(_)=>if compact { "Error" } else if model.regex { "Regex error" } else { "Search error" },
+        .Missing=>if compact { "0 found" } else { "No matches" },
+        .Matches { current,total }=>if compact && total>=1000 { "$total" } else { "$current / $total" },
+    }
+    let ink=if model.outcome is .Matches { .. } { p.accent } else { warning }
+    let pt=if label.len()>=11 || compact && label.len()>7 { 10.5*k } else { 11.5*k }
+    let width=std.num.min(b.w,16.0*k+label.len().to_f32()*pt*0.60)
+    let pill=rect(b.right()-width,b.y,width,b.h)
+    sh.fill(pill,ink.with_alpha(0.115),b.h*0.5)
+    sh.text(line_box(pill,pt),label,ui.Color.mix_srgb(ink,p.ink,0.40),pt,ui.FACE_SEMIBOLD,.Center)
+    frame.hit(ui_box(sh.bounds,pill),"find.message","",model.outcome.summary())
+}
+fn Screen.search_bar(mut s:Screen) needs { ui.WindowHost } {
+    let b=s.layout.search
+    if b.h<=0.0 || b.w<=0.0 { return }
+    let sh=Sheet { bounds:b }
+    let p=s.theme.swatches()
+    let g=find_layout(b.w,s.scale)
+    let k=g.k
+    let font=s.stage.field_metrics(13.5*k)
+    let active=!s.blurred && s.context_menu.is_none() && s.stage.menu.is_none()
+    sh.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.38))
+    sh.fill(rect(0.0,b.h-1.0,b.w,1.0),p.line.with_alpha(0.65))
+    for part in [FindPart.Query,FindPart.Replacement] {
+        if part is .Replacement && !s.find.replace { break }
+        let field=g.field(part)
+        let focused=active && s.focus==.Find(part)
+        sh.fill(field,p.bg.with_alpha(if focused { 0.94 } else { 0.70 }),8.0*k)
+        sh.stroke(field,if focused { p.accent.with_alpha(0.90) } else { p.muted.with_alpha(0.26) },8.0*k)
+        let icon=rect(field.x+3.0*k,field.y,25.0*k,field.h)
+        sh.symbol(icon,if part is .Query { "magnifyingglass" } else { "arrow.triangle.2.circlepath" },
+            if focused { p.accent } else { p.muted },13.0*k)
+        s.stage.frame.hit(ui_box(b,field),part.id(),"",if part is .Query { "Find" } else { "Replace with" })
+    }
+    sh.fill(rect(g.query.right()-66.0*k,g.query.y+6.0*k,1.0,16.0*k),p.muted.with_alpha(0.26))
+    sh.find_feedback(mut s.stage.frame,g,s.find,p,s.theme.ink("warning"))
+    let nav=g.control(.Previous)
+    sh.fill(rect(nav.x,nav.y,65.0*k,nav.h),p.muted.with_alpha(0.085),7.0*k)
+    sh.fill(rect(nav.right(),nav.y+6.0*k,1.0,nav.h-12.0*k),p.muted.with_alpha(0.26))
+    for c in [FindControl.Toggle,.Case,.Regex,.Previous,.Next,.Close,.One,.All] {
+        if c==.One && !s.find.replace { break }
+        sh.find_control(mut s.stage.frame,g,c,s.find,p,s.find_hover)
+    }
+    s.stage.frame.sheets.push(move sh)
+    s.query.paint_line(mut s.stage.frame,font,ui_box(b,g.text(.Query)),p,active && s.focus==.Find(.Query),"Find")
+    if s.find.replace {
+        s.replacement.paint_line(mut s.stage.frame,font,ui_box(b,g.text(.Replacement)),p,active && s.focus==.Find(.Replacement),"Replace with")
+    }
+}
+fn Screen.find_hint(mut s:Screen,p:Swatches) {
+    if s.find_hover!=.Some(.Feedback) || s.layout.search.h==0.0 || s.stage.menu.is_some() { return }
+    let .Some(i)=s.stage.frame.hits.find_index({ h=>h.name=="find.message" && covers(h.box,s.stage.x,s.stage.y) }) else { return }
+    let box=s.stage.frame.hits[i].box
+    let k=find_scale(s.layout.search.w,s.scale)
+    let w=std.num.min(s.layout.search.w-18.0*k,360.0*k)
+    s.hint=s.find.outcome.summary()
+    if !(s.find.outcome is .Failed(_)) { return }
+    let rows=visual_rows(s.hint,std.num.max(1u64,((w-24.0*k)/(12.0*k*0.55)).to_u64()),2)
+    let h=16.0*k+std.num.min(rows.len(),5u64).to_f32()*(12.0*k+5.0)
+    let r=rect(std.num.max(s.layout.search.x+9.0*k,box.right()-w),box.bottom()+8.0*k,w,h)
+    let tip=Sheet { bounds:r,overlay:true }
+    tip.fill(rect(0.0,0.0,w,h),p.surface,8.0*k)
+    tip.stroke(rect(0.0,0.0,w,h),p.muted.with_alpha(0.38),8.0*k)
+    tip.paragraph(s.hint,rect(12.0*k,8.0*k,w-24.0*k,h-16.0*k),p.ink,12.0*k)
+    s.stage.frame.sheets.push(move tip)
+}
+fn Screen.find_action(mut s:Screen,c:FindControl) {
+    if !c.available(s.find.outcome) { return }
+    if !(s.focus is .Find(_)) && c!=.Close { s.set_focus(.Find(.Query)) }
+    s.emit(c.id())
+    s.stage.dirty=true
+}
+test "Find keeps distinct measured controls and input space at all supported widths" {
+    for w in [325.0f32,406.0,475.0,820.0,1280.0] {
+        for scale in [0.75f32,1.0,1.5] {
+            let g=find_layout(w,scale)
+            assert g.text(.Query).w>65.0 && g.text(.Replacement).w>90.0
+            assert g.control(.Toggle).right()<=g.query.x && g.control(.Close).right()<=w
+            assert g.text(.Query).right()<=g.feedback.x && g.feedback.right()<=g.control(.Case).x
+            assert g.control(.Regex).right()<g.query.right() && g.query.right()<=g.control(.Previous).x
+            assert g.control(.All).right()<w && g.control(.One).x>=g.replacement.right()
+            assert g.query.bottom()<=find_height(w,scale,false)
+            assert g.replacement.bottom()<=find_height(w,scale,true)
+        }
+    }
+    for c in [FindControl.Toggle,.Case,.Regex,.Previous,.Next,.Close,.One,.All,.Feedback] { assert find_control(c.id())==.Some(c) }
+}

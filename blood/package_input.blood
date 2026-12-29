@@ -100,7 +100,7 @@ fn SettingsPane.package_text(mut p:SettingsPane,value:str,marked:bool=false) {
     let .Some(page)=std.mem.replace(mut p.packages,.None) else { return }
     if page.confirm.is_none() {
         page.search=true
-        if marked { page.query.marked=value.clone() }
+        if marked { page.query.preedit(value) }
         else { page.query.replace(value);page.refilter() }
     }
     p.store_page(move page,.None)

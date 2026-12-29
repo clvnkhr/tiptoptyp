@@ -147,6 +147,7 @@ fn Screen.selected(mut s:Screen,action:str,value:str="") {
     s.stage.dirty=true
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
+    s.field_pointer=FieldPointer {}
     if s.context_menu.is_some() { return }
     if s.chunk.is_some() { s.chunk_action("close") }
     if s.stage.menu is .Some(menu) && menu.model.keys && !menu.prompt() {
@@ -178,6 +179,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y
+    if s.field_pointer.held.is_some() && s.field_motion(kind,x) { return }
     if s.strip.press.is_some() && s.tab_pointer(kind,x,y,mods,mut clipboard) { return }
     if s.rail_press.is_some() && s.rail_pointer(kind,x,y) { return }
     let context=kind=="down" && (mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right)
@@ -203,6 +205,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     if edit!=s.graph.hover { s.graph.hover=edit;s.stage.dirty=true }
     let status=kind=="move" && s.stage.down.is_none() && hit is .Some(tip) && tip.name=="overleaf.status"
     let hovered=if kind=="move" && s.stage.down.is_none() && hit is .Some(c) && c.name=="service" { c.value.clone() } else { "" }
+    let control:Option<FindControl>=if kind=="move" && hit is .Some(h) && covers(s.layout.search,x,y) { find_control(h.name) } else { .None }
+    if s.find_hover!=control { s.find_hover=control;s.stage.dirty=true }
     if hovered!=s.hover_control { s.hover_control=move hovered;s.stage.dirty=true }
     if s.hover_status!=status { s.hover_status=status;s.stage.dirty=true }
     if kind=="down" && hit is .Some(ink) && ink.name=="ink.surface" {
@@ -244,6 +248,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         }
         if hit is .Some(tab) && tab.tab_part() is .Some(part) { s.start_tab(tab,part,x,y,mods);return }
         s.strip.clicks=JumpGesture {}
+        if hit is .Some(field) && s.field_press(field,x,y,mods,Platform.nanos()) { return }
+        s.field_pointer=FieldPointer {}
         s.stage.down=hit.clone()
         s.stage.input(.Down { x,y })
         if hit is .Some(h) {
@@ -335,6 +341,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         s.focus_rail(h.owner)
         if h.owner==0 { s.tree_choice=h.tree_target(s.chrome.root) }
     }
+    if covers(s.layout.search,h.box.x,h.box.y) && find_control(h.name) is .Some(c) { s.find_action(c);return }
     if h.name=="find.query" || h.name=="find.replacement" {
         s.set_focus(.Find(if h.name=="find.query" { FindPart.Query } else { FindPart.Replacement }))
         s.stage.dirty=true
