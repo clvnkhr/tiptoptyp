@@ -57,7 +57,7 @@ fn Screen.queue_query(mut s:Screen,asset:bool) {
     s.scan_serial+=1
     let ticket=s.scan_serial*2+if asset { 1u64 } else { 0u64 }
     let active=if asset { s.asset.bar.reset_lookup(ticket) } else { s.paper.bar.reset_lookup(ticket) }
-    let keep=!asset && s.paper.bar.outline is .Loading
+    let keep=!asset && (s.paper.bar.outline is .Loading || s.paper.links.index is .Building(_))
     s.emit("pdf.query","",if active { 1u64 } else { 0u64 },if keep { 1u64 } else { 0u64 },ticket)
     s.preview_dirty()
 }
@@ -87,6 +87,11 @@ fn Screen.scan_pages(mut s:Screen,ticket:u64) needs { Platform } {
 fn Screen.indexed(mut s:Screen,json:str,ok:bool) needs { Platform } {
     let .Ok(k)=try std.json.decode<IndexOwner>(json) else { return }
     if k.server!=s.paper.token || k.generation!=s.paper.generation { return }
+    if ok { s.paper.links.index=.Ready }
+    else if s.paper.links.index is .Building(owner) && owner==k {
+        s.paper.links.index=.Failed
+        if s.paper.links.hover is .Looking(_) || s.paper.links.hover is .Warming(_) { s.paper.links.hover=.Idle }
+    }
     if s.paper.bar.lookup is .Indexing(ticket) {
         if ok { let _=s.paper.submit(ticket.ticket,true) } else { s.paper.bar.lookup=.Failed }
     }

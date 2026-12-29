@@ -999,11 +999,16 @@ saved file independently. A one-time refresh leaves automatic updates paused.
 
 ## Interactive preview
 
-Hover a PDFium link to see its destination page without leaving the current
-page. Scroll inside the floating viewer to zoom, drag to pan, double-click
-to fit, or press Escape to close. A hyperref citation heading can open its
-entry in an in-project BibTeX file. This uses the exact named destination
-and requires a unique key. A plain page heading goes to the page.
+Hover over a reference in PDFium or Tinymist to see its destination
+without leaving the current page. The first hover in a live Typst
+preview shares the private PDF index used by Find and Outline. Scroll
+in the card to zoom, drag to pan, double-click to fit, or press Escape
+to close. Click the page number to navigate the preview.
+
+A matching label shows its reference count. Click the label to jump to
+its source. A hyperref citation heading opens a unique BibTeX entry in
+the project. Links with an ambiguous target keep page navigation. Web
+addresses appear as text without making a network request.
 
 Right-click a source position and choose **Reveal in Preview**. Right-click
 a page in the docked or detached preview and choose **Reveal in Source**.

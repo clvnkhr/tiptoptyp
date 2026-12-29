@@ -60,7 +60,7 @@ fn Screen.show_directory(mut s:Screen,move d:ProjectDirectory) {
     s.refresh_refs()
     s.code.decorate(s.refs.projection,s.refs.data,s.prefs)
     s.parking.invalidate()
-    s.stage.dirty=true
+    if s.paper.links.showing() { s.preview_dirty() } else { s.stage.dirty=true }
 }
 fn Screen.reference_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,shelf:u64,name:str,p:Swatches) {
     let b=sheet.bounds

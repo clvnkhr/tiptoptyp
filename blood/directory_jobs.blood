@@ -102,6 +102,7 @@ fn Workspace.directory_response(mut w:Workspace,e:Event) -> bool needs { Native 
     if e.value!="0" { tell("directory.failed","");return true }
     let .Ok(data)=try std.json.decode<ProjectDirectory>(string(parse(send("payload","")),"out")) else { tell("directory.failed","");return true }
     data.owner=job.edition.active.owner
+    data.entry=.Some(job.edition.entry)
     data.ticket=job.token
     if job.edition.lang==.Typst {
         // Use the same cache key for the two preview backends. A verified
@@ -142,6 +143,13 @@ fn Workspace.follow_directory(mut w:Workspace,e:Event) needs { Native } {
     let path=dest.0.clone()
     let key=dest.1.clone()
     let site=dest.2
+    if e.value=="preview" {
+        let .Some(key)=w.directory_jobs.data.entry else { return }
+        if !w.owns(key) || w.preview_index()!=w.index(key.owner) { return }
+        w.stop_follow()
+        if w.layout==.Preview { w.layout=.Split }
+        if w.tabs[w.active].path!=path { w.preview_choice=.Pinned(key.owner) }
+    }
     if w.tabs[w.active].path.is_empty() {
         if path!=w.tabs[w.active].name() { return }
     } else {
@@ -151,7 +159,8 @@ fn Workspace.follow_directory(mut w:Workspace,e:Event) needs { Native } {
     if e.value=="include" { tell("focus","") }
     else if site.range.valid(w.tabs[w.active].source) && site.range.text(w.tabs[w.active].source).contains(key) {
         w.select(Span.caret(site.range.start))
-        tell("focus","")
+        if e.value=="preview" { tell("sourceDestination","") }
+        else { tell("focus","") }
     } else { w.queue_directory(true) }
     w.sync_preview()
     w.render_explorer()

@@ -1749,6 +1749,25 @@ main texture on admission. Pointer departure, closing the preview or a
 new document edition clears the hover. A citation heading resolves its
 key against current project source and bibliography buffers on click.
 It never treats PDF strings as filenames.
+
+Tinymist starts with a cold annotation index. A pointer over a rendered
+page enters Warming. A matching deadline enters Looking and shares
+Find and Outline’s PDF for that generation. A second move is unnecessary.
+The pending point must still belong to the same page rectangle and scale
+when the annotation list arrives. Leaving, scrolling, changing palette,
+switching editions or detaching cancels the hover. The search field may
+close while a hover still needs its index. A failed index can be retried
+after dismissal.
+
+A destination opens a zoomable page card. A unique Typst destination or
+TeX auxiliary anchor can resolve a label against the current project
+ticket and preview key. A label press navigates source and a separate
+page control navigates the preview. A web address opens only a literal
+text card. One in-flight popup raster per paper has a four-megapixel
+limit and its own hover ticket. A stale reply cannot replace another
+card’s texture. The main page and the last ready resolution stay visible
+while a zoom request is pending.
+
 ### Blood local file history
 
 A window's Revert To comparison belongs to one active source revision

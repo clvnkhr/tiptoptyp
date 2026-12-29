@@ -1,0 +1,87 @@
+namespace tiptoptyp
+
+// Source locations belong to the live project directory. An annotation
+// only contributes an anchor. Printed numbers are never used as keys.
+@derive(Copy,Eq)
+struct LinkLabel { ticket:u64,slot:u64 }
+enum CardHeading { Destination,Citation(str),Label { target:LinkLabel,title:str } }
+fn ReferenceView.link_label(v:ReferenceView,key:Key,anchor:str) -> Option<LinkLabel> {
+    let d:view ProjectDirectory=v.data
+    if anchor.is_empty() || v.provisional || d.ticket==0 || d.entry!=.Some(key) { return .None }
+    let found:Option<LinkLabel>=.None
+    for i in 0..d.labels.len() {
+        let item:view ProjectLabel=d.labels[i]
+        if item.definition.is_none() || item.duplicate { continue }
+        let candidate:view str=if d.typst { item.name } else { item.anchor }
+        if candidate!=anchor { continue }
+        if found.is_some() { return .None }
+        found=.Some(LinkLabel {ticket:d.ticket,slot:i})
+    }
+    found
+}
+fn LinkCard.describe(mut c:LinkCard,key:Key,refs:ReferenceView) {
+    let ticket=if refs.provisional { 0u64 } else { refs.data.ticket }
+    if c.directory==.Some(ticket) { return }
+    c.directory=.Some(ticket)
+    c.heading=.Destination
+    let cite=if refs.data.typst { "" } else { citation_anchor(c.target.anchor) }
+    if !cite.is_empty() { c.heading=.Citation(move cite);return }
+    let .Some(target)=refs.link_label(key,c.target.anchor) else { return }
+    let item:view ProjectLabel=refs.data.labels[target.slot]
+    let n=item.refs.len()
+    let suffix=if n==1 { "ref" } else { "refs" }
+    c.heading=.Label {target,title:"${item.name}  ·  $n $suffix"}
+}
+fn LinkCard.caption(c:LinkCard) -> str {
+    match c.heading {
+        .Label {title,..}=>title.clone(),
+        .Citation(key)=>"$key  ·  Bibliography",
+        .Destination=>if c.target.anchor.is_empty() { "Go to page ${c.target.page}" } else { c.target.anchor.clone() },
+    }
+}
+fn LinkCard.page_button(c:LinkCard) -> ui.Rect {
+    let r=c.outer
+    rect(r.right()-if r.w>=325.0 { 162.0 } else { 97.0 },r.y+5.0,59.0,26.0)
+}
+fn LinkCard.paint_title(c:LinkCard,mut rim:Sheet,mut frame:Frame,sw:Swatches,prefix:str) {
+    let b=c.outer
+    let page=c.page_button()
+    let symbol=match c.heading { .Citation(_)=>"book",.Label {..}=>"tag",.Destination=>"doc.text" }
+    let caption=c.caption()
+    let label=rect(b.x+5.0,b.y+3.0,page.x-b.x-9.0,30.0)
+    if label.w>=32.0 {
+        rim.symbol(rect(11.0,3.0,19.0,30.0),symbol,sw.accent,13.0)
+        let text=short_caption(caption,label.w-19.0)
+        rim.text(line_box(rect(36.0,3.0,label.w-31.0,30.0),13.0),text,sw.ink,13.0,ui.FACE_SEMIBOLD)
+        let key=match c.heading { .Label {..}=>"label",.Citation(_)=>"bibliography",.Destination=>"jump" }
+        frame.hit(label,"$prefix.$key","",caption)
+    }
+    let tab=rect(page.x-b.x,page.y-b.y,page.w,page.h)
+    rim.fill(tab,sw.accent.with_alpha(0.12),6.0)
+    rim.text(line_box(tab,12.0),"p. ${c.target.page}",sw.ink,12.0,ui.FACE_MEDIUM,.Center)
+    frame.hit(page,"$prefix.destination","","Go to page ${c.target.page}")
+    if b.w>=325.0 {
+        rim.text(line_box(rect(b.w-99.0,3.0,54.0,30.0),12.0),"${std.f32.round(100.0/c.view.width).to_u64()}%",sw.muted,12.0,ui.FACE_REGULAR,.Right)
+    }
+    rim.symbol(rect(b.w-36.0,3.0,32.0,30.0),"xmark",sw.muted,13.0)
+    frame.hit(rect(b.right()-36.0,b.y+3.0,32.0,30.0),"$prefix.close","","Close")
+}
+test "a PDF destination requires one unambiguous anchor from the same published root" {
+    let key=Key {owner:5,revision:1}
+    let site=SourceSite {file:0,line:1,range:Span {}}
+    let v=ReferenceView {data:ProjectDirectory {ticket:10,entry:.Some(key),labels:[
+        ProjectLabel {name:"sec:a",anchor:"section.4",definition:.Some(site),number:"4"},
+        ProjectLabel {name:"eq:b",anchor:"equation.4",definition:.Some(site),number:"4"}]}}
+    assert v.link_label(key,"section.4")==.Some(LinkLabel {ticket:10,slot:0})
+    assert v.link_label(key,"4").is_none() && v.link_label(key,"").is_none()
+    assert v.link_label(Key {owner:5,revision:2},"section.4").is_none()
+    v.data.labels[1].anchor="section.4"
+    assert v.link_label(key,"section.4").is_none()
+    v.data.typst=true
+    assert v.link_label(key,"sec:a").is_some() && v.link_label(key,"section.4").is_none()
+    v.provisional=true
+    assert v.link_label(key,"sec:a").is_none()
+    v.provisional=false
+    v.data.labels[0].duplicate=true
+    assert v.link_label(key,"sec:a").is_none()
+}

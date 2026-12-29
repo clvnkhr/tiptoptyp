@@ -1,0 +1,84 @@
+namespace tiptoptyp
+
+// The interactive renderer supplies images. Reuse the edition's private
+// Find / Outline PDF on demand, without compiling while the pointer merely
+// passes over a page. A stationary pointer must not need a second event.
+enum AnnotationIndex { Cold, Building(IndexOwner), Ready, Failed }
+@derive(Copy,Eq)
+struct ProbePosition { x:f32,y:f32,page:u64,left:f32,top:f32,scale:f32 }
+@derive(Copy,Eq)
+struct HoverProbe { ticket:u64,at:ProbePosition }
+fn Paper.probe_at(p:Paper,x:f32,y:f32) -> Option<ProbePosition> {
+    let b=p.links.bounds
+    if !p.painted || p.geom.held || !covers(b,x,y) || p.renderer=="Image" { return .None }
+    for i in 0..std.num.min(p.visible.len(),8u64) {
+        let v:view VisiblePage=p.visible[i]
+        if covers(v.box,x-b.x,y-b.y) && v.scale>0.0 {
+            return .Some(ProbePosition {x,y,page:v.page,left:b.x+v.box.x,top:b.y+v.box.y,scale:v.scale})
+        }
+    }
+    .None
+}
+fn Paper.probe(mut p:Paper,x:f32,y:f32,mut serial:u64) -> Option<LinkInput> {
+    if p.links.showing() || p.links.index is .Failed { return .None }
+    let at=p.probe_at(x,y)?
+    if p.links.pages.any({ row=>row.request.index+1==at.page }) { return .None }
+    if p.links.hover is .Warming(w) && w.at.page==at.page {
+        p.links.hover=.Warming(HoverProbe {ticket:w.ticket,at})
+        return .Some(.Pass)
+    }
+    if p.links.hover is .Looking(w) && w.at.page==at.page {
+        p.links.hover=.Looking(HoverProbe {ticket:w.ticket,at})
+        return .Some(.Pass)
+    }
+    serial+=1
+    p.links.hover=.Warming(HoverProbe {ticket:serial,at})
+    .Some(.Wait(serial))
+}
+fn Paper.begin_probe(mut p:Paper,ticket:u64) -> bool {
+    let .Warming(w)=p.links.hover else { return false }
+    if w.ticket!=ticket { return false }
+    p.links.hover=.Idle
+    if p.probe_at(w.at.x,w.at.y)!=.Some(w.at) { return false }
+    p.links.hover=.Looking(w)
+    if p.renderer!="Tinymist" || !(p.links.index is .Cold) { return false }
+    p.links.index=.Building(IndexOwner {server:p.token,generation:p.generation})
+    true
+}
+fn Paper.finish_probe(mut p:Paper) {
+    let .Looking(w)=p.links.hover else { return }
+    if p.links.index is .Failed || p.probe_at(w.at.x,w.at.y)!=.Some(w.at) { p.links.hover=.Idle;return }
+    if !p.links.pages.any({ row=>row.request.index+1==w.at.page }) { return }
+    p.links.hover=.Idle
+    let .Some(hit)=p.links.at(w.at.x,w.at.y) else { return }
+    p.links.hover=.Waiting(HoverWait {id:hit.id,ticket:w.ticket})
+    let _=p.open_link(w.ticket,p.links.bounds)
+}
+
+test "one stationary hover can use a cold page, but not after departure, expiry or scrolling" {
+    let p=Paper {renderer:"Tinymist",token:12,generation:7,painted:true,
+        sizes:[PageSize { w:306.0,h:395.0 }],visible:[VisiblePage {page:1,box:rect(2.0,0.0,612.0,790.0),scale:2.0}]}
+    p.links.bounds=rect(40.0,30.0,620.0,790.0)
+    let serial=0u64
+    assert p.probe(140.0,72.0,mut serial) is .Some(.Wait(1))
+    assert p.probe(149.0,73.0,mut serial) is .Some(.Pass)
+    let _=p.links.dismiss()
+    assert !p.begin_probe(1) && p.links.index is .Cold
+    assert p.probe(150.0,74.0,mut serial) is .Some(.Wait(2))
+    assert !p.begin_probe(1) && p.begin_probe(2)
+    assert !p.begin_probe(2) && p.links.index is .Building(k) && k.generation==7
+    p.visible[0].box.y-=1.0
+    p.finish_probe()
+    assert p.links.hover is .Idle
+    assert p.probe(150.0,74.0,mut serial) is .Some(.Wait(3))
+    assert !p.begin_probe(3)
+    let request=LinkRequest {token:10,index:0,asset:false}
+    p.links.index=.Ready
+    p.links.pages.push(LinkPage {request,items:[PdfLink {page:1,y:10.0,anchor:"section",url:"",left:0.0,top:0.0,width:20.0,height:10.0}]})
+    p.links.visible.push(LinkArea {id:LinkId {token:10,slot:0},box:rect(130.0,64.0,40.0,20.0)})
+    p.finish_probe()
+    assert p.links.hover is .Open(_)
+    assert p.links.accepts(3,0) && !p.links.accepts(3,1) && !p.links.accepts(2,0)
+    assert p.links.dismiss() && !p.links.dismiss() && !p.links.accepts(3,0)
+    assert p.probe(150.0,74.0,mut serial).is_none()
+}

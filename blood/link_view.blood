@@ -2,12 +2,16 @@ namespace tiptoptyp
 
 @derive(Copy,Eq)
 struct HoverWait { id:LinkId,ticket:u64 }
-enum LinkHover { Idle,Waiting(HoverWait),Open(LinkCard) }
+enum LinkHover { Idle,Warming(HoverProbe),Looking(HoverProbe),Waiting(HoverWait),Open(LinkCard),Note(LinkNotice) }
+fn LinkCatalog.showing(c:LinkCatalog) -> bool { c.hover is .Open(_) || c.hover is .Note(_) }
 @derive(Copy,std.Json)
 struct LinkView { left:f32=0.0,top:f32=0.0,width:f32=1.0,height:f32=1.0 }
 struct LinkCard {
     id:LinkId
+    ticket:u64=0
     target:PdfLink
+    heading:CardHeading=.Destination
+    directory:Option<u64>=.None
     anchor:ui.Rect
     outer:ui.Rect
     viewer:ui.Rect
@@ -71,38 +75,55 @@ fn Paper.open_link(mut p:Paper,ticket:u64,b:ui.Rect) -> bool {
     p.links.hover=.Idle
     let .Some(i)=p.links.visible.find_index({ h=>h.id==w.id }) else { return false }
     let .Some(link)=p.links.lookup(w.id) else { return false }
-    if link.page==0 || link.page>p.sizes.len() { return false }
-    let .Some(card)=link_card(w.id,link,b,p.links.visible[i].box,p.sizes[link.page-1]) else { return false }
+    if link.page==0 {
+        let .Some(note)=link_notice(w.id,link.url,b,p.links.visible[i].box) else { return false }
+        p.links.hover=.Note(move note)
+        return true
+    }
+    if link.page>p.sizes.len() { return false }
+    let size=if link.target_w>0.0 && link.target_h>0.0 { PageSize { w:link.target_w,h:link.target_h } } else { p.sizes[link.page-1].clone() }
+    let .Some(card)=link_card(w.id,link,b,p.links.visible[i].box,size) else { return false }
+    card.ticket=ticket
     p.links.hover=.Open(move card)
     true
 }
+fn LinkCatalog.accepts(c:LinkCatalog,ticket:u64,index:u64) -> bool {
+    c.hover is .Open(card) && card.ticket==ticket && card.target.page==index+1
+}
 fn LinkCatalog.dismiss(mut c:LinkCatalog) -> bool {
-    let live=c.hover is .Open(_)
+    if c.index is .Failed { c.index=.Cold }
+    let live=c.showing()
     c.hover=.Idle
     live
 }
-fn Paper.draw_link(mut p:Paper,mut frame:Frame,theme:Theme,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window) needs { Platform,ui.WindowHost } {
+fn Paper.draw_link(mut p:Paper,mut frame:Frame,theme:Theme,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window,refs:ReferenceView) needs { Platform,ui.WindowHost } {
+    let prefix=if p.asset { "asset.link" } else { "preview.link" }
+    if p.links.hover is .Note(n) {
+        if p.painted && !p.geom.held && p.links.visible.any({ h=>h.id==n.id && (h.box.x-n.anchor.x).abs()<0.5 && (h.box.y-n.anchor.y).abs()<0.5 }) {
+            n.paint(mut frame,theme,prefix)
+        } else { p.links.hover=.Idle }
+        return
+    }
     if !(p.links.hover is .Open(_)) { return }
     let .Open(c)=std.mem.replace(mut p.links.hover,.Idle) else { return }
     if !p.painted || p.geom.held || c.target.page==0 || c.target.page>p.sizes.len() ||
         !p.links.visible.any({ h=>h.id==c.id && (h.box.x-c.anchor.x).abs()<0.5 && (h.box.y-c.anchor.y).abs()<0.5 }) { return }
-    let prefix=if p.asset { "asset.link" } else { "preview.link" }
     let i=c.target.page-1
     let v=c.viewer
     let b=c.outer
     let full=v.h/c.home.height
-    let (image,ready)=p.page_texture(i,rect(0.0,0.0,v.w,full),bg,fg,mut host,true)
+    // Keep the last texture visible while a higher-resolution view
+    // arrives. Quantize zoom so wheel ticks do not each enqueue a page.
+    let detail=if c.view.width<0.4 { 3.0f32 } else if c.view.width<0.84 { 2.0f32 } else { 1.0f32 }
+    let (image,ready)=p.page_texture(i,rect(0.0,0.0,v.w*detail,full*detail),bg,fg,mut host,c.ticket)
     c.ready=ready
     let sw=theme.swatches()
     let rim=Sheet { bounds:b,overlay:true }
     rim.fill(rect(0.0,0.0,b.w,b.h),sw.surface,9.0)
     rim.stroke(rect(0.0,0.0,b.w,b.h),sw.line,9.0)
-    let key=if p.asset { "" } else { citation_anchor(c.target.anchor) }
-    let heading=if !key.is_empty() { "$key  ·  Bibliography" }
-        else if !c.target.anchor.is_empty() { c.target.anchor.clone() } else { "Go to page" }
-    rim.text(rect(13.0,3.0,b.w-115.0,31.0),"$heading  ·  p. ${c.target.page}",sw.accent,13.0,ui.FACE_MEDIUM)
-    rim.text(rect(b.w-98.0,3.0,54.0,31.0),"${std.f32.round(100.0/c.view.width).to_u64()}%",sw.muted,12.0,ui.FACE_REGULAR,.Right)
-    rim.text(rect(b.w-36.0,3.0,32.0,31.0),"×",sw.ink,18.0,ui.FACE_MEDIUM,.Center)
+    if !p.asset { c.describe(Key {owner:p.owner,revision:p.revision},refs) }
+    frame.hit(b,"$prefix.body")
+    c.paint_title(mut rim,mut frame,sw,prefix)
     frame.sheets.push(move rim)
     let sheet=Sheet { bounds:v,overlay:true }
     if image.is_none() {
@@ -113,9 +134,6 @@ fn Paper.draw_link(mut p:Paper,mut frame:Frame,theme:Theme,bg:Vec<u64>,fg:Vec<u6
         sheet.image(rect(-c.view.left*width,-c.view.top*height,width,height),image)
     }
     frame.sheets.push(move sheet)
-    frame.hit(b,"$prefix.body")
-    frame.hit(rect(b.x+4.0,b.y+3.0,b.w-42.0,30.0),if key.is_empty() { "$prefix.destination" } else { "$prefix.bibliography" },"",heading)
-    frame.hit(rect(b.right()-36.0,b.y+3.0,32.0,31.0),"$prefix.close","","Close")
     frame.hit(v,"$prefix.viewer","","Scroll to zoom · Drag to pan · Double-click to fit")
     p.links.hover=.Open(move c)
 }
@@ -125,7 +143,8 @@ struct LinkReport {
     viewport:LinkView=LinkView {}
 }
 fn LinkCatalog.report(c:LinkCatalog) -> str {
-    let report=LinkReport { busy:c.loading.is_some() || c.hover is .Waiting(_),count:c.visible.len() }
+    let report=LinkReport { busy:c.loading.is_some() || c.hover is .Waiting(_) || c.hover is .Warming(_) || c.hover is .Looking(_),count:c.visible.len() }
+    if c.hover is .Note(_) { report.visible=true;report.ready=true }
     if c.hover is .Open(view) {
         report.visible=true
         report.ready=view.ready

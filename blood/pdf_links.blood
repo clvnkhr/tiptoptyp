@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 @derive(std.Json)
 struct PdfLink {
-    page:u64,y:f32,anchor:str,url:str,left:f32,top:f32,width:f32,height:f32
+    page:u64,y:f32,anchor:str,url:str,left:f32,top:f32,width:f32,height:f32,target_w:f32=0.0,target_h:f32=0.0
 }
 fn citation_anchor(name:str) -> str {
     let .Ok(id)=try name.strip_prefix("cite.") else { return "" }
@@ -28,6 +28,8 @@ struct LinkId { token:u64,slot:u64 }
 @derive(Copy)
 struct LinkArea { id:LinkId,box:ui.Rect }
 struct LinkCatalog {
+    bounds:ui.Rect=blank()
+    index:AnnotationIndex=.Cold
     loading:Option<LinkRequest>=.None
     pages:Vec<LinkPage>=[]
     visible:Vec<LinkArea>=[]
@@ -72,7 +74,8 @@ fn LinkCatalog.expose(mut c:LinkCatalog,v:VisiblePage,b:ui.Rect,mut frame:Frame,
 }
 fn Paper.index_links(mut p:Paper,b:ui.Rect,mut frame:Frame,mut sequence:u64) needs { Platform } {
     p.links.visible.clear()
-    if p.renderer!="PDFium" || !p.painted { return }
+    p.links.bounds=b
+    if !p.painted || (p.renderer!="PDFium" && !(p.links.index is .Ready)) { return }
     let prefix=if p.asset { "asset" } else { "preview" }
     for k in 0..std.num.min(8u64,p.visible.len()) {
         let v:view VisiblePage=p.visible[k]
@@ -86,6 +89,7 @@ fn Paper.index_links(mut p:Paper,b:ui.Rect,mut frame:Frame,mut sequence:u64) nee
             if platform("pdfLinks",std.json.encode(r),"")!="ok" { let _=p.links.admit(r,"[]") }
         }
     }
+    p.finish_probe()
 }
 fn Screen.receive_links(mut s:Screen,token:u64,index:u64,bytes:str) {
     let r=LinkRequest { token,index,asset:token%2==1 }

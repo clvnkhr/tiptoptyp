@@ -109,7 +109,7 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         let area=s.asset_area()
         let focus=if s.reading_asset() { s.focus.viewer() } else { PreviewFocus.Canvas }
         if s.lang=="Image" { s.image_controls() }
-        s.asset.draw(area,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,mut s.link_serial,s.in_preview() && s.reading_asset(),hold)
+        s.asset.draw(area,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,mut s.link_serial,s.refs,s.in_preview() && s.reading_asset(),hold)
         let start=s.stage.frame.hits.len()
         s.asset.controls(mut s.stage,area,s.theme,focus,false,s.scale)
         for i in start..s.stage.frame.hits.len() {
@@ -134,7 +134,7 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         bar.button(mut win.stage.frame,title_slot(box.w-77.0,36.0,26.0),"fit","Fit",p)
         bar.tool(mut win.stage.frame,title_slot(box.w-38.0,28.0,26.0),"zoom-in","Zoom in","plus",p)
         win.stage.frame.sheets.push(move bar)
-        s.paper.draw(box,s.theme,s.prefs,mut win.stage.host,mut win.stage.frame,mut s.link_serial,win.focus)
+        s.paper.draw(box,s.theme,s.prefs,mut win.stage.host,mut win.stage.frame,mut s.link_serial,s.refs,win.focus)
         s.paper.controls(mut win.stage,box,s.theme,win.responder,true,s.scale)
         if win.menu is .Some(m) {
             if m.location is .Some(at) && at.current(s.paper) { win.stage.frame.draw_context(m,p,box.w,box.h+box.y,s.scale) }
@@ -145,7 +145,7 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         s.popout=.Some(move win)
     } else if b.w>0.0 {
         let focus=if !s.reading_asset() { s.focus.viewer() } else { PreviewFocus.Canvas }
-        s.paper.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,mut s.link_serial,s.in_preview() && !s.reading_asset(),hold)
+        s.paper.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,mut s.link_serial,s.refs,s.in_preview() && !s.reading_asset(),hold)
         s.paper.controls(mut s.stage,b,s.theme,focus,false,s.scale)
     }
 }

@@ -521,7 +521,9 @@ static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
             url = linkURL(a,action);
             if (!url.length || url.length>2048) continue;
         }
+        TTDict size = target >= 0 ? a.pages[target] : nil;
         [rows addObject:@{@"page":@(target+1),@"y":@(y),@"anchor":anchor,@"url":url,
+            @"target_w":size[@"w"] ?: @0,@"target_h":size[@"h"] ?: @0,
             @"left":@(left),@"top":@(top),@"width":@(right-left),@"height":@(bottom-top)}];
     }
     pdf.releasePage(page);
@@ -672,6 +674,7 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         if (!a.images || a.server != [data[@"server"] unsignedLongLongValue] ||
             a.generation != [data[@"generation"] unsignedLongLongValue] ||
             ![w.scratch containsObject:body.stringByDeletingLastPathComponent]) return @"";
+        if (a.index) return @"ok";
         TTArchive *doc = openDocument(body,NO);
         if (!doc || doc.pages.count != a.total) return @"";
         for (NSNumber *page in a.images) {
@@ -700,10 +703,11 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
     if ([op isEqual:@"pdfLinks"]) {
         NSUInteger index = [data[@"index"] unsignedIntegerValue];
         uint64_t token = [data[@"token"] unsignedLongLongValue];
-        if (!a.doc || index >= a.pages.count || !token || (token&1)!=asset) return @"";
+        TTArchive *doc = a.doc ? a : a.index;
+        if (!doc.doc || index >= doc.pages.count || !token || (token&1)!=asset) return @"";
         __weak TTContext *weak = w;
         dispatch_async(renderer, ^{ @autoreleasepool {
-            NSString *payload = TTJSON(pageLinks(a,index));
+            NSString *payload = TTJSON(pageLinks(doc,index));
             dispatch_async(dispatch_get_main_queue(),^{
                 TTContext *ctx = weak;
                 if (!ctx || a != (asset ? ctx.assetArchive : ctx.archive) || a.retired) return;
@@ -716,9 +720,12 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         if (a.image) { requestPicture(w,a,data); return @"ok"; }
         __weak TTContext *owner = w;
         NSNumber *token = data[@"token"];
-        NSData *png = a.images[data[@"index"]];
+        // A card can point outside the currently streamed page range.
+        // Render it from the exact edition that supplied its annotation.
+        TTArchive *doc = [data[@"card"] unsignedLongLongValue] != 0 && a.index ? a.index : a;
+        NSData *png = doc.images[data[@"index"]];
         dispatch_async(renderer,^{ @autoreleasepool {
-            NSData *texture = raster(a,data,png);
+            NSData *texture = raster(doc,data,png);
             dispatch_async(dispatch_get_main_queue(),^{
                 TTContext *ctx = owner;
                 if (!ctx || a != (asset ? ctx.assetArchive : ctx.archive) || a.retired) return;

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from document import ROOT, configure, workspace, wait_for, EVIDENCE
 from resize import settled
+import preview_typst_links
 
 sys.path.insert(0, str(ROOT / "scripts"))
 from desktop_ui_jump_journeys import prepare_link_preview
@@ -45,6 +46,11 @@ def interaction(s, detached, opts, destination=None):
     hover(section)
     wait_for("section replaces citation", lambda: send("links")["ready"])
     assert send("links")["page"] == 1 and get("bibliography") is None and get("destination")
+    if not detached:
+        wait_for("unique TeX anchor identifies one label", lambda: (c := get("label")) and
+                 "sec:apriori" in c["hint"] and "1 ref" in c["hint"])
+        if opts.capture:
+            print("Capture TeX label", send("snapshot")["path"], flush=True)
     send("key", "escape")
     assert not send("links")["visible"] and geometry() == original
     hover(cite)
@@ -115,4 +121,6 @@ def check(opts):
 
 
 if __name__ == "__main__":
-    check(configure(argparse.ArgumentParser()))
+    opts = configure(argparse.ArgumentParser())
+    preview_typst_links.exercise(opts)
+    check(opts)

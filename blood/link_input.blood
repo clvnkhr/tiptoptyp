@@ -1,15 +1,32 @@
 namespace tiptoptyp
 
 @derive(Copy,Eq)
-enum LinkPart { None,Body,Viewer,Heading,Close }
-enum LinkInput { Pass,Closed,Handled,Wait(u64),Open(PdfLink) }
+enum LinkPart { None,Body,Viewer,Heading,Page,Close }
+enum LinkInput { Pass,Closed,Handled,Wait(u64),Page(u64),Citation(str),Label(LinkLabel) }
 fn LinkCard.part(c:LinkCard,x:f32,y:f32) -> LinkPart {
     if !covers(c.outer,x,y) { return .None }
     if covers(c.viewer,x,y) { return .Viewer }
-    if y<c.viewer.y { return if x>=c.outer.right()-36.0 { .Close } else { .Heading } }
+    if y<c.viewer.y {
+        if x>=c.outer.right()-36.0 { return .Close }
+        if covers(c.page_button(),x,y) { return .Page }
+        if x<c.page_button().x-4.0 { return .Heading }
+    }
     .Body
 }
 fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut sequence:u64) -> LinkInput needs { Platform } {
+    if c.hover is .Note(_) && std.mem.replace(mut c.hover,.Idle) is .Note(n) {
+        if !n.contains(x,y) { return .Closed }
+        let part=n.part(x,y)
+        if kind=="down" {
+            if part==.None { return .Closed }
+            n.pressed=part
+        } else if kind=="up" {
+            if n.pressed==.Close && part==.Close { return .Handled }
+            n.pressed=.None
+        }
+        c.hover=.Note(move n)
+        return .Handled
+    }
     if c.hover is .Open(_) && std.mem.replace(mut c.hover,.Idle) is .Open(view) {
         let part=view.part(x,y)
         if kind=="move" && view.drag.is_some() {
@@ -21,7 +38,14 @@ fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut s
         } else if kind=="up" {
             if view.pressed==part {
                 if part==.Close { return .Handled }
-                if part==.Heading { return .Open(move view.target) }
+                if part==.Page { return .Page(view.target.page) }
+                if part==.Heading {
+                    return match view.heading {
+                        .Label {target,..}=>.Label(target),
+                        .Citation(key)=>.Citation(key.clone()),
+                        .Destination=>.Page(view.target.page),
+                    }
+                }
                 if part==.Viewer {
                     if view.moved { view.clicks=JumpGesture {} }
                     else if view.clicks.record(1,x,y,0,Platform.nanos())=="DoubleClick" { view.view=view.home }
@@ -38,21 +62,34 @@ fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut s
     let .Some(hit)=c.at(x,y) else { c.hover=.Idle;return .Pass }
     if c.hover is .Waiting(w) && w.id==hit.id { return .Pass }
     let .Some(target)=c.lookup(hit.id) else { c.hover=.Idle;return .Pass }
-    if target.page==0 { c.hover=.Idle;return .Pass }
+    if target.page==0 && target.url.is_empty() { c.hover=.Idle;return .Pass }
     sequence+=1
     c.hover=.Waiting(HoverWait { id:hit.id,ticket:sequence })
     .Wait(sequence)
 }
 fn LinkCatalog.wheel(mut c:LinkCatalog,x:f32,y:f32,dy:f32) -> bool {
+    if c.hover is .Note(n) && covers(n.outer,x,y) { return true }
     let .Open(view)=std.mem.replace(mut c.hover,.Idle) else { return false }
     if !covers(view.outer,x,y) { return false }
     if covers(view.viewer,x,y) { view.zoom(x,y,dy) }
     c.hover=.Open(move view)
     true
 }
+fn Paper.link_pointer(mut p:Paper,kind:str,x:f32,y:f32,allowed:bool,mut sequence:u64) -> LinkInput needs { Platform } {
+    if !allowed && p.links.index is .Failed { p.links.index=.Cold }
+    if kind=="move" && allowed && p.probe(x,y,mut sequence) is .Some(result) { return move result }
+    p.links.pointer(kind,x,y,allowed,mut sequence)
+}
 fn Screen.link_input(mut s:Screen,asset:bool,kind:str,x:f32,y:f32,allowed:bool) -> bool needs { Platform } {
-    let action=if asset { s.asset.links.pointer(kind,x,y,allowed,mut s.link_serial) }
-        else { s.paper.links.pointer(kind,x,y,allowed,mut s.link_serial) }
+    let action=if asset { s.asset.link_pointer(kind,x,y,allowed,mut s.link_serial) }
+        else { s.paper.link_pointer(kind,x,y,allowed,mut s.link_serial) }
+    if action is .Closed && kind=="move" && allowed {
+        // A single movement may leave a card and enter a different link.
+        // Give that same movement to the new anchor, without replaying clicks.
+        s.preview_dirty()
+        action=if asset { s.asset.link_pointer(kind,x,y,allowed,mut s.link_serial) }
+            else { s.paper.link_pointer(kind,x,y,allowed,mut s.link_serial) }
+    }
     match move action {
         .Pass=>return false,
         .Closed=>{ s.preview_dirty();return false },
@@ -62,18 +99,24 @@ fn Screen.link_input(mut s:Screen,asset:bool,kind:str,x:f32,y:f32,allowed:bool) 
             s.emit("pdf.link.delay","",ms,0,ticket)
             return false
         },
-        .Open(link)=>{
-            let key=if asset { "" } else { citation_anchor(link.anchor) }
-            if !key.is_empty() {
-                s.emit("pdf.link.citation",key,s.paper.owner,s.paper.revision)
-            } else if asset { s.asset.jump_to(link.page,true) }
-            else { s.emit("preview.manual");s.paper.jump_to(link.page,true) }
+        .Citation(key)=>s.emit("pdf.link.citation",key,s.paper.owner,s.paper.revision),
+        .Label(l)=>if !s.refs.provisional && s.refs.data.ticket==l.ticket &&
+            s.refs.data.entry==.Some(Key {owner:s.paper.owner,revision:s.paper.revision}) {
+            s.emit("directory.goto","preview",l.slot,0,l.ticket)
+        },
+        .Page(page)=>{
+            if asset { s.asset.jump_to(page,true) }
+            else { s.emit("preview.manual");s.paper.jump_to(page,true) }
         },
     }
     s.preview_dirty()
     true
 }
 fn Screen.link_deadline(mut s:Screen,id:u64) {
+    if s.paper.begin_probe(id) { s.request_index(id) }
+    let _=s.asset.begin_probe(id)
+    if s.paper.links.hover is .Looking(w) && w.ticket==id { s.preview_dirty() }
+    if s.asset.links.hover is .Looking(w) && w.ticket==id { s.stage.dirty=true }
     let b=if s.popout is .Some(w) { w.bounds() } else { s.layout.paper }
     if s.paper.open_link(id,b) { s.preview_dirty() }
     let area=s.asset_area()

@@ -16,6 +16,7 @@ struct ProjectLabel {
     refs:Vec<SourceSite>=[]
     excerpt:str=""
     number:str=""
+    anchor:str=""
 }
 @derive(std.Json)
 struct LabelCall { range:Span,label:u64,definition:bool=false,number:bool=true }
@@ -24,6 +25,7 @@ struct HintDetail { range:Span,kind:str,text:str,file:u64=0 }
 @derive(std.Json)
 struct ProjectDirectory {
     owner:u64=0,ticket:u64=0,compiled:bool=false,build:str="",active:u64=0,typst:bool=false
+    entry:Option<Key>=.None
     files:Vec<str>=[]
     headings:Vec<ProjectHeading>=[]
     labels:Vec<ProjectLabel>=[]
@@ -173,8 +175,12 @@ fn DirectoryBuilder.bibliography_file(mut scan:DirectoryBuilder,s:str) {
 }
 fn DirectoryBuilder.finish(move scan:DirectoryBuilder) -> ProjectDirectory {
     for label in mut scan.data.labels {
-        if !label.duplicate && label.definition.is_some() { label.number=scan.project.numbers.displayed(label.name) }
-        else { label.excerpt="" }
+        if label.duplicate || label.definition.is_none() { label.excerpt="";continue }
+        let numbers:view NumberIndex=scan.project.numbers
+        label.number=numbers.displayed(label.name)
+        if !numbers.repeated.contains(label.name) && (try numbers.values.get(label.name)) is .Ok(value) {
+            label.anchor=value.anchor.clone()
+        }
     }
     if scan.data.typst {
         for call in scan.data.calls {

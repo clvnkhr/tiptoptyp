@@ -1,0 +1,81 @@
+namespace tiptoptyp
+
+// Link hover never opens a URL or fetches a web page. Show its literal
+// address in the current pane. Keep the origin visible for long paths.
+struct LinkNotice {
+    id:LinkId,anchor:ui.Rect,outer:ui.Rect
+    url:str,lines:Vec<str>
+    pressed:LinkPart=.None
+}
+fn LinkNotice.contains(n:LinkNotice,x:f32,y:f32) -> bool {
+    let r=n.outer
+    let a=n.anchor
+    covers(rect(r.x-4.0,r.y-4.0,r.w+8.0,r.h+8.0),x,y) || covers(rect(a.x-4.0,a.y-4.0,a.w+8.0,a.h+8.0),x,y)
+}
+fn address_rows(url:str,columns:u64) -> Vec<str> {
+    let lines:Vec<str>=[]
+    let width=std.num.max(6u64,columns)
+    let start=0u64
+    let pos=0u64
+    let col=0u64
+    while pos<url.len() {
+        let next=cell_end(url,pos)
+        let size=cell_count(url,pos,col,2)
+        if col+size>width || lines.len()==3 && col+size==width && next<url.len() {
+            if lines.len()==3 { lines.push("${url[start..pos]}…");return move lines }
+            lines.push(url[start..pos].clone())
+            start=pos
+            col=0
+        }
+        col+=size
+        pos=next
+    }
+    if start<pos { lines.push(url[start..pos].clone()) }
+    move lines
+}
+fn link_notice(id:LinkId,url:str,b:ui.Rect,anchor:ui.Rect) -> Option<LinkNotice> {
+    if url.is_empty() || url.len()>2048 || b.w<160.0 { return .None }
+    for c in url.chars() { if c<32 || c==127 { return .None } }
+    let width=std.num.min(b.w-16.0,std.num.clamp(64.0+url.char_count().to_f32()*7.5,208.0,476.0))
+    let lines=address_rows(url,((width-64.0)/7.5).to_u64())
+    let height=18.0+lines.len().to_f32()*18.0
+    let x=std.num.clamp(anchor.x+anchor.w*0.5-width*0.5,b.x+8.0,b.right()-width-8.0)
+    let y=if anchor.bottom()+height+8.0<=b.bottom() { anchor.bottom()+3.0 } else { anchor.y-3.0-height }
+    if y<b.y+3.0 { return .None }
+    .Some(LinkNotice { id,anchor,outer:rect(x,y,width,height),url:url.clone(),lines:move lines })
+}
+fn LinkNotice.part(n:LinkNotice,x:f32,y:f32) -> LinkPart {
+    if !covers(n.outer,x,y) { return .None }
+    if x>=n.outer.right()-29.0 && y<n.outer.y+32.0 { .Close } else { .Body }
+}
+fn LinkNotice.paint(n:LinkNotice,mut frame:Frame,theme:Theme,prefix:str) {
+    let b=n.outer
+    let p=theme.swatches()
+    let sh=Sheet {bounds:b,overlay:true}
+    let box=rect(0.0,0.0,b.w,b.h)
+    sh.fill(box,p.surface,9.0)
+    sh.stroke(box,p.line,9.0)
+    sh.symbol(rect(7.0,4.0,20.0,28.0),"link",p.accent,14.0)
+    for i in 0..n.lines.len() {
+        sh.text(rect(31.0,9.0+18.0*i.to_f32(),b.w-61.0,18.0),n.lines[i],p.ink,12.0,ui.FACE_MONO,.Left,false)
+    }
+    sh.symbol(rect(b.w-27.0,4.0,22.0,28.0),"xmark",p.muted,11.0)
+    frame.sheets.push(move sh)
+    frame.hit(b,"$prefix.address","",n.url)
+    frame.hit(rect(b.right()-29.0,b.y+2.0,27.0,30.0),"$prefix.close","","Close")
+}
+test "a literal address stays bounded and wraps without breaking graphemes" {
+    let url="https://example.org/👩‍🔬x"
+    let lines=address_rows(url,8)
+    assert lines.len()==3 && lines[0]=="https://" && lines[1]=="example." && lines[2]=="org/👩‍🔬x"
+    let path="a".repeat(2000)
+    let long=address_rows("https://$path",16)
+    assert long.len()==4 && long[3].ends_with("…")
+    let id=LinkId {token:2,slot:1}
+    let b=rect(340.0,34.0,260.0,400.0)
+    let hit=rect(577.0,411.0,18.0,20.0)
+    assert link_notice(id,"bad\nline",b,hit).is_none()
+    let .Some(note)=link_notice(id,url,b,hit) else { assert false;return }
+    assert note.outer.right()<=b.right() && note.outer.bottom()<hit.y
+    assert note.contains(580.0,hit.y-1.0)
+}

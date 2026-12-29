@@ -106,7 +106,7 @@ END
 | `window repeat TARGET CHORD [N]` | Post 1 to 32 native Blood key repeats to a private host. Each event goes through focus, shortcut, selection and menu handling |
 | `latency [begin / end]` | Start a fresh sample, read up to 128 input frames or clear timing data. Only available in private drive windows |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor, preview or Explorer. Use `controls`, `button`, arrow keys and Escape |
-| `links`, `links asset`, `preview-window links` | Inspect a PDF link viewer's target, load state and viewport as fractions of the destination page. Use `hover X Y` or `preview-window hover X Y` on `preview.link.citation` or `preview.link.page` |
+| `links`, `links asset`, `preview-window links` | Inspect the preview link target, load state and relative page viewport. Hover the visible page once to request Tinymist’s index. Hover `preview.link.page`, `preview.link.citation` or `preview.link.url`. Use the `label` or `bibliography` control to enter source, `destination` for the page, or inspect the literal `address` hint |
 | `cues` | Check whether source and preview cues are waiting or live, their center in window coordinates, drawn frames, options and pending timer |
 | `click X Y cmd`, `preview-window click X Y cmd` | Command-click in the editor or preview. Two nearby clicks drive the double-click gesture |
 | `preview-window ime`, `preview-window preedit TEXT BYTES`, `preview-window commit TEXT` | Inspect the detached field's candidate position and selection, mark text with a UTF-8 caret offset and commit a replacement |

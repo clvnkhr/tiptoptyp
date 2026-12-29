@@ -1,8 +1,8 @@
 namespace tiptoptyp
 
 // Tinymist's image batches contain no text layer. Build one private
-// searchable PDF per published edition, only when a nonempty query asks
-// for it. This work cannot replace the visible page archive or an export.
+// searchable PDF per published edition on demand from Find, Outline or
+// an intentional hover. This work cannot replace the visible page archive or an export.
 @derive(std.Json,Copy,Eq)
 struct IndexOwner { server:u64,generation:u64 }
 struct IndexJob { owner:IndexOwner,edition:Edition,build:Build }
