@@ -278,7 +278,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
             let r: view Review = w.git.snapshot.review
             let report = GitReport {
                 branch:r.branch.clone(),upstream:r.upstream.clone(),ahead:r.ahead,behind:r.behind,
-                staged:r.paths(true),working:r.paths(false),hunks:w.git.diff.hunks.clone(),
+                staged:r.paths(.Index),working:r.paths(.Worktree),hunks:w.git.diff.hunks.clone(),
                 comparing:w.git.comparison.is_some(),error:w.git.snapshot.error.clone(),
             }
             result = "{\"git\":${std.json.encode(report)}}"

@@ -23,12 +23,12 @@ fn Repository.rows(g: Repository) -> Vec<Choice> {
             let count=0u64
             for i in 0..r.changes.len() {
                 let file: view Tracked = r.changes[i]
-                let status = if area==.Index { file.staged.clone() } else { file.working.clone() }
+                let status:view str=file.status(area)
                 if status.is_empty() { continue }
                 if count==0 { rows.push(area.heading(0)) }
                 count+=1
                 if count>500 { continue }
-                rows.push(choice(file.path,"git:file.${g.generation}.$i",if file.conflict { "!" } else { status.clone() }))
+                rows.push(choice(file.path,"git:file.${g.generation}.$i",if file.conflict { "!" } else { status.to_owned() }))
             }
             if count>0 { rows[start]=area.heading(count) }
             if count>500 { rows.push(item("${count-500} more files…","git:select")) }
@@ -164,16 +164,16 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
             let plan = GitPlan { workspace:w.root.clone(),action:action.clone(),review:r.to_owned() }
             w.git_start(move plan)
         },
-        "stage_all" => w.git_files("stage",r.paths(false)),
-        "unstage_all" => w.git_files("unstage",r.paths(true)),
-        "revert" => w.git_files("revert",r.paths(false)),
-        "commit" => w.git_files("commit",r.paths(r.staged())),
+        "stage_all" => w.git_files("stage",r.paths(.Worktree)),
+        "unstage_all" => w.git_files("unstage",r.paths(.Index)),
+        "revert" => w.git_files("revert",r.paths(.Worktree)),
+        "commit" => w.git_files("commit",r.paths(if r.staged() { .Index } else { .Worktree })),
         "log" => {
             let rows=option_rows(w.git.snapshot.recent)
             w.offer(.Git { generation:w.git.generation,action:"log" },"Recent commits",move rows)
         },
         "select" | "stage" | "unstage" => {
-            let paths = if action == "select" { r.changes.map { f => f.path.clone() } } else { r.paths(action == "unstage") }
+            let paths = if action == "select" { r.changes.map { f => f.path.clone() } } else { r.paths(if action=="unstage" { .Index } else { .Worktree }) }
             w.offer(.Git { generation:w.git.generation,action:action.clone() },"Choose a Git file",option_rows(paths))
         },
         _ if action.starts_with("file.") => {

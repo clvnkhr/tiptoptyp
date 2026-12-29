@@ -1586,6 +1586,13 @@ are published. Opening the tab never starts integrations or a polling
 timer. The modal job owner publishes its own start and completion,
 including cancellation. Wrapping and scroll changes leave the underlying
 services alone.
+
+Blood projects each service into a single Activity state. Live preview
+follows the current viewer request, including a single refresh while
+paused. The language server may remain connected when its viewer is
+inactive. Export PDF follows the independent save job and receipt.
+Markdown uses the Typst and PDFium entries while it is rendered.
+
 ### Blood terminal focus and shutdown
 
 Opening Terminal for the first time starts one shell. After that the

@@ -109,7 +109,7 @@ fn git_snapshot(workspace: str, active: str, history: bool) -> GitSnapshot needs
     review.email = git_config(root,"user.email")
     let origin = git_config(root,"remote.origin.url")
     if simple_remote(origin) { review.origin = move origin } else { review.blocked_origin = true }
-    let dirty = review.paths(false)
+    let dirty = review.paths(.Worktree)
     if !dirty.is_empty() {
         let raw = invoke("gitStamps",std.json.encode(dirty),root)
         let stamps = std.json.decode<Map<str,str>>(raw) ?? Map.new<str,str>()
@@ -140,8 +140,8 @@ fn apply_index(plan: GitPlan, snapshot: GitSnapshot) -> str needs { Native, std.
         return "A staged change crosses this hunk. Review the index first."
     }
     if desired == f.staged { return "" }
-    let deleting = !stage && !f.present && desired.is_empty()
-    let patch = git_patch(f.path,f.staged,desired,f.in_index,deleting)
+    let change:IndexPatch=if !f.in_index { .Create } else if !stage && !f.present && desired.is_empty() { .Delete } else { .Modify }
+    let patch=git_patch(f.path,f.staged,desired,change)
     let path = std.path.join(plan.scratch,"index.patch")
     if commit(Write { path:path.clone() },patch) != "ok" { return "Could not prepare the Git patch" }
     git_run(snapshot.review.root,["apply","--cached","--whitespace=nowarn","--",move path]).error
@@ -210,7 +210,7 @@ fn git_execute(plan: GitPlan, snapshot: GitSnapshot) -> str needs { Native,std.s
     let unstaging = plan.action == "unstage"
     let committing = plan.action == "commit"
     if !committing && !unstaging && !reverting && plan.action != "stage" { return "Unknown Git operation" }
-    let eligible = review.paths(unstaging)
+    let eligible = review.paths(if unstaging { .Index } else { .Worktree })
     let selected = plan.paths.clone()
     if committing {
         if review.metadata { return "Unstage app metadata before committing" }

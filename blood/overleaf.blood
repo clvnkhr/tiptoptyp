@@ -90,7 +90,14 @@ fn Workspace.link_folder(mut w:Workspace,url:str,root:str) -> str needs { Native
     w.chrome()
     ""
 }
-fn Workspace.launch_leaf(mut w:Workspace,url:str,online:bool,resume:bool,keep:bool) needs { Native } {
+// These are the only ways a normal workspace may open. A managed copy
+// can resume its known URL, while a new connection may be temporary.
+@derive(Copy,Eq)
+enum LeafLaunch { ManagedCopy, Connect, Temporary }
+fn Workspace.launch_leaf(mut w:Workspace,url:str,mode:LeafLaunch) needs { Native } {
+    let online=mode!=.ManagedCopy
+    let resume=mode==.ManagedCopy && !url.is_empty()
+    let keep=mode!=.Temporary
     let data=w.leaf_directory()
     if data.is_empty() { w.message("Overleaf requires a settings folder.");return }
     let isolated=send("isolated","")=="yes"
@@ -146,7 +153,7 @@ fn Workspace.discover_leaf(mut w:Workspace) needs { Native } {
     for candidate in w.prefs.leaf_history() {
         if string(field(choices,candidate),"directory")==w.root { url=candidate.clone();break }
     }
-    w.launch_leaf(url,false,!url.is_empty(),true)
+    w.launch_leaf(url,.ManagedCopy)
 }
 fn Workspace.leaf_connect(mut w:Workspace,q:LeafForm) -> str needs { Native } {
     let isolated=send("isolated","")=="yes"
@@ -177,7 +184,7 @@ fn Workspace.leaf_connect(mut w:Workspace,q:LeafForm) -> str needs { Native } {
     if w.leaf.active() && w.leaf.root==root { return "Another project is using this folder." }
     if q.keep && send("overleaf.metadata",root)!="yes" && !list(root).is_empty() { return w.link_folder(url,root) }
     if w.root!=root { w.switch_workspace(root) }
-    if w.root==root { w.launch_leaf(url,true,false,q.keep) }
+    if w.root==root { w.launch_leaf(url,if q.keep { .Connect } else { .Temporary }) }
     else if !q.keep { tell("release",root) }
     ""
 }

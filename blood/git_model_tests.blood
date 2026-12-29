@@ -5,17 +5,18 @@ test "Git status preserves quoting and detects staged application state and conf
     let .Some(r) = parse_status(raw) else { assert false; return }
     assert r.metadata && r.branch == "main" && r.head == "123" && r.ahead == 4 && r.behind == 1
     assert r.changes.len() == 3 && r.changes[0].path == "name with spaces.typ" && r.changes[1].path == "a/b\nc" && r.changes[2].conflict
-    assert r.paths(false).len() == 2
+    assert r.paths(.Worktree).len() == 2
     assert !git_project_file("dir/.Git/other") && !git_project_file("a/../b") && !git_project_file("nested/")
     assert !simple_remote("https://sample@host/repo")
     assert !simple_remote("ext::command") && !simple_remote("-o@host:x")
     assert simple_remote("git@github.com:org/project.git")
 }
 test "Git patches use C-quoted UTF-8 paths and preserve line endings independently" {
-    let p = git_patch("X \"é.typ","a\r\nb","x\ny\n",true,false)
+    let p = git_patch("X \"é.typ","a\r\nb","x\ny\n",.Modify)
     assert p.contains("\"a/X \\042\\303\\251.typ\"")
     assert p.contains("@@ -1,2 +1,2 @@\n-a\r\n-b\n\\ No newline at end of file\n+x\n+y\n")
-    assert git_patch("-a.typ","","hi",false,false).contains("--- /dev/null\n+++ \"b/-a.typ\"")
+    assert git_patch("old.typ","old","",.Delete).contains("+++ /dev/null\n")
+    assert git_patch("-a.typ","","hi",.Create).contains("--- /dev/null\n+++ \"b/-a.typ\"")
 }
 test "Git read receipts reject stale generations, changed paths, owner departure and repeats" {
     let target = GitTarget { root:"/project",path:"/project/a.typ",owner:1 }

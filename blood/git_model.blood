@@ -120,11 +120,16 @@ fn parse_status(status: str) -> Option<Review> {
 }
 fn Review.file(repo: Review, path: str) -> Option<u64> { repo.changes.find_index { f => f.path == path } }
 fn Review.staged(repo: Review) -> bool { repo.changes.any { f => !f.staged.is_empty() } }
-fn Review.paths(repo: Review, staged: bool) -> Vec<str> {
+@derive(Copy,Eq,std.Json)
+enum GitArea { Index, Worktree }
+fn Tracked.status(file:Tracked,area:GitArea) -> view str from { file } {
+    match area { .Index=>file.staged,.Worktree=>file.working }
+}
+fn Review.paths(repo:Review,area:GitArea) -> Vec<str> {
     let list: Vec<str> = []
     for file in repo.changes {
         if file.conflict || file.special { continue }
-        if staged && !file.staged.is_empty() || !staged && !file.working.is_empty() { list.push(file.path.clone()) }
+        if !file.status(area).is_empty() { list.push(file.path.clone()) }
     }
     list
 }
@@ -164,14 +169,16 @@ fn diff_body(mut output: str, text: str, marker: str) {
         pos = end+1
     }
 }
-fn git_patch(path: str, base: str, desired: str, exists: bool, deleting: bool) -> str {
+@derive(Copy,Eq)
+enum IndexPatch { Create, Modify, Delete }
+fn git_patch(path:str,base:str,desired:str,change:IndexPatch) -> str {
     let a = git_quoted("a",path)
     let b = git_quoted("b",path)
     let patch = "diff --git $a $b\n"
-    if !exists { patch.push("new file mode 100644\n") }
-    if deleting { patch.push("deleted file mode 100644\n") }
-    let left = if exists { a.clone() } else { "/dev/null" }
-    let right = if deleting { "/dev/null" } else { b.clone() }
+    if change==.Create { patch.push("new file mode 100644\n") }
+    if change==.Delete { patch.push("deleted file mode 100644\n") }
+    let left = if change!=.Create { a.clone() } else { "/dev/null" }
+    let right = if change==.Delete { "/dev/null" } else { b.clone() }
     patch.push("--- $left\n+++ $right\n")
     let old = diff_lines(base).len()-1
     let new = diff_lines(desired).len()-1

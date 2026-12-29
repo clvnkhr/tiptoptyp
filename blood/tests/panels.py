@@ -241,8 +241,40 @@ def activity(opts):
     print("PASS read-only Activity inventory, exact service filtering, grouping, handoff and preserved panel height", flush=True)
 
 
+def preview_status(opts):
+    name, body = ("Live.typ", "= Live\n") if opts.interactive else ("Notes.md", "# Notes\n")
+    with workspace(name, body, opts, profile=PROFILE) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.trigger("view.activity")
+
+        def service(name):
+            return next(row for row in panel(s)["rows"] if row["row"]["label"] == name)
+
+        viewer = "Live preview" if opts.interactive else "PDFium preview"
+        wait_for("idle page renderer", lambda: service(viewer)["state"] == "Idle")
+        if not opts.interactive:
+            assert service("Typst")["state"] == "Idle" and "Markdown" in service("Typst")["row"]["detail"]
+        assert service("Export PDF")["row"]["detail"] == "Preview only"
+        s.button("build.toggle_automatic_compilation")
+        wait_for("paused renderer", lambda: service(viewer)["state"] == "Inactive")
+        assert "paused" in service(viewer)["row"]["detail"]
+        if opts.interactive:
+            assert service("Tinymist")["state"] != "Inactive"
+        s.button("build.compile")
+        assert s.post("wait", "export", 30000)["exported"]
+        wait_for("Activity save receipt", lambda: service("Export PDF")["row"]["detail"] == "PDF saved")
+        assert service(viewer)["state"] == "Inactive" and s.path.with_suffix(".pdf").is_file()
+        if opts.capture:
+            s.snapshot("Paused " + viewer)
+        s.button("build.toggle_automatic_compilation")
+        wait_for("resumed renderer", lambda: service(viewer)["state"] == "Idle")
+        assert s.path.read_text() == body
+    print("PASS", viewer, "pause, independent export and resume in Activity", flush=True)
+
+
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
     focus(options)
     problems(options)
     activity(options)
+    preview_status(options)

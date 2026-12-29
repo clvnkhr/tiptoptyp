@@ -5,8 +5,6 @@ namespace tiptoptyp
 fn Hot.git_options(h:Hot) -> bool {
     h.name=="explore" && h.owner==1 && (h.value=="git:branch" || h.value.starts_with("git:file."))
 }
-@derive(Copy,Eq,std.Json)
-enum GitArea { Index, Worktree }
 fn GitArea.heading(area:GitArea,count:u64) -> Choice {
     if area==.Index { choice("Staged · $count","git:unstage_all","Unstage all") }
     else { choice("Changes · $count","git:stage_all","Stage all") }
