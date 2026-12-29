@@ -118,11 +118,28 @@ fn TexHeader.settings(h:TexHeader,original:Preferences) -> Preferences {
     move p
 }
 fn project_source(path:str,root:str) -> bool {
-    if root=="/" || !inside(path,root) || path==root || path.len()>8192 { return false }
-    for part in path.split("/") {
+    if root=="/" || !inside(path,root) || path==root || path.len()>8192 || !path.starts_with("$root/") { return false }
+    // The preview playground is an ordinary workspace stored beneath
+    // .tiptoptyp. A private tree *within* the workspace stays off limits.
+    if basename(root).ascii_lower_str()==".tiptoptyp" { return false }
+    for part in root.split("/") {
+        if matches_name(part.ascii_lower_str(),".git ..") { return false }
+    }
+    let relative=path[root.len()+1..path.len()].clone()
+    for part in relative.split("/") {
         if matches_name(part.ascii_lower_str(),".git .tiptoptyp ..") { return false }
     }
     true
+}
+test "project files can live beneath a private ancestor without opening metadata or traversing boundaries" {
+    let root="/dev/.tiptoptyp/blood/preview/Playground"
+    assert project_source("$root/notes.tex",root) && project_source("$root/a/child.typ",root)
+    for hidden in [".git/HEAD",".TIPTOPTYP/session.typ","notes/../notes.tex","chapters/.git/file"] {
+        assert !project_source("$root/$hidden",root)
+    }
+    assert !project_source("/dev/.tiptoptyp/log.tex","/dev/.tiptoptyp")
+    assert !project_source("/dev/.git/work/keys.tex","/dev/.git/work")
+    assert !project_source("${root}Old/notes.tex",root)
 }
 struct TexRoot {
     path:str=""

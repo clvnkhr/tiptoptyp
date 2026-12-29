@@ -97,14 +97,14 @@ fn Screen.update_filter(mut s:Screen,id:u64) {
 fn Screen.refresh_refs(mut s:Screen) {
     s.rail[6].cursor=.None
     s.rail[7].cursor=.None
-    s.tex.label_query=s.rail[6].filter.value().trim()
-    s.tex.ref_query=s.rail[7].filter.value().trim()
-    s.tex.refresh()
+    s.refs.label_query=s.rail[6].filter.value().trim()
+    s.refs.ref_query=s.rail[7].filter.value().trim()
+    s.refs.refresh()
 }
 fn Screen.find_shelf(mut s:Screen,id:u64,clear:bool=false) {
     if !searchable(id) { return }
     let names=shelf_names()
-    if id==7 && s.tex.restore.is_some() { s.close_ref_filter(false) }
+    if id==7 && s.refs.restore.is_some() { s.close_ref_filter(false) }
     s.open_shelf(names[id])
     s.set_focus(.ShelfQuery(id))
     if clear {
@@ -119,20 +119,20 @@ fn Screen.find_shelf(mut s:Screen,id:u64,clear:bool=false) {
 fn Screen.rail_accept(mut s:Screen) {
     let .Some(id)=s.focus.shelf() else { return }
     let chosen=s.rail[id].cursor
-    if s.tex.data.ticket!=0 && (id==6 || id==7) {
+    if s.refs.provisional && (id==2 || id==6 || id==7) { return }
+    if s.refs.data.ticket!=0 && (id==6 || id==7) {
         let at=chosen ?? 0
-        if s.tex.provisional { return }
-        if id==6 && at<s.tex.labels.len() { s.emit("directory.goto","",s.tex.labels[at].target,s.tex.labels[at].ref,s.tex.data.ticket) }
-        else if id==7 && at<s.tex.references.len() {
-            let row=s.tex.references[at]
-            s.emit("directory.goto","",row.target,row.ref,s.tex.data.ticket)
+        if id==6 && at<s.refs.labels.len() { s.emit("directory.goto","",s.refs.labels[at].target,s.refs.labels[at].ref,s.refs.data.ticket) }
+        else if id==7 && at<s.refs.references.len() {
+            let row=s.refs.references[at]
+            s.emit("directory.goto","",row.target,row.ref,s.refs.data.ticket)
         } else { return }
     } else {
         let target=chosen ?? (if s.rail[id].searching() { s.rail[id].first ?? s.rail[id].hits.len() } else { 0u64 })
         if target>=s.rail[id].visible().len() { return }
         let value=s.rail[id].visible()[target].value.clone()
         if id==0 { s.choose_tree(value) }
-        if id==2 && s.tex.data.ticket!=0 { s.emit("directory.goto","heading",integer(value,s.tex.headings.len()),0,s.tex.data.ticket) }
+        if id==2 && s.refs.data.ticket!=0 { s.emit("directory.goto","heading",integer(value,s.refs.headings.len()),0,s.refs.data.ticket) }
         else { s.emit("explore",value) }
     }
     s.rail[id].filter=FieldEdit {}
@@ -141,7 +141,7 @@ fn Screen.rail_accept(mut s:Screen) {
 }
 fn Screen.rail_field(mut s:Screen,mut sheet:Sheet,id:u64,name:str,y:f32,bottom:f32,c:Swatches) -> f32 {
     let focused=s.focus==.ShelfQuery(id)
-    if !searchable(id) || id==7 && s.tex.restore.is_some() || !focused && s.rail[id].filter.value().is_empty() { return y }
+    if !searchable(id) || id==7 && s.refs.restore.is_some() || !focused && s.rail[id].filter.value().is_empty() { return y }
     let b=sheet.bounds
     let h=std.num.min(26.0*s.scale,bottom-y)
     if h<18.0 { return y }
@@ -203,7 +203,7 @@ fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
     let editing=s.focus is .ShelfQuery(_)
     if mods==0 && (code==63232 || code==63233) {
         let name=shelf_names()[id].clone()
-        let count=if s.tex.data.ticket!=0 && (id==6 || id==7) { s.tex.count(name) } else { s.rail[id].visible().len() }
+        let count=if s.refs.data.ticket!=0 && (id==6 || id==7) { s.refs.count(name) } else { s.rail[id].visible().len() }
         if count==0 { return true }
         let scroll=s.shelves.scroll.get(name) ?? 0u64
         let page=s.rail[id].page

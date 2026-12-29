@@ -1973,17 +1973,31 @@ The Markdown preamble field owns its selection, scroll and incomplete input
 until the Settings window closes. Complete edits and reset use the same
 validation and settings update path. A changed preamble invalidates the
 previous build inputs, including outstanding automatic and export requests.
-### Blood LaTeX project index and source tooltips
+### Blood Typst and LaTeX project indexes and source tooltips
 
 Each window owns an idle, waiting or reading project index request. Its
 ticket binds the active tab and entry revisions, paths, dependency inputs
-and matching auxiliary file. A later request cancels the previous worker.
+and matching TeX auxiliary file. A later request cancels the previous worker.
 A reply must match both the ticket and current inputs. Saving an unchanged
 file retains its visible results. A splice moves unaffected display cells
 while the index refreshes. Provisional cells cannot navigate. Definitions
 from the latest compiled project can supply numbers to unchanged sites.
-Failed reads retire provisional cells and release the request. Navigation
+Failed reads retire provisional cells and release the request. An unchanged
+refresh that fails leaves the last verified view available. Navigation
 checks the live ticket and target source before selecting a destination.
+Replacing a view cancels any press or hover tied to the old label indices.
+
+Typst numbering has a separate idle, waiting, reading or settled request.
+The first accepted page and the matching index may arrive in either order.
+A rendered PDF revision or Tinymist server and edition, plus the dependency
+inputs, own the resulting counters. After 350 ms of quiet, one bounded
+`typst eval` reads the same staged project and preview inputs. A new edition
+cancels the timer or process and releases the staging directory. Late and
+repeated replies cannot consume another worker's token. A settled request
+can serve an included file without another query. During edits only an
+unchanged path, label and excerpt can retain a display number. A new
+compiled result replaces that cache. Missing or ambiguous numbers cannot
+be inferred from declaration order.
 
 A source card moves from idle to a delayed target, a pending lookup and a
 visible result. The local definition, diagnostic or language server must

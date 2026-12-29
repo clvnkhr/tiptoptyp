@@ -351,6 +351,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="escape" && w.printing.preparing() { w.cancel_print();w.message("Print cancelled");w.chrome();return }
     if a=="done" && w.manual_result(e) { return }
     if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
+    if a=="directory.numbers" { w.read_counters(e.token);return }
     if a=="directory.read" { w.read_directory(e.token);return }
     if a=="directory.goto" { w.follow_directory(e);return }
     if a=="rail.lookup" { w.start_catalog(e);return }
@@ -360,7 +361,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     }
     if a=="done" && w.catalog_reply(e) { return }
     if a=="done" && w.font_result(e) { return }
-    if a=="done" && w.directory_response(e) { return }
+    if a=="done" && (w.directory_response(e) || w.counter_response(e)) { return }
     if a=="unicode.scan" { w.request_unicode(e.token);return }
     if a=="done" && w.unicode_result(e) { return }
     if a=="bib.lint" { w.request_biblint(e.token);return }

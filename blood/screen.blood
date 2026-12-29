@@ -8,7 +8,7 @@ struct Screen {
     grammars:GrammarBook=GrammarBook {}
     grammar_timer:GrammarTimer=GrammarTimer {}
     effects:Effects=Effects {}
-    tex:ReferenceView=ReferenceView {}
+    refs:ReferenceView=ReferenceView {}
     tip:SourceTip=.Idle
     tip_serial:u64=0
     retired_tips:Vec<ui.ImageId>=[]
@@ -138,7 +138,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.effects.stop()
         s.effects.stats=EffectCounts {}
         s.close_ref_filter(false)
-        s.tex=ReferenceView {}
+        s.refs=ReferenceView {}
         s.diff=DiffSurface {}
         s.markers.clear()
         s.matches.clear()
@@ -156,10 +156,10 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     s.lang=move model.lang
     let edited=s.code.value!=body
     let header_changed=edited && s.lang=="Text" && grammar_header(s.code.value)!=grammar_header(body)
-    let new_view=edited || s.tex.projection.links!=model.projection
+    let new_view=edited || s.refs.projection.links!=model.projection
     if edited {
-        if !switched && s.tex.data.ticket!=0 && s.tex.projection.links.is_empty() && model.projection.is_empty() {
-            s.tex.shift(s.code.value,body)
+        if !switched && s.refs.data.ticket!=0 && s.refs.projection.links.is_empty() && model.projection.is_empty() {
+            s.refs.shift(s.code.value,body)
         }
         s.code.set(body)
         s.diff.local=.None
@@ -173,8 +173,8 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.code.grammar=SourceSyntax {}
         s.before.grammar=SourceSyntax {}
     }
-    s.tex.projection.links=move model.projection
-    if new_view && s.tex.data.owner==s.owner && s.owner!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
+    s.refs.projection.links=move model.projection
+    if new_view && s.refs.data.owner==s.owner && s.owner!=0 { s.code.decorate(s.refs.projection,s.refs.data,s.prefs) }
     if !model.folds.is_empty() || language_changed { s.code.errors.clear() }
     if s.code.folds.is_empty()!=model.folds.is_empty() || s.code.islands!=model.islands { s.code.delimiters=.None }
     s.code.folds=move model.folds
@@ -284,10 +284,11 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "tip.content"=>{
             if (try std.json.decode<TipContent>(json)) is .Ok(detail) { s.show_tip(move detail) }
         },
-        "directory.failed"=>s.show_directory(TexDirectory {}),
-        "directory.clear"=>if !s.tex.provisional { s.show_directory(TexDirectory {}) },
+        "directory.failed"=>if s.refs.provisional { s.show_directory(ProjectDirectory {}) },
+        "directory.pending"=>if s.refs.data.ticket!=0 { s.refs.provisional=true },
+        "directory.clear"=>s.show_directory(ProjectDirectory {}),
         "directory.result"=>{
-            if (try std.json.decode<TexDirectory>(json)) is .Ok(data) && data.owner==s.owner { s.show_directory(move data) }
+            if (try std.json.decode<ProjectDirectory>(json)) is .Ok(data) && data.owner==s.owner { s.show_directory(move data) }
         },
         "menus"=>{
             s.commands=std.json.decode<Vec<Command>>(json) ?? []
@@ -329,7 +330,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             }
             s.effects.configure(s.prefs.effects(),s.stage.headless)
             s.notices.configure(s.prefs.float_options())
-            if s.tex.data.ticket!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
+            if s.refs.data.ticket!=0 { s.code.decorate(s.refs.projection,s.refs.data,s.prefs) }
             if s.parking.delay!=s.prefs.park_delay() { s.park_after_focus() }
             s.field_pointer.clear()
             s.source_clicks=JumpGesture {}
@@ -554,7 +555,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if (try std.json.decode<Map<str,Vec<Choice>>>(json)) is .Ok(lists) {
                 let names=shelf_names()
                 for id in 0..names.len() {
-                    if id==2 && s.tex.data.ticket!=0 { continue }
+                    if id==2 && s.refs.data.ticket!=0 { continue }
                     if (try lists.get(names[id])) is .Ok(rows) { s.load_rows(id,move rows) }
                 }
             }

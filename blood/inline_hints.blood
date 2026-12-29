@@ -40,7 +40,7 @@ fn TextArea.paint_hints(a:TextArea,mut sheet:Sheet,mut frame:Frame,row:ScreenRow
         if x>=box.w { break }
         let r=rect(x+2.0,y+1.0,h.cells.to_f32()*a.width-4.0,a.height-2.0)
         if r.right()>a.gutter && y+a.height>0.0 && y<box.h {
-            let accent=h.role=="number" || h.role=="label_refs"
+            let accent=h.role=="number" || h.role=="label_refs" || h.role=="location"
             let color=theme.ink(if accent { "accent" } else { "muted" })
             sheet.fill(r,color.with_alpha(0.095),3.0)
             sheet.text(r,h.text,color,pt*0.78,ui.FACE_USER,.Center)
@@ -72,7 +72,7 @@ fn TextArea.hint(mut a:TextArea,projection:Projection,range:Span,role:str,text:s
     let cells=2u64+(display_width(value,2)*4+4)/5
     a.hints.push(EditorHint { at:r.end,cells,role:role.clone(),text:move value,label })
 }
-fn TextArea.decorate(mut a:TextArea,projection:Projection,d:TexDirectory,p:Preferences) {
+fn TextArea.decorate(mut a:TextArea,projection:Projection,d:ProjectDirectory,p:Preferences) {
     let changed=!a.hints.is_empty()
     a.hints.clear()
     let prefs=p.get("tex_inline_hints")
@@ -80,8 +80,15 @@ fn TextArea.decorate(mut a:TextArea,projection:Projection,d:TexDirectory,p:Prefe
     let inline=p.text("tex_number_hint_placement","inline")=="inline"
     for call in d.calls {
         if call.label>=d.labels.len() { continue }
-        let label:view TexLabel=d.labels[call.label]
-        if inline && call.number { a.hint(projection,call.range,"number",label.number,call.label) }
+        let label:view ProjectLabel=d.labels[call.label]
+        if inline && call.number {
+            if !label.number.is_empty() { a.hint(projection,call.range,"number",label.number,call.label) }
+            else if !call.definition && !label.duplicate && (d.typst || !d.compiled && d.build.is_empty()) &&
+                label.definition is .Some(site) && site.file<d.files.len() {
+                let at=if site.file==d.active { "L${site.line}" } else { "${basename(d.files[site.file])}:${site.line}" }
+                a.hint(projection,call.range,"location",at,call.label)
+            }
+        }
         if counts && call.definition && !label.duplicate {
             let n=label.refs.len()
             a.hint(projection,call.range,"label_refs",if n==1 { "1 ref" } else { "$n refs" },call.label)
@@ -90,8 +97,8 @@ fn TextArea.decorate(mut a:TextArea,projection:Projection,d:TexDirectory,p:Prefe
     let citations=field(prefs,"citation_summaries").as_bool() ?? true
     let paths=field(prefs,"resolved_paths").as_bool() ?? true
     for detail in d.details {
-        if detail.kind=="citation" && citations || detail.kind=="path" && paths {
-            a.hint(projection,detail.range,detail.kind,detail.text)
+        if detail.kind=="citation" && citations || (detail.kind is "path" | "include") && paths {
+            a.hint(projection,detail.range,detail.kind,detail.text,detail.file)
         }
     }
     if changed || !a.hints.is_empty() {

@@ -1,0 +1,142 @@
+namespace tiptoptyp
+
+// The source worker can finish before or after the first page. Query
+// counters only when both exist, once per rendered set of inputs.
+@derive(Eq)
+struct CounterEdition { render:RenderReceipt, inputs:BuildInputs }
+struct CounterRequest { token:u64, edition:CounterEdition }
+enum CounterPhase {
+    Idle,
+    Waiting(CounterRequest),
+    Reading { request:CounterRequest, scratch:str },
+    Settled { edition:CounterEdition, values:Map<str,str> },
+}
+fn CounterPhase.matches(p:CounterPhase,edition:CounterEdition) -> bool {
+    match p {
+        .Idle=>false,
+        .Waiting(r) | .Reading {request:r,..}=>r.edition==edition,
+        .Settled {edition:e,..}=>e==edition,
+    }
+}
+fn CounterPhase.stop(mut p:CounterPhase) needs { Native } {
+    match p {
+        .Waiting(_)=>schedule("directory.numbers",0,0),
+        .Reading {request,scratch}=>{ cancel(request.token);tell("release",scratch) },
+        _=>{},
+    }
+    p=.Idle
+}
+fn counter_values(raw:str) -> Map<str,str> {
+    let values=Map.new<str,str>()
+    if raw.len()>1048576 { return move values }
+    let .Ok(rows)=try std.json.decode<Vec<Vec<str>>>(raw) else { return move values }
+    for row in rows {
+        if row.len()!=2 || row[0].is_empty() || row[0].len()>512 { continue }
+        let name=row[0].clone()
+        let number=row[1].trim()
+        if values.contains(name) || number.len()>64 || number.contains("\n") || number.contains("\r") || number.contains("\u{0}") {
+            values.insert(move name,"")
+        } else { values.insert(move name,move number) }
+    }
+    move values
+}
+fn Process.counter_query(mut job:Process) -> bool {
+    let n=job.args.len()
+    // Never reinterpret an arbitrary custom build script as a query.
+    if job.tool!="typst" || n<5 || job.args[0]!="compile" || job.args[n-4]!="--root" { return false }
+    job.args[0]="eval"
+    let source=job.args[n-2].clone()
+    job.args[n-2]="--in"
+    job.args[n-1]=move source
+    // A fixed expression under the same root and inputs as the page.
+    // Document bytes and label names never enter the argument list.
+    job.args.push("{let items=query(selector(heading).or(math.equation,figure)).filter(it=>it.has(\"label\") and type(it.at(\"numbering\",default:none))==str);items.slice(0,calc.min(items.len(),4096)).map(it=>(str(it.label),numbering(it.numbering,..it.at(\"counter\",default:counter(it.func())).at(it.location()))))}")
+    job.seconds=10
+    true
+}
+fn Workspace.counter_edition(w:Workspace) -> Option<CounterEdition> {
+    let d:view ProjectDirectory=w.directory_jobs.data
+    if !d.typst || d.ticket==0 || w.reading_now() || w.paused || w.layout==.Code || !d.labels.any({ l=>l.definition.is_some() && !l.duplicate }) { return .None }
+    let .Some(e)=w.directory_jobs.retained else { return .None }
+    if e.active.owner!=d.owner || w.directory_identity()!=.Some(e.clone()) { return .None }
+    let .Paint(render)=w.preview_read(e.entry) else { return .None }
+    .Some(CounterEdition { render,inputs:e.inputs.clone() })
+}
+fn Workspace.apply_counters(mut w:Workspace) {
+    let .Settled {values,..}=w.directory_jobs.counters else { return }
+    for item in mut w.directory_jobs.data.labels {
+        if item.definition.is_none() || item.duplicate { continue }
+        item.number=values.get(item.name) ?? ""
+    }
+    w.directory_jobs.data.compiled=true
+}
+fn Workspace.prepare_counters(mut w:Workspace) needs { Native } {
+    let .Some(edition)=w.counter_edition() else { return }
+    if w.directory_jobs.counters.matches(edition) {
+        if w.directory_jobs.counters is .Settled {..} && !w.directory_jobs.data.compiled { w.apply_counters() }
+        return
+    }
+    w.directory_jobs.counters.stop()
+    let token=w.fresh()
+    w.directory_jobs.counters=.Waiting(CounterRequest {token,edition:move edition})
+    // A typing burst should not schedule a second typeset on each key.
+    schedule("directory.numbers",350,token)
+}
+fn Workspace.read_counters(mut w:Workspace,token:u64) needs { Native } {
+    if !(w.directory_jobs.counters is .Waiting(r) && r.token==token) { return }
+    let .Waiting(request)=std.mem.replace(mut w.directory_jobs.counters,.Idle) else { return }
+    if w.counter_edition()!=.Some(request.edition.clone()) { w.prepare_counters();return }
+    let .Some(i)=w.index(request.edition.render.source().owner) else { return }
+    let scratch=send("scratch","")
+    if scratch.is_empty() { return }
+    let doc=w.resolve_root(i)
+    let plan=w.plan_project(i,doc,scratch,token,"",false)
+    if request.edition.render is .Tinymist(_,_) { plan.job.preview_inputs(w.prefs.get("tinymist_configuration")) }
+    if !plan.job.counter_query() || !w.launch_build(mut plan,i,doc).is_empty() {
+        tell("release",scratch)
+        return
+    }
+    w.directory_jobs.counters=.Reading {request:move request,scratch:move scratch}
+}
+fn Workspace.counter_response(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !(w.directory_jobs.counters is .Reading {request:r,..} && r.token==e.token) { return false }
+    let .Reading {request,scratch}=std.mem.replace(mut w.directory_jobs.counters,.Idle) else { return true }
+    tell("release",scratch)
+    if w.counter_edition()!=.Some(request.edition.clone()) { w.prepare_counters();return true }
+    let raw=if e.value=="0" { string(parse(send("payload","")),"out") } else { "" }
+    w.directory_jobs.counters=.Settled {edition:move request.edition,values:counter_values(raw)}
+    w.apply_counters()
+    post("directory.result",w.directory_jobs.data)
+    true
+}
+test "Typst counter requests use the staged source and preserve exactly the project's compiler inputs" {
+    let job=Process {token:1,tool:"typst",args:["compile","--input","mode=test","--root","/stage","/stage/main.typ","/private/output.pdf"]}
+    assert job.counter_query() && job.args[0]=="eval" && job.args[2]=="mode=test"
+    assert job.args[4]=="/stage" && job.args[5]=="--in" && job.args[6]=="/stage/main.typ"
+    assert !job.counter_query()
+    job.tool="custom-builder"
+    job.args[0]="compile"
+    assert !job.counter_query()
+    let values=counter_values("[[\"a\",\"(1)\"],[\"heading\",\"2.3\"],[\"a\",\"(2)\"],[\"b\",\"bad\\nvalue\"]]")
+    assert (values.get("a") ?? "bad")=="" && (values.get("heading") ?? "")=="2.3" && (values.get("b") ?? "bad")==""
+    assert counter_values("broken").is_empty()
+}
+test "formatted counters follow the renderer, source revision, server and dependencies" {
+    let k=Key {owner:3,revision:5}
+    let a=CounterEdition {render:.Tinymist(31,Edition {key:k,generation:2}),inputs:BuildInputs {files:9}}
+    let pending:CounterPhase=.Reading {request:CounterRequest {token:16,edition:a.clone()},scratch:"test"}
+    let done:CounterPhase=.Settled {edition:a.clone(),values:Map.new<str,str>()}
+    assert pending.matches(a) && done.matches(a)
+    a.inputs.files+=1
+    assert !pending.matches(a) && !done.matches(a)
+    a.inputs.files-=1
+    a.render=.Tinymist(32,Edition {key:k,generation:2})
+    assert !pending.matches(a)
+    a.render=.Tinymist(31,Edition {key:k,generation:3})
+    assert !done.matches(a)
+    a.render=.Pdf(k)
+    assert !pending.matches(a) && !done.matches(a)
+    let pdf:CounterPhase=.Waiting(CounterRequest {token:19,edition:a.clone()})
+    a.render=.Pdf(Key {owner:3,revision:6})
+    assert !pdf.matches(a)
+}

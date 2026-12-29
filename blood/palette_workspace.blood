@@ -22,22 +22,22 @@ fn Screen.choose_tree(mut s:Screen,value:str) {
 }
 fn Screen.palette_scene(s:Screen) -> PaletteScene {
     PaletteScene {focus:s.focus.id(),selected:s.tree_choice.clone(),detached:s.popout.is_some(),
-        field:s.field_active(),filtered:s.tex.restore.is_some()}
+        field:s.field_active(),filtered:s.refs.restore.is_some()}
 }
 fn palette_focus() -> PaletteScene needs { Native } {
     std.json.decode<PaletteScene>(send("paletteFocus","")) ?? PaletteScene {}
 }
 fn Screen.palette_shelf(mut s:Screen,name:str) {
-    if s.shelves.open.len()!=1 || s.shelves.open[0]!=name || s.shelves.previous.is_none() || s.tex.restore.is_some() {
+    if s.shelves.open.len()!=1 || s.shelves.open[0]!=name || s.shelves.previous.is_none() || s.refs.restore.is_some() {
         s.maximize_shelf(name)
     }
     s.stage.dirty=true
 }
 fn Screen.palette_reference(mut s:Screen,key:str) {
-    if s.tex.provisional { return }
-    if !key.is_empty() && s.tex.data.labels.find_index({ row=>row.name==key }) is .Some(i) {
-        s.tex_activate(Hot {name:"editor.tex_label_refs.palette",box:blank(),owner:i})
-    } else if s.tex.restore.is_some() { s.close_ref_filter(true) }
+    if s.refs.provisional { return }
+    if !key.is_empty() && s.refs.data.labels.find_index({ row=>row.name==key }) is .Some(i) {
+        s.reference_activate(Hot {name:"editor.tex_label_refs.palette",box:blank(),owner:i})
+    } else if s.refs.restore.is_some() { s.close_ref_filter(true) }
     else {
         s.palette_shelf("References")
         if !s.chrome.sidebar { s.emit("view.explorer") }
@@ -79,7 +79,7 @@ fn Workspace.palette_workspace_block(w:Workspace,o:PaletteOrigin,id:str) -> str 
     let online=linked && status.phase=="Connected"
     if id=="workspace.new" { return "" }
     if id=="workspace.toggle_reference_panel" {
-        if w.tabs.is_empty() || w.tabs[w.active].lang!=.TeX { return "Open a TeX document." }
+        if w.tabs.is_empty() || !(w.tabs[w.active].lang is .TeX | .Typst) { return "Open a Typst or TeX document." }
         return ""
     }
     if id=="workspace.review_disk_changes" {
@@ -161,7 +161,11 @@ fn Workspace.choose_workspace(mut w:Workspace,o:PaletteOrigin,id:str) needs { Na
         "workspace.setup_git"=>tell("command","git.setup"),
         "workspace.new_file"=>{ w.tree_action("tree.new",w.root.clone());tell("rail.refresh","") },
         "workspace.toggle_reference_panel"=>{
-            let key=if w.tabs[w.active].rename_target() is .Some(t) && t.kind==.Label { t.key.clone() } else { "" }
+            let d:view Document=w.tabs[w.active]
+            let data:view ProjectDirectory=w.directory_jobs.data
+            let key=if data.owner==d.owner && w.directory_jobs.retained==w.directory_identity() &&
+                data.call_at(d.selection.start) is .Some(call) && call.label<data.labels.len() { data.labels[call.label].name.clone() }
+                else if d.rename_target() is .Some(t) && t.kind==.Label { t.key.clone() } else { "" }
             tell("paletteReference",key)
         },
         "workspace.review_disk_changes"=>{

@@ -58,7 +58,7 @@ fn Screen.fit_rail(mut s:Screen,composer:f32) {
     let target=s.rail_layout.heights.clone()
     for i in s.rail_layout.open {
         // Drawing, history and the TeX indexes own their viewports.
-        if i>=8 || i>=6 && s.tex.data.ticket!=0 { continue }
+        if i>=8 || i>=6 && s.refs.data.ticket!=0 { continue }
         // Use the full list so typing a query cannot make the field move.
         let rows=s.rail[i].items.len()
         let extra=0.0f32

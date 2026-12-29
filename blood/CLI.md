@@ -801,11 +801,22 @@ installing the local dependency described in [the readme](README.md).
 
 ## Source hints
 
-Use `tex-hints` to inspect the current project ticket, label definitions,
+Use `inline-hints` (also available as `tex-hints`) in a Typst or TeX
+buffer to inspect the current project ticket, label definitions,
 references, sidebar sections, exact reference filter and visible hint boxes.
 The `end` is a UTF-8 byte offset in the displayed source. Inline badges have
 no source bytes. While `provisional` is true, the app keeps unchanged badges
 visible and defers navigation until the current worker replies.
+
+In Settings → Editor, both languages share reference and label number
+placement, inline label counts, citation summaries and file hints. Click a
+count to filter References or a number or source location to jump to its
+definition. TeX reads compiled counters from the matching auxiliary file.
+Typst reads formatted heading, figure and equation numbers from a matching
+preview with the standard Typst compiler. Unnumbered targets, custom
+numbering functions or unavailable builds can show a line or file location
+instead. `tests/tex_hints.py` covers both languages, including nested
+projects, dirty overlays, scratch buffers and switching owners.
 
 Use `hover X Y` to move the private pointer to a source word or
 `key cmd+shift+k` to request the caret tooltip. The `tooltip` response

@@ -2,34 +2,41 @@ namespace tiptoptyp
 
 @derive(Eq)
 struct DirectoryEdition {
-    active:Key,entry:Key,path:str,main:str,inputs:BuildInputs,aux:str=""
+    active:Key,entry:Key,lang:Language,path:str,main:str,inputs:BuildInputs,aux:str=""
 }
 struct DirectoryJob { token:u64,edition:DirectoryEdition }
 enum DirectoryPhase { Idle,Waiting(DirectoryJob),Reading(DirectoryJob) }
 struct DirectoryJobs {
     phase:DirectoryPhase=.Idle
+    counters:CounterPhase=.Idle
     retained:Option<DirectoryEdition>=.None
-    data:TexDirectory=TexDirectory {}
+    data:ProjectDirectory=ProjectDirectory {}
 }
 
 fn Workspace.directory_identity(w:Workspace) -> Option<DirectoryEdition> {
     let active=w.current()?
     let d:view Document=w.tabs[w.active]
-    if d.lang!=.TeX || d.path.is_empty() || d.source.len()>8388608 { return .None }
+    if !(d.lang is .TeX | .Typst) || d.source.len()>8388608 { return .None }
     let i=w.preview_index() ?? w.active
-    if w.tabs[i].lang!=.TeX || w.tabs[i].path.is_empty() || !project_source(d.path,w.build_root(w.tabs[i].path)) { i=w.active }
+    if w.tabs[i].lang!=d.lang || w.tabs[i].path.is_empty() || !project_source(d.path,w.build_root(w.tabs[i].path)) { i=w.active }
+    if d.lang==.Typst && w.directory_jobs.retained.is_none() &&
+        !typst_has_targets(d.source) && (i==w.active || !typst_has_targets(w.tabs[i].source)) { return .None }
     let entry=w.tabs[i].key()
     let inputs=w.build_inputs(i)
     let aux=""
-    if w.builds.retained is .Some(a) && a.source==entry && a.inputs==inputs && a.pdf.ends_with(".pdf") {
+    if d.lang==.TeX && w.builds.retained is .Some(a) && a.source==entry && a.inputs==inputs && a.pdf.ends_with(".pdf") {
         aux="${a.pdf[0..a.pdf.len()-4]}.aux"
     }
-    .Some(DirectoryEdition { active,entry,path:d.path.clone(),main:w.tabs[i].path.clone(),inputs:move inputs,aux:move aux })
+    .Some(DirectoryEdition { active,entry,lang:d.lang,path:d.path.clone(),main:w.tabs[i].path.clone(),inputs:move inputs,aux:move aux })
 }
 fn DirectoryPhase.reading(p:DirectoryPhase,token:u64) -> bool {
     p is .Reading(job) && job.token==token
 }
 fn DirectoryJobs.cancel(mut j:DirectoryJobs) needs { Native } {
+    j.counters.stop()
+    j.stop_read()
+}
+fn DirectoryJobs.stop_read(mut j:DirectoryJobs) needs { Native } {
     if j.phase is .Reading(job) { cancel(job.token) }
     j.phase=.Idle
 }
@@ -46,16 +53,22 @@ fn Workspace.queue_directory(mut w:Workspace,refresh:bool=false) needs { Native 
         match w.directory_jobs.phase {
             .Waiting(j)=>if j.edition==edition { return },
             .Reading(j)=>if j.edition==edition { return },
-            .Idle=>if w.directory_jobs.retained is .Some(old) && old==edition { return },
+            .Idle=>if w.directory_jobs.retained is .Some(old) && old==edition { w.prepare_counters();return },
         }
     }
-    w.directory_jobs.cancel()
-    // Save and a new PDF for the same source can keep the current labels
-    // visible. Edited text never borrows ranges from another revision.
-    if w.directory_jobs.retained is .Some(old) && (old.active!=edition.active || old.path!=edition.path ||
-        old.entry!=edition.entry || old.main!=edition.main || old.inputs!=edition.inputs) {
-        w.directory_jobs=DirectoryJobs {}
-        tell("directory.clear","")
+    w.directory_jobs.stop_read()
+    let reusable=w.directory_jobs.retained is .Some(previous) && previous.entry==edition.entry && previous.inputs==edition.inputs &&
+        previous.main==edition.main && edition.lang==.Typst && w.directory_jobs.counters is .Settled {..}
+    if !reusable { w.directory_jobs.counters.stop() }
+    // Keep badges and shelves on screen while their replacement is
+    // pending. Only the exact previous edition can still accept input.
+    if w.directory_jobs.retained is .Some(old) && old!=edition {
+        if old.active.owner!=edition.active.owner || old.lang!=edition.lang || old.path!=edition.path ||
+            old.entry.owner!=edition.entry.owner || old.main!=edition.main {
+            w.directory_jobs.retained=.None
+            w.directory_jobs.data=ProjectDirectory {}
+            tell("directory.clear","")
+        } else { tell("directory.pending","") }
     }
     let token=w.fresh()
     w.directory_jobs.phase=.Waiting(DirectoryJob { token,edition:move edition })
@@ -68,13 +81,17 @@ fn Workspace.read_directory(mut w:Workspace,token:u64) needs { Native } {
     let q=DirectoryQuery { active:job.edition.path.clone(),entry:job.edition.main.clone(),
         root:job.edition.inputs.base.clone(),aux:job.edition.aux.clone() }
     let bytes=0u64
+    let untitled=job.edition.path.is_empty()
+    if untitled { q.active=w.tabs[w.active].name();q.entry=q.active.clone();q.standalone=true }
     for d in w.tabs {
-        if !(d.lang is .TeX | .Bib) || !project_source(d.path,q.root) { continue }
+        if untitled {
+            if d.owner!=job.edition.active.owner { continue }
+        } else if (d.lang!=job.edition.lang && d.lang!=.Bib) || !project_source(d.path,q.root) { continue }
         bytes+=d.source.len()
         if bytes>16777216 { tell("directory.failed","");return }
-        q.buffers.push(RenameBuffer { key:d.key(),path:d.path.clone(),source:d.source.clone() })
+        q.buffers.push(RenameBuffer { key:d.key(),path:if untitled { d.name() } else { d.path.clone() },source:d.source.clone() })
     }
-    let task=Process { token,tool:send("executable",""),args:["--tex-index"],cwd:q.root.clone(),seconds:25 }
+    let task=Process { token,tool:send("executable",""),args:["--source-index"],cwd:q.root.clone(),seconds:25 }
     if !task.launch(std.json.encode(q)).is_empty() { tell("directory.failed","");return }
     w.directory_jobs.phase=.Reading(move job)
 }
@@ -83,20 +100,29 @@ fn Workspace.directory_response(mut w:Workspace,e:Event) -> bool needs { Native 
     let .Reading(job)=std.mem.replace(mut w.directory_jobs.phase,.Idle) else { return true }
     if w.directory_identity()!=.Some(job.edition.clone()) { w.queue_directory();return true }
     if e.value!="0" { tell("directory.failed","");return true }
-    let .Ok(data)=try std.json.decode<TexDirectory>(string(parse(send("payload","")),"out")) else { tell("directory.failed","");return true }
+    let .Ok(data)=try std.json.decode<ProjectDirectory>(string(parse(send("payload","")),"out")) else { tell("directory.failed","");return true }
     data.owner=job.edition.active.owner
     data.ticket=job.token
-    if w.builds.retained is .Some(a) && a.source.owner==job.edition.entry.owner &&
+    if job.edition.lang==.Typst {
+        // Use the same cache key for the two preview backends. A verified
+        // value is only carried to a matching path, label and excerpt.
+        data.build="typst:${job.edition.entry.owner}:${job.edition.inputs.settings}:${job.edition.main}"
+    } else if w.builds.retained is .Some(a) && a.source.owner==job.edition.entry.owner &&
         a.inputs.settings==job.edition.inputs.settings && a.inputs.base==job.edition.inputs.base {
         data.build=a.temp.clone()
     }
-    post("directory.result",data)
     w.directory_jobs.retained=.Some(move job.edition)
     w.directory_jobs.data=move data
+    w.prepare_counters()
+    post("directory.result",w.directory_jobs.data)
     true
 }
-fn TexDirectory.destination(data:TexDirectory,e:Event) -> Option<(str,str,TexSite)> {
+fn ProjectDirectory.destination(data:ProjectDirectory,e:Event) -> Option<(str,str,SourceSite)> {
     if e.token!=data.ticket || e.owner!=data.owner { return .None }
+    if e.value=="include" {
+        if e.start>=data.files.len() || e.start==data.active || !data.details.any({ h=>h.kind=="include" && h.file==e.start }) { return .None }
+        return .Some((data.files[e.start].clone(),"",SourceSite { file:e.start,range:Span {},line:1 }))
+    }
     if e.value=="heading" {
         if e.start>=data.headings.len() { return .None }
         let h:view ProjectHeading=data.headings[e.start]
@@ -104,8 +130,8 @@ fn TexDirectory.destination(data:TexDirectory,e:Event) -> Option<(str,str,TexSit
         return .Some((data.files[h.site.file].clone(),h.title.clone(),h.site))
     }
     if e.start>=data.labels.len() { return .None }
-    let label:view TexLabel=data.labels[e.start]
-    let destination:Option<TexSite>=if e.length==0 { label.definition } else if e.length<=label.refs.len() { .Some(label.refs[e.length-1]) } else { .None }
+    let label:view ProjectLabel=data.labels[e.start]
+    let destination:Option<SourceSite>=if e.length==0 { label.definition } else if e.length<=label.refs.len() { .Some(label.refs[e.length-1]) } else { .None }
     let site=destination?
     if site.file>=data.files.len() { return .None }
     .Some((data.files[site.file].clone(),label.name.clone(),site))
@@ -116,9 +142,14 @@ fn Workspace.follow_directory(mut w:Workspace,e:Event) needs { Native } {
     let path=dest.0.clone()
     let key=dest.1.clone()
     let site=dest.2
-    w.open(path)
-    if w.for_path(path)!=.Some(w.active) { return }
-    if site.range.valid(w.tabs[w.active].source) && site.range.text(w.tabs[w.active].source).contains(key) {
+    if w.tabs[w.active].path.is_empty() {
+        if path!=w.tabs[w.active].name() { return }
+    } else {
+        w.open(path)
+        if w.for_path(path)!=.Some(w.active) { return }
+    }
+    if e.value=="include" { tell("focus","") }
+    else if site.range.valid(w.tabs[w.active].source) && site.range.text(w.tabs[w.active].source).contains(key) {
         w.select(Span.caret(site.range.start))
         tell("focus","")
     } else { w.queue_directory(true) }

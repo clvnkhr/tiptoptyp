@@ -140,7 +140,7 @@ fn DirectoryBuilder.resolve_citations(mut scan:DirectoryBuilder) {
             n+=1
         }
         if n>2 { text.push(" · +${n-2}") }
-        if n>0 { scan.data.details.push(TexDetail { range,kind:"citation",text:move text }) }
+        if n>0 { scan.data.details.push(HintDetail { range,kind:"citation",text:move text }) }
     }
 }
 

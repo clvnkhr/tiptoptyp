@@ -4,7 +4,7 @@ namespace tiptoptyp
 struct LabelRow { target:u64,ref:u64 }
 struct ShelfReturn { open:Vec<str>,maximized:Option<Vec<str>>,query:str,hidden:bool,offset:u64 }
 struct ReferenceView {
-    data:TexDirectory=TexDirectory {}
+    data:ProjectDirectory=ProjectDirectory {}
     provisional:bool=false
     numbers:VerifiedNumbers=VerifiedNumbers {}
     projection:Projection=Projection {}
@@ -23,7 +23,7 @@ fn ReferenceView.refresh(mut v:ReferenceView) {
     let query:view str=if !v.query.is_empty() { v.query } else { v.ref_query }
     let exact=query.starts_with("=") && query.len()>1
     for i in 0..v.data.labels.len() {
-        let label:view TexLabel=v.data.labels[i]
+        let label:view ProjectLabel=v.data.labels[i]
         let visible=label.definition is .Some(site) && (rail_match(label.name,v.label_query) ||
             rail_match(label.number,v.label_query) || rail_match("${site.line}",v.label_query) ||
             rail_match(v.data.files.get(site.file) ?? "",v.label_query))
@@ -43,36 +43,41 @@ fn ReferenceView.refresh(mut v:ReferenceView) {
 fn ReferenceView.count(v:ReferenceView,name:str) -> u64 {
     if name=="Labels" { v.labels.len() } else { v.references.len() }
 }
-fn Screen.show_directory(mut s:Screen,move d:TexDirectory) {
+fn Hot.directory_item(h:Hot) -> bool {
+    h.name.starts_with("editor.tex_") || h.name.starts_with("tex.label.") || h.name.starts_with("tex.reference.") || h.name.starts_with("tex.heading.")
+}
+fn Screen.show_directory(mut s:Screen,move d:ProjectDirectory) {
+    if s.stage.down is .Some(hit) && hit.directory_item() { s.stage.down=.None }
     // Numbering refreshes replace label indices. File thumbnails and
     // language-server hovers have independent request identities.
     if s.tip.target() is .Some(t) && t.label.is_some() { let _=s.cancel_tip() }
-    if s.tex.provisional && d.build==s.tex.data.build { d.keep_numbers(s.tex.data) }
-    s.tex.numbers.update(mut d)
-    s.tex.provisional=false
-    s.tex.headings=project_headings(d.headings)
-    s.tex.data=move d
-    s.load_rows(2,s.tex.headings.clone())
+    if !d.typst && s.refs.provisional && d.build==s.refs.data.build { d.keep_numbers(s.refs.data) }
+    s.refs.numbers.update(mut d)
+    s.refs.provisional=false
+    s.refs.headings=project_headings(d.headings)
+    s.refs.data=move d
+    s.load_rows(2,s.refs.headings.clone())
     s.refresh_refs()
-    s.code.decorate(s.tex.projection,s.tex.data,s.prefs)
+    s.code.decorate(s.refs.projection,s.refs.data,s.prefs)
     s.parking.invalidate()
     s.stage.dirty=true
 }
-fn Screen.tex_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,shelf:u64,name:str,p:Swatches) {
+fn Screen.reference_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,shelf:u64,name:str,p:Swatches) {
     let b=sheet.bounds
     let y=top
     let k=s.scale
     let labels=name=="Labels"
-    let n=s.tex.count(name)
-    let extra=if !labels && !s.tex.query.is_empty() { pitch } else { 0.0f32 }
+    let n=s.refs.count(name)
+    let extra=if !labels && !s.refs.query.is_empty() { pitch } else { 0.0f32 }
     let max_rows=(ui.nonneg_f32(bottom-top-extra)/pitch).to_u64()
     s.rail[shelf].page=std.num.max(1u64,max_rows)
     let skip=std.num.min(s.shelves.scroll.get(name) ?? 0u64,n-std.num.min(n,s.rail[shelf].page))
-    if n==0 && s.rail[shelf].searching() && y<bottom && s.tex.query.is_empty() {
-        sheet.text(rect(13.0,y,b.w-22.0,pitch),"No matches",p.muted,11.5*k)
+    if n==0 && y+extra<bottom {
+        let text=if s.rail[shelf].searching() { "No matches" } else if labels { "No labels" } else { "No references" }
+        sheet.text(rect(13.0,y+extra,b.w-22.0,pitch),text,p.muted,11.5*k)
     }
-    if !labels && !s.tex.query.is_empty() && y<bottom {
-        sheet.text(rect(14.0,y,b.w-24.0,pitch),s.tex.query,p.accent,12.0*k,ui.FACE_MONO)
+    if !labels && !s.refs.query.is_empty() && y<bottom {
+        sheet.text(rect(14.0,y,b.w-24.0,pitch),s.refs.query,p.accent,12.0*k,ui.FACE_MONO)
         s.stage.frame.hit(rect(b.x+10.0,b.y+y,b.w-18.0,pitch),"tex.reference.clear","","Clear exact reference filter",shelf)
         sheet.text(rect(b.w-28.0,y,18.0,pitch),"×",p.ink,13.0*k)
         y+=pitch
@@ -80,10 +85,10 @@ fn Screen.tex_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,she
     for i in skip..n {
         if y>=bottom { break }
         s.rail_selection(mut sheet,shelf,i,y,pitch,p)
-        let row=if labels { s.tex.labels[i] } else { s.tex.references[i] }
-        let label:view TexLabel=s.tex.data.labels[row.target]
+        let row=if labels { s.refs.labels[i] } else { s.refs.references[i] }
+        let label:view ProjectLabel=s.refs.data.labels[row.target]
         if row.ref==0 {
-            let open=s.tex.expanded.contains(label.name)
+            let open=s.refs.expanded.contains(label.name)
             if !label.refs.is_empty() {
                 sheet.text(rect(11.0,y,16.0,pitch),if open { "▾" } else { "▸" },p.ink,12.0*k)
                 s.stage.frame.hit(rect(b.x+8.0,b.y+y,18.0,pitch),"tex.label.toggle.${row.target}","${row.target}","References to ${label.name}",shelf)
@@ -93,7 +98,11 @@ fn Screen.tex_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,she
             s.stage.frame.hit(rect(b.x+26.0,b.y+y,b.w-36.0,pitch),"tex.label.${row.target}","${row.target}",label.name,shelf)
         } else {
             let site=label.refs[row.ref-1]
-            let place="${basename(s.tex.data.files[site.file])}:${site.line}"
+            let place="${basename(s.refs.data.files[site.file])}:${site.line}"
+            if (row.ref>1 && label.refs[row.ref-2].file==site.file && label.refs[row.ref-2].line==site.line) ||
+                (row.ref<label.refs.len() && label.refs[row.ref].file==site.file && label.refs[row.ref].line==site.line) {
+                place.push(":${site.column}")
+            }
             let title=if labels { place.clone() } else { "${label.name}  ·  $place" }
             let x=if labels { 38.0f32 } else { 15.0f32 }
             if labels {
@@ -106,37 +115,38 @@ fn Screen.tex_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,she
         y+=pitch
     }
 }
-fn Screen.tex_activate(mut s:Screen,h:Hot) {
-    if s.tex.provisional { return }
+fn Screen.reference_activate(mut s:Screen,h:Hot) {
+    if s.refs.provisional { return }
     if h.name=="tex.reference.clear" { s.close_ref_filter(true);s.stage.dirty=true;return }
-    if h.name.starts_with("tex.heading.") { s.emit("directory.goto","heading",integer(h.value,s.tex.headings.len()),0,s.tex.data.ticket);return }
+    if h.name.starts_with("tex.heading.") { s.emit("directory.goto","heading",integer(h.value,s.refs.headings.len()),0,s.refs.data.ticket);return }
+    if h.name.starts_with("editor.tex_include.") { s.emit("directory.goto","include",h.owner,0,s.refs.data.ticket);return }
     let inline=h.name.starts_with("editor.tex_")
-    let i=if inline { h.owner } else { integer(h.value,s.tex.data.labels.len()) }
-    if i>=s.tex.data.labels.len() { return }
-    let key=s.tex.data.labels[i].name.clone()
+    let i=if inline { h.owner } else { integer(h.value,s.refs.data.labels.len()) }
+    if i>=s.refs.data.labels.len() { return }
+    let key=s.refs.data.labels[i].name.clone()
     if h.name.starts_with("tex.label.toggle.") {
-        if s.tex.expanded.contains(key) { let _=s.tex.expanded.remove(key) }
-        else { let _=s.tex.expanded.insert(key.clone()) }
+        if s.refs.expanded.contains(key) { let _=s.refs.expanded.remove(key) }
+        else { let _=s.refs.expanded.insert(key.clone()) }
     } else if h.name.starts_with("editor.tex_label_refs.") {
-        if s.tex.query=="=$key" && s.tex.restore.is_some() {
+        if s.refs.query=="=$key" && s.refs.restore.is_some() {
             s.close_ref_filter(true)
         } else {
-            if s.tex.restore.is_none() {
-                s.tex.restore=.Some(ShelfReturn { open:s.shelves.open.clone(),maximized:s.shelves.previous.clone(),
-                    query:s.tex.query.clone(),hidden: !s.chrome.sidebar,offset:s.shelves.scroll.get("References") ?? 0u64 })
+            if s.refs.restore.is_none() {
+                s.refs.restore=.Some(ShelfReturn { open:s.shelves.open.clone(),maximized:s.shelves.previous.clone(),
+                    query:s.refs.query.clone(),hidden: !s.chrome.sidebar,offset:s.shelves.scroll.get("References") ?? 0u64 })
             }
             s.shelves.previous=.Some(s.shelves.open.clone())
             s.shelves.open=["References"]
-            s.tex.query="=$key"
+            s.refs.query="=$key"
             s.shelves.scroll.insert("References",0)
             if !s.chrome.sidebar { s.emit("view.explorer") }
         }
     } else if h.name.starts_with("tex.reference.") {
         let suffix=h.name.split(".")
-        if suffix.len()==4 { s.emit("directory.goto","",i,integer(suffix[3],0)+1,s.tex.data.ticket) }
+        if suffix.len()==4 { s.emit("directory.goto","",i,integer(suffix[3],0)+1,s.refs.data.ticket) }
         return
     } else {
-        if !inline || h.name.starts_with("editor.tex_number.") { s.emit("directory.goto","",i,0,s.tex.data.ticket) }
+        if !inline || h.name.starts_with("editor.tex_number.") || h.name.starts_with("editor.tex_location.") { s.emit("directory.goto","",i,0,s.refs.data.ticket) }
         return
     }
     s.refresh_refs()
@@ -144,7 +154,7 @@ fn Screen.tex_activate(mut s:Screen,h:Hot) {
 }
 @derive(std.Json)
 struct HintResult { end:u64,kind:str,text:str,x:f32,y:f32,width:f32,height:f32 }
-fn Screen.tex_report(s:Screen) -> str {
+fn Screen.hint_report(s:Screen) -> str {
     let shown:Vec<HintResult>=[]
     for hit in s.stage.frame.hits {
         if !hit.name.starts_with("editor.tex_") { continue }
@@ -153,14 +163,14 @@ fn Screen.tex_report(s:Screen) -> str {
         let h:view EditorHint=s.code.hints[i]
         shown.push(HintResult { end:h.at,kind:h.role.clone(),text:h.text.clone(),x:hit.box.x,y:hit.box.y,width:hit.box.w,height:hit.box.h })
     }
-    "{\"provisional\":${s.tex.provisional},\"ticket\":${s.tex.data.ticket},\"labels\":${std.json.encode(s.tex.data.labels)},\"hints\":${std.json.encode(shown)},\"query\":${quote(s.tex.query)},\"sections\":${std.json.encode(s.shelves.open)}}"
+    "{\"provisional\":${s.refs.provisional},\"compiled\":${s.refs.data.compiled},\"ticket\":${s.refs.data.ticket},\"labels\":${std.json.encode(s.refs.data.labels)},\"hints\":${std.json.encode(shown)},\"query\":${quote(s.refs.query)},\"sections\":${std.json.encode(s.shelves.open)}}"
 }
 
 fn Screen.close_ref_filter(mut s:Screen,visibility:bool) {
-    let .Some(prior)=std.mem.replace(mut s.tex.restore,.None) else { return }
+    let .Some(prior)=std.mem.replace(mut s.refs.restore,.None) else { return }
     s.shelves.open=move prior.open
     s.shelves.previous=move prior.maximized
-    s.tex.query=move prior.query
+    s.refs.query=move prior.query
     s.shelves.scroll.insert("References",prior.offset)
     if visibility && prior.hidden && s.chrome.sidebar { s.emit("view.explorer") }
     s.refresh_refs()

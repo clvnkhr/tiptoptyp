@@ -174,12 +174,12 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
         }
     }
     s.rail[i].page=std.num.max(1u64,(ui.nonneg_f32(bottom-y)/pitch).to_u64())
-    if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") {
-        s.tex_rows(mut sheet,y,bottom,pitch,i,name,p)
+    if s.refs.data.ticket!=0 && (name=="Labels" || name=="References") {
+        s.reference_rows(mut sheet,y,bottom,pitch,i,name,p)
         return
     }
     let at=y
-    let headings=name=="Contents" && s.tex.data.ticket!=0
+    let headings=name=="Contents" && s.refs.data.ticket!=0
     let size=s.rail[i].visible().len()
     let skip=std.num.min(s.shelves.scroll.get(name) ?? 0u64,size-std.num.min(size,s.rail[i].page))
     if skip!=(s.shelves.scroll.get(name) ?? 0u64) { s.shelves.scroll.insert(name.clone(),skip) }
@@ -403,7 +403,7 @@ fn Screen.open_shelf(mut s:Screen,name:str) {
     if !s.shelves.open.contains(name) { s.shelves.open.push(name.clone()) }
 }
 fn Screen.maximize_shelf(mut s:Screen,name:str) {
-    let filtered=s.tex.restore.is_some()
+    let filtered=s.refs.restore.is_some()
     s.close_ref_filter(false)
     if filtered && name=="References" { s.stage.dirty=true;return }
     if s.shelves.open.len()==1 && s.shelves.open[0]==name && s.shelves.previous.is_some() {

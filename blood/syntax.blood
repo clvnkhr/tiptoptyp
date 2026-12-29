@@ -97,7 +97,7 @@ fn typst_keyword(name:str) -> bool {
 // Inspection sees through presentation runs. A heading, italic word or
 // bold phrase can itself contain labels, references or a formula.
 @derive(Copy,Eq)
-enum LexPurpose { Paint, Inspect }
+enum LexPurpose { Paint, Inspect, Directory }
 fn lex(s: str, lang: Language, depth:u64=0,purpose:LexPurpose=.Paint) -> Lexed {
     let result = Lexed { depth }
     if lang.asset() || lang == .Text { return result }
@@ -120,7 +120,7 @@ fn lex(s: str, lang: Language, depth:u64=0,purpose:LexPurpose=.Paint) -> Lexed {
         } else if marker>i {
             i=marker
             role="list_marker"
-            if c==47 { term_end=typst_term(s,i) }
+            if c==47 && purpose!=.Directory { term_end=typst_term(s,i) }
         } else if typst && c==104 && (starts_at(s,i,"https://") || starts_at(s,i,"http://")) {
             let url=url_at(s,i)
             if !url.is_empty() && starts_at(s,i,url) { i+=url.len();role="link" }
@@ -132,7 +132,7 @@ fn lex(s: str, lang: Language, depth:u64=0,purpose:LexPurpose=.Paint) -> Lexed {
             i = block_comment_end(s, i)
             role = "comment"
         } else if first && line_marker(s, i, lang) > 0 {
-            i = if purpose==.Inspect { i+line_marker(s,i,lang) } else { line_end(s,i) }
+            i = if purpose!=.Paint { i+line_marker(s,i,lang) } else { line_end(s,i) }
             role = "heading"
         } else if c == 92 {
             if tex || result.math {
@@ -203,6 +203,10 @@ fn lex(s: str, lang: Language, depth:u64=0,purpose:LexPurpose=.Paint) -> Lexed {
             } else if ":=+-*/,;^_&~!|".contains(s[begin..i]) { role=if result.math { "math_operator" } else { "operator" } }
         }
         first = false
+        if purpose==.Directory {
+            if !(role is "heading" | "reference" | "keyword" | "function") && !(role=="label" && c==60) { continue }
+            if result.tokens.len()>=65536 { break }
+        }
         if !role.is_empty() { result.tokens.push(Token { span: Span { start: begin, end: i }, role: move role }) }
     }
     result

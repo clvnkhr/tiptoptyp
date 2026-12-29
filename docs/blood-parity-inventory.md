@@ -340,10 +340,10 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `tinymist_language_server` | Tinymist (Typst language server) | `tinymist` | [tool_editor](../blood/tool_editor.blood) |
 | `tinymist_configuration` | Tinymist configuration (JSON) | `tinymist_configuration` | [preference_fields](../blood/preference_fields.blood) |
 | `tex_services` | TeX tools | `tex.texlab_enabled` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_number_hints` | TeX reference and label numbers | `tex_number_hint_placement` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_citation_summaries` | TeX citation summaries | `tex_inline_hints.citation_summaries` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_label_counts` | TeX label usage counts | `tex_inline_hints.label_counts` | [preference_fields](../blood/preference_fields.blood) |
-| `tex_resolved_paths` | TeX resolved file paths | `tex_inline_hints.resolved_paths` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_number_hints` | Reference and label numbers | `tex_number_hint_placement` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_citation_summaries` | Inline citation summaries | `tex_inline_hints.citation_summaries` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_label_counts` | Inline label usage counts | `tex_inline_hints.label_counts` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_resolved_paths` | Inline file hints | `tex_inline_hints.resolved_paths` | [preference_fields](../blood/preference_fields.blood) |
 | `tex_label_prefixes` | TeX label prefixes | `tex_label_prefixes` | [preference_fields](../blood/preference_fields.blood) |
 | `tex_build_engine` | TeX build engine | `tex.build_engine` | [preference_fields](../blood/preference_fields.blood) |
 | `tex_formatter` | TeX formatter | `tex.formatter` | [preference_fields](../blood/preference_fields.blood) |

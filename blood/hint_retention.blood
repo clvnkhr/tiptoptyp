@@ -2,18 +2,22 @@ namespace tiptoptyp
 
 // Retain only inert display data. The worker owns navigation, counts and
 // excerpts for the new revision. No action can use a provisional offset.
-fn Patch.carry_hint(delta:Patch,s:str,range:Span,line_end_at:u64=0) -> Span {
-    if range.end<=delta.at { return range }
+fn Patch.carry_hint(delta:Patch,s:str,range:Span,line_end_at:u64=0,typst:bool=false) -> Span {
+    if range.end<=delta.at {
+        if typst && range.end==delta.at && range.end<s.len() && s.byte(range.start)==64 &&
+            (is_ident(s.byte(range.end)) || s.byte(range.end)==58) { return Span {} }
+        return range
+    }
     if range.start<delta.at+delta.removed.len() { return Span {} }
     let mapped=Span { start:range.start-delta.removed.len()+delta.added.len(),end:range.end-delta.removed.len()+delta.added.len() }
-    if !mapped.valid(s) || mapped.empty() || s.byte(mapped.start)!=92 { return Span {} }
+    if !mapped.valid(s) || mapped.empty() || !typst && s.byte(mapped.start)!=92 { return Span {} }
     let changed=delta.at+delta.added.len()
     if mapped.start>if line_end_at==0 { line_end(s,changed) } else { line_end_at } { return mapped }
     let i=std.num.max(mapped.start-std.num.min(mapped.start,4096u64),delta.at)
     i=s.floor_char_boundary(i)
     while i<mapped.start {
         let b=s.byte(i)
-        if b==37 && !escaped_at(s,i) && line_end(s,i)>mapped.start { return Span {} }
+        if (typst && b==47 && (starts_at(s,i,"//") || starts_at(s,i,"/*")) || !typst && b==37) && !escaped_at(s,i) && line_end(s,i)>mapped.start { return Span {} }
         i+=1
     }
     if escaped_at(s,mapped.start) { return Span {} }
@@ -22,19 +26,20 @@ fn Patch.carry_hint(delta:Patch,s:str,range:Span,line_end_at:u64=0) -> Span {
 fn ReferenceView.shift(mut v:ReferenceView,old:str,new:str) {
     if v.data.ticket==0 { return }
     if new.len()>1048576 || old.len()>1048576 {
-        v.data=TexDirectory {}
+        v.data=ProjectDirectory {}
         v.refresh()
         return
     }
     let delta=difference(old,new,Span {},Span {},0)
     let last=line_end(new,delta.at+delta.added.len())
-    for call in mut v.data.calls { call.range=delta.carry_hint(new,call.range,last) }
+    let typst=v.data.typst
+    for call in mut v.data.calls { call.range=delta.carry_hint(new,call.range,last,typst) }
     v.data.calls.retain { call=> !call.range.empty() }
-    for h in mut v.data.details { h.range=delta.carry_hint(new,h.range,last) }
+    for h in mut v.data.details { h.range=delta.carry_hint(new,h.range,last,typst) }
     v.data.details.retain { h=> !h.range.empty() }
     v.provisional=true
 }
-fn TexDirectory.keep_numbers(mut next:TexDirectory,previous:TexDirectory) {
+fn ProjectDirectory.keep_numbers(mut next:ProjectDirectory,previous:ProjectDirectory) {
     if next.compiled || next.owner==0 || next.owner!=previous.owner { return }
     let j=0u64
     for call in next.calls {
@@ -43,7 +48,7 @@ fn TexDirectory.keep_numbers(mut next:TexDirectory,previous:TexDirectory) {
         if j>=previous.calls.len() { break }
         let old=previous.calls[j]
         if !old.definition || old.range!=call.range || old.label>=previous.labels.len() || call.label>=next.labels.len() { continue }
-        let label:view TexLabel=previous.labels[old.label]
+        let label:view ProjectLabel=previous.labels[old.label]
         if !label.number.is_empty() && next.labels[call.label].name==label.name &&
             !next.labels[call.label].duplicate && next.labels[call.label].definition.is_some() {
             next.labels[call.label].number=label.number.clone()
@@ -67,7 +72,7 @@ struct VerifiedNumbers {
     build:str=""
     results:Map<str,VerifiedLabel>=Map.new<str,VerifiedLabel>()
 }
-fn VerifiedNumbers.update(mut previous:VerifiedNumbers,mut latest:TexDirectory) {
+fn VerifiedNumbers.update(mut previous:VerifiedNumbers,mut latest:ProjectDirectory) {
     if previous.build!=latest.build || latest.compiled {
         previous.results.clear()
         previous.build=latest.build.clone()
@@ -85,4 +90,40 @@ fn VerifiedNumbers.update(mut previous:VerifiedNumbers,mut latest:TexDirectory) 
             label.number=saved.number.clone()
         }
     }
+}
+test "Typst badges survive a Unicode splice but disappear in a comment or extended reference" {
+    let src="@height"
+    let r=Span {end:src.len()}
+    for hidden in ["// @height","/* @height */","@height:z","@height2","\\@height"] {
+        assert difference(src,hidden,Span {},Span {},0).carry_hint(hidden,r,0,true).empty()
+    }
+    let next="α🌊 @height"
+    assert difference(src,next,Span {},Span {},0).carry_hint(next,r,0,true).text(next)==src
+}
+test "a verified included number stays visible only at the same unambiguous source in the same project" {
+    let cache=VerifiedNumbers {}
+    let data=ProjectDirectory {build:"a",compiled:true,typst:true,files:["a.typ","b.typ"],labels:[
+        ProjectLabel {name:"wave",definition:.Some(SourceSite {file:1,range:Span {},line:2}),excerpt:"$ x $",number:"(2)"}
+    ]}
+    cache.update(mut data)
+    data.compiled=false
+    data.labels[0].number=""
+    cache.update(mut data)
+    assert data.labels[0].number=="(2)"
+    data.labels[0].number=""
+    data.labels[0].duplicate=true
+    cache.update(mut data)
+    assert data.labels[0].number.is_empty()
+    data.labels[0].duplicate=false
+    data.files[1]="c.typ"
+    cache.update(mut data)
+    assert data.labels[0].number.is_empty()
+    data.files[1]="b.typ"
+    data.labels[0].excerpt="$ y $"
+    cache.update(mut data)
+    assert data.labels[0].number.is_empty()
+    data.labels[0].excerpt="$ x $"
+    data.build="diff"
+    cache.update(mut data)
+    assert data.labels[0].number.is_empty()
 }

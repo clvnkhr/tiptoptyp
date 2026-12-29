@@ -134,7 +134,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
             if shelf>=names.len() { return }
             let name=names[shelf].clone()
             let current=s.shelves.scroll.get(name) ?? 0u64
-            let length=if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") { s.tex.count(name) } else { s.rail[shelf].visible().len() }
+            let length=if s.refs.data.ticket!=0 && (name=="Labels" || name=="References") { s.refs.count(name) } else { s.rail[shelf].visible().len() }
             let delta=std.num.max(1u64,(dy.abs()/rail_pitch(s.scale)).to_u64())
             let last=length-std.num.min(length,s.rail[shelf].page)
             let pos=if dy>0.0 { std.num.min(current+delta,last) } else { current-std.num.min(current,delta) }
@@ -336,8 +336,8 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         if s.code.errors.any({ e=>e.link==.Current(h.owner) }) { s.emit("event",h.value) }
         return
     }
-    if h.name.starts_with("editor.tex_") || h.name.starts_with("tex.label.") || h.name.starts_with("tex.reference.") || h.name.starts_with("tex.heading.") {
-        s.tex_activate(h)
+    if h.directory_item() {
+        s.reference_activate(h)
         return
     }
     if h.name=="status.dismiss" { s.notices.dismiss();s.stage.dirty=true;return }

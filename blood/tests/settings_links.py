@@ -10,13 +10,23 @@ from window_alignment import PROFILE, frame_check
 SERVICE = {"refresh_binary_status", "project_root", "toolchain_status", "ui_screenshots"}
 
 
+# The destination IDs and old TeX search phrases remain valid. These
+# settings also control Typst, so their visible names are shared.
+SHARED_HINTS = {
+    "tex_number_hints": ("Reference and label numbers", "TeX reference and label numbers"),
+    "tex_citation_summaries": ("Inline citation summaries", "TeX citation summaries"),
+    "tex_label_counts": ("Inline label usage counts", "TeX label usage counts"),
+    "tex_resolved_paths": ("Inline file hints", "TeX resolved file paths"),
+}
+
+
 def targets():
     app = rust("app").split("settings_targets! {", 1)[1]
     ids = dict(re.findall(r'(\w+) => "(\w+)"', app.split("}", 1)[0]))
     labels = dict(re.findall(r'Self::(\w+) => "([^"]+)"', app.split("const fn label(", 1)[1].split("\n    }", 1)[0]))
     links = re.findall(r'destination\("([^"]+)","([^"]+)","([^"]+)"', blood("settings_links"))
     assert {k: title for k, _, title in links} == {
-        key: labels[member] for member, key in ids.items() if mapping(TARGETS)[key] != "Deferred"}
+        key: SHARED_HINTS[key][0] if key in SHARED_HINTS else labels[member] for member, key in ids.items() if mapping(TARGETS)[key] != "Deferred"}
     assert len(links) == len(set(row for _, row, _ in links)) == 90
     return links, ids
 
@@ -47,12 +57,12 @@ def exercise(opts, frames):
         old = path.read_bytes()
         s.key("cmd+,")
         for k, row, title in links:
-            for term in (k, title):
+            for term in (k, title, SHARED_HINTS[k][1]) if k in SHARED_HINTS else (k, title):
                 state = search(s, term)
                 assert state["selectedKey"] == row, (term, row, state)
             s.key("enter")
             landed(s, k, row)
-        print("PASS 90 target IDs, 90 Rust labels and Enter navigation")
+        print("PASS 90 target IDs, 90 labels, legacy TeX searches and Enter navigation")
         queries = rust("app/settings_navigation").split("fn common_searches_rank", 1)[1].split("assert_eq!", 1)[0]
         pairs = re.findall(r'\("([^"]+)", (\w+)\)', queries)
         assert len(pairs) == 14

@@ -88,7 +88,7 @@ def paths(binary):
             path.write_text(value)
         def query(active="main.tex"):
             req = {"entry": str(root / "main.tex"), "active": str(root / active), "root": str(root)}
-            result = subprocess.run([binary, "--tex-index"], input=json.dumps(req), text=True,
+            result = subprocess.run([binary, "--source-index"], input=json.dumps(req), text=True,
                                     check=True, capture_output=True, timeout=12)
             reply = json.loads(result.stdout)
             return [item["text"] for item in reply["details"]], {item["name"] for item in reply["labels"]}
@@ -143,6 +143,8 @@ def typst(opts):
 
 
 def run(opts):
+    import project_hints
+    project_hints.run(opts)
     paths(opts.binary)
     typst(opts)
     with workspace("reference-hover.tex", SOURCE, opts, files=FILES, profile=PROFILE) as s:

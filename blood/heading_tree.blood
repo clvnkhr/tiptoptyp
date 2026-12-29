@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 struct HeadingCall { range:Span,title:Span,level:u64 }
 @derive(std.Json)
-struct ProjectHeading { site:TexSite,title:str,level:u64 }
+struct ProjectHeading { site:SourceSite,title:str,level:u64 }
 fn KeyIndex.heading(mut index:KeyIndex,s:str,name:str,start:u64,end:u64) {
     let .Some(at)=tex_optional(s,end) else { return }
     let .Some(title)=tex_argument(s,at) else { return }

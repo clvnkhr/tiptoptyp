@@ -37,7 +37,7 @@ fn Screen.cancel_tip(mut s:Screen) -> bool {
     s.stage.dirty=true
     true
 }
-fn TexDirectory.call_at(d:TexDirectory,at:u64) -> Option<TexCall> {
+fn ProjectDirectory.call_at(d:ProjectDirectory,at:u64) -> Option<LabelCall> {
     let i=0u64
     let j=d.calls.len()
     while i<j {
@@ -57,11 +57,11 @@ fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
     let tex=s.lang=="LaTeX"
     if (tex || s.lang=="BibTeX") && s.prefs.read("tex.hover").as_bool()==.Some(false) { return .None }
     let label:Option<u64>=.None
-    let source=s.tex.projection.original(Span.caret(at)).start
+    let source=s.refs.projection.original(Span.caret(at)).start
     let range=word_range(a.value,at)
     let literal=false
-    if tex && !s.tex.provisional && s.tex.data.call_at(source) is .Some(link) {
-        range=s.tex.projection.visible(link.range)
+    if (tex || s.lang=="Typst") && !s.refs.provisional && s.refs.data.call_at(source) is .Some(link) {
+        range=s.refs.projection.visible(link.range)
         label=.Some(link.label)
     } else if (tex || s.lang=="Typst") && possible_asset(a.value,at,tex) is .Some(path) {
         range=path
@@ -70,7 +70,7 @@ fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
         range=a.annotations[i].span
     } else if !tex && a.value.byte(at)==35 && a.annotations.any({ mark=>mark.role!="snippet" && mark.span.start==at+1 && !mark.span.empty() }) {
         range=Span { start:at,end:mi_name_end(a.value,at+1) }
-        source=s.tex.projection.original(Span.caret(at+1)).start
+        source=s.refs.projection.original(Span.caret(at+1)).start
     } else {
         if keyboard && !tex && a.value.byte(at)==35 { range=Span { start:at,end:mi_name_end(a.value,at+1) } }
         else if a.value.byte(at)==92 && tex { range=Span { start:at,end:tex_name(a.value,at).end } }
@@ -110,13 +110,23 @@ fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool 
     let _=s.cancel_tip()
     let .Some(h)=hit else { return false }
     let anchor:Option<TipAnchor>=.None
-    if h.name=="source" || h.name.starts_with("editor.tex_") {
+    if h.name.starts_with("editor.tex_") && !s.refs.provisional && h.owner<s.refs.data.labels.len() &&
+        (s.lang!="LaTeX" || s.prefs.read("tex.hover").as_bool()!=.Some(false)) {
+        let i=integer(h.value,s.code.hints.len())
+        if i<s.code.hints.len() && (s.code.hints[i].role is "location" | "number" | "label_refs") {
+            let end=s.code.hints[i].at
+            let next=s.refs.projection.original(Span.caret(end)).start
+            if next>0 && s.refs.data.call_at(next-1) is .Some(call) && call.label==h.owner {
+                anchor=.Some(TipAnchor { token:s.tip_serial+1,range:s.refs.projection.visible(call.range),at:call.range.start,origin:h.box,keyboard:false,label:.Some(h.owner) })
+            }
+        }
+    } else if h.name=="source" {
         let b=s.layout.code
         anchor=s.tip_anchor(s.code.point(x-b.x-s.code.width*0.48,y-b.y),false)
     } else if h.name.starts_with("editor.error.") {
         if s.code.errors.find_index({ e=>e.link==.Current(h.owner) }) is .Some(i) {
             let r=s.code.errors[i].span
-            anchor=.Some(TipAnchor { token:s.tip_serial+1,range:r,at:s.tex.projection.original(r).start,origin:h.box,keyboard:false })
+            anchor=.Some(TipAnchor { token:s.tip_serial+1,range:r,at:s.refs.projection.original(r).start,origin:h.box,keyboard:false })
         }
     } else if h.name=="explore" && h.owner==0 && h.value.starts_with("open:") {
         let path=h.tree_target(s.chrome.root)
@@ -146,10 +156,10 @@ fn Screen.tip_due(mut s:Screen,ticket:u64) needs { Platform } {
     let .Waiting(t)=std.mem.replace(mut s.tip,.Idle) else { return }
     s.tip=.Fetching(t.clone())
     if !t.tree.is_empty() { s.emit("tip.tree",t.tree,0,0,t.token);return }
-    if t.label is .Some(i) && i<s.tex.data.labels.len() {
-        let label:view TexLabel=s.tex.data.labels[i]
-        if !label.duplicate && !label.excerpt.is_empty() && label.definition is .Some(site) && site.file<s.tex.data.files.len() {
-            let title="${basename(s.tex.data.files[site.file])}:${site.line}"
+    if t.label is .Some(i) && i<s.refs.data.labels.len() {
+        let label:view ProjectLabel=s.refs.data.labels[i]
+        if !label.duplicate && !label.excerpt.is_empty() && label.definition is .Some(site) && site.file<s.refs.data.files.len() {
+            let title="${basename(s.refs.data.files[site.file])}:${site.line}"
             let number=if s.prefs.text("tex_number_hint_placement","inline")=="hover" { label.number.clone() } else { "" }
             let detail=TipContent { token:ticket,title:move title,number:move number,text:label.excerpt.clone() }
             s.show_tip(move detail)

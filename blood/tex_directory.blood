@@ -4,41 +4,42 @@ namespace tiptoptyp
 // resolved by the worker within the document root can be navigation targets.
 @derive(std.Json)
 struct DirectoryQuery {
-    active:str,entry:str,root:str,aux:str="",buffers:Vec<RenameBuffer>=[]
+    active:str,entry:str,root:str,aux:str="",buffers:Vec<RenameBuffer>=[],standalone:bool=false
 }
 @derive(Copy,std.Json)
-struct TexSite { file:u64,range:Span,line:u64 }
+struct SourceSite { file:u64,range:Span,line:u64,column:u64=1 }
 @derive(std.Json)
-struct TexLabel {
+struct ProjectLabel {
     name:str
-    definition:Option<TexSite>=.None
+    definition:Option<SourceSite>=.None
     duplicate:bool=false
-    refs:Vec<TexSite>=[]
+    refs:Vec<SourceSite>=[]
     excerpt:str=""
     number:str=""
 }
 @derive(std.Json)
-struct TexCall { range:Span,label:u64,definition:bool=false,number:bool=true }
+struct LabelCall { range:Span,label:u64,definition:bool=false,number:bool=true }
 @derive(std.Json)
-struct TexDetail { range:Span,kind:str,text:str }
+struct HintDetail { range:Span,kind:str,text:str,file:u64=0 }
 @derive(std.Json)
-struct TexDirectory {
-    owner:u64=0,ticket:u64=0,compiled:bool=false,build:str=""
+struct ProjectDirectory {
+    owner:u64=0,ticket:u64=0,compiled:bool=false,build:str="",active:u64=0,typst:bool=false
     files:Vec<str>=[]
     headings:Vec<ProjectHeading>=[]
-    labels:Vec<TexLabel>=[]
-    calls:Vec<TexCall>=[]
-    details:Vec<TexDetail>=[]
+    labels:Vec<ProjectLabel>=[]
+    calls:Vec<LabelCall>=[]
+    details:Vec<HintDetail>=[]
 }
 struct DirectoryBuilder {
-    data:TexDirectory=TexDirectory {}
+    data:ProjectDirectory=ProjectDirectory {}
     labels:Map<str,u64>=Map.new<str,u64>()
     project:LabelProject=LabelProject {}
     bib:Map<str,str>=Map.new<str,str>()
-    cites:Vec<TexDetail>=[]
+    cites:Vec<HintDetail>=[]
     excerpts:u64=0
     links:Vec<SourceLink>=[]
-    graphics:Vec<TexDetail>=[]
+    graphics:Vec<HintDetail>=[]
+    includes:Vec<(Span,str)>=[]
     custom_graphics:bool=false
     count:u64=0
 }
@@ -47,7 +48,7 @@ fn DirectoryBuilder.label(mut scan:DirectoryBuilder,name:str) -> u64 {
     if (try scan.labels.get(name)) is .Ok(pos) { return pos }
     let pos=scan.data.labels.len()
     scan.labels.insert(name.clone(),pos)
-    scan.data.labels.push(TexLabel { name:name.clone() })
+    scan.data.labels.push(ProjectLabel { name:name.clone() })
     pos
 }
 fn NumberIndex.displayed(index:NumberIndex,name:str) -> str {
@@ -58,7 +59,7 @@ fn NumberIndex.displayed(index:NumberIndex,name:str) -> str {
         !index.printed.contains(name) && !(index.manual && record.tagged) { return "" }
     record.number.clone()
 }
-fn heading_excerpt(s:str,lines:Vec<u64>,site:TexSite,env:Option<(str,u64)>) -> str {
+fn heading_excerpt(s:str,lines:Vec<u64>,site:SourceSite,env:Option<(str,u64)>) -> str {
     let line=site.line-1
     let at=site.range.start
     let start=lines[line-std.num.min(3u64,line)]
@@ -95,8 +96,10 @@ fn TexContext.before(mut ctx:TexContext,s:str,at:u64) -> Option<(str,u64)> {
     .Some(ctx.stack[ctx.stack.len()-1].clone())
 }
 fn DirectoryBuilder.document(mut scan:DirectoryBuilder,s:str,file:u64,active:bool,index:KeyIndex) {
-    let regions=tex_regions(s,Preferences {})
-    scan.project.include(label_inventory(s,regions))
+    let typst=scan.data.typst
+    if active { scan.data.active=file }
+    let regions=if typst { TexRegions {} } else { tex_regions(s,Preferences {}) }
+    if !typst { scan.project.include(label_inventory(s,regions)) }
     scan.links.clear()
     for at in index.graphics_settings {
         if !regions.definitions.silences(at) && !regions.opaque.silences(at) { scan.custom_graphics=true }
@@ -115,29 +118,36 @@ fn DirectoryBuilder.document(mut scan:DirectoryBuilder,s:str,file:u64,active:boo
         while row+1<lines.len() && lines[row+1]<=mark.range.start { row+=1 }
         let title=mark.title.text(s).trim()
         if title.is_empty() { continue }
-        let site=TexSite { file,range:mark.range,line:row+1 }
+        let site=SourceSite { file,range:mark.range,line:row+1 }
         scan.data.headings.push(ProjectHeading { site,title:move title,level:mark.level })
     }
     row=0
     let ctx=TexContext {}
+    let last=0u64
+    let column=1u64
     for mark in index.keys {
         if scan.count>=16384 { break }
         if regions.definitions.silences(mark.command.start) || regions.opaque.silences(mark.command.start) { continue }
         scan.count+=1
         let key=mark.span.text(s)
-        let cmd=tex_name(s,mark.command.start).text(s)
+        let cmd=if typst { "" } else { tex_name(s,mark.command.start).text(s) }
         if mark.kind==.Citation {
-            if active && cmd!="nocite" { scan.cites.push(TexDetail { range:mark.command,kind:"citation",text:key.clone() }) }
+            if active && cmd!="nocite" { scan.cites.push(HintDetail { range:mark.command,kind:"citation",text:key.clone() }) }
             continue
         }
         let pos=scan.label(key)
         while row+1<lines.len() && lines[row+1]<=mark.command.start { row+=1 }
-        let site=TexSite { file,range:mark.command,line:row+1 }
+        if last<lines[row] { last=lines[row];column=1 }
+        if mark.command.start>last {
+            column+=s[last..mark.command.start].char_count()
+            last=mark.command.start
+        }
+        let site=SourceSite { file,range:mark.command,line:row+1,column }
         if mark.declaration {
             if scan.data.labels[pos].definition.is_some() { scan.data.labels[pos].duplicate=true }
             else {
                 scan.data.labels[pos].definition=.Some(site)
-                let env=ctx.before(s,site.range.start)
+                let env:Option<(str,u64)>=if typst { .None } else { ctx.before(s,site.range.start) }
                 if scan.excerpts<2097152 && pos<4096 {
                     let text=heading_excerpt(s,lines,site,env)
                     scan.excerpts+=text.len()
@@ -147,8 +157,8 @@ fn DirectoryBuilder.document(mut scan:DirectoryBuilder,s:str,file:u64,active:boo
             }
         } else { scan.data.labels[pos].refs.push(site) }
         if active {
-            let number=matches_name(cmd,"label ref Ref eqref refeq autoref Autoref vref Vref cref Cref crefrange Crefrange labelcref subref prettyref")
-            scan.data.calls.push(TexCall { range:mark.command,label:pos,definition:mark.declaration,number })
+            let number=typst || matches_name(cmd,"label ref Ref eqref refeq autoref Autoref vref Vref cref Cref crefrange Crefrange labelcref subref prettyref")
+            scan.data.calls.push(LabelCall { range:mark.command,label:pos,definition:mark.declaration,number })
         }
     }
 }
@@ -161,10 +171,35 @@ fn DirectoryBuilder.bibliography_file(mut scan:DirectoryBuilder,s:str) {
         if !label.is_empty() && label.len()<=256 { scan.bib.insert(move key,move label) }
     }
 }
-fn DirectoryBuilder.finish(move scan:DirectoryBuilder) -> TexDirectory {
+fn DirectoryBuilder.finish(move scan:DirectoryBuilder) -> ProjectDirectory {
     for label in mut scan.data.labels {
         if !label.duplicate && label.definition.is_some() { label.number=scan.project.numbers.displayed(label.name) }
         else { label.excerpt="" }
+    }
+    if scan.data.typst {
+        for call in scan.data.calls {
+            let item:view ProjectLabel=scan.data.labels[call.label]
+            if item.definition.is_none() && scan.bib.contains(item.name) {
+                scan.cites.push(HintDetail { range:call.range,kind:"citation",text:item.name.clone() })
+            }
+        }
+        scan.cites.sort_by_key { c=>c.range.start }
+        let counts:Vec<u64>=[]
+        let files=Map.new<str,u64>()
+        for i in 0..scan.data.files.len() {
+            files.insert(scan.data.files[i].clone(),i)
+            counts.push(0)
+        }
+        for label in scan.data.labels {
+            if label.definition is .Some(def) && def.file<counts.len() { counts[def.file]+=1 }
+        }
+        for link in scan.includes {
+            let .Ok(file)=try files.get(link.1) else { continue }
+            if file==scan.data.active { continue }
+            let n=counts[file]
+            let text=if n==0 { "Open ↗" } else if n==1 { "1 label ↗" } else { "$n labels ↗" }
+            scan.data.details.push(HintDetail { range:link.0,kind:"include",text:move text,file })
+        }
     }
     scan.resolve_citations()
     if !scan.custom_graphics {
@@ -181,12 +216,24 @@ fn DirectoryQuery.contents(req:DirectoryQuery,path:str) -> Option<str> needs { N
     if !raw.starts_with("+") || before.is_empty() || send("fileStamp",path)!=before { return .None }
     .Some(raw[1..raw.len()].clone())
 }
-fn DirectoryQuery.scan(req:DirectoryQuery) -> TexDirectory needs { Native } {
+fn DirectoryQuery.scan(req:DirectoryQuery) -> ProjectDirectory needs { Native } {
     let scan=DirectoryBuilder {}
+    let lang=language(req.entry)
+    if !(lang is .Typst | .TeX) { return ProjectDirectory {} }
+    scan.data.typst=lang==.Typst
+    if req.standalone {
+        // Untitled buffers can only address themselves. Never open a real
+        // file that happens to have the same display name.
+        if req.buffers.len()!=1 || req.buffers[0].path!=req.entry || req.active!=req.entry { return ProjectDirectory {} }
+        let source:view str=req.buffers[0].source
+        scan.data.files.push(req.active.clone())
+        scan.document(source,0,true,if lang==.Typst { typst_keys(source) } else { tex_keys(source,.Hints) })
+        return scan.finish()
+    }
     let w=Workspace { id:1,prefs:Preferences {},root:req.root.clone() }
     for b in req.buffers { w.add(b.path,language(b.path),b.source.clone()) }
     let entry=req.entry.clone()
-    if w.for_path(entry) is .Some(i) {
+    if lang==.TeX && w.for_path(entry) is .Some(i) {
         let doc=w.resolve_root(i)
         if doc.failure.is_empty() && !doc.path.is_empty() { entry=doc.path.clone() }
     }
@@ -203,36 +250,40 @@ fn DirectoryQuery.scan(req:DirectoryQuery) -> TexDirectory needs { Native } {
         let path=queue[cursor].path.clone()
         let dir=queue[cursor].base.clone()
         cursor+=1
-        if !seen.insert(path.clone()) || !project_source(path,req.root) || !(language(path) is .TeX | .Bib) { continue }
+        if !seen.insert(path.clone()) || !project_source(path,req.root) || (language(path)!=lang && language(path)!=.Bib) { continue }
         let .Some(s)=req.contents(path) else { continue }
         bytes+=s.len()
         if bytes>16777216 { break }
         if language(path)==.Bib { scan.bibliography_file(s);continue }
         let active=path==req.active
-        let index=tex_keys(s,.Hints)
+        let index=if lang==.Typst { typst_keys(s) } else { tex_keys(s,.Hints) }
         let file=scan.data.files.len()
         scan.data.files.push(path.clone())
         scan.document(s,file,active,index)
         for link in scan.links {
             if queue.len()>=4096 { break }
-            let full=if link.name.starts_with("/") { link.name.clone() } else { std.path.join(dir,link.name) }
+            if lang==.Typst && link.name.starts_with("//") { continue }
+            let full=if link.name.starts_with("/") {
+                if lang==.Typst { std.path.join(req.root,link.name[1..link.name.len()].clone()) } else { link.name.clone() }
+            } else { std.path.join(dir,link.name) }
             if link.lang==.Image {
                 if active && !scan.custom_graphics && scan.graphics.len()<1024 &&
                     graphic_path(full,req.root) is .Some(target) {
-                    scan.graphics.push(TexDetail { range:link.command,kind:"path",text:std.path.relative(base,target) })
+                    scan.graphics.push(HintDetail { range:link.command,kind:"path",text:std.path.relative(base,target) })
                 }
                 continue
             }
             let file_path=send("path",full)
             if language(file_path)!=link.lang || !project_source(file_path,req.root) { continue }
-            if active && link.lang==.TeX && (w.for_path(file_path).is_some() || send("kind",file_path)=="file") {
-                scan.data.details.push(TexDetail { range:link.command,kind:"path",text:std.path.relative(base,file_path) })
+            if active && link.lang==.Typst { scan.includes.push((link.command,file_path.clone())) }
+            else if active && link.lang==lang && (w.for_path(file_path).is_some() || send("kind",file_path)=="file") {
+                scan.data.details.push(HintDetail { range:link.command,kind:"path",text:std.path.relative(base,file_path) })
             }
-            let parent=if starts_at(s,link.command.start,"\\subfile") { dirname(file_path) } else { dir.clone() }
+            let parent=if lang==.Typst || starts_at(s,link.command.start,"\\subfile") { dirname(file_path) } else { dir.clone() }
             queue.push(IndexSource { path:move file_path,base:move parent })
         }
     }
-    if !req.aux.is_empty() { scan.project.load_aux(req.aux);scan.data.compiled=true }
+    if lang==.TeX && !req.aux.is_empty() { scan.project.load_aux(req.aux);scan.data.compiled=true }
     scan.finish()
 }
 fn directory_entry() -> u8 needs { Native,std.sys.Stdio } {
