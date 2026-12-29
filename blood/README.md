@@ -35,6 +35,12 @@ printed application path to try the release build with a disposable project
 and its own profile. Building a different binary creates a new copy. Running
 the same build again preserves its settings and documents.
 
+For a Git example in a new preview, choose **File → Open recent workspace…**
+and select **Heat equation**. Its `origin` points to a local bare repository
+inside that preview’s playground. Compare `chapters/initial.typ`, unstage
+`chapters/proofs/duality.typ`, or stage `notes.md`. The regular app and
+existing previews keep their own profiles.
+
 ### A movable app
 
 Use `make standalone NODE_BINARY=/path/to/node/bin/node` in the checkout
@@ -1229,8 +1235,9 @@ Expand Git in Explorer or press Command-Option-G. Setup changes only the
 selected repository’s author, origin and private exclusion file. In an
 existing repository, click the branch to see its upstream, fetch, pull
 or push. Click or right-click a changed file for review and staging.
-The section initially makes room for changes. Resizing it yourself keeps
-your preferred split as the number of changes varies.
+With a document open, Git makes room for changes. With just a folder open,
+Git also expands to fit recent commits, using at most half the available
+height when Files is visible. Drag the divider to keep your preferred split.
 
 In Files, a dot on a folder means it contains Git changes. A shaded letter
 marks a staged change. Plain letters mark work still outside the index.

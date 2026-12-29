@@ -1,61 +1,21 @@
 """An existing repository, nested Files rows and the matching Git shelf."""
 import argparse
 import json
-import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 
 from document import configure, opened, wait_for
 from explorer import target
 from shelves import drag
 
-MAIN = """#set page(width: 16cm, height: 21cm, margin: 1.6cm)
-#set text(size: 12pt)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from sample_repository import NAME, MAIN, CHAPTER, PROOF, create_example, git_environment
+from preview_app import seed
 
-= The heat equation
-
-#include "chapters/initial.typ"
-#include "chapters/solutions.typ"
-"""
-CHAPTER = "chapters/initial.typ"
-PROOF = "chapters/proofs/duality.typ"
 PROFILE = {"auto_save": False, "floating_status_history": False, "ltex": {"enabled": False}, "english_grammar": False}
-
-
-def fixture(base, root, env):
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=root, env=env, stderr=subprocess.STDOUT, timeout=8)
-
-    def write(name, text):
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-
-    git("init", "--bare", "--initial-branch=main", base / "remote.git")
-    git("init", "--initial-branch=main")
-    git("config", "--local", "user.name", "Editor")
-    git("config", "--local", "user.email", "editor@example.invalid")
-    write("main.typ", MAIN)
-    write(CHAPTER, "== Initial data\n\nWe prescribe $u(0, x) = f(x)$.\n")
-    write("chapters/solutions.typ", "== The solution\n\n$ partial_t u = Delta u $\n")
-    write("chapters/proofs/energy.typ", "=== Energy estimate\n")
-    write("figures/kernel.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><circle cx="40" cy="40" r="32"/></svg>\n')
-    write("refs.bib", "@book{evans, title={Partial Differential Equations}, author={Evans, Lawrence C.}, year={2010}}\n")
-    write("README.md", "# Heat equation\n")
-    write(".gitignore", "*.pdf\n")
-    git("add", "--all")
-    git("commit", "-m", "Write initial notes")
-    git("remote", "add", "origin", base / "remote.git")
-    git("push", "--set-upstream", "origin", "main")
-    write("chapters/solutions.typ", "== Fundamental solution\n\n$ partial_t u = Delta u $\n\nFor positive times, the solution is smooth.\n")
-    git("add", "chapters/solutions.typ")
-    git("commit", "-m", "Explain smoothing")
-    write(PROOF, "=== Duality\n")
-    git("add", PROOF)
-    write(CHAPTER, "== Initial data\n\nWe prescribe $u(0, x) = f(x)$ for every $x in RR^n$.\n")
-    write("notes.md", "# Open problems\n")
-    return git
 
 
 def click(s, name, event="click"):
@@ -229,15 +189,56 @@ def folder(s, opts, git):
     print("PASS compact project actions, stale press, ambiguous main and recovery", flush=True)
 
 
+def playground(base, opts, theme):
+    home = base / "Preview"
+    seed(home, repository=True)
+    root = home / NAME
+    env = git_environment(home)
+    origin = subprocess.check_output(["git", "remote", "get-url", "origin"], text=True, cwd=root, env=env).strip()
+    assert Path(origin) == home / "remote.git" and Path(origin).is_dir()
+    (root / "notes.md").write_text("Someone is editing this.\n")
+    seed(home, repository=True)
+    assert (root / "notes.md").read_text() == "Someone is editing this.\n"
+    shutil.copytree(home / "profile", home / "prefs")
+    with opened(home / "Playground/Playground.typ", opts, home, extra=("--ui-theme", theme), env=env) as s:
+        s.post("resize", 1300, 860)
+        s.button("menu.file")
+        assert s.menu_open("File")
+        s.post("text", "recent")
+        s.button("menu.item.file.recent")
+        wait_for("recent workspace picker", lambda: s.menu_open("Local workspaces"))
+        s.post("text", NAME)
+        s.key("enter")
+        wait_for("playground repository", lambda: "workspace.main" in s.controls())
+        assert Path(s.post("state")["chrome"]["root"]).resolve() == root
+        repo = s.post("wait", "git", 12000)["git"]
+        assert repo["upstream"] == "origin/main" and repo["ahead"] == 1 and repo["staged"] == [PROOF]
+        assert sorted(repo["working"]) == [CHAPTER, "notes.md"]
+        for name, child in [("chapters", "initial.typ"), ("proofs", "duality.typ"), ("figures", "kernel.svg")]:
+            click(s, name)
+            wait_for(child, lambda: target(s, child))
+        assert target(s, "Recent commits"), "Git history hidden while Files has unused space"
+        floats = s.post("status")["status"]["floating"]
+        if floats:
+            x, y, _, height = floats[0]["bounds"]
+            s.post("hover", x+5, y+height/2)
+            if "status.dismiss" in s.controls():
+                s.button("status.dismiss")
+        if opts.capture:
+            s.snapshot("Preview Git example")
+        s.button("workspace.main")
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        assert s.focused("main.typ") and s.source() == MAIN
+        print("PASS playground, isolated local origin, preserved work, File menu, recent example and render", flush=True)
+
+
 def main():
     opts = configure(argparse.ArgumentParser())
     with tempfile.TemporaryDirectory(prefix="ttt repository ") as temp:
         base = Path(temp).resolve()
-        root = base / "Heat equation"
-        root.mkdir()
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CEILING_DIRECTORIES=str(base), GIT_TERMINAL_PROMPT="0")
-        git = fixture(base, root, env)
+        root = base / NAME
+        env = git_environment(base)
+        git = create_example(base, env)
         (base / "prefs").mkdir()
         (base / "prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(PROFILE)}))
         theme = "ocean-light" if opts.interactive else "forest-dark"
@@ -252,6 +253,7 @@ def main():
         (clean / "prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(PROFILE)}))
         with opened(root, opts, clean, extra=("--ui-theme", theme), env=env) as s:
             folder(s, opts, git)
+        playground(base, opts, theme)
 
 
 if __name__ == "__main__":

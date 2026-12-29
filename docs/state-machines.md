@@ -2518,8 +2518,9 @@ An accepted Git review supplies both the changed-file rows and a separate
 index for Files. A changed status replaces the index, including removals.
 Section-only updates keep it. Workspace departure clears both. The tree
 covers changes past the display limit of 500 rows per group and only
-marks ancestors in the open workspace. An automatic height allows up to
-eight visible Git rows when there is room. Manual weights take precedence.
+marks ancestors in the open workspace. A document reserves up to eight Git
+rows for changes. With no open document, Git can also fit recent history
+up to its equal share of the available space. Manual weights take precedence.
 
 The first Git file click opens a menu immediately. The inline menu owns
 the first click and may capture a second press on the same path and

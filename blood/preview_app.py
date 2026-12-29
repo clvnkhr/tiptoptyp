@@ -31,7 +31,7 @@ def icon(target, directory, prefix="tiptoptyp-dev"):
     subprocess.run(["/usr/bin/iconutil", "-c", "icns", iconset, "-o", target], check=True)
 
 
-def seed(home):
+def seed(home, *, repository=False):
     # Never re-seed an existing playground, even if the user moved files.
     if home.exists():
         return
@@ -52,6 +52,12 @@ def seed(home):
         settings = {"interface_theme": "System", "preview_preference": "Interactive",
                     "light_theme": {"source": "builtin", "value": "ocean-light"},
                     "dark_theme": {"source": "builtin", "value": "forest-dark"}}
+        if repository:
+            from sample_repository import NAME, create_example, git_environment
+            git = create_example(project, git_environment(project))
+            # seed() publishes by renaming the entire temporary directory.
+            git("remote", "set-url", "origin", home / "remote.git")
+            settings["recent_workspaces"] = [str(home / NAME)]
         profile = {"tiptoptyp.settings.v1": json.dumps(settings), "tiptoptyp.document_windows": json.dumps(layouts)}
         (project / "profile/app.ron").write_text(json.dumps(profile))
         project.rename(home)
@@ -63,7 +69,7 @@ def bundle():
     tag = hashlib.sha256(binary.read_bytes()).hexdigest()[:12]
     target = OUTPUT / f"{APP} {tag}.app"
     home = OUTPUT / "blood" / f"preview-{tag}"
-    seed(home)
+    seed(home, repository=True)
     if not target.exists():
         with tempfile.TemporaryDirectory(dir=OUTPUT) as tmp:
             bundle = Path(tmp) / target.name
