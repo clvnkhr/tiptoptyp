@@ -59,7 +59,15 @@ fn Workspace.undo_event(mut w:Workspace,e:Event) needs { Native } {
     if e.action=="undo.refresh" { w.render_undo();return }
     let .Some(key)=w.current() else { return }
     let i=w.active
-    if key.owner!=e.owner || key.revision!=e.token || e.start>w.tabs[i].history.nodes.len() ||
+    if key.owner!=e.owner || key.revision!=e.token { return }
+    if e.action=="undo.notes" {
+        let .Ok(page)=try std.json.decode<UndoPage>(e.value) else { return }
+        if w.sidebar && page.valid(key,w.tabs[i].history.nodes.len()+1) {
+            post("undoNotes",w.tabs[i].history.notes(move page))
+        }
+        return
+    }
+    if e.start>w.tabs[i].history.nodes.len() ||
        w.tabs[i].lang.asset() || w.table.is_some() || w.review is .Some(v) && v.undo.is_none() { return }
     w.tabs[i].typing=.None
     if e.action=="undo.compare" {

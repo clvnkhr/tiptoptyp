@@ -1,6 +1,7 @@
 #import "host.h"
 #import <fcntl.h>
 #import <sys/stat.h>
+#import <time.h>
 #import <unistd.h>
 #import <zstd.h>
 
@@ -155,6 +156,21 @@ static NSString *writeHistory(int parent, NSString *key, NSString *file, NSStrin
 
 NSString *TTHistory(NSString *op, TTDict spec, NSString *body) {
     if ([op isEqual:@"history.now"]) return @(clock_gettime_nsec_np(CLOCK_REALTIME)).stringValue;
+    if ([op isEqual:@"history.dates"]) {
+        // Render only the requested page in the user's local time zone.
+        NSArray *seconds = spec[@"seconds"];
+        if (![seconds isKindOfClass:NSArray.class] || seconds.count > 256) return @"";
+        NSMutableArray *dates = [NSMutableArray arrayWithCapacity:seconds.count];
+        for (NSNumber *value in seconds) {
+            time_t stamp = [value isKindOfClass:NSNumber.class] ? value.longLongValue : 0;
+            struct tm local;
+            char result[20];
+            BOOL ok = stamp > 0 && localtime_r(&stamp, &local) &&
+                strftime(result, sizeof(result), "%Y-%m-%d %H:%M:%S", &local) == 19;
+            [dates addObject:ok ? [NSString stringWithUTF8String:result] : @""];
+        }
+        return TTJSON(dates);
+    }
     if ([op isEqual:@"history.fingerprint"])
         return @(fileFingerprint([body dataUsingEncoding:NSUTF8StringEncoding])).stringValue;
     BOOL publish = [op isEqual:@"history.publish"];

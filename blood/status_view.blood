@@ -20,11 +20,14 @@ fn Sheet.floating_text(mut sheet:Sheet,box:ui.Rect,text:str,ink:ui.Color,shade:u
 }
 // Reserve the working area for the document. Older messages can use the
 // bottom third, without covering Find, panel headings or a moved toolbar.
-fn Placement.notice_area(p:Placement,lane:ui.Rect,k:f32) -> ui.Rect {
+fn Placement.notice_area(p:Placement,lane:ui.Rect,k:f32,history:ui.Rect=blank()) -> ui.Rect {
     let x=lane.x
     let bottom=if p.panel.h>0.0 { p.panel.y-5.0 } else { lane.y }
     let top=std.num.max(p.title.bottom(),std.num.max(p.search.bottom(),p.compare.bottom()))
     let width=std.num.min(lane.w,p.footer.right()-x-6.0*k)
+    if history.h>0.0 && history.y<bottom && history.bottom()>bottom-(bottom-top)/3.0 {
+        bottom=history.y-31.0*k
+    }
     let height=ui.nonneg_f32(std.num.min((bottom-top-4.0*k)/3.0,bottom-top-90.0*k))
     rect(x,bottom-height,width,height)
 }
@@ -73,7 +76,7 @@ fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform,ui.WindowHost }
     s.stage.frame.notice_fade=.None
     let now=Platform.nanos()/1000000
     let k=s.scale
-    let lane=s.layout.notice_area(s.notices.lane,k)
+    let lane=s.layout.notice_area(s.notices.lane,k,s.graph.occupied(k))
     lane=s.asset.avoid_toolbar(lane,s.layout.asset,k)
     if s.popout.is_none() { lane=s.paper.avoid_toolbar(lane,s.layout.paper,k) }
     if s.notices.arrange(now,k,.Some(lane)) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }

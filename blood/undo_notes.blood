@@ -1,0 +1,199 @@
+namespace tiptoptyp
+
+// The graph can contain 20,000 patches. Only the visible page and a small
+// scrolling margin get captions. Never reconstruct a historical document
+// to describe its edit or include the excerpt in the history report.
+@derive(std.Json,Eq)
+struct UndoPage { key:Key,ticket:u64,first:u64,ids:Vec<u64> }
+@derive(std.Json)
+struct UndoFragment { sample:str,size:str }
+@derive(std.Json)
+enum UndoChange {
+    Initial,
+    Added(UndoFragment),
+    Removed(UndoFragment),
+    Replaced { old:UndoFragment,new:UndoFragment },
+}
+@derive(std.Json)
+struct UndoNote { change:UndoChange,date:str="" }
+@derive(std.Json)
+struct UndoBatch { page:UndoPage,notes:Vec<UndoNote> }
+enum UndoDetails { Empty,Requested(UndoPage),Ready(UndoBatch) }
+
+fn undo_fragment(text:str) -> UndoFragment {
+    let size=if text.len()>4096 {
+        let kb=(text.len()+1023)/1024
+        "$kb KiB"
+    } else {
+        let i=0u64
+        let n=0u64
+        while i<text.len() { i=text.next_grapheme(i);n+=1 }
+        if n==1 { "1 character" } else { "$n characters" }
+    }
+    let cap=text.floor_char_boundary(std.num.min(text.len(),320u64))
+    let prefix=text[0..cap]
+    let sample=std.text.join(prefix.split_whitespace()," ")
+    if sample.is_empty() {
+        sample=if cap<text.len() { "Whitespace…" }
+            else if text=="\n" || text=="\r\n" || text=="\r" { "Line break" }
+            else if text==" " { "Space" } else if text=="\t" { "Tab" }
+            else if text.contains("\n") || text.contains("\r") { "Line breaks" }
+            else { "Whitespace" }
+    } else if cap<text.len() { sample.push("…") }
+    UndoFragment { sample:move sample,size:move size }
+}
+fn Patch.description(patch:Patch) -> UndoChange {
+    if patch.removed.is_empty() { return .Added(undo_fragment(patch.added)) }
+    if patch.added.is_empty() { return .Removed(undo_fragment(patch.removed)) }
+    .Replaced { old:undo_fragment(patch.removed),new:undo_fragment(patch.added) }
+}
+fn UndoChange.caption(change:UndoChange) -> str {
+    match change {
+        .Initial=>"Initial version",
+        .Added(part) | .Removed(part)=>part.sample.clone(),
+        .Replaced { new,.. }=>new.sample.clone(),
+    }
+}
+fn UndoChange.detail(change:UndoChange) -> str {
+    match change {
+        .Initial=>"Initial version",
+        .Added(part)=>"Added ${part.size}",
+        .Removed(part)=>"Removed ${part.size}",
+        .Replaced { old,new }=>"Replaced ${old.size} with ${new.size}",
+    }
+}
+fn UndoPage.valid(page:UndoPage,key:Key,n:u64) -> bool {
+    if key!=page.key || page.ids.is_empty() || page.ids.len()>256 || page.first>=n || page.ids.len()>n-page.first { return false }
+    for id in page.ids { if id>=n { return false } }
+    true
+}
+fn UndoPage.covers(page:UndoPage,key:Key,start:u64,stop:u64) -> bool {
+    page.key==key && page.first<=start && page.first+page.ids.len()>=stop
+}
+fn UndoDetails.covers(d:UndoDetails,key:Key,start:u64,stop:u64) -> bool {
+    match d {
+        .Empty=>false,
+        .Requested(page)=>page.covers(key,start,stop),
+        .Ready(batch)=>batch.page.covers(key,start,stop),
+    }
+}
+fn UndoGraph.accept(mut g:UndoGraph,move batch:UndoBatch) -> bool {
+    if !(g.details is .Requested(p) && p==batch.page) || g.tree.key!=batch.page.key ||
+        batch.notes.len()!=batch.page.ids.len() { return false }
+    g.details=.Ready(move batch)
+    true
+}
+fn UndoGraph.request(mut g:UndoGraph,ticket:u64) -> Option<UndoPage> {
+    let count=g.order.len()
+    if count<2 || g.bounds.h<=0.0 || g.bounds.w<=0.0 || g.start>=count {
+        g.details=.Empty
+        g.hover=.None
+        return .None
+    }
+    let stop=std.num.min(count,g.start+std.num.min(g.visible+1,240u64))
+    let key=g.tree.key
+    if g.details.covers(key,g.start,stop) { return .None }
+    let first=g.start-std.num.min(g.start,8u64)
+    let ids:Vec<u64>=[]
+    for i in first..std.num.min(count,stop+8) { ids.push(g.order[i]) }
+    let page=UndoPage { key,ticket,first,ids:move ids }
+    g.details=.Requested(page.clone())
+    .Some(move page)
+}
+fn Screen.request_notes(mut s:Screen) {
+    if s.graph.bounds.h==0.0 && s.graph.details is .Empty { return }
+    let request=s.graph.request(s.note_ticket+1)
+    if request.is_some() || s.graph.bounds.h==0.0 {
+        s.pending.retain { n=>n.event.action!="undo.notes" }
+    }
+    if request is .Some(page) {
+        s.note_ticket=page.ticket
+        s.emit("undo.notes",std.json.encode(page),0,0,page.key.revision)
+    }
+}
+@derive(std.Json)
+struct UndoTimes { seconds:Vec<u64> }
+fn History.notes(h:History,move page:UndoPage) -> UndoBatch needs { Native } {
+    let notes:Vec<UndoNote>=[]
+    let seconds:Vec<u64>=[]
+    for n in page.ids {
+        if n==0 {
+            notes.push(UndoNote { change:.Initial })
+            seconds.push(0)
+        } else {
+            let patch:view Patch=h.nodes[n-1]
+            notes.push(UndoNote { change:patch.description() })
+            seconds.push(if patch.timestamp is .Some(stamp) { stamp.secs_since_epoch } else { 0u64 })
+        }
+    }
+    let dates=std.json.decode<Vec<str>>(ask("history.dates",UndoTimes { seconds:move seconds })) ?? []
+    if dates.len()==notes.len() {
+        for i in 0..notes.len() { if dates[i].len()==19 { notes[i].date=dates[i].clone() } }
+    }
+    UndoBatch { page:move page,notes:move notes }
+}
+test "history previews describe the patch without materializing the revision" {
+    let at=Span.caret(0)
+    let added=difference("Hello","Hello\n👩‍💻",at,at,0).description()
+    assert added.caption()=="👩‍💻" && added.detail()=="Added 2 characters"
+    let removed=difference("Hello\r\n","Hello",at,at,1).description()
+    assert removed.caption()=="Line break" && removed.detail()=="Removed 1 character"
+    let changed=difference("a cat","a dog",at,at,1).description()
+    assert changed.caption()=="dog" && changed.detail()=="Replaced 3 characters with 3 characters"
+    assert undo_fragment("\t").sample=="Tab" && undo_fragment(" ").sample=="Space"
+    let big="α".repeat(4000)
+    let sample=undo_fragment(big)
+    assert sample.sample.len()<=323 && sample.sample.ends_with("…") && sample.size=="8 KiB"
+}
+
+test "only the requested history page for this exact owner can fill the graph" {
+    let key=Key { owner:8,revision:3 }
+    let g=UndoGraph {}
+    let parents:Vec<u64>=[0]
+    for n in 0..1800 { parents.push(n) }
+    g.load(UndoTree { key,current:1700,parents:move parents })
+    g.fit(rect(0.0,0.0,218.0,128.0),1.0)
+    let .Some(first)=g.request(10) else { assert false;return }
+    assert first.ids.len()<=22 && g.request(11).is_none()
+    assert first.valid(key,1801) && !first.valid(Key { owner:9,revision:3 },1801)
+    assert !first.valid(key,90)
+    let notes:Vec<UndoNote>=[]
+    for _ in first.ids { notes.push(UndoNote { change:.Initial }) }
+    let batch=UndoBatch {page:first.clone(),notes:move notes}
+    let stale=batch.clone()
+    stale.page.key.owner=9
+    assert !g.accept(move stale)
+    let short=batch.clone()
+    short.notes=[]
+    assert !g.accept(move short)
+    assert g.accept(batch.clone()) && !g.accept(batch.clone())
+    g.scroll(0.0,-24.0,1.0)
+    assert g.request(11).is_none()
+    g.scroll(0.0,-2400.0,1.0)
+    assert g.request(12).is_some()
+    assert !g.accept(batch.clone())
+    g.bounds=blank()
+    assert g.request(13).is_none() && g.details is .Empty && !g.accept(move batch)
+    g.fit(rect(0.0,0.0,218.0,8192.0),0.75)
+    let .Some(large)=g.request(14) else { assert false;return }
+    assert large.ids.len()<=256
+}
+
+test "undo captions give space back to branch lanes and never displace the graph" {
+    let g=UndoGraph {}
+    g.load(UndoTree { current:3,parents:[0,0,1,1] })
+    for k in [0.75f32,1.0,1.5] {
+        g.fit(rect(0.0,480.0,215.0*k,115.0*k),k)
+        assert g.labels(k) is .Full(_)
+        g.fit(rect(0.0,480.0,170.0*k,115.0*k),k)
+        assert g.labels(k) is .Caption(_)
+        g.fit(rect(0.0,480.0,130.0*k,115.0*k),k)
+        assert g.labels(k) is .Hover
+        assert g.pos[2].lane==1 && g.pos[3].lane==0 && g.start==0
+    }
+    let p=Placement { footer:rect(0.0,657.0,1056.0,23.0) }
+    let bar=rect(28.0,657.0,700.0,23.0)
+    let old=p.notice_area(bar,1.0)
+    let occupied=p.notice_area(bar,1.0,rect(0.0,575.0,208.0,79.0))
+    assert occupied.bottom()<=544.0 && occupied.x==old.x
+}

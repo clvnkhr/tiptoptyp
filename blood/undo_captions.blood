@@ -1,0 +1,137 @@
+namespace tiptoptyp
+
+// Reserve one common caption column after the rightmost visible branch.
+// The graph itself never changes its lane pitch or its node hit targets.
+@derive(Copy)
+enum UndoLabels { Full(f32),Caption(f32),Hover }
+fn UndoLabels.mode(l:UndoLabels) -> str {
+    match l { .Full(_)=>"full",.Caption(_)=>"caption",.Hover=>"hover" }
+}
+fn UndoGraph.labels(g:UndoGraph,k:f32) -> UndoLabels {
+    if g.order.is_empty() || g.bounds.w==0.0 { return .Hover }
+    let last=g.left
+    for row in g.start..std.num.min(g.order.len(),g.start+g.visible+1) {
+        last=std.num.max(last,g.pos[g.order[row]].lane)
+    }
+    let x=(33.0+(last-g.left).to_f32()*22.0)*k
+    let room=g.bounds.w-x-8.0*k
+    if room>=140.0*k { .Full(x) }
+    else if room>=86.0*k { .Caption(x) }
+    else { .Hover }
+}
+fn UndoChange.glyph(c:UndoChange) -> str {
+    match c { .Initial=>"○",.Added(_)=>"+",.Removed(_)=>"−",.Replaced { .. }=>"↔" }
+}
+fn UndoChange.ink(c:UndoChange,t:Theme) -> ui.Color {
+    match c {
+        .Initial=>t.swatches().muted,
+        .Added(_)=>t.ink("success"),
+        .Removed(_)=>t.ink("error"),
+        .Replaced { .. }=>t.swatches().accent,
+    }
+}
+// Repeated timestamps should not consume most of a narrow label. Keep the
+// time on the first row of a minute and on the current checkpoint.
+fn UndoBatch.label(batch:UndoBatch,mode:UndoLabels,row:u64,first:u64,node:u64) -> UndoLabels {
+    let .Full(x)=mode else { return mode }
+    let i=row-batch.page.first
+    if i==0 || row==first || batch.page.ids[i]==node { return mode }
+    let stamp:view str=batch.notes[i].date
+    let prev:view str=batch.notes[i-1].date
+    if stamp.len()==19 && prev.len()==19 && stamp[0..16]==prev[0..16] { .Caption(x) } else { mode }
+}
+enum UndoEmphasis { Normal,Current,Selected }
+fn Sheet.undo_caption(mut sh:Sheet,layout:UndoLabels,note:UndoNote,cy:f32,k:f32,emphasis:UndoEmphasis,t:Theme) -> ui.Rect {
+    let x=match layout { .Full(left) | .Caption(left)=>left,.Hover=>return blank() }
+    let p=t.swatches()
+    let h=22.0*k
+    let b=rect(x,cy-h*0.5,sh.bounds.w-x-8.0*k,h)
+    let room=b.w-17.0*k
+    if !(emphasis is .Normal) {
+        sh.fill(b,p.accent.with_alpha(if emphasis is .Current { 0.13 } else { 0.20 }),6.0*k)
+    }
+    let glyph=rect(b.x,b.y,17.0*k,h)
+    sh.text(glyph,note.change.glyph(),note.change.ink(t),12.0*k,ui.FACE_SEMIBOLD,.Center)
+    if layout is .Full(_) && note.date.len()==19 {
+        let w=37.0*k
+        sh.text(rect(b.right()-w-4.0*k,b.y,w,h),note.date[11..16].clone(),p.muted,10.5*k,ui.FACE_REGULAR,.Right)
+        room-=w+8.0*k
+    }
+    sh.text(rect(glyph.right(),b.y,room-3.0*k,h),note.change.caption(),p.ink,11.6*k,
+        if emphasis is .Current { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+    b
+}
+@derive(Copy)
+struct UndoHint { node:u64,row:u64,box:ui.Rect }
+fn Screen.undo_hint(s:Screen) -> Option<UndoHint> {
+    let g:view UndoGraph=s.graph
+    if s.blurred || s.owner!=g.tree.key.owner || g.bounds.h<=0.0 || s.stage.menu.is_some() ||
+        s.context_menu.is_some() || s.rail_press.is_some() || s.stage.down.is_some() { return .None }
+    let .Ready(batch)=g.details else { return .None }
+    let node=if g.hover is .Some(n) {
+        let slot=s.stage.frame.at(s.stage.x,s.stage.y)?
+        let hit=g.target(s.stage.frame.hits[slot])?
+        if hit.node!=n { return .None }
+        n
+    } else if s.focus==.History && g.labels(s.scale) is .Hover { g.keyboard }
+        else { return .None }
+    if node>=g.pos.len() { return .None }
+    let point=g.pos[node]
+    let row=point.row
+    if !batch.page.covers(g.tree.key,row,row+1) || row<g.start || row>g.start+g.visible ||
+        point.lane<g.left || point.lane>=g.left+g.columns { return .None }
+    let k=s.scale
+    let cy=g.bounds.y+(14.0+24.0*(row-g.start).to_f32())*k
+    if cy-10.0*k>=g.bounds.bottom() { return .None }
+    let i=row-batch.page.first
+    let note:view UndoNote=batch.notes[i]
+    let width=std.num.min(314.0*k,s.layout.footer.w-14.0)
+    let height=if note.change is .Initial { 50.0*k } else if note.change is .Replaced { .. } { 106.0*k } else { 84.0*k }
+    let x=std.num.clamp(g.bounds.right()+8.0*k,6.0,s.layout.footer.w-width-6.0)
+    let y=std.num.clamp(cy-height*0.5,s.layout.title.bottom()+5.0,s.layout.footer.y-height-5.0)
+    .Some(UndoHint { node,row:i,box:rect(x,y,width,height) })
+}
+fn Sheet.undo_excerpt(mut sh:Sheet,part:UndoFragment,y:f32,sign:str,color:ui.Color,p:Swatches,k:f32) {
+    let row=rect(9.0*k,y,18.0*k,21.0*k)
+    sh.text(row,sign,color,13.0*k,ui.FACE_SEMIBOLD,.Center)
+    sh.text(rect(row.right(),y,sh.bounds.w-39.0*k,row.h),part.sample,p.ink,11.6*k)
+}
+fn Screen.paint_undo_hint(mut s:Screen,p:Swatches) {
+    let .Some(target)=s.undo_hint() else { return }
+    let .Ready(batch)=s.graph.details else { return }
+    let note:view UndoNote=batch.notes[target.row]
+    let sh=Sheet { bounds:target.box,overlay:true }
+    let k=s.scale
+    let w=target.box.w
+    let b=rect(0.0,0.0,w,target.box.h)
+    sh.fill(b,p.bg,10.0*k)
+    sh.stroke(b,p.muted.with_alpha(0.35),10.0*k)
+    let active=target.node==s.graph.tree.current
+    let name=undo_name(target.node)
+    let title=if active && target.node>0 { "$name  ·  Current" } else { name.clone() }
+    let dated=!note.date.is_empty()
+    let header=rect(12.0*k,6.0*k,w-(if dated { 146.0 } else { 24.0 })*k,21.0*k)
+    sh.text(header,title,p.ink,12.5*k,ui.FACE_SEMIBOLD)
+    if dated { sh.text(rect(header.right(),header.y,122.0*k,header.h),note.date,p.muted,10.4*k,ui.FACE_REGULAR,.Right) }
+    let detail=if target.node==0 { "Before the first recorded change" } else { note.change.detail() }
+    sh.text(rect(12.0*k,26.0*k,w-24.0*k,18.0*k),detail,p.muted,11.3*k)
+    let add=s.theme.ink("success")
+    let remove=s.theme.ink("error")
+    let y=52.0*k
+    if target.node>0 { sh.fill(rect(12.0*k,y-4.0*k,w-24.0*k,0.5),p.line) }
+    match note.change {
+        .Initial=>{},
+        .Added(v)=>sh.undo_excerpt(v,y,"+",add,p,k),
+        .Removed(v)=>sh.undo_excerpt(v,y,"−",remove,p,k),
+        .Replaced { old,new }=>{
+            sh.undo_excerpt(old,y,"−",remove,p,k)
+            sh.undo_excerpt(new,y+22.0*k,"+",add,p,k)
+        },
+    }
+    s.stage.frame.sheets.push(move sh)
+}
+fn UndoGraph.occupied(g:UndoGraph,k:f32) -> ui.Rect {
+    let b=g.bounds
+    if b.h==0.0 || g.order.len()<2 || g.start>=g.order.len() { return blank() }
+    rect(b.x,b.y,b.w,std.num.min(b.h,(g.order.len()-g.start).to_f32()*24.0*k+3.0*k))
+}

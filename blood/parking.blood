@@ -63,6 +63,7 @@ fn Screen.window_focus(mut s:Screen,focused:bool) {
         if s.chunk.is_some() { s.chunk_action("close") }
         s.context_menu=.None
         s.find_hover=.None
+        s.graph.hover=.None
         s.asset.bar.anchor=.None
         if s.popout.is_none() { s.paper.bar.anchor=.None }
         s.leave_focus()

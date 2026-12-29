@@ -250,7 +250,9 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     }
     s.stage.frame.sheets.push(move sheet)
     if s.focus==.History && (place.sidebar.w==0.0 || !s.expanded.contains("Undo History")) { s.set_focus(.Source) }
+    s.graph.bounds=blank()
     s.sidebar()
+    s.request_notes()
     s.search_bar()
     if s.versions.is_some() { s.effects.stop();s.draw_versions(place.code) }
     else if place.code.w>0.0 {
@@ -338,6 +340,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.draw_tab_drag()
     s.file_feedback(p)
     s.float_status(p)
+    s.paint_undo_hint(p)
     s.check_tip_origin()
     s.paint_tip(p)
     s.hint=""

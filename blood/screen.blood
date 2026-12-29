@@ -25,6 +25,7 @@ struct Screen {
     notices:StatusLog=StatusLog {}
     archives:ArchiveState=ArchiveState {}
     graph:UndoGraph=UndoGraph {}
+    note_ticket:u64=0
     versions:Option<VersionPane>=.None
     table:Option<TablePane> = .None
     settings:Option<SettingsPane> = .None
@@ -504,6 +505,11 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.expanded.contains("Undo History") && (s.graph.tree.parents.is_empty() ||
                 (std.json.decode<Key>(json) ?? s.graph.tree.key)!=s.graph.tree.key) { return "yes" }
             return ""
+        },
+        "undoNotes"=>{
+            let .Ok(batch)=try std.json.decode<UndoBatch>(json) else { return "" }
+            if batch.page.key.owner!=s.owner || !s.expanded.contains("Undo History") || !s.graph.accept(move batch) { return "" }
+            s.parking.invalidate()
         },
         "undoGraph"=>{
             if (try std.json.decode<UndoTree>(json)) is .Ok(tree) { s.graph.load(move tree) }

@@ -239,7 +239,11 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             s.dismiss_context()
             let .Some(i)=s.stage.frame.hits.find_index({ h=>h.name==value }) else { return rejected("No matching focusable control") }
             if value=="preview" || value=="asset" { s.set_preview_focus(value=="asset",.Canvas) }
-            else if value.starts_with("undo.") { s.set_focus(.History);s.graph.keyboard=integer(value.strip_prefix("undo.") ?? "",s.graph.tree.current) }
+            else if value.starts_with("undo.") && s.graph.target(s.stage.frame.hits[i]) is .Some(t) {
+                s.set_focus(.History)
+                s.graph.hover=.None
+                s.graph.keyboard=t.node
+            }
             else if value=="rail.search" {
                 let id=s.stage.frame.hits[i].owner
                 if id>=s.rail.len() || !searchable(id) { return rejected("Invalid sidebar search") }

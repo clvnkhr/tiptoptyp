@@ -1714,6 +1714,22 @@ A context action carries both the key and the target index. Retired targets
 cannot apply to a new source. A comparison materializes only the chosen pair.
 It owns the read-only diff while the document and disk remain untouched.
 Selectors replace its ticket. Escape and owner changes remove both markers.
+
+The graph requests notes for the visible parent indices and a small
+scrolling margin, capped at 256 edits. A request belongs to its document
+key, request number and ordered page of node IDs. Scrolling out of range,
+hiding the section or changing documents retires the pending page. An
+amended typing run has a fresh key even though its node count is unchanged.
+The local reply cannot affect grouping or move the cursor. It carries a
+bounded excerpt of each change and preserves missing dates. Only numeric
+timestamps cross into local calendar formatting. The history report omits
+excerpts.
+
+Visible branch lanes have priority over labels. As the sidebar narrows,
+timestamps give way first, then the labels become a note on hover or
+keyboard focus. The graph and comparisons retain the same coordinates.
+Floating status messages move above an occupied history section.
+
 ### Blood project changes
 
 One workspace ticket owns the native filesystem stream, root descriptor

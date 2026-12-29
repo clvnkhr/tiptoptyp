@@ -128,7 +128,113 @@ def follow(opts):
     print("PASS reveal current, preserve manual scroll, caret boundary and alternate redo")
 
 
+def expand(s):
+    controls = s.post("controls")["controls"]
+    header = next(c for c in controls if c["name"] == "shelf.9")
+    button = next(c for c in controls if c["name"] == "shelf.pop" and c["y"] == header["y"])
+    s.post("click", button["x"], button["y"])
+
+
+def descriptions(opts):
+    source = "= The heat equation\n\n$partial_t u = Delta u$\n"
+    theme = "ocean-light" if opts.interactive else "forest-dark"
+    engine = "Tinymist" if opts.interactive else "PDFium"
+    with workspace("Energy.typ", source, opts, profile=PROFILE, extra=("--ui-theme", theme)) as s:
+        s.renderer(engine)
+        s.post("resize", 1056, 680)
+        s.button("Undo History")
+        s.button("source")
+        s.key("cmd+down")
+        s.post("paste", "\n== Initial data\n")
+        s.post("paste", "Assume the function is smooth.\n")
+        s.post("paste", "Take compactly supported data.\n")
+        s.key("cmd+z")
+        s.post("paste", "\n== Conservation of mass\n")
+        s.post("paste", "The integral stays constant.\n")
+        s.select(s.source().index("smooth"), 6)
+        s.post("paste", "continuous")
+        wait_for("history captions", lambda: "undo.note.6" in s.controls())
+        assert s.post("history")["labels"] == "full"
+        last = s.controls()["undo.note.6"]
+        for row in s.post("status")["status"]["floating"]:
+            x, y, w, h = row["bounds"]
+            assert y+h < last["y"] - last["height"]/2
+        if opts.capture:
+            s.snapshot("Short history beside messages")
+        expand(s)
+        wait_for("expanded", lambda: "undo.note.0" in s.controls())
+        before = s.post("history")
+        assert before["visible"] == list(range(7)) and before["notes"] == 7
+        assert before["lanes"] == 2 and before["hint"] is None
+        assert "continuous" not in str(before)
+        caret = s.selection()
+        label = s.controls()["undo.note.6"]
+        s.post("hover", label["x"], label["y"])
+        info = s.post("history")["hint"]
+        assert info["node"] == 6 and info["bounds"][0] > label["x"]+label["width"]/2
+        if opts.capture:
+            s.snapshot("Replacement detail")
+        s.post("hover", 500, 320)
+        assert not s.post("history")["hint"] and s.selection() == caret
+        c = s.controls()["undo.note.3"]
+        s.post("context", c["x"], c["y"])
+        assert "context.undo.compare" in s.controls() and not s.post("history")["hint"]
+        s.key("escape")
+        s.post("click", c["x"], c["y"])
+        assert s.post("history")["tree"]["current"] == 3 and "compactly" in s.source()
+        s.button("undo.6")
+        assert "continuous" in s.source()
+        s.trigger("view.explorer")
+        wait_for("retire page", lambda: not s.post("history")["notes"])
+        s.trigger("view.explorer")
+        wait_for("recreate page", lambda: "undo.note.6" in s.controls())
+        assert s.post("history")["tree"]["current"] == 6
+        s.restore()
+        print("PASS", engine, "inline history, replacement details, label context, branch restore, close and reopen")
+
+    with workspace("Branches.typ", source, opts, profile=PROFILE, extra=("--ui-theme", theme)) as s:
+        s.renderer(engine)
+        s.post("resize", 1056, 680)
+        s.button("Undo History")
+        s.button("source")
+        s.key("cmd+down")
+        for i in range(7):
+            s.post("paste", f"\n== Step {i+1}\n")
+        for i in reversed(range(7)):
+            s.key("cmd+z")
+            s.post("paste", f"\n== Alternative proof {i+1}\n")
+            s.key("cmd+z")
+        s.key("cmd+shift+z")
+        expand(s)
+        wait_for("dense history", lambda: s.post("history")["notes"] == 15)
+        info = s.post("history")
+        assert info["lanes"] == 8 and info["labels"] == "hover"
+        assert not any(name.startswith("undo.note.") for name in s.controls())
+        c = s.controls()["undo.7"]
+        s.post("hover", c["x"], c["y"])
+        assert s.post("history")["hint"]["node"] == 7
+        if opts.capture:
+            s.snapshot("Dense history hover")
+        s.post("focus", "undo.7")
+        s.key("up")
+        assert s.post("history")["hint"]["node"] == 6
+        assert s.post("history")["tree"]["current"] == 14
+        s.key("escape")
+        wait_for("hide card", lambda: not s.post("history")["hint"])
+        splitter = s.controls()["split.sidebar"]
+        x, y = splitter["x"], splitter["y"]
+        s.post("drag", x, y, x+172, y)
+        wait_for("more room", lambda: "undo.note.7" in s.controls())
+        assert s.post("history")["labels"] == "full"
+        assert s.controls()["undo.7"]["x"] == c["x"]
+        if opts.capture:
+            s.snapshot("Dense history widened")
+        s.restore()
+        print("PASS", engine, "eight lanes, hover only, keyboard note, Escape and adaptive return without moving nodes")
+
+
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
+    descriptions(options)
     branches(options)
     follow(options)
