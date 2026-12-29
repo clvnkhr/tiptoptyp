@@ -495,11 +495,13 @@ def main():
             assert state.is_file()
             data = json.loads(state.read_text())
             layouts = json.loads(data["tiptoptyp.document_windows"])
-            assert layouts[0]["active_file"] == str(path)
-            assert layouts[0]["documents"] == [str(path)]
+            # Foundation may return /tmp for a checkout under /private/tmp.
+            active = layouts[0]["active_file"]
+            assert Path(active).is_absolute() and path.samefile(active), (active, path)
+            assert layouts[0]["documents"] == [active]
             subprocess.run([executable, "--check-settings", state], timeout=5, check=True)
             if not args.only or "profile" in args.only:
-                assert layouts[0]["preview_file"] == str(path)
+                assert layouts[0]["preview_file"] == active
                 app = subprocess.Popen(
                     [executable, "drive", "--autosave", "--data-dir", state.parent], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, stderr=log,
                     start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE":"1","GIT_CEILING_DIRECTORIES":str(EVIDENCE.resolve()), "GIT_CONFIG_GLOBAL":os.devnull, "GIT_CONFIG_NOSYSTEM":"1"},
