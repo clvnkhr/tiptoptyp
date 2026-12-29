@@ -30,7 +30,9 @@ def pinned(opts, tex):
         s.renderer(renderer)
         target = s.path.with_suffix(".pdf")
         assert not target.exists()
-        s.key("cmd+r")
+        s.button("build.options")
+        assert s.controls()["menu.item.build.compile"]["hint"] == "Save master.pdf"
+        s.button("menu.item.build.compile")
         assert s.post("wait", "export", 30000)["exported"]
         content = pdf_text(target)
         assert "Revised chapter" in content and "Saved chapter" not in content and "Main" in content, content
@@ -52,7 +54,10 @@ def magic(opts):
         s.renderer("PDFium")
         s.replace(part.replace("First", "Updated"))
         s.renderer("PDFium")
-        s.key("cmd+r")
+        s.button("build.options")
+        assert s.controls()["menu.item.build.compile"]["hint"] == "Save The master.pdf"
+        s.key("escape")
+        s.button("build.compile")
         assert s.post("wait", "export", 30000)["exported"]
         doc = s.path.parent / "The master.pdf"
         text = pdf_text(doc)

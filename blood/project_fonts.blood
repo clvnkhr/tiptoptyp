@@ -126,7 +126,9 @@ fn Workspace.font_result(mut w:Workspace,e:Event) -> bool needs { Native } {
         w.refresh_bindings()
     }
     w.resume_font_export(e.token)
-    w.sync_preview()
+    let pending=if w.preview_index() is .Some(i) { RefreshWait.Fonts(e.token,w.tabs[i].key()) } else { RefreshWait.Idle }
+    let demand=w.builds.resume_preview(pending)
+    w.sync_preview(demand)
     w.resume_font_completion(e.token)
     w.chrome()
     true

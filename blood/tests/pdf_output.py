@@ -38,7 +38,7 @@ def save(s, dest, phrase):
 def main():
     opts = configure(argparse.ArgumentParser())
     renderer = "Tinymist" if opts.interactive else "PDFium"
-    action = "build.pdf" if opts.interactive else "build.preview"
+    action = "build.compile"
     with workspace("journey.typ", PREVIEW_SOURCE, opts, profile={"auto_save": False, "ltex": {"enabled": False}}) as s:
         dest = s.path.with_suffix(".pdf")
         s.key("cmd+alt+p")
@@ -46,7 +46,13 @@ def main():
         assert s.post("state")["preview"]["count"] == 3
         assert not dest.exists()
         receipt(s, "Unverified")
-        assert ("build.pdf" in s.controls()) == opts.interactive
+        assert {"build.compile", "build.options"} <= s.controls().keys()
+        s.button("build.options")
+        assert s.controls()["menu.item.build.compile"]["hint"] == "Save journey.pdf"
+        assert {"menu.item.file.export_pdf", "menu.item.build.refresh_preview"} <= s.controls().keys()
+        if opts.capture:
+            s.snapshot("Preview only")
+        s.key("escape")
         s.button(action)
         first = save(s, dest, "Black text on white paper.")
         s.renderer(renderer)
@@ -56,11 +62,20 @@ def main():
         s.replace(EDITED)
         receipt(s, "Stale")
         s.renderer(renderer)
-        if opts.interactive:
-            current = s.post("geometry")["admissions"]
-            s.button("build.preview")
-            s.renderer("Tinymist")
-            wait_for("new Tinymist pages", lambda: s.post("geometry")["admissions"] > current, 20)
+        s.button("build.toggle_automatic_compilation")
+        assert s.post("state")["chrome"]["paused"]
+        current = s.post("geometry")["admissions"]
+        s.button("build.options")
+        assert s.controls()["menu.item.build.toggle_automatic_compilation"]["hint"].startswith("Resume")
+        if opts.capture:
+            s.snapshot("Paused and stale")
+        s.button("menu.item.build.refresh_preview")
+        wait_for("fresh private pages", lambda: s.post("geometry")["admissions"] > current, 20)
+        assert s.post("state")["chrome"]["paused"]
+        s.button("build.options")
+        s.button("menu.item.build.toggle_automatic_compilation")
+        assert not s.post("state")["chrome"]["paused"]
+        s.renderer(renderer)
         receipt(s, "Stale")
         assert edition(dest) == first
         s.key("cmd+r")

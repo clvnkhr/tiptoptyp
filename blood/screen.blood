@@ -227,6 +227,12 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if !c.root.is_empty() { title.push("${basename(c.root)}   ·   ") }
                 if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
                 if !s.history_pdf() && !s.asset.path.is_empty() && !c.tabs.any({ t=>t.path==s.asset.path }) { s.clear_asset() }
+                if c.preview_owner!=s.chrome.preview_owner {
+                    if s.stage.down is .Some(press) && press.name.starts_with("build.") { s.stage.down=.None }
+                    if s.stage.menu is .Some(d) && d.model.build.is_some() { s.stage.dismiss_menu() }
+                } else if c.pdf.state!=s.chrome.pdf.state {
+                    s.stage.update_build_state(c.pdf.state)
+                }
                 if c.panel!=s.chrome.panel {
                     if s.panel_active() || s.terminal_active() { s.set_focus(.Source) }
                     if s.context_menu is .Some(m) && !m.facet.is_empty() { s.context_menu=.None }

@@ -306,7 +306,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         error = "Preview owner changed"
     } else if what == .Export {
         if w.builds.export.is_some() { return }
-        if w.builds.published==.Some(doc) && w.index(doc.owner) is .Some(i) && w.pdf_status(i).state=="Saved" { result = "{\"exported\":true}" }
+        if w.builds.published==.Some(doc) && w.index(doc.owner) is .Some(i) && w.pdf_status(i).state==.Saved { result = "{\"exported\":true}" }
         else { error = "No successful export for this revision" }
     } else if w.tabs[w.active].lang.asset() {
         let preview=send("previewInfo","")

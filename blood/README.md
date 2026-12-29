@@ -946,9 +946,10 @@ accept the Markdown string. Reset preamble restores the bundled cmarker and
 miTeX setup. The field keeps incomplete groups local while you type. Check
 Problems for diagnostics from Typst.
 
-With PDFium, the engine button and Command-R compile the current source and
-save the adjacent PDF. With Tinymist, the engine button refreshes the live
-preview and the PDF button or Command-R writes the file. A green check marks
+The PDF button and Command-R save a PDF beside the preview source in all
+modes. The attached menu identifies the source, the resolved output name and
+the preview engine. Use Export PDF As to choose another location or Refresh
+preview only for a private render, even while paused. A green check marks
 a confirmed save. An amber icon signals that the output is stale or a build
 is in progress. A red warning means the attempt failed. Switching backends
 and editing preferences only update private preview files.

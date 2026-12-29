@@ -1,0 +1,83 @@
+namespace tiptoptyp
+
+// Resolve directives only on opening the menu and on saving. Painting the
+// toolbar must never open a TeX root or inspect a destination on disk.
+@derive(std.Json)
+struct BuildHeading {
+    source:str
+    detail:str
+    phase:PdfPhase
+}
+
+fn build_item(commands:Vec<Command>,id:str,label:str) -> Choice {
+    for entry in commands {
+        if entry.id==id { return choice(label,id,entry.key) }
+    }
+    item(label,id)
+}
+fn Workspace.build_menu(w:Workspace) needs { Native } {
+    let .Some(i)=w.preview_index() else { return }
+    let root=w.resolve_root(i)
+    let source=if root.path.is_empty() { w.tabs[i].name() } else { basename(root.path) }
+    let destination=if root.path.is_empty() { "" } else { pdf_path(source) }
+    let save=if destination.is_empty() || !root.failure.is_empty() { "Save PDF…" } else { "Save $destination" }
+    let renderer=if w.interactive_source(i) { "Tinymist" } else if w.tabs[i].lang==.TeX {
+        let prefs=root.header.settings(w.prefs)
+        "${tex_engine_title(prefs.read("tex.build_engine").as_str() ?? "tectonic")} · PDFium"
+    } else { "Typst · PDFium" }
+    let mode=if w.paused { "Preview paused" } else if w.layout==.Code { "Preview hidden" } else { "Auto preview" }
+    let phase=w.pdf_phase(i)
+    let detail="$renderer · $mode"
+    if phase is .Saved | .Stale && w.tabs[i].pdf.saved is .Some(receipt) && !receipt.destination.is_empty() &&
+        basename(receipt.destination)!=destination { detail="Last saved · ${basename(receipt.destination)}" }
+    let header=BuildHeading { source,detail,phase }
+    let commands=w.prefs.commands()
+    let rows:Vec<Choice>=[
+        build_item(commands,"build.compile",save),
+        build_item(commands,"file.export_pdf","Export PDF As…"),
+    ]
+    if w.display_index()==.Some(i) { rows.push(build_item(commands,"file.print_pdf","Print PDF…")) }
+    rows.push(item("Refresh preview only","build.refresh_preview"))
+    rows.push(build_item(commands,"build.toggle_automatic_compilation",if w.paused { "Resume automatic preview" } else { "Pause automatic preview" }))
+    if w.builds.refresh!=.Idle || w.builds.live.is_some() || w.builds.delayed.is_some() || w.builds.export.is_some() || w.printing.preparing() ||
+        w.servers.any({ s=>s.pages.work!=.Idle }) {
+        rows.push(build_item(commands,"build.cancel","Cancel build"))
+    }
+    if w.tabs[w.active].lang.compiles() && w.preview_choice!=.Pinned(w.tabs[w.active].owner) {
+        rows.push(build_item(commands,"tabs.use_for_preview","Pin preview to active tab"))
+    }
+    if w.designated().is_some() {
+        rows.push(build_item(commands,"preview.unpin","Follow active tab"))
+    }
+    rows.push(build_item(commands,"application.settings","Settings…"))
+    post("showMenu",MenuRequest { action:"build.options",title:"Build",build:.Some(move header),items:move rows })
+}
+fn Stage.update_build_state(mut st:Stage,phase:PdfPhase) {
+    let .Some(d)=std.mem.replace(mut st.menu,.None) else { return }
+    if std.mem.replace(mut d.model.build,.None) is .Some(header) {
+        header.phase=phase
+        d.model.build=.Some(move header)
+        st.dirty=true
+    }
+    st.menu=.Some(move d)
+}
+fn Sheet.build_header(mut sh:Sheet,data:BuildHeading,w:f32,c:Swatches) {
+    let tint=if data.phase is .Saved | .Unverified { c.accent } else { c.ink }
+    let badge=rect(w-126.0,10.0,111.0,23.0)
+    sh.fill(badge,tint.with_alpha(0.11),11.5)
+    sh.text(badge,data.phase.caption(),tint,12.0,ui.FACE_MEDIUM,.Center)
+    sh.text(rect(17.0,7.0,badge.x-22.0,22.0),data.source,c.ink,14.0,ui.FACE_SEMIBOLD)
+    sh.text(rect(17.0,28.0,w-36.0,20.0),data.detail,c.muted,12.0)
+    sh.fill(rect(15.0,54.0,w-30.0,0.5),c.muted.with_alpha(0.28))
+}
+fn Sheet.build_row(mut sh:Sheet,row:Choice,r:ui.Rect,selected:bool,c:Swatches) {
+    let symbol=match row.value {
+        "build.compile"=>"arrow.down.doc","file.export_pdf"=>"square.and.arrow.up","file.print_pdf"=>"printer",
+        "build.refresh_preview"=>"arrow.clockwise","build.cancel"=>"stop.circle",
+        "build.toggle_automatic_compilation"=>if row.label.starts_with("Resume") { "play" } else { "pause" },
+        "tabs.use_for_preview"=>"pin","preview.unpin"=>"pin.slash",_=>"slider.horizontal.3",
+    }
+    if selected { sh.fill(r,c.accent.with_alpha(0.16),8.0) }
+    sh.symbol(rect(r.x+7.0,r.y,21.0,r.h),symbol,if selected { c.accent } else { c.muted },15.0)
+    sh.choice_row(row,rect(r.x+23.0,r.y,r.w-23.0,r.h),false,c)
+}

@@ -83,22 +83,23 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
         return
     }
     let lifted=b.drag_owner!=0 && c.owner==b.drag_owner
-    let fill = if lifted { p.accent.with_alpha(0.30) } else { match c.look {
+    let save=c.action=="build.compile"
+    let fill = if save || c.action=="build.options" { p.accent.with_alpha(0.14) } else if lifted { p.accent.with_alpha(0.30) } else { match c.look {
         .Raised => p.surface.with_alpha(0.68),
         .Selected => p.accent.with_alpha(0.15),
         .Accent if c.action=="tabs.pin" => p.accent.with_alpha(0.15),
         _ => ui.Color.clear(),
     } }
     let font = ui.Font {
-        face:if c.look == .Logo { ui.FACE_MONO } else if c.look == .Text { faces.semibold } else { faces.normal },
+        face:if c.look == .Logo { ui.FACE_MONO } else if save || c.look == .Text { faces.semibold } else { faces.normal },
         explicit_face:true,size_pt:c.size*scale,
     }
     let ink = if lifted { p.ink } else { c.tint ?? (match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink }) }
     let radius=8.0*scale
     let radii:Option<ui.CornerRadii>=match c.action {
-        "tabs.select"=>.Some(ui.CornerRadii { tl:radius,bl:radius }),
+        "tabs.select"|"build.compile"=>.Some(ui.CornerRadii { tl:radius,bl:radius }),
         "tabs.pin"=>.Some(ui.CornerRadii {}),
-        "tabs.close"=>.Some(ui.CornerRadii { tr:radius,br:radius }),
+        "tabs.close"|"build.options"=>.Some(ui.CornerRadii { tr:radius,br:radius }),
         _=>.None,
     }
     let backdrop = v.style(ui.Style {
@@ -123,7 +124,10 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
                 let side=std.num.min(w,pt+4.0*scale)
                 v.icon_styled("icon",c.symbol,ui.Size { w:side,h:side },ui.IconSpec { pt_size:pt,weight:1u8 },body)
             }
-            if !c.label.is_empty() { v.text("label",c.label,body) }
+            if !c.label.is_empty() {
+                let text=if save && !c.symbol.is_empty() { v.style(ui.Style { color:.Some(p.ink),font }) } else { body }
+                v.text("label",c.label,text)
+            }
         }
     }
 }
@@ -212,13 +216,18 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32,anchor:u64) {
 }
 // One representation is chosen for the entire title bar. Compact fallback
 // never changes the saved style or the identifiers used for input.
-fn title_button(style:str,id:str,label:str,symbol:str,hint:str) -> Control {
-    let text=style!="Icons" || symbol.is_empty()
-    let icon=style!="Text" && !symbol.is_empty()
+@derive(Copy,Eq)
+enum ToolbarStyle { Icons, Text, TextAndIcons }
+@derive(Copy,Eq)
+enum TitleDensity { Narrow, Compact, Expanded }
+fn Control.title_gap(c:Control) -> f32 { if c.action=="build.options" { 1.0 } else { 4.0 } }
+fn title_button(style:ToolbarStyle,id:str,label:str,symbol:str,hint:str) -> Control {
+    let text=style!=.Icons || symbol.is_empty()
+    let icon=style!=.Text && !symbol.is_empty()
     let width=if text { 15.0f32+label.char_count().to_f32()*7.2+if icon { 22.0f32 } else { 0.0f32 } } else { 28.0f32 }
     control(id,if text { label.clone() } else { "" },if icon { symbol.clone() } else { "" },width,hint)
 }
-fn layout_controls(mut tail:Vec<Control>,w:Workspace,style:str) {
+fn layout_controls(mut tail:Vec<Control>,w:Workspace,style:ToolbarStyle) {
     let mode=w.visible_layout()
     for entry in [("explorer","Explorer","sidebar.left",w.sidebar),
                   ("code","Code","chevron.left.forwardslash.chevron.right",mode==.Code),
@@ -231,7 +240,8 @@ fn layout_controls(mut tail:Vec<Control>,w:Workspace,style:str) {
         tail.push(move item)
     }
 }
-fn Workspace.title_actions(w:Workspace,style:str,expanded:bool,tiny:bool) -> Vec<Control> {
+fn Workspace.title_actions(w:Workspace,style:ToolbarStyle,density:TitleDensity) -> Vec<Control> {
+    let tiny=density==.Narrow
     let tail:Vec<Control>=[]
     if !w.tabs.is_empty() {
         let lang=w.tabs[w.active].lang
@@ -248,20 +258,14 @@ fn Workspace.title_actions(w:Workspace,style:str,expanded:bool,tiny:bool) -> Vec
         }
         if lang==.Bib {
             tail.push(title_button(style,"bibliography.options","BibTeX","gearshape","Bibliography"))
-        } else if preview is .Some(index) {
-            let title=match w.tabs[index].lang { .TeX=>"TeX",.Markdown=>"Markdown",_=>"Typst" }
-            let interactive=w.interactive_source(index)
-            tail.push(title_button(style,"build.preview",title,if interactive { "arrow.clockwise" } else { "hammer" },
-                if interactive { "Refresh live preview" } else { "Compile and save PDF" }))
-            if interactive {
-                tail.push(w.pdf_control(index,style))
-            }
-            if !tiny { tail.push(title_button(if style=="Text" { style.clone() } else { "Icons" },
-                "build.options","More","chevron.down","Compiler and preview")) }
+        }
+        if preview is .Some(index) {
+            tail.push(w.pdf_control(index,style))
+            tail.push(control("build.options","","chevron.down",24.0,"PDF and preview options"))
         }
     }
     tail.push(title_button(style,"application.settings","Settings","slider.horizontal.3","Settings"))
-    if expanded { layout_controls(mut tail,w,style) }
+    if density==.Expanded { layout_controls(mut tail,w,style) }
     else { tail.push(title_button(style,"view.layout","Layout","rectangle.split.2x1","Layout")) }
     move tail
 }
@@ -272,8 +276,10 @@ fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool
     let reserved=if fullscreen { 9.0f32 } else { 86.0f32 }
     let available=(width.to_f32()-reserved)/b.scale
     let tiny=available<490.0
-    let style=if tiny { "Icons" } else { w.prefs.text("toolbar_style","Icons") }
-    let expanded=!tiny && !w.prefs.enabled("compact_layout_controls",true)
+    let style:ToolbarStyle=if tiny { .Icons } else { match w.prefs.text("toolbar_style","Icons") {
+        "Text"=>.Text,"TextAndIcons"=>.TextAndIcons,_=>.Icons,
+    } }
+    let density:TitleDensity=if tiny { .Narrow } else if w.prefs.enabled("compact_layout_controls",true) { .Compact } else { .Expanded }
     let menus=available>=865.0 && w.prefs.enabled("titlebar_menus",true)
     b.space(reserved/b.scale)
     let logo=control("window.color","ttt","",35.0,"Window color").styled(.Logo)
@@ -291,20 +297,22 @@ fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool
     let tail:Vec<Control>=[]
     loop {
         let picker=title_button(style,"application.command_palette","Commands","command","Commands")
-        tail=w.title_actions(style,expanded,tiny)
+        tail=w.title_actions(style,density)
         room=budget-picker.width
-        for c in tail { room-=c.width+4.0 }
-        if room>=(if w.tabs.is_empty() { 12.0f32 } else { 138.0f32 }) || style=="Icons" && !expanded {
+        for c in tail { room-=c.width+c.title_gap() }
+        if room>=(if w.tabs.is_empty() { 12.0f32 } else { 138.0f32 }) || style==.Icons && density==.Narrow {
             b.add(move picker)
             break
         }
-        if expanded { expanded=false } else { style="Icons" }
+        if density==.Expanded { density=.Compact }
+        else if style!=.Icons { style=.Icons }
+        else { density=.Narrow }
     }
     b.space(6.0)
     w.tab_controls(mut b,room,anchor)
     for item in move tail {
         if item.action=="application.settings" { b.space(4.0);b.rule() }
-        b.space(4.0)
+        b.space(item.title_gap())
         b.add(move item)
     }
     b.space(7.0)

@@ -34,6 +34,7 @@ fn compiler_log(token:u64,console:str) -> Option<CompilerLog> {
     .Some(CompilerLog { token,text:move text })
 }
 struct Builds {
+    refresh:RefreshWait=.Idle
     log: Option<CompilerLog> = .None
     underfull:Vec<Diagnostic>=[]
     settings:u64=0
@@ -67,6 +68,7 @@ fn Builds.stop(mut b: Builds, explicit: bool) needs { Native } {
     }
     b.live = .None
     b.delayed = .None
+    b.refresh=.Idle
     if explicit {
         b.published = .None
         if b.export is .Some(work) {
@@ -186,7 +188,11 @@ fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,for
     w.chrome()
 }
 
-fn Workspace.request_pdf(mut w: Workspace, export: bool) needs { Native } {
+@derive(Copy,Eq)
+enum PdfDestination { BesideSource, Choose }
+
+fn Workspace.request_pdf(mut w: Workspace, destination_kind:PdfDestination) needs { Native } {
+    let export=destination_kind==.Choose
     if w.builds.export.is_some() { w.message("A PDF export is already running");return }
     w.builds.published=.None
     if export && !w.tabs.is_empty() && w.tabs[w.active].lang==.Pdf && w.preview_index().is_none() { w.export_asset();return }
@@ -260,7 +266,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
             w.message("PDF save failed · $result")
             return false
         }
-        w.published(b.source,b.inputs)
+        w.published(b.source,b.inputs,b.destination)
         let _ = w.exports.insert(b.destination.clone())
         w.message("Saved ${basename(b.destination)}")
     } else { w.message("${b.engine} · Preview up to date") }

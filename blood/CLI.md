@@ -74,7 +74,8 @@ END
 | `window inspect [ID]` | Read one document window's focus, editor owner, preview mode and surface, parking phase, retained panes and counts of pane rebuilds, retained frames and terminal uploads. The window ID comes from `state` or `window inspect` |
 | `window deactivate`, `window activate [ID]` | Dispatch focus loss and return through the hidden Blood UI input path. Activation can switch between open document windows |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs. `chrome.pdf` reports the preview owner's last saved revision, pending flag and output state |
-| `button build.preview` | Refresh Tinymist or save a PDF from a compiler-fed preview. Use `button build.pdf` to save from Tinymist, then `wait export` |
+| `button build.compile` | Save the preview source’s PDF, then `wait export`. Uses the same action as Command-R in every mode |
+| `button build.options` | Open the attached menu. Use `button menu.item.build.refresh_preview` to update only the private preview, even while automatic preview is paused |
 | `command view.packages`, `packages` | Open the package page and inspect its query, filter, visible package names, selection, loading status, request number and pending removal |
 | `window activate settings` | Return to the current window’s existing Settings draft through the hidden host focus event |
 | `shortcuts` | Inspect effective application and contextual shortcuts, the active recording and validation in Settings |

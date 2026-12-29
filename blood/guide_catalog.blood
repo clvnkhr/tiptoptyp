@@ -67,7 +67,7 @@ fn reference_content(id:str) -> Option<GuideContent> {
         }),
         "tectonic"=>.Some(GuideContent {
             reviewed:"0.17.0",
-            summary:"Tectonic compiles TeX into a private PDF. Export saves that PDF beside the source.",
+            summary:"Tectonic compiles TeX into a private PDF. Use the PDF button to save beside the source.",
             examples:[
                 GuideExample { title:"Default arguments",language:"text",
                     syntax:"--untrusted --keep-logs --keep-intermediates --color never",

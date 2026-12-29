@@ -2,36 +2,52 @@ namespace tiptoptyp
 
 // Receipts belong to an open document. Only a successful publication updates
 // saved. A later failure never discards the previous successful edition.
-struct PdfReceipt { key:Key, path:str, inputs:BuildInputs }
+struct PdfReceipt { key:Key, path:str, destination:str, inputs:BuildInputs }
 struct PdfOutput {
     saved:Option<PdfReceipt>=.None
     failure:Option<Key>=.None
 }
 @derive(std.Json)
-struct PdfReport { owner:u64=0,state:str="Unverified",revision:u64=0,pending:bool=false }
+struct PdfReport { owner:u64=0,state:PdfPhase=.Unverified,revision:u64=0,pending:bool=false }
 
-fn Workspace.published(mut w:Workspace,key:Key,inputs:BuildInputs) {
+fn Workspace.published(mut w:Workspace,key:Key,inputs:BuildInputs,destination:str="") {
     let .Some(i)=w.index(key.owner) else { return }
     if !w.valid_inputs(key,inputs) { return }
-    let receipt=PdfReceipt { key,path:w.tabs[i].path.clone(),inputs:inputs.clone() }
+    let receipt=PdfReceipt { key,path:w.tabs[i].path.clone(),destination:destination.clone(),inputs:inputs.clone() }
     w.tabs[i].pdf=PdfOutput { saved:.Some(move receipt) }
     w.builds.published=.Some(key)
 }
 fn Workspace.pdf_failure(mut w:Workspace,key:Key) {
     if w.index(key.owner) is .Some(i) && w.tabs[i].key()==key { w.tabs[i].pdf.failure=.Some(key) }
 }
-fn Workspace.pdf_status(w:Workspace,i:u64) -> PdfReport {
-    if i>=w.tabs.len() { return PdfReport {} }
+@derive(Copy,Eq,std.Json)
+enum PdfPhase { Unverified, Saved, Stale, Building, Failed }
+
+fn PdfPhase.caption(p:PdfPhase) -> str {
+    match p { .Unverified=>"Preview only",.Saved=>"PDF saved",.Stale=>"PDF outdated",.Building=>"Saving PDF",.Failed=>"Save failed" }
+}
+fn PdfPhase.icon(p:PdfPhase) -> str {
+    match p {
+        .Unverified=>"arrow.down.doc",.Saved=>"checkmark.circle",.Stale=>"clock.arrow.circlepath",
+        .Building=>"gearshape",.Failed=>"exclamationmark.triangle",
+    }
+}
+fn PdfPhase.tint(p:PdfPhase,t:Theme) -> ui.Color {
+    t.ink(match p { .Unverified=>"accent",.Saved=>"success",.Stale|.Building=>"warning",.Failed=>"error" })
+}
+fn Workspace.pdf_phase(w:Workspace,i:u64) -> PdfPhase {
     let d:view Document=w.tabs[i]
     let key=d.key()
-    let status=PdfReport { owner:key.owner }
-    if d.pdf.saved is .Some(r) {
-        status.revision=r.key.revision
-        status.state=if r.path==d.path && key==r.key && w.valid_inputs(key,r.inputs) { "Saved" } else { "Stale" }
-    }
-    if d.pdf.failure==.Some(key) { status.state="Failed" }
-    if w.builds.export is .Some(b) && b.source.owner==key.owner { status.pending=true;status.state="Building" }
-    status
+    if w.builds.export is .Some(b) && b.source.owner==key.owner { return .Building }
+    if d.pdf.failure==.Some(key) { return .Failed }
+    let .Some(r)=d.pdf.saved else { return .Unverified }
+    if r.path==d.path && key==r.key && w.valid_inputs(key,r.inputs) { .Saved } else { .Stale }
+}
+fn Workspace.pdf_status(w:Workspace,i:u64) -> PdfReport {
+    if i>=w.tabs.len() { return PdfReport {} }
+    let state=w.pdf_phase(i)
+    let revision=if w.tabs[i].pdf.saved is .Some(r) { r.key.revision } else { 0u64 }
+    PdfReport { owner:w.tabs[i].owner,state,revision,pending:state==.Building }
 }
 fn Workspace.output_status(w:Workspace) -> PdfReport {
     w.pdf_status(w.preview_index() ?? w.active)
@@ -39,25 +55,14 @@ fn Workspace.output_status(w:Workspace) -> PdfReport {
 fn Workspace.interactive_source(w:Workspace,i:u64) -> bool {
     i<w.tabs.len() && w.tabs[i].lang==.Typst && w.prefs.viewer()!="Pdfium"
 }
-fn Workspace.refresh_build(mut w:Workspace) needs { Native } {
-    let .Some(i)=w.preview_index() else { return }
-    if w.interactive_source(i) {
-        w.stop_server("tinymist")
-        w.sync_preview()
-    } else { w.request_pdf(false) }
-}
-fn Workspace.pdf_control(w:Workspace,i:u64,style:str) -> Control {
-    let state=w.pdf_status(i).state
-    let icon=match state {
-        "Saved"=>"checkmark","Failed"=>"exclamationmark.triangle","Building"=>"gearshape",_=>"square.and.arrow.down",
-    }
-    let b=title_button(style,"build.pdf","PDF",icon,"Save PDF · $state")
-    b.tint=match state {
-        "Saved"=>.Some(w.console.palette.ink("success")),
-        "Stale"|"Building"=>.Some(w.console.palette.ink("warning")),
-        "Failed"=>.Some(w.console.palette.ink("error")),
-        _=>.None,
-    }
+fn Workspace.pdf_control(w:Workspace,i:u64,style:ToolbarStyle) -> Control {
+    let phase=w.pdf_phase(i)
+    let text=style!=.Icons
+    let icon=style!=.Text
+    let width=if text { 76.0f32 } else { 39.0f32 }
+    let b=control("build.compile",if text { "Save PDF" } else { "PDF" },if icon { phase.icon() } else { "" },
+        width+if icon { 22.0 } else { 0.0 },"Save PDF · ${w.tabs[i].name()} · ${phase.caption()}")
+    b.tint=.Some(phase.tint(w.console.palette))
     move b
 }
 
@@ -66,30 +71,31 @@ test "PDF receipts survive a failed retry and stay local to their source" {
     w.add("/w/main.typ",.Typst,"source")
     let k=w.tabs[0].key()
     let first=w.build_inputs(0)
-    assert w.output_status().state=="Unverified"
+    assert w.output_status().state==.Unverified
+    assert string(parse(std.json.encode(w.output_status())),"state")=="Unverified"
     w.published(k,first)
-    assert w.output_status().state=="Saved"
+    assert w.output_status().state==.Saved
     w.add("/w/second.typ",.Typst,"other")
-    assert w.output_status().state=="Saved" && w.output_status().owner==k.owner
+    assert w.output_status().state==.Saved && w.output_status().owner==k.owner
     w.follow_active()
-    assert w.output_status().state=="Unverified" && w.output_status().owner==w.tabs[1].owner
+    assert w.output_status().state==.Unverified && w.output_status().owner==w.tabs[1].owner
     w.preview_choice=.Pinned(k.owner)
-    assert w.output_status().state=="Saved"
+    assert w.output_status().state==.Saved
     w.tabs[1].revision+=1
-    assert w.output_status().state=="Stale"
+    assert w.output_status().state==.Stale
     w.published(k,first)
-    assert w.output_status().state=="Stale"
+    assert w.output_status().state==.Stale
     w.pdf_failure(k)
-    assert w.output_status().state=="Failed"
+    assert w.output_status().state==.Failed
     w.tabs[0].revision+=1
     w.pdf_failure(k)
-    assert w.output_status().state=="Stale"
+    assert w.output_status().state==.Stale
     let latest=w.tabs[0].key()
     w.published(latest,w.build_inputs(0))
-    assert w.output_status().state=="Saved" && w.output_status().revision==latest.revision
+    assert w.output_status().state==.Saved && w.output_status().revision==latest.revision
     w.builds.settings+=1
-    assert w.output_status().state=="Stale"
+    assert w.output_status().state==.Stale
     assert w.retire(latest)
     w.published(latest,first)
-    assert w.output_status().state=="Unverified"
+    assert w.output_status().state==.Unverified
 }

@@ -3,7 +3,22 @@ namespace tiptoptyp
 @derive(std.Json)
 struct PreviewControl { action: str, value: u64 = 0 }
 
-fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
+@derive(Copy,Eq)
+enum PreviewDemand { Automatic, Once }
+@derive(Copy,Eq)
+enum RefreshWait { Idle, Fonts(u64,Key), Server(u64,Key) }
+fn Builds.resume_preview(mut b:Builds,ready:RefreshWait) -> PreviewDemand {
+    if ready==.Idle || b.refresh!=ready { return .Automatic }
+    b.refresh=.Idle
+    .Once
+}
+fn Workspace.refresh_preview(mut w:Workspace) needs { Native } {
+    let .Some(i)=w.preview_index() else { return }
+    if w.layout==.Code { w.layout=.Split;w.chrome() }
+    if w.interactive_source(i) && w.servers.any({ s=>s.name=="tinymist" && s.phase==.Failed }) { w.stop_server("tinymist") }
+    w.sync_preview(.Once)
+}
+fn Workspace.sync_preview(mut w: Workspace,demand:PreviewDemand=.Automatic) needs { Native } {
     w.queue_directory()
     if !w.tabs.is_empty() {
         let d:view Document=w.tabs[w.active]
@@ -21,29 +36,38 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
     w.sync_servers()
     let .Some(i) = w.preview_index() else {
         w.builds.stop(false)
+        for server in mut w.servers { server.cancel_pages() }
         tell("previewClear", "")
         return
     }
     let key = w.tabs[i].key()
     let lang = w.tabs[i].lang
     if !w.tabs[i].ready() { w.message(w.tabs[i].mi_error()) }
-    if w.paused || w.layout == .Code || !w.tabs[i].ready() {
+    if (w.paused && demand==.Automatic) || w.layout == .Code || !w.tabs[i].ready() {
         w.builds.stop(false)
         for server in mut w.servers { server.cancel_pages() }
         return
     }
-    if (lang==.Typst || lang==.Markdown) && w.fonts.phase is .Reading(_) {
+    if (lang==.Typst || lang==.Markdown) && w.fonts.phase is .Reading(ticket) {
         w.builds.stop(false)
+        if demand==.Once { w.builds.refresh=.Fonts(ticket,key) }
         return
     }
-    if lang == .Typst && w.prefs.viewer() != "Pdfium" {
+    if w.interactive_source(i) {
         w.builds.stop(false)
         if w.servers.find_index({ s => s.name == "tinymist" }) is .Some(k) {
-            if w.servers[k].phase is .Running(_) { w.servers[k].refresh_pages(key) }
-            else if w.servers[k].phase != .Failed { w.message("Tinymist · Starting preview…") }
+            if w.servers[k].phase is .Running(_) {
+                if demand==.Once { w.servers[k].pages.generation+=1 }
+                w.servers[k].refresh_pages(key)
+                if w.paused { w.servers[k].pages.manual=.Some(w.servers[k].edition(key)) }
+            } else if w.servers[k].phase != .Failed {
+                if demand==.Once { w.builds.refresh=.Server(w.servers[k].token,key) }
+                w.message("Tinymist · Starting preview…")
+            }
         }
         return
     }
+    if demand==.Once { w.start_build("",false);return }
     if w.builds.retained is .Some(pdf) && pdf.source == key && w.valid_inputs(key,pdf.inputs) {
         let _=invoke("pdf","{\"owner\":${pdf.source.owner},\"revision\":${pdf.source.revision}}",pdf.pdf)
         return
@@ -103,4 +127,39 @@ fn Workspace.job_event(mut w: Workspace, e: Event) needs { Native } {
     w.run_map()
     w.chrome()
     w.render_panel()
+}
+test "one preview resumes only for its exact source and dependency" {
+    let key=Key { owner:1,revision:8 }
+    let b=Builds { refresh:.Fonts(7,key) }
+    assert b.resume_preview(.Server(7,key))==.Automatic
+    assert b.resume_preview(.Fonts(7,Key { owner:1,revision:9 }))==.Automatic
+    assert b.resume_preview(.Fonts(8,key))==.Automatic
+    assert b.resume_preview(.Fonts(7,key))==.Once
+    assert b.resume_preview(.Fonts(7,key))==.Automatic
+    b.refresh=.Server(19,key)
+    assert b.resume_preview(.Server(19,Key { owner:2,revision:8 }))==.Automatic
+    b.refresh=.Idle
+    assert b.resume_preview(.Server(19,key))==.Automatic
+    b.refresh=.Server(21,key)
+    assert b.resume_preview(.Server(21,key))==.Once
+}
+
+test "a paused refresh grants the current page edition without enabling navigation or later edits" {
+    let w=Workspace { id:1,prefs:Preferences {},root:"/w",layout:.Split,paused:true }
+    w.add("/w/main.typ",.Typst,"paper")
+    w.servers.push(Server { token:9,name:"tinymist",root:"/w",path:"/w/main.typ",scratch:"",
+        owner:w.tabs[0].owner,viewer:"InteractivePartial",settings:"",phase:.Running(55) })
+    let current=w.servers[0].edition(w.tabs[0].key())
+    assert !w.can_render(0,current)
+    w.servers[0].pages.manual=.Some(current)
+    assert w.can_render(0,current) && !w.has_edition(0,current)
+    w.layout=.Code
+    assert !w.can_render(0,current)
+    w.layout=.Split
+    w.servers[0].pages.generation+=1
+    assert !w.can_render(0,current) && !w.can_render(0,w.servers[0].edition(w.tabs[0].key()))
+    w.paused=false
+    assert w.has_edition(0,w.servers[0].edition(w.tabs[0].key()))
+    w.tabs[0].revision+=1
+    assert !w.can_render(0,w.servers[0].edition(current.key))
 }

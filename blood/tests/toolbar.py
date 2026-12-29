@@ -41,6 +41,11 @@ def test(opts):
                 assert item["x"] - item["width"]/2 >= left - .6, (left, item, title)
                 left = item["x"] + item["width"]/2
             assert left <= width and "tabs.select" in s.controls()
+            save = s.controls()["build.compile"]
+            menu = s.controls()["build.options"]
+            gap = menu["x"] - save["x"] - (menu["width"] + save["width"]) / 2
+            assert 0 <= gap <= 2 and save["y"] == menu["y"], (title, save, menu)
+            assert save["hint"].startswith("Save PDF")
             frames.append((dict(event, label=title), controls, ""))
 
         def split():

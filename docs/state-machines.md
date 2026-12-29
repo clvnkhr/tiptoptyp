@@ -1882,6 +1882,16 @@ the next successful write. Switching tabs retains those receipts in memory,
 and closing the owner discards them. The CLI also checks the last explicit
 export request so an older success cannot satisfy a cancelled retry.
 
+The title bar has one save action in every mode. Its adjacent menu resolves
+the same preview source and TeX master as the save path. Changing the owner
+cancels a pending press and dismisses the menu. A new PDF phase updates
+the open menu in place. Automatic and one-off preview work never publish
+a destination. A refresh waiting for fonts or Tinymist resumes once for
+the matching token and source key. A fresh Tinymist generation permits
+only the requested pages while paused. Source navigation stays paused.
+Cancellation, changing sources or hiding the preview revokes that permission.
+A late render cannot replace a newer edition or change the saved receipt.
+
 The Markdown preamble field owns its selection, scroll and incomplete input
 until the Settings window closes. Complete edits and reset use the same
 validation and settings update path. A changed preamble invalidates the

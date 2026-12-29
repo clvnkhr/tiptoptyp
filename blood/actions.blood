@@ -117,13 +117,13 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
 }
 fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Native } {
     match action {
-        "view.layout"|"build.options"|"menu.file"|"menu.edit"|"menu.view"|"menu.help" => {
+        "build.options"=>w.build_menu(),
+        "view.layout"|"menu.file"|"menu.edit"|"menu.view"|"menu.help" => {
             let group=match action {
                 "menu.file"=>"File","menu.edit"=>"Edit","menu.view"=>"View","menu.help"=>"Help",
-                "view.layout"=>"Layout",_=>"Build",
+                _=>"Layout",
             }
-            let filter:Vec<str>=if action=="view.layout" { ["view.explorer","view.panel","view.code","view.split","view.preview","preview.popout"] }
-                else if action=="build.options" { ["build.compile","file.export_pdf","file.print_pdf","build.toggle_automatic_compilation","build.cancel","tabs.use_for_preview","preview.unpin","application.settings"] } else { [] }
+            let filter:Vec<str>=if action=="view.layout" { ["view.explorer","view.panel","view.code","view.split","view.preview","preview.popout"] } else { [] }
             let rows:Vec<Choice>=[]
             for c in w.prefs.commands() {
                 if filter.contains(c.id) || filter.is_empty() && c.group==group { rows.push(choice(c.label,c.id,c.key)) }
@@ -506,10 +506,15 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         "build.output"=>{
             if w.builds.output(e.value) is .Some(log) { tell("compilerOutput",log) }
         },
-        "build.preview"=>w.refresh_build(),
-        "build.pdf" | "build.compile" | "file.export_pdf" => w.request_pdf(a == "file.export_pdf"),
+        "build.refresh_preview"=>w.refresh_preview(),
+        "build.compile"=>w.request_pdf(.BesideSource),
+        "file.export_pdf"=>w.request_pdf(.Choose),
         "file.print_pdf" => w.start_print(),
-        "build.cancel" => { w.stop_map();w.cancel_print(); w.builds.stop(true); w.message("Build cancelled") },
+        "build.cancel" => {
+            w.stop_map();w.cancel_print();w.builds.stop(true)
+            for server in mut w.servers { server.cancel_pages() }
+            w.message("Build cancelled")
+        },
         _ if a.starts_with("preview.") && a != "preview.unpin" => w.preview_command(a),
         "overleaf.status"=>w.overleaf(),
         "explore" => w.explore(e.value),

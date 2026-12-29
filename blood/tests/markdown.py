@@ -40,7 +40,7 @@ def preview(s, before=0):
 
 
 def export(s, dest, previous=None, custom=False):
-    s.button("build.preview")
+    s.button("build.compile")
     assert s.post("wait", "export", 30000)["exported"]
     data = dest.read_bytes()
     assert data.startswith(b"%PDF-") and data != previous

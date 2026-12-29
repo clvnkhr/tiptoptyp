@@ -17,6 +17,8 @@ struct LivePages {
     generation:u64 = 0
     work:PageWork = .Idle
     retained:Option<Edition> = .None
+    // Only page rendering is authorised for a one-off refresh while paused.
+    manual:Option<Edition> = .None
     failed:Option<Edition> = .None
     reverse:Option<Edition> = .None
     forward:Option<ScrollTarget> = .None
@@ -31,6 +33,7 @@ fn Server.cancel_pages(mut s:Server) needs { Native } {
     if s.pages.work is .Exporting(batch) { s.cancel_request(batch.id) }
     if s.pages.work is .Delayed { id,.. } { schedule("tinymist.delay.$id",0,0) }
     s.pages.work=.Idle
+    s.pages.manual=.None
 }
 fn Server.edition(s:Server,key:Key) -> Edition { Edition { key,generation:s.pages.generation } }
 fn Server.refresh_pages(mut s:Server,key:Key) needs { Native } {
@@ -59,7 +62,10 @@ fn Server.export_pages(mut s:Server,edition:Edition,page:u64,ppi:u64=144) needs 
     tell("trace","tinymist.render first=$first last=$last ppi=$ppi")
 }
 fn Workspace.has_edition(w:Workspace,i:u64,edition:Edition) -> bool {
-    !w.paused && w.layout!=.Code && w.servers[i].phase is .Running(_) &&
+    !w.paused && w.can_render(i,edition)
+}
+fn Workspace.can_render(w:Workspace,i:u64,edition:Edition) -> bool {
+    (!w.paused || w.servers[i].pages.manual==.Some(edition)) && w.layout!=.Code && w.servers[i].phase is .Running(_) &&
         w.owns(edition.key) && w.preview_index()==w.index(edition.key.owner) &&
         edition.generation==w.servers[i].pages.generation
 }
@@ -97,7 +103,7 @@ fn Workspace.pages_failed(mut w:Workspace,i:u64,b:PageBatch) needs { Native } {
 fn Workspace.pages_reply(mut w:Workspace,i:u64,b:PageBatch,result:std.json.Value) needs { Native } {
     let token=w.servers[i].token
     schedule(rpc_alarm(token,b.id),0,0)
-    if !w.has_edition(i,b.edition) { return }
+    if !w.can_render(i,b.edition) { return }
     let replace=w.servers[i].pages.retained!=.Some(b.edition)
     if b.ppi==144 && b.first>1 && number(result,"total_pages")<b.first {
         w.servers[i].export_pages(b.edition,1)
@@ -138,7 +144,7 @@ fn Workspace.live_event(mut w:Workspace,e:Event) needs { Native } {
         let .Delayed { id,edition }=w.servers[i].pages.work else { return }
         if e.action!="tinymist.delay.$id" { return }
         w.servers[i].pages.work=.Idle
-        if !w.has_edition(i,edition) { return }
+        if !w.can_render(i,edition) { return }
         let state=parse(send("previewDocumentInfo",""))
         let first=if w.servers[i].pages.retained.is_some() { number(state,"page") } else { 1u64 }
         w.servers[i].export_pages(edition,first)
@@ -155,12 +161,12 @@ fn Workspace.live_event(mut w:Workspace,e:Event) needs { Native } {
         return
     }
     let .Some(edition)=w.servers[i].pages.retained else { return }
-    if !w.has_edition(i,edition) || e.length!=edition.generation { return }
+    if !w.can_render(i,edition) || e.length!=edition.generation { return }
     if e.action=="tinymist.missing" && e.start>0 && w.servers[i].pages.work==.Idle {
         let ppi=integer(e.value,144)
         if ppi>=144 && ppi<=360 && ppi%36==0 { w.servers[i].export_pages(edition,e.start,ppi) }
     }
-    if e.action=="tinymist.point" {
+    if e.action=="tinymist.point" && !w.paused {
         if invoke("navigation.point","${e.token}",e.value)=="ok" {
             w.servers[i].pages.reverse=.Some(edition)
             tell("trace","tinymist.point")
