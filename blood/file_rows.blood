@@ -13,9 +13,9 @@ fn file_symbol(path:str) -> str {
     }
 }
 fn Sheet.change_letter(mut sh:Sheet,box:ui.Rect,t:Theme,area:GitArea,kind:FileChange) {
-    let k=box.h/22.0
+    let k=box.h/rail_pitch(1.0)
     let ink=kind.ink(t)
-    if area==.Index { sh.fill(rect(box.x,box.y+2.0*k,box.w,18.0*k),ink.with_alpha(0.16),4.0*k) }
+    if area==.Index { sh.fill(rect(box.x,box.y+1.0*k,box.w,box.h-2.0*k),ink.with_alpha(0.16),4.0*k) }
     sh.text(line_box(box,11.5*k),kind.letter(),ink,11.5*k,ui.FACE_SEMIBOLD,.Center)
 }
 fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme,active:bool,mark:Option<FileMark>) {
@@ -38,7 +38,7 @@ fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme,ac
         let last=rect(w-30.0*k,y,18.0*k,pitch)
         match tag {
             .Folder=>{
-                sh.fill(rect(last.x+6.0*k,y+8.0*k,6.0*k,6.0*k),p.accent.with_alpha(0.8),3.0*k)
+                sh.fill(rect(last.x+6.0*k,y+(pitch-6.0*k)*0.5,6.0*k,6.0*k),p.accent.with_alpha(0.8),3.0*k)
                 end=last.x
             },
             .Single(area,kind)=>{ sh.change_letter(last,theme,area,kind);end=last.x-3.0*k },
@@ -85,7 +85,7 @@ fn FileMarks.git_row(mut marks:FileMarks,mut sh:Sheet,row:Choice,y:f32,pitch:f32
     let symbol=if file { file_symbol(basename(row.label)) } else {
         match row.value {
             "git:branch"=>"arrow.triangle.branch","git:setup"=>"gearshape",
-            "git:commit"=>"checkmark.circle","git:revert"=>"arrow.uturn.backward",
+            "git:revert"=>"arrow.uturn.backward",
             "git:refresh" if row.label=="Refresh"=>"arrow.clockwise",
             "git:refresh" if row.label=="Working tree clean"=>"checkmark.circle",
             "git:log"=>"clock",_=>"",
@@ -95,7 +95,7 @@ fn FileMarks.git_row(mut marks:FileMarks,mut sh:Sheet,row:Choice,y:f32,pitch:f32
     let end=full.right()-4.0*k
     if !symbol.is_empty() {
         let tint=if row.value=="git:refresh" && symbol=="checkmark.circle" { FileChange.Added.ink(t) }
-            else if branch || row.value=="git:commit" { p.accent } else { p.muted }
+            else if branch { p.accent } else { p.muted }
         sh.symbol(rect(10.0*k,y,19.0*k,pitch),symbol,tint,13.0*k)
     }
     if file {

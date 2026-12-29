@@ -99,14 +99,18 @@ fn FieldRows.shapes(mut map:FieldRows,f:FieldEdit,b:ui.Rect,current:u64) needs {
         }
     }
 }
-fn FieldEdit.draw_rows(mut f:FieldEdit,mut sh:Sheet,font:FieldMetrics,b:ui.Rect,p:Swatches,style:FieldPresentation,hint:str) needs { ui.WindowHost } {
+fn FieldEdit.wrap_map(mut f:FieldEdit,font:FieldMetrics,width:f32) -> FieldRows needs { ui.WindowHost } {
     let stored=std.mem.replace(mut f.view,.Empty)
     let advance=if stored is .Multiline(old) && old.font==font { old.advance }
         else { std.num.max(1.0f32,font.label_width("00000000")/8.0) }
-    let columns=std.num.max(1u64,(ui.nonneg_f32(b.w-1.5)/advance).to_u64())
+    let columns=std.num.max(1u64,(ui.nonneg_f32(width-1.5)/advance).to_u64())
     let first=if stored is .Multiline(old) { old.first } else { 0u64 }
     let map=if stored is .Multiline(old) && old.rev==f.doc.rev() && old.columns==columns && old.font==font { move old }
         else { FieldRows { font,advance,rev:f.doc.rev(),columns,first,rows:visual_rows(f.value(),columns,2) } }
+    move map
+}
+fn FieldEdit.draw_rows(mut f:FieldEdit,mut sh:Sheet,font:FieldMetrics,b:ui.Rect,p:Swatches,style:FieldPresentation,hint:str) needs { ui.WindowHost } {
+    let map=f.wrap_map(font,b.w)
     map.visible=std.num.max(1u64,(b.h/18.0).to_u64())
     let current=map.row(if f.composition.active() { f.range().start } else { f.caret() })
     map.shapes(f,b,current)

@@ -39,7 +39,7 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
     let sheet=Sheet { bounds:b }
     let k=s.scale
     let title=if s.chrome.linked && !s.chrome.project.is_empty() { s.chrome.project.clone() } else if s.chrome.root.is_empty() { "Open workspace…" } else { basename(s.chrome.root) }
-    let top=std.f32.round(34.0*k)
+    let top=std.f32.round(27.0*k)
     let base=Sheet {bounds:b}
     base.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.10))
     s.stage.frame.sheets.push(move base)
@@ -71,10 +71,18 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
     let scope=s.chrome.shelf_scope()
     let order=s.shelves.order(scope,s.shelf_order,sections)
     let count=if maximized { 1.0 } else { order.len().to_f32() }
-    let head=std.num.min(std.f32.round(28.0*k),std.f32.floor(ui.nonneg_f32(b.h-y)/count*0.80))
+    let head=std.num.min(std.f32.round(23.0*k),std.f32.floor(ui.nonneg_f32(b.h-y)/count*0.80))
+    if s.focus==.GitMessage && b.h-y-head*count<60.0 {
+        // Temporarily show just Git if the headers alone crowd out the
+        // commit button. Escape restores the unchanged shelf layout.
+        order=[1]
+        count=1.0
+        head=std.num.min(std.f32.round(23.0*k),ui.nonneg_f32(b.h-y-52.0))
+    }
     let room=ui.nonneg_f32(b.h-y-head*count)
     let git_rows=if scope==.Folder { s.rail[1].items.len() } else { s.file_marks.preferred }
-    s.rail_layout=rail_layout(order,s.shelves.open,room,k,s.shelves.weights,git_rows)
+    s.rail_layout=rail_layout(order,s.shelves.open,room,k,s.shelves.weights,git_rows,s.commit.offer.scope.available())
+    if s.focus==.GitMessage { s.rail_layout.reserve_commit() }
     for i in order {
         let name=sections[i].clone()
         if maximized && !s.shelves.open.contains(name) { continue }
@@ -120,7 +128,7 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
         let first=s.stage.frame.hits.len()
         s.rail_body(mut body,i,name,p)
         s.stage.frame.clip_hits(first,body.bounds)
-        s.stage.frame.sheets.push(move body)
+        s.stage.frame.finish_form(move body)
         if s.focus==.ShelfQuery(i) || !s.rail[i].filter.value().is_empty() {
             for j in first..s.stage.frame.hits.len() {
                 if s.stage.frame.hits[j].name!="rail.search" { continue }
@@ -142,7 +150,7 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
 fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) needs { ui.WindowHost } {
     let k=s.scale
     let b=sheet.bounds
-    let pitch=22.0*k
+    let pitch=rail_pitch(k)
     let bottom=b.h
     let y=0.0f32
     if name=="Draw symbol" {
@@ -154,6 +162,7 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
         return
     }
     s.stage.frame.hit(rect(b.x,b.y+y,b.w,bottom-y),"rail.body","",name,i)
+    if i==1 { y=s.commit_row(mut sheet,p) }
     y=s.rail_field(mut sheet,i,name,y,bottom,p)
     if name=="Files" && s.rail[0].searching() {
         let message=s.inventory_message()

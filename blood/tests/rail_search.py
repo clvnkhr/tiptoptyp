@@ -24,13 +24,13 @@ def clipping(opts):
         assert grip["height"] >= 8 and grip["width"] > 180
         # Resize away from the center. Six full rows and part of the next.
         left = dict(grip, x=grip["x"] - 76)
-        bottom = start + 6*22 + 13
+        bottom = start + 6*19 + 13
         drag(s, left, dict(left, y=bottom + grip["height"]/2))
         def entries():
             return [c for c in s.post("controls")["controls"]
                     if c["name"] == "explore" and start <= c["y"] < bottom]
         rows = entries()
-        assert len(rows) == 7 and [r["height"] for r in rows] == [22]*6 + [13], rows
+        assert len(rows) == 7 and [r["height"] for r in rows] == [19]*6 + [13], rows
         last = rows[-1]
         assert last["y"] + last["height"]/2 == bottom
         assert s.controls()["rail.resize.0"]["y"] == bottom + grip["height"]/2
@@ -47,7 +47,7 @@ def clipping(opts):
         s.post("window", "up", "editor", bar["x"]+43, bar["y"])
         assert s.controls()["split.sidebar"]["x"] == bar["x"]+43
         s.post("wheel", 0, 5000, last["x"], last["y"])
-        assert entries()[-1]["height"] == 22
+        assert entries()[-1]["height"] == 19
         s.post("wheel", 0, -5000, last["x"], last["y"])
         assert entries()[-1]["hint"] == last["hint"]
         s.post("window", "click", "editor", last["x"], bottom-1)

@@ -154,7 +154,8 @@ test "only the requested history page for this exact owner can fill the graph" {
     g.load(UndoTree { key,current:1700,parents:move parents })
     g.fit(rect(0.0,0.0,218.0,128.0),1.0)
     let .Some(first)=g.request(10) else { assert false;return }
-    assert first.ids.len()<=22 && g.request(11).is_none()
+    // Six full rows, one clipped row and eight overscan rows on each side.
+    assert g.visible==6 && first.ids.len()==23 && g.request(11).is_none()
     assert first.valid(key,1801) && !first.valid(Key { owner:9,revision:3 },1801)
     assert !first.valid(key,90)
     let notes:Vec<UndoNote>=[]

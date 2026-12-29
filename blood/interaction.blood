@@ -112,11 +112,14 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
         else { s.code.pan=ui.nonneg_f32(s.code.pan+dx) }
         s.code.limit(s.layout.code.h)
     } else if covers(s.layout.bottom,x,y) && s.chrome.panel!="Terminal" && dy!=0.0 {
-        let step=std.num.max(1u64,(dy.abs()/(20.0*s.scale)).to_u64())
+        let step=std.num.max(1u64,(dy.abs()/((if s.chrome.panel=="Activity" { 19.0 } else { 18.0 })*s.scale)).to_u64())
         let i=s.panel_index()
         s.lists[i].scroll(scroll_rows(dy,step),s.focus is .PanelQuery(_))
     } else if covers(s.layout.sidebar,x,y) && dy!=0.0 {
         if s.stage.frame.at(x,y) is .Some(i) {
+            if s.stage.frame.hits[i].name=="git.message" && s.focus==.GitMessage {
+                if s.commit.field.wheel(s.stage.frame.hits[i].box,dy) { s.stage.dirty=true;return }
+            }
             if s.stage.frame.hits[i].name.starts_with("ink.") {
                 let step=(dy.abs()/(22.0*s.scale)).to_u64()
                 let delta=if dy==0.0 { 0u64 } else { std.num.max(1u64,step) }
@@ -131,7 +134,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
             let name=names[shelf].clone()
             let current=s.shelves.scroll.get(name) ?? 0u64
             let length=if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") { s.tex.count(name) } else { s.rail[shelf].visible().len() }
-            let delta=std.num.max(1u64,(dy.abs()/20.0).to_u64())
+            let delta=std.num.max(1u64,(dy.abs()/rail_pitch(s.scale)).to_u64())
             let last=length-std.num.min(length,s.rail[shelf].page)
             let pos=if dy>0.0 { std.num.min(current+delta,last) } else { current-std.num.min(current,delta) }
             s.shelves.scroll.insert(move name,pos)
@@ -180,7 +183,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y
-    if s.field_pointer.held.is_some() && s.field_motion(kind,x) { return }
+    if s.field_pointer.held.is_some() && s.field_motion(kind,x,y) { return }
     if s.strip.press.is_some() && s.tab_pointer(kind,x,y,mods,mut clipboard) { return }
     if s.rail_press.is_some() && s.rail_pointer(kind,x,y) { return }
     let context=kind=="down" && (mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right)
@@ -378,11 +381,13 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name=="comparison" { return }
     if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.set_focus(responder(h.name) ?? Responder.Source);return }
     if h.name.starts_with("split.") { return }
+    if h.name=="git.message" { s.compose_commit();return }
+    if h.name=="git.submit" { s.send_commit();return }
     if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }
     if h.name.starts_with("writing.") { s.emit(h.name.strip_suffix(".${h.owner}") ?? h.name.clone(),h.value);return }
     if h.name.starts_with("ink.") { s.ink_action(h);return }
     if h.name.starts_with("undo.") { s.undo_click(h);return }
-    if s.focus is .ShelfQuery(_) && h.name.starts_with("shelf.") { s.set_focus(.Source) }
+    if s.focus is .ShelfQuery(_) | .GitMessage && h.name.starts_with("shelf.") { s.set_focus(.Source) }
     if h.name=="shelf.pop" { s.maximize_shelf(h.value);return }
     if h.name.starts_with("shelf.") {
         if s.shelves.previous.is_some() { s.maximize_shelf(h.value);return }

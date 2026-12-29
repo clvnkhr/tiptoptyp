@@ -10,7 +10,7 @@ enum GitPhase {
     Idle,
     Reading(GitTicket),
     Hosting { job: GitTicket, step: GithubStep, refresh: bool },
-    Writing { job: GitTicket, action: str, scratch: str, refresh: bool },
+    Writing { job: GitTicket, action: GitWrite, scratch: str, refresh: bool },
 }
 struct ProjectedBase { text:MiText, lines:Vec<Span> }
 struct Comparison { root: str, head: str, before: str, projection:Option<ProjectedBase>=.None }
@@ -23,7 +23,6 @@ struct Repository {
     key: Option<Key> = .None
     diff: Changes = Changes {}
     hosting: Option<GithubStatus> = .None
-    draft: str = ""
     open_comparison: bool = false
     generation: u64 = 0
     marker_token: u64 = 0
@@ -67,7 +66,7 @@ fn Workspace.git_error(mut w: Workspace, error: str) needs { Native } {
     w.render_panel()
     w.chrome()
 }
-fn Workspace.git_start(mut w: Workspace, move plan: GitPlan) needs { Native } {
+fn Workspace.git_start(mut w: Workspace, move plan: GitPlan,revision:u64=0) needs { Native } {
     if w.git.phase.writing() { w.message("Wait for the Git operation to finish",.Waiting); return }
     if w.git.phase is .Reading(read) { cancel(read.token) }
     w.git.phase = .Idle
@@ -90,7 +89,11 @@ fn Workspace.git_start(mut w: Workspace, move plan: GitPlan) needs { Native } {
     }
     w.git.phase = if plan.action == "status" { .Reading(move job) }
         else if plan.action.starts_with("github.") { .Hosting { job:move job,step:hosting_step(plan.action),refresh:false } }
-        else { .Writing { job:move job,action:move plan.action,scratch:move plan.scratch,refresh:false } }
+        else {
+            let action=if plan.action=="commit" { GitWrite.Commit(CommitStamp { generation:w.git.generation,revision }) }
+                else { GitWrite.Command(move plan.action) }
+            .Writing { job:move job,action:move action,scratch:move plan.scratch,refresh:false }
+        }
     w.git_panel()
 }
 fn Workspace.git_refresh(mut w: Workspace) needs { Native } {
@@ -103,7 +106,7 @@ fn Workspace.git_refresh(mut w: Workspace) needs { Native } {
         w.git.open_comparison = false
         w.git.key = .None
         w.git.diff = Changes {}
-        if different { w.git.snapshot = GitSnapshot {}; w.git.draft = ""; w.git.hosting = .None }
+        if different { w.git.snapshot = GitSnapshot {}; w.git.hosting = .None }
         else { w.git.snapshot.file = Baseline {} }
         tell("git.clear","")
     }
@@ -125,7 +128,7 @@ fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
     if phase is .Writing { job,scratch,refresh,action:name } {
         if !scratch.is_empty() { tell("release",scratch) }
         next = refresh || job.target != w.git.target
-        action = name.clone()
+        action = name.name()
     }
     if phase is .Hosting { job,refresh,.. } {
         next = refresh || job.target != w.git.target
@@ -148,7 +151,7 @@ fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
     }
     w.git.generation = e.token
     if !action.is_empty() && snapshot.error.is_empty() {
-        if action == "commit" { w.git.draft = "" }
+        if phase is .Writing { action:.Commit(stamp),.. } { post("git.committed",stamp) }
         let result = match action {
             "stage_hunk" => "Change staged", "unstage_hunk" => "Change unstaged",
             "setup" | "setup_hosted" => "Repository configured", "commit" => "Changes committed",

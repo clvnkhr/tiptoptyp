@@ -1,0 +1,86 @@
+namespace tiptoptyp
+
+// Only a focused composer borrows room from another open section.
+// It never changes the user's stored divider positions.
+fn RailLayout.reserve_commit(mut layout:RailLayout) {
+    if !layout.open.contains(1) { return }
+    layout.borrow_commit(85.0,layout.minimum)
+    // In a short window there may be no spare height, even at the
+    // minimum for each section. Keep the complete action reachable.
+    layout.borrow_commit(60.0,0.0)
+}
+fn RailLayout.borrow_commit(mut layout:RailLayout,target:f32,floor:f32) {
+    let needed=ui.nonneg_f32(target-layout.heights[1])
+    for i in layout.open {
+        if needed<=0.0 { break }
+        if i==1 { continue }
+        let delta=std.num.min(needed,ui.nonneg_f32(layout.heights[i]-floor))
+        layout.heights[i]-=delta
+        layout.heights[1]+=delta
+        needed-=delta
+    }
+}
+fn commit_lines(height:f32,rows:u64) -> u64 {
+    let room=std.num.max(1u64,(ui.nonneg_f32(height-50.0)/18.0).to_u64())
+    std.num.clamp(rows,1u64,std.num.min(room,4u64))
+}
+fn Screen.commit_row(mut s:Screen,mut sh:Sheet,p:Swatches) -> f32 needs { ui.WindowHost } {
+    let b=sh.bounds
+    let scope=s.commit.offer.scope
+    if !scope.available() || b.h<18.0 { return 0.0 }
+    let active=s.focus==.GitMessage
+    let font=s.stage.field_metrics(std.num.clamp(12.0*s.scale,11.0,14.0))
+    font.face=ui.FACE_USER
+    s.stage.frame.form_font=font
+    let width=b.w-14.0
+    let lines=1u64
+    if active {
+        let map=s.commit.field.wrap_map(font,width-16.0)
+        lines=commit_lines(b.h,map.rows.len())
+        s.commit.field.view=.Multiline(move map)
+    }
+    let box=rect(7.0,2.0,width,std.num.min(b.h-2.0,6.0+18.0*lines.to_f32()))
+    s.commit.field.paint(mut sh,mut s.stage.frame,box,p,if active { .Focused } else { .Summary },
+        "Commit message",if active { .Multiline } else { .Single })
+    s.stage.frame.hit(ui_box(b,box),"git.message","","Commit message",1)
+    let y=box.bottom()+2.0
+    if !active { return y }
+    let gate=s.commit.offer.gate
+    let label=match gate {
+        .Ready=>scope.caption(),.Refreshing=>"Refreshing…",.Submitting=>"Committing…",.Busy=>"Git busy…",
+    }
+    let area=rect(box.x,y,box.w,21.0)
+    let ready=gate==.Ready && s.commit.has_text() && !s.commit.field.composition.active()
+    let tint=if scope is .All(_) { s.theme.ink("warning") } else { p.accent }
+    let color=if ready { tint } else { p.muted }
+    let pt=std.num.clamp(11.6*s.scale,10.8,13.0)
+    let key=area.w>=202.0*pt/11.6
+    let icon=area.w>=170.0*pt/11.6
+    let offset=if icon { 24.0f32 } else { 5.0f32 }
+    let reserve=if key { 34.0f32 } else { 4.0f32 }
+    let compact=area.w<145.0*pt/11.6
+    let text=if !compact || gate!=.Ready { label.clone() } else { match scope {
+        .All(n)=>"Commit all · $n",.Index(n)=>"Staged · $n",_=>label.clone(),
+    } }
+    sh.fill(area,color.with_alpha(if ready { 0.17 } else { 0.075 }),5.0)
+    if icon { sh.symbol(rect(area.x+4.0,y,18.0,area.h),"checkmark",color,12.0,2u8) }
+    sh.text(line_box(rect(area.x+offset,y,area.w-offset-reserve,area.h),pt),text,color,pt,ui.FACE_SEMIBOLD)
+    if key { sh.text(line_box(rect(area.right()-35.0,y,30.0,area.h),11.5),"⌘↵",color,11.5,ui.FACE_MEDIUM,.Right) }
+    if ready {
+        let token=s.commit.stamp()
+        s.stage.frame.hit(ui_box(b,area),"git.submit","${token.generation}.${token.revision}",label,1)
+    }
+    area.bottom()+3.0
+}
+
+test "a focused Git field caps wrapping and borrows only spare height" {
+    let layout=RailLayout { open:[0,1,2],heights:[54.0,47.0,100.0],minimum:46.0 }
+    layout.reserve_commit()
+    assert layout.heights==[46.0f32,85.0,70.0]
+    layout.reserve_commit()
+    assert layout.heights[1]==85.0
+    let small=RailLayout { open:[0,1,2],heights:[36.0,36.0,36.0],minimum:36.0 }
+    small.reserve_commit()
+    assert small.heights==[12.0f32,60.0,36.0] && small.heights[1]-small.gap(1)>=52.0
+    assert commit_lines(20.0,10)==1 && commit_lines(122.0,20)==4 && commit_lines(145.0,2)==2
+}

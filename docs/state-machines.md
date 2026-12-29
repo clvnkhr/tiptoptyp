@@ -1066,6 +1066,16 @@ Only the matching job consumes the receipt. Pending commit text, the last
 status report, the fixed comparison baseline and the current document
 revision are retained independently.
 
+The window owns the inline Git message field and its edit history.
+Escape, collapsing Git and losing focus retain the draft. A workspace
+or repository identity change discards it. The focused field can borrow
+vertical space without overwriting manual dividers. The submission button
+derives its scope from the accepted review. A status read, an active
+write or marked text disables submission. The workspace checks the review
+generation and rejects unsaved files. A commit write carries that generation
+and the draft revision through the worker. Only a successful receipt for
+that pair can clear the draft. A newer edit, failed write or refresh keeps it.
+
 The worker locks the repository directory for writes, then compares the
 reviewed root and identity, branch, commit, staged object IDs, worktree
 file stamps, author and origin with a fresh scan. Hunk staging rechecks

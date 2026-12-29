@@ -44,6 +44,7 @@ struct Screen {
     tree_choice:str=""
     main_file:Option<str>=.None
     file_marks:FileMarks=FileMarks {}
+    commit:CommitComposer=CommitComposer {}
     badge_path:str=""
     git_opening:Option<GitClick>=.None
     resize_hover:str=""
@@ -251,10 +252,12 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     s.context_menu=.None
                     s.rail=rail_panes()
                     s.file_marks=FileMarks {}
+                    s.commit=CommitComposer {}
                     s.badge_path=""
-                    if s.focus.shelf().is_some() { s.set_focus(.Source) }
+                    if s.focus.shelf().is_some() || s.focus==.GitMessage { s.set_focus(.Source) }
                 }
                 if !c.sidebar && s.focus.shelf().is_some() { s.set_focus(.Source) }
+                if s.focus==.GitMessage && (!c.sidebar || c.maximized || !s.shelves.open.contains("Git")) { s.set_focus(.Source) }
                 if c.paused!=s.chrome.paused || c.layout!=s.chrome.layout { s.preview_dirty() }
                 let rail_changed=s.chrome.sidebar!=c.sidebar
                 if c.status!=s.chrome.status || c.failed!=s.chrome.failed {
@@ -527,11 +530,20 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "undoGraph"=>{
             if (try std.json.decode<UndoTree>(json)) is .Ok(tree) { s.graph.load(move tree) }
         },
+        "git.compose"=>s.compose_commit(),
+        "git.committed"=>{
+            if (try std.json.decode<CommitStamp>(json)) is .Ok(ack) && s.commit.complete(ack) && s.focus==.GitMessage {
+                s.set_focus(.Source)
+            }
+        },
         "git.shelf"=>{
-            if (try std.json.decode<GitShelf>(json)) is .Ok(data) && data.workspace==s.chrome.root && (data.paths.is_some() || data.rows!=s.rail[1].items) {
-                if s.stage.down is .Some(h) && h.name=="explore" && h.owner==1 { s.stage.down=.None }
-                s.file_marks.update(data)
-                s.load_rows(1,move data.rows)
+            if (try std.json.decode<GitShelf>(json)) is .Ok(data) && data.workspace==s.chrome.root {
+                if data.paths.is_some() || data.rows!=s.rail[1].items || data.offer!=s.commit.offer {
+                    if s.stage.down is .Some(h) && (h.name=="explore" && h.owner==1 || h.name=="git.submit") { s.stage.down=.None }
+                    s.file_marks.update(data)
+                    if s.commit.update(move data.offer) && s.focus==.GitMessage { s.set_focus(.Source) }
+                    s.load_rows(1,move data.rows)
+                }
             }
         },
         "shelves"=>{
@@ -546,7 +558,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "rail.catalog"=>if (try std.json.decode<CatalogReply>(json)) is .Ok(reply) { s.inventory_reply(move reply) },
         "rail.refresh"=>{ s.inventory_clear();if s.rail[0].searching() { s.update_filter(0) } },
         "searchExplorer"=>s.find_shelf(0),
-        "resetSearch"=>{ s.tree_choice="";s.main_file=.None;s.inventory_clear();s.rail=rail_panes();s.file_marks=FileMarks {};s.set_focus(.Source) },
+        "resetSearch"=>{ s.tree_choice="";s.main_file=.None;s.inventory_clear();s.rail=rail_panes();s.file_marks=FileMarks {};s.commit=CommitComposer {};s.set_focus(.Source) },
         "section"=>s.open_shelf(body),
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}

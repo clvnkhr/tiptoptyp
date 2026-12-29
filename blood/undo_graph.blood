@@ -88,7 +88,7 @@ fn visible_start(first:u64,count:u64,view:u64,seek:Option<u64>) -> u64 {
 }
 fn UndoGraph.fit(mut g:UndoGraph,box:ui.Rect,k:f32) {
     g.bounds=box
-    g.visible=(ui.nonneg_f32(box.h-4.0*k)/(24.0*k)).to_u64()
+    g.visible=(ui.nonneg_f32(box.h-4.0*k)/(20.0*k)).to_u64()
     g.columns=(ui.nonneg_f32(box.w-8.0*k)/(22.0*k)).to_u64()
     let index=g.seek
     g.start=visible_start(g.start,g.order.len(),g.visible,index.map { move i=>g.pos[i].row })
@@ -102,7 +102,7 @@ fn undo_scroll(n:u64,delta:f32,step:f32) -> u64 {
 }
 fn UndoGraph.scroll(mut g:UndoGraph,dx:f32,dy:f32,k:f32) {
     g.hover=.None
-    g.start=undo_scroll(g.start,dy,24.0*k)
+    g.start=undo_scroll(g.start,dy,20.0*k)
     g.left=undo_scroll(g.left,dx,22.0*k)
     g.seek=.None
 }
@@ -172,7 +172,7 @@ fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf
     let start=g.start
     let stop=std.num.min(g.order.len(),start+g.visible+1)
     let x0=18.0*k
-    let step=24.0*k
+    let step=20.0*k
     let lane=22.0*k
     let dim=p.muted.with_alpha(0.53)
     for row in start..stop {

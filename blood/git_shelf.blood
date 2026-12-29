@@ -52,11 +52,12 @@ struct GitShelf {
     root:str
     workspace:str
     rows:Vec<Choice>
+    offer:CommitOffer=CommitOffer {}
     paths:Option<Vec<GitPath>>=.None
 }
 fn Repository.shelf(g:Repository,update:GitUpdate) -> GitShelf {
     let review:view Review=g.snapshot.review
-    let shelf=GitShelf { root:review.root.clone(),workspace:g.target.root.clone(),rows:g.rows() }
+    let shelf=GitShelf { root:review.root.clone(),workspace:g.target.root.clone(),rows:g.rows(),offer:g.offer() }
     // Republish the paths only on a change to the accepted review. The
     // 500-row display limit per group does not constrain this index.
     if update==.Status {
@@ -75,8 +76,11 @@ fn FileMarks.update(mut marks:FileMarks,data:GitShelf) {
     marks.repository=!data.root.is_empty()
     marks.preferred=2
     if !marks.repository { marks.by_path.clear();return }
-    if data.rows.find_index({ row=>row.value=="git:commit" }) is .Some(i) {
-        marks.preferred=std.num.clamp(i+1,2u64,8u64)
+    for row in data.rows {
+        if row.value.starts_with("git:file.") || row.value=="git:stage_all" || row.value=="git:unstage_all" {
+            marks.preferred+=1
+            if marks.preferred>=8 { break }
+        }
     }
     let .Some(paths)=data.paths else { return }
     marks.by_path.clear()

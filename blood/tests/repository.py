@@ -71,7 +71,7 @@ def check(s, opts, git):
     click(s, "main")
     assert s.menu_open("main  →  origin/main") and "menu.item.setup" in s.controls()
     menu = s.post("menu")["menu"]
-    assert menu["bounds"][1] >= target(s, "main")["y"] + 11
+    assert menu["bounds"][1] >= target(s, "main")["y"] + target(s, "main")["height"]/2
     assert menu["bounds"][0] <= 12
     if opts.capture:
         s.snapshot("Branch menu")
@@ -126,6 +126,77 @@ def check(s, opts, git):
     s.button("compare.close")
     assert not s.post("comparison")["comparison"]
     print("PASS cancelled second press and direct double-click comparison", flush=True)
+
+
+def commit_in_shelf(base, opts, theme):
+    work = base / "compose"
+    shutil.copytree(base / "prefs", work / "prefs")
+    env = git_environment(work)
+    git = create_example(work, env)
+    with opened(work / NAME / "main.typ", opts, work, extra=("--ui-theme", theme), env=env) as s:
+        def hit(name):
+            h = s.controls()[name]
+            s.post("window", "click", "editor", h["x"], h["y"])
+
+        def composing():
+            st = s.post("state")
+            assert st["pane"] == "git.message" and not st["modal"]
+            assert len(s.post("windows")["windows"]) == 1 and s.source() == MAIN
+
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.post("resize", 1220, 799)
+        assert s.post("wait", "git", 12000)["git"]["staged"] == [PROOF]
+        previous = git("rev-parse", "HEAD")
+        hit("git.message")
+        composing()
+        s.key("cmd+enter")
+        assert "git.submit" not in s.controls()
+        s.post("preedit", "日本", 3)
+        assert s.post("ime")["composing"]
+        s.key("escape")
+        assert not s.post("ime")["composing"] and "git.submit" not in s.controls()
+        composing()
+        subject = "Prove duality by density"
+        s.post("text", subject)
+        if opts.capture:
+            s.snapshot("Inline Git commit")
+        s.key("enter")
+        s.post("text", "discard me")
+        s.key("cmd+z")
+        s.post("commit", "Extend the estimates to compactly supported test functions.")
+        s.key("escape")
+        assert s.post("state")["pane"] == "source" and "git.submit" not in s.controls()
+        assert previous == git("rev-parse", "HEAD")
+        s.button("shelf.1")
+        assert "git.message" not in s.controls()
+        s.trigger("git.commit")
+        composing()
+        assert "git.submit" in s.controls()
+        if opts.capture:
+            s.snapshot("Multiline Git commit")
+        s.post("resize", 700, 430)
+        composing()
+        commit = s.controls()["git.submit"]
+        assert commit["height"] == 21 and commit["y"] + commit["height"] / 2 <= s.controls()["shelf.2"]["y"]
+        if opts.capture:
+            s.snapshot("Compact Git commit")
+        s.key("cmd+enter")
+        repo = s.post("wait", "git", 12000)["git"]
+        assert not repo["staged"] and sorted(repo["working"]) == [CHAPTER, "notes.md"], repo
+        expected = subject + "\nExtend the estimates to compactly supported test functions."
+        assert git("log", "-1", "--format=%B").decode().strip() == expected
+        assert git("diff", "--name-only", "HEAD^", "HEAD").decode().strip() == PROOF
+        assert s.post("state")["pane"] == "source"
+        s.post("resize", 1220, 799)
+        hit("git.message")
+        assert "git.submit" not in s.controls()
+        s.post("text", "Explain the initial estimates")
+        hit("git.submit")
+        repo = s.post("wait", "git", 12000)["git"]
+        assert not repo["staged"] and not repo["working"] and not git("status", "--porcelain")
+        assert "git.message" not in s.controls()
+        assert git("log", "-1", "--format=%s").decode().strip() == "Explain the initial estimates"
+        print("PASS inline Git draft, IME, undo, collapse, multiline staged commit, clearing and stage-all click", flush=True)
 
 
 def publication(s, opts, git):
@@ -323,6 +394,7 @@ def main():
         theme = "ocean-light" if opts.interactive else "forest-dark"
         # The stage/unstage journey checks that no PDF exists. Keep its
         # checkout separate from the output created by the Save PDF journey.
+        commit_in_shelf(base, opts, theme)
         paper = base / "publication"
         shutil.copytree(base / "prefs", paper / "prefs")
         paper_env = git_environment(paper)

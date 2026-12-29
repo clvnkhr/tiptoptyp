@@ -73,7 +73,7 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
     let scale = b.scale
     let w = std.f32.round(c.width*scale)
     let h = if b.kind is .Title { std.num.min(28.0,2.0*std.f32.round(13.0*scale)) }
-        else { std.f32.round(26.0*scale) }
+        else { std.f32.round(23.0*scale) }
     if c.look == .Flexible { v.spacer(c.key,.Fill,.Fixed(1.0)); return }
     if c.look == .Space { v.spacer(c.key,.Fixed(w),.Fixed(1.0)); return }
     let p = b.colors

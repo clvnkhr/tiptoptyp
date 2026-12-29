@@ -36,13 +36,13 @@ test "Git read receipts reject stale generations, changed paths, owner departure
 test "Git write receipts remain bound to the repository across tab changes" {
     let target = GitTarget { root:"/project",path:"/project/a.typ",owner:4 }
     let job = GitTicket { token:8,target:target.clone() }
-    let g = Repository { target:move target,phase:.Writing { job,action:"commit",scratch:"",refresh:false } }
+    let g = Repository { target:move target,phase:.Writing { job,action:.Commit(CommitStamp {generation:2,revision:3}),scratch:"",refresh:false } }
     g.target.owner = 5
     g.target.root = "/other"
     assert !g.accepts(8)
     g.target.root = "/project"
     assert g.take(7) is .Idle && g.phase.writing()
-    assert g.take(8) is .Writing { action:"commit",.. }
+    assert g.take(8) is .Writing { action:.Commit(stamp),.. } && stamp.revision==3
     assert !g.accepts(8) && !g.phase.writing()
 }
 test "Git display markers count UTF16 on both sides and keep leading and trailing deletions" {

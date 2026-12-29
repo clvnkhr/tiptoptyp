@@ -543,6 +543,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
             }
         },
         "git.chunk"=>w.answer_chunk(e),
+        "git.submit"=>w.submit_commit(e),
         _ if a.starts_with("git.") => w.git_action(a[4..a.len()]),
         _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "preview.unpin" => w.file_action(a, e.value),
         _ => w.view_action(a, e.value),

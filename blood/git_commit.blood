@@ -1,0 +1,177 @@
+namespace tiptoptyp
+
+// The field lives with its window. Only an explicit submission crosses the
+// workspace boundary. A reply can clear just the submitted draft revision.
+@derive(Copy,Eq,std.Json)
+struct CommitStamp { generation:u64,revision:u64 }
+enum GitWrite { Command(str),Commit(CommitStamp) }
+fn GitWrite.name(write:GitWrite) -> str {
+    match write { .Command(name)=>name.clone(),.Commit(_)=>"commit" }
+}
+@derive(Copy,Eq,std.Json)
+enum CommitScope { Clean,Blocked,Index(u64),All(u64) }
+fn Review.commit_scope(r:Review) -> CommitScope {
+    if r.metadata { return .Blocked }
+    let index=0u64
+    let work=0u64
+    for f in r.changes {
+        if f.conflict || f.special && !f.staged.is_empty() { return .Blocked }
+        if f.special { continue }
+        if !f.staged.is_empty() { index+=1 }
+        if !f.working.is_empty() { work+=1 }
+    }
+    if index!=0 { .Index(index) } else if work!=0 { .All(work) } else { .Clean }
+}
+fn CommitScope.available(scope:CommitScope) -> bool { scope is .Index(_) | .All(_) }
+fn CommitScope.caption(scope:CommitScope) -> str {
+    match scope {
+        .Index(n)=>"Commit staged · $n",.All(n)=>"Stage & commit all · $n",
+        .Clean=>"No changes to commit",.Blocked=>"Resolve conflicts and review special files or app metadata before committing",
+    }
+}
+@derive(Copy,Eq,std.Json)
+enum CommitGate { Ready,Refreshing,Submitting,Busy }
+@derive(Eq,std.Json)
+struct CommitOffer {
+    identity:str=""
+    generation:u64=0
+    scope:CommitScope=.Clean
+    gate:CommitGate=.Ready
+}
+fn Repository.offer(g:Repository) -> CommitOffer {
+    let gate:CommitGate=match g.phase {
+        .Idle=>.Ready,.Reading(_)=>.Refreshing,
+        .Writing { action:.Commit(_),.. }=>.Submitting,_=>.Busy,
+    }
+    let r:view Review=g.snapshot.review
+    CommitOffer { identity:r.identity.clone(),generation:g.generation,scope:r.commit_scope(),gate }
+}
+fn Workspace.compose_commit(mut w:Workspace) needs { Native } {
+    let scope=w.git.snapshot.review.commit_scope()
+    if !scope.available() { w.message(scope.caption(),.Caution);return }
+    w.sidebar=true
+    w.maximized=false
+    w.explorer="Git"
+    w.chrome()
+    w.git_panel()
+    tell("git.compose","")
+}
+fn Workspace.submit_commit(mut w:Workspace,e:Event) needs { Native } {
+    if e.token==0 || e.token!=w.git.generation || w.git_changed() || w.git.phase.busy() {
+        w.message("Git changed. Review the files before committing.",.Caution)
+        return
+    }
+    let r:view Review=w.git.snapshot.review
+    let scope=r.commit_scope()
+    if r.root.is_empty() || !scope.available() { w.message(scope.caption(),.Caution);return }
+    if w.tabs.any({ d=>d.dirty() && inside(d.path,r.root) }) {
+        w.message("Save changes before using whole-file Git actions",.Caution)
+        return
+    }
+    let message=e.value.trim()
+    if message.is_empty() { w.message("Enter a commit message");return }
+    let paths=r.paths(if scope is .Index(_) { .Index } else { .Worktree })
+    let plan=GitPlan { workspace:w.root.clone(),action:"commit",review:r.to_owned(),paths:move paths,message:move message }
+    w.git_start(move plan,e.start)
+}
+
+struct CommitComposer {
+    field:FieldEdit=FieldEdit {}
+    offer:CommitOffer=CommitOffer {}
+    checked:Option<u64>=.None
+    nonempty:bool=false
+}
+fn CommitComposer.has_text(mut d:CommitComposer) -> bool {
+    let rev=d.field.doc.rev()
+    if d.checked!=.Some(rev) {
+        d.checked=.Some(rev)
+        d.nonempty=!d.field.value().trim().is_empty()
+    }
+    d.nonempty
+}
+fn CommitComposer.reset(mut d:CommitComposer) {
+    d.field=FieldEdit {}
+    d.checked=.None
+}
+fn CommitComposer.stamp(d:CommitComposer) -> CommitStamp {
+    CommitStamp { generation:d.offer.generation,revision:d.field.doc.rev() }
+}
+fn CommitComposer.complete(mut d:CommitComposer,ack:CommitStamp) -> bool {
+    if ack!=d.stamp() || d.offer.gate!=.Submitting { return false }
+    d.reset()
+    d.offer.gate=.Refreshing
+    true
+}
+fn CommitComposer.update(mut d:CommitComposer,move next:CommitOffer) -> bool {
+    let changed=!next.identity.is_empty() && next.identity!=d.offer.identity
+    if changed { d.reset() }
+    // A transient failure to read the repository must not erase a draft.
+    if next.identity.is_empty() { next.identity=d.offer.identity.clone() }
+    let drop=changed || !next.scope.available()
+    d.offer=move next
+    drop
+}
+fn Screen.commit_available(s:Screen) -> bool {
+    s.commit.offer.scope.available() && s.chrome.sidebar && s.layout.sidebar.w>0.0 && s.shelves.open.contains("Git")
+}
+fn Screen.compose_commit(mut s:Screen) {
+    s.open_shelf("Git")
+    if !s.commit_available() { return }
+    s.shelves.scroll.insert("Git",0)
+    s.set_focus(.GitMessage)
+    s.stage.dirty=true
+}
+fn Screen.send_commit(mut s:Screen) {
+    if !s.commit_available() || s.commit.offer.gate!=.Ready || s.commit.field.composition.active() { return }
+    if !s.commit.has_text() { s.compose_commit();return }
+    let stamp=s.commit.stamp()
+    s.emit("git.submit",s.commit.field.value().to_owned(),stamp.revision,0,stamp.generation)
+}
+fn Screen.commit_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    s.stage.dirty=true
+    if k.code==27 {
+        if s.commit.field.composition.active() { s.commit.field.leave() } else { s.set_focus(.Source) }
+        return true
+    }
+    if k.code==13 && k.mods==1 { s.send_commit();return true }
+    s.stage.field_clipboard(k,mut clipboard,.Before)
+    let handled=s.commit.field.key(k,mut clipboard,true)
+    s.stage.field_clipboard(k,mut clipboard,.After)
+    handled
+}
+
+test "commit scope never broadens a staged commit or includes a special file" {
+    let r=Review {}
+    assert r.commit_scope()==.Clean
+    r.changes=[Tracked { path:"a",working:"M" },Tracked { path:"b",working:"?" },Tracked { path:"c",working:"M",special:true }]
+    assert r.commit_scope()==.All(2)
+    r.changes[0].staged="M"
+    assert r.commit_scope()==.Index(1)
+    r.changes[2].staged="A"
+    assert r.commit_scope()==.Blocked
+    r.changes[2].staged=""
+    r.changes[1].conflict=true
+    assert r.commit_scope()==.Blocked
+    r.changes.clear()
+    r.metadata=true
+    assert r.commit_scope()==.Blocked
+}
+test "only the submitted generation and edit clear a message, even on repeated replies" {
+    let d=CommitComposer {}
+    let offer=CommitOffer { identity:"A",generation:7,scope:.Index(1),gate:.Submitting }
+    let _=d.update(offer.clone())
+    d.field.replace("draft")
+    let first=d.stamp()
+    d.field.replace(" 2")
+    assert !d.complete(first) && d.field.value()=="draft 2"
+    let second=d.stamp()
+    let _=d.update(CommitOffer { generation:8,..offer.clone() })
+    assert !d.complete(second) && d.field.value()=="draft 2"
+    let third=d.stamp()
+    assert d.complete(third) && !d.complete(third) && d.field.value().is_empty()
+    d.field.replace("more")
+    let _=d.update(CommitOffer {})
+    let _=d.update(offer)
+    assert d.field.value()=="more"
+    assert d.update(CommitOffer { identity:"B" }) && d.field.value().is_empty()
+}

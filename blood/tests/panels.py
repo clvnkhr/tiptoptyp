@@ -119,7 +119,7 @@ def problems(opts):
         before = panel(s)
         assert not before["grouped"] and before["found"] >= 49, before["sources"]
         assert sum(e["source"] == "Harper" for e in before["rows"]) == 48
-        partial(s, {"event", "problem"}, 20)
+        partial(s, {"event", "problem"}, 18)
         if opts.capture:
             s.snapshot("Problems compact")
         scroll(s)
@@ -199,7 +199,7 @@ def activity(opts):
         split = s.controls()["split.panel"]
         s.post("drag", split["x"], split["y"], split["x"], split["y"] + 101)
         assert height(s) == h - 101
-        partial(s, {"filter", "service"}, 23, 2)
+        partial(s, {"filter", "service"}, 19, 2)
         h = height(s)
         scroll(s)
         choose(s, "source", "Git")

@@ -5,7 +5,7 @@ fn Repository.rows(g: Repository) -> Vec<Choice> {
     let rows: Vec<Choice> = []
     let r: view Review = g.snapshot.review
     if g.phase is .Reading(_) && r.root.is_empty() { rows.push(item("Refreshing Git…","")) }
-    if g.phase is .Writing { action,.. } { rows.push(item("Working · $action…","")) }
+    if g.phase is .Writing { action,.. } { rows.push(item("Working · ${action.name()}…","")) }
     if !g.snapshot.error.is_empty() { rows.push(item(g.snapshot.error,"git:refresh")) }
     if g.phase is .Hosting { .. } { g.hosted_rows(mut rows) }
     if r.root.is_empty() {
@@ -34,8 +34,6 @@ fn Repository.rows(g: Repository) -> Vec<Choice> {
             if count>0 { rows[start]=area.heading(count) }
             if count>500 { rows.push(item("${count-500} more files…","git:select")) }
         }
-        let label = if r.staged() { "Commit staged changes…" } else { "Stage and commit all…" }
-        rows.push(item(label,"git:commit"))
         if r.changes.any({ file=>!file.working.is_empty() }) { rows.push(item("Revert changes…","git:revert")) }
     }
     if !(g.phase is .Hosting { .. }) { g.hosted_rows(mut rows) }
@@ -125,20 +123,6 @@ fn Workspace.git_files(mut w: Workspace, action: str, move files: Vec<str>) need
             inputs:[Input { key:"review",kind:"read",label:"Affected paths",value:description.clone() }],
             buttons:["Revert"] }) else { return }
     }
-    if action == "commit" {
-        if r.metadata || r.changes.any({ file => file.conflict || file.special && !file.staged.is_empty() }) {
-            w.message("Resolve conflicts and review special files or app metadata before committing",.Caution)
-            return
-        }
-        if plan.paths.is_empty() { w.message("No changes to commit"); return }
-        let label = if r.staged() { "Commit staged changes" } else { "Stage and commit all" }
-        let .Some(answer) = form(Form { title:label.clone(),inputs:[multiline("message","Commit message",w.git.draft),
-                Input { key:"review",kind:"read",label:"Included paths",value:description.clone() }],
-            hint:"${r.branch} · ${plan.paths.len()} files",buttons:[label.clone()] }) else { return }
-        w.git.draft = answer.value("message")
-        plan.message = w.git.draft.trim()
-        if plan.message.is_empty() { w.message("Enter a commit message"); return }
-    }
     w.git_start(move plan)
 }
 fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
@@ -168,7 +152,7 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
         "stage_all" => w.git_files("stage",r.paths(.Worktree)),
         "unstage_all" => w.git_files("unstage",r.paths(.Index)),
         "revert" => w.git_files("revert",r.paths(.Worktree)),
-        "commit" => w.git_files("commit",r.paths(if r.staged() { .Index } else { .Worktree })),
+        "commit" => w.compose_commit(),
         "log" => {
             let rows=option_rows(w.git.snapshot.recent)
             w.offer(.Git { generation:w.git.generation,action:"log" },"Recent commits",move rows)

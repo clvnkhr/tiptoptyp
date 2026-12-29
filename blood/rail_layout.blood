@@ -7,7 +7,8 @@ struct RailLayout {
     open:Vec<u64>=[]
     minimum:f32=0.0
 }
-fn rail_layout(order:Vec<u64>,expanded:Vec<str>,room:f32,k:f32,weights:Vec<f32>,git_rows:u64=2) -> RailLayout {
+fn rail_pitch(k:f32) -> f32 { 19.0*k }
+fn rail_layout(order:Vec<u64>,expanded:Vec<str>,room:f32,k:f32,weights:Vec<f32>,git_rows:u64=2,compose:bool=false) -> RailLayout {
     let names=shelf_names()
     let layout=RailLayout {}
     for _ in names { layout.heights.push(0.0) }
@@ -19,13 +20,13 @@ fn rail_layout(order:Vec<u64>,expanded:Vec<str>,room:f32,k:f32,weights:Vec<f32>,
     }
     let count=layout.open.len().to_f32()
     if count<1.0 { return layout }
-    layout.minimum=std.num.min(44.0*k+8.0,room/count)
+    layout.minimum=std.num.min(rail_pitch(k)*2.0+8.0,room/count)
     let spare=ui.nonneg_f32(room-layout.minimum*count)
     let git=layout.open.contains(1) && count>1.0
     let grip=if git && layout.open[layout.open.len()-1]==1 && git_rows>2 { 0.0f32 } else { 8.0f32 }
     // Documents request up to eight changed-file rows. A folder can
     // include recent commits, up to Git's equal share of the sidebar.
-    let desired=22.0*k*std.num.max(git_rows,2u64).to_f32()+grip
+    let desired=rail_pitch(k)*std.num.max(git_rows,2u64).to_f32()+grip+if compose { 28.0 } else { 0.0 }
     let git_height=if git { std.num.clamp(desired,layout.minimum,room/count) } else { 0.0f32 }
     let shared=(room-git_height)/std.num.max(1.0f32,count-if git { 1.0 } else { 0.0 })
     for id in layout.open {
@@ -80,7 +81,7 @@ test "only automatic Git heights respond to changed files, with room for smaller
     let expanded:Vec<str>=["Files","Git","Contents"]
     let clean=rail_layout(order,expanded,600.0,1.0,[])
     let changed=rail_layout(order,expanded,600.0,1.0,[],7)
-    assert clean.heights[1]==52.0 && changed.heights[1]==162.0
+    assert clean.heights[1]==46.0 && changed.heights[1]==141.0
     assert changed.heights[0]==changed.heights[2]
     let weights=changed.stretch(0,23.0,[])
     let resized=rail_layout(order,expanded,600.0,1.0,weights)
@@ -92,12 +93,12 @@ test "folder Git fits the history while preserving space for Files and manual he
     let order:Vec<u64>=[0,1]
     let expanded:Vec<str>=["Files","Git"]
     let repo=rail_layout(order,expanded,640.0,1.0,[],12)
-    assert repo.heights[1]==264.0 && repo.heights[0]==376.0
+    assert repo.heights[1]==228.0 && repo.heights[0]==412.0
     let full=rail_layout(order,expanded,640.0,1.0,[],500)
     assert full.heights[1]==320.0
     let custom=repo.stretch(0,31.0,[])
     let changed=rail_layout(order,expanded,640.0,1.0,custom,19)
-    assert (changed.heights[0]-407.0).abs()<0.01
+    assert (changed.heights[0]-443.0).abs()<0.01
     let git_first=rail_layout([1,0],expanded,640.0,1.0,[],12)
     assert git_first.heights[1]-git_first.gap(1)==repo.heights[1]
 }

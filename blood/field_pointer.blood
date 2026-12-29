@@ -102,6 +102,7 @@ fn Screen.field_press(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64,now:u64) -> bool {
         return true
     }
     let to=match h.name {
+        "git.message" if s.commit_available()=>Responder.GitMessage,
         "find.query"=>Responder.Find(.Query),
         "find.replacement"=>Responder.Find(.Replacement),
         "rail.search" if h.owner<s.rail.len() && searchable(h.owner)=>Responder.ShelfQuery(h.owner),
@@ -111,6 +112,7 @@ fn Screen.field_press(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64,now:u64) -> bool {
     s.set_focus(to)
     let key=FocusKey { document:s.owner,focus:to }
     match to {
+        .GitMessage=>s.field_pointer.press(key,mut s.commit.field,x,y,mods,now),
         .Find(.Query)=>s.field_pointer.press(key,mut s.query,x,y,mods,now),
         .Find(.Replacement)=>s.field_pointer.press(key,mut s.replacement,x,y,mods,now),
         .ShelfQuery(i)=>s.field_pointer.press(key,mut s.rail[i].filter,x,y,mods,now),
@@ -121,12 +123,13 @@ fn Screen.field_press(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64,now:u64) -> bool {
     s.stage.dirty=true
     true
 }
-fn Screen.field_motion(mut s:Screen,kind:str,x:f32) -> bool {
+fn Screen.field_motion(mut s:Screen,kind:str,x:f32,y:f32) -> bool {
     let key=FocusKey { document:s.owner,focus:s.focus }
     s.stage.dirty=true
     match s.focus {
         .Preview(part)=>if s.reading_asset() { s.asset.move_input(mut s.field_pointer,part,kind,x) }
             else { s.paper.move_input(mut s.field_pointer,part,kind,x) },
+        .GitMessage=>s.field_pointer.motion(key,mut s.commit.field,kind,x,y),
         .Find(.Query)=>s.field_pointer.motion(key,mut s.query,kind,x),
         .Find(.Replacement)=>s.field_pointer.motion(key,mut s.replacement,kind,x),
         .ShelfQuery(i)=>s.field_pointer.motion(key,mut s.rail[i].filter,kind,x),

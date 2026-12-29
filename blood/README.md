@@ -1268,9 +1268,12 @@ Command-Option-S stages the current change, Command-Option-U unstages it and
 Command-Option-R reverts it as an undoable edit. Use the up and down arrows
 with Command-Option to move between changes.
 
-Use the Git menu to stage saved files, review and commit the staged selection,
-fetch, push or pull with fast-forward only. Save edits before whole-file
-operations. The [CLI guide](CLI.md#git) covers automated review and testing.
+Type a commit message at the top of Git. Return adds a line. Escape
+returns to the editor and keeps the draft for this workspace. Check the
+file count on the button, then click it or press Command-Return. If any
+paths are staged, only those paths are committed. Otherwise the button
+offers to stage and commit all eligible saved changes. Save edits before
+whole-file operations. Fetch, push and pull are available in the Git menu. The [CLI guide](CLI.md#git) covers automated review and testing.
 ## GitHub setup
 
 Choose Connect GitHub from the Git menu. The app verifies its own copy

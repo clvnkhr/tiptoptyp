@@ -677,6 +677,13 @@ Use `context X Y` on a row to open its menu. Two successive `click X Y`
 commands on a changed file open a comparison. Use `hover X Y` over the
 mark near a Files row’s right edge to read its staged or working state.
 
+Use `command git.commit` to reveal and focus the inline `git.message`
+field. The pane is `git.message` while composing. Use `text` and
+`key enter` for a multiline message. Inspect the `git.submit` hint in
+`controls` for the operation and path count before choosing
+`button git.submit` or `key cmd+enter`. Escape parks the draft.
+A successful commit clears only the submitted revision.
+
 ```sh
 blood/out/ttt drive --pdfium path/to/changed.typ <<'END'
 wait git

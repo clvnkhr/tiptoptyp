@@ -44,7 +44,7 @@ enum UndoEmphasis { Normal,Current,Selected }
 fn Sheet.undo_caption(mut sh:Sheet,layout:UndoLabels,note:UndoNote,cy:f32,k:f32,emphasis:UndoEmphasis,t:Theme) -> ui.Rect {
     let x=match layout { .Full(left) | .Caption(left)=>left,.Hover=>return blank() }
     let p=t.swatches()
-    let h=22.0*k
+    let h=19.0*k
     let b=rect(x,cy-h*0.5,sh.bounds.w-x-8.0*k,h)
     let room=b.w-17.0*k
     if !(emphasis is .Normal) {
@@ -133,5 +133,5 @@ fn Screen.paint_undo_hint(mut s:Screen,p:Swatches) {
 fn UndoGraph.occupied(g:UndoGraph,k:f32) -> ui.Rect {
     let b=g.bounds
     if b.h==0.0 || g.order.len()<2 || g.start>=g.order.len() { return blank() }
-    rect(b.x,b.y,b.w,std.num.min(b.h,(g.order.len()-g.start).to_f32()*24.0*k+3.0*k))
+    rect(b.x,b.y,b.w,std.num.min(b.h,(g.order.len()-g.start).to_f32()*20.0*k+3.0*k))
 }

@@ -129,6 +129,7 @@ fn Screen.compose(mut s:Screen,text:str,clause:u64) {
         return
     }
     if s.focus is .PanelQuery(panel) { s.lists[panel.index()].query.preedit(text,clause);s.stage.dirty=true;return }
+    if s.focus==.GitMessage { s.commit.field.preedit(text,clause);s.stage.dirty=true;return }
     if s.focus is .ShelfQuery(id) { s.rail[id].filter.preedit(text,clause);s.stage.dirty=true;return }
     if s.focus is .Preview(part) { s.viewer_text(s.reading_asset(),part,text,true,clause);return }
     if s.terminal_active() { s.emit("terminal.ime",text,clause,0,s.terminal);return }

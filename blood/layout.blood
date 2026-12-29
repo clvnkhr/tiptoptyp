@@ -52,7 +52,7 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,pane:PaneContent
     let content=h
     if !c.panel.is_empty() {
         let ph=if full { h } else { std.num.clamp(d.panel,72.0,h-95.0) }
-        let bar=std.f32.round(32.0*scale)
+        let bar=std.f32.round(27.0*scale)
         p.panel=rect(x,height-foot-ph,w,bar)
         p.bottom=rect(x,p.panel.bottom(),w,ph-bar)
         if full { return p }

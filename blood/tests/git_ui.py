@@ -87,8 +87,11 @@ def run():
             command("unstage_all")
             assert not status()["staged"]
             command("commit")
-            field("message","First checkpoint")
-            s.post("button","Stage and commit all")
+            assert not s.post("state")["modal"] and s.post("state")["pane"] == "git.message"
+            assert len(s.post("windows")["windows"]) == 1
+            field("git.message","First checkpoint")
+            assert next(h for h in s.post("controls")["controls"] if h["name"] == "git.submit")["hint"] == "Stage & commit all · 2"
+            s.post("button","git.submit")
             assert not status()["working"]
             command("push")
             s.post("button","Push")

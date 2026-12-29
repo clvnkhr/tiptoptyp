@@ -8,7 +8,7 @@ fn PanelList.bar(l:PanelList,mut sh:Sheet,mut frame:Frame,p:Swatches,focused:boo
     let b=sh.bounds
     let compact=b.w<600.0*k
     let codes=!l.categories.is_empty() || !l.category.is_empty()
-    let height=std.num.min(b.h,34.0*k)
+    let height=std.num.min(b.h,28.0*k)
     let h=ui.nonneg_f32(height-7.0)
     let gap=4.0
     let count=if compact { 0.0 } else { 72.0*k }
@@ -43,7 +43,7 @@ fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swa
     let b=sh.bounds
     frame.hit(b,"panel.body")
     let top=l.bar(mut sh,mut frame,p,focused,k)
-    let step=20.0*k
+    let step=18.0*k
     let available=ui.nonneg_f32(b.h-top)
     if l.activity && !l.lines.is_empty() {
         l.draw_activity(mut sh,mut frame,theme,p,k,top)

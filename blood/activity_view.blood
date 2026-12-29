@@ -28,7 +28,7 @@ fn PanelList.wrap_services(mut l:PanelList,width:f32) {
 }
 fn PanelList.draw_activity(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swatches,k:f32,top:f32) {
     let b=sh.bounds
-    let step=23.0*k
+    let step=19.0*k
     let available=ui.nonneg_f32(b.h-top-2.0)
     l.visible=(available/step).to_u64()
     l.wrap_services(b.w/k-24.0)
