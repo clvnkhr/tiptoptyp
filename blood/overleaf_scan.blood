@@ -52,11 +52,8 @@ fn LeafListing.walk(mut listing:LeafListing,path:str,depth:u64) -> str needs { N
 }
 // check-ignore accepts literal relative names. Leaf paths have no control
 // characters, backslashes or colons. Git double-quotes names with quotes.
-fn checked_ignores(root:str,move args:Vec<str>,mut skipped:Set<str>) -> bool needs { std.sys.Process } {
-    let cmd=std.sys.command("git")
-    cmd.cwd=root.clone()
-    cmd.args=move args
-    cmd.timeout_ns=15000000000
+fn checked_ignores(root:str,move args:Vec<str>,mut skipped:Set<str>) -> bool needs { Native,std.sys.Process } {
+    let cmd=git_command(root,move args,15000000000)
     let .Ok(out)=try std.sys.run_bytes(cmd,131072) else { return false }
     if out.timed_out || out.truncated || !(out.status is .Code {code:0} | .Code {code:1}) { return false }
     let .Ok(raw)=try Vec.into_str(move out.stdout) else { return false }

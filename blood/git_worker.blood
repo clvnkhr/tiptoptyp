@@ -3,12 +3,19 @@ namespace tiptoptyp
 // Runs in a child process. This is the only implementation of repository
 // operations. The desktop never blocks on a Git process or parses its logs.
 struct GitReply { text: str = "", error: str = "", code: u64 = 1 }
-fn git_run(cwd: str, move args: Vec<str>) -> GitReply needs { std.sys.Process } {
-    let cmd = std.sys.command("git")
-    cmd.cwd = cwd.clone()
-    cmd.timeout_ns = 60000000000
-    cmd.args = ["--no-pager","--literal-pathspecs","--no-optional-locks","-c","core.fsmonitor=false","-c","color.ui=false"]
+fn git_command(cwd:str,move args:Vec<str>,timeout:u64) -> std.sys.Command needs { Native,std.sys.Process } {
+    let native=send("appleGitUnderRosetta","")=="yes"
+    let cmd=std.sys.command(if native { "/usr/bin/arch" } else { "git" })
+    cmd.cwd=cwd.clone()
+    cmd.timeout_ns=timeout
+    if native { cmd.args=["-arm64","/usr/bin/git"] }
     for arg in move args { cmd.args.push(move arg) }
+    move cmd
+}
+fn git_run(cwd: str, move args: Vec<str>) -> GitReply needs { Native,std.sys.Process } {
+    let options:Vec<str>=["--no-pager","--literal-pathspecs","--no-optional-locks","-c","core.fsmonitor=false","-c","color.ui=false"]
+    for arg in move args { options.push(move arg) }
+    let cmd=git_command(cwd,move options,60000000000)
     let .Ok(out) = try std.sys.run_bytes(cmd,4194304) else { return GitReply { error:"Could not start Git" } }
     if out.timed_out { return GitReply { error:"Git timed out" } }
     if out.truncated { return GitReply { error:"Git output exceeds 4 MiB" } }
@@ -22,7 +29,7 @@ fn git_run(cwd: str, move args: Vec<str>) -> GitReply needs { std.sys.Process } 
     let .Ok(text) = try Vec.into_str(move out.stdout) else { return GitReply { error:"Not UTF-8" } }
     GitReply { code,text:move text }
 }
-fn git_config(root: str, name: str) -> str needs { std.sys.Process } {
+fn git_config(root: str, name: str) -> str needs { Native,std.sys.Process } {
     git_run(root,["config","--local","--get",name.clone()]).text.trim()
 }
 fn git_read_file(mut snapshot: GitSnapshot, active: str) needs { Native, std.sys.Process } {
@@ -173,7 +180,7 @@ fn git_setup(plan: GitPlan) -> str needs { Native,std.sys.Process } {
     if written != "ok" { return "Cannot save the repository exclusions ($written)" }
     ""
 }
-fn git_paths(root: str, move args: Vec<str>, paths: Vec<str>) -> str needs { std.sys.Process } {
+fn git_paths(root: str, move args: Vec<str>, paths: Vec<str>) -> str needs { Native,std.sys.Process } {
     if paths.is_empty() { return "No eligible files" }
     let length = 0u64
     args.push("--")

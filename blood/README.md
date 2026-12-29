@@ -83,7 +83,9 @@ and `--check-toolchain` to inspect the selected executables. Run
 `python3 -B tests/packaged.py --binary "/path/to/app/Contents/MacOS/ttt" --capture`
 to copy it outside the checkout and verify repeat starts in a fresh
 profile. The test checks output, both previews and grammar, then damages
-only its own temporary copy to check failure reporting.
+only its own temporary copy to check failure reporting. With developer
+tools installed, add `--system-git` to test the system Git in each
+architecture and confirm that a custom Git on PATH still takes precedence.
 
 The build verifies the locked Blood packages, stages a local workspace under
 `out/mac-ui`, and applies [the clear-window fix](patches/ui-clear.patch) to

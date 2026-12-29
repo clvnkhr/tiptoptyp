@@ -66,6 +66,22 @@ def run(opts, cpu):
         os.environ.clear()
         os.environ.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", HOME=str(home), CFFIXED_USER_HOME=str(home),
                           JAVA_HOME="/unavailable", JAVACMD="/unavailable/bin/java", LC_ALL="en_US.UTF-8")
+        if opts.system_git:
+            # Exercise Apple's actual launcher without a checkout, Homebrew
+            # PATH or inherited repository. Never contact a remote.
+            os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
+                              GIT_CEILING_DIRECTORIES=str(folder))
+            subprocess.run(["/usr/bin/git", "init", "--quiet", "--initial-branch=local"], cwd=project, check=True)
+            private = folder / "custom bin"
+            private.mkdir()
+            shim = private / "git"
+            shim.write_text("#!/bin/sh\necho 'Custom Git selected' >&2\nexit 11\n")
+            shim.chmod(0o700)
+            custom = dict(os.environ, PATH=f"{private}:{os.environ['PATH']}")
+            reply = subprocess.run([program, "--git-worker"], cwd=project, env=custom, check=True, timeout=25,
+                                   input=json.dumps({"workspace": str(project), "action": "status", "active": ""}),
+                                   text=True, capture_output=True)
+            assert json.loads(reply.stdout)["error"] == "Custom Git selected", reply.stdout[:400]
         for _ in range(2):
             assert "PDFium ok" in launch("--check-runtime")
             catalog = launch("--check-toolchain")
@@ -94,6 +110,10 @@ def run(opts, cpu):
             opts.interactive = interactive
             with opened(source, opts, folder) as s:
                 s.renderer("Tinymist" if interactive else "PDFium")
+                if opts.system_git:
+                    git = s.post("wait", "git", 25000)["git"]
+                    assert not git["error"] and git["branch"] == "local", git
+                    print("PASS packaged system Git and custom executable precedence", cpu, flush=True)
                 result = s.post("wait", "writing", 60000)
                 assert result["ltex"] and any("LTeX+" in r["group"] for r in result["issues"]), result
                 assert s.post("writing")["writing"]["server"] == "ready"
@@ -111,6 +131,9 @@ def run(opts, cpu):
                 wait_for(script.name, lambda: s.focused(script.name))
                 syntax = s.post("editor")
                 assert syntax["syntax"] == "Python" and syntax["syntaxLines"] > 0, syntax
+                if opts.system_git:
+                    git = s.post("wait", "git", 25000)["git"]
+                    assert not git["error"] and git["branch"] == "local", git
                 if opts.capture:
                     s.snapshot("portable source")
                 s.post("finder", str(project / "Doc.typ"))
@@ -146,6 +169,7 @@ def run(opts, cpu):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--universal", action="store_true")
+    parser.add_argument("--system-git", action="store_true", help="Test the system Git with installed Apple developer tools")
     options = configure(parser)
     for machine in (("arm64", "x86_64") if options.universal else ("arm64",)):
         run(argparse.Namespace(**vars(options)), machine)

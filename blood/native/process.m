@@ -2,6 +2,7 @@
 #import <signal.h>
 #import <fcntl.h>
 #import <sys/stat.h>
+#import <sys/sysctl.h>
 #import <unistd.h>
 
 static const NSUInteger outputLimit = 8 * 1024 * 1024;
@@ -34,6 +35,24 @@ static NSString *executable(NSString *tool) {
         if ([fm isExecutableFileAtPath:file]) return file;
     }
     return @"";
+}
+
+// The universal /usr/bin/git shim loads libxcrun from the developer tools.
+// Some ARM installations have no Intel slice of that library. Only change
+// the launch architecture for that shim when the worker runs under Rosetta.
+static BOOL appleGitUnderRosetta(void) {
+#if defined(__x86_64__)
+    int translated = 0;
+    size_t length = sizeof(translated);
+    if (sysctlbyname("sysctl.proc_translated", &translated, &length, NULL, 0) || translated != 1) return NO;
+    NSString *path = NSProcessInfo.processInfo.environment[@"PATH"];
+    for (NSString *dir in [path componentsSeparatedByString:@":"]) {
+        if (!dir.isAbsolutePath) return NO;
+        NSString *file = [dir stringByAppendingPathComponent:@"git"];
+        if ([NSFileManager.defaultManager isExecutableFileAtPath:file]) return [file isEqual:@"/usr/bin/git"];
+    }
+#endif
+    return NO;
 }
 
 // Some compilers can invoke helpers only by name. Install adapters in the
@@ -533,6 +552,7 @@ void TTStopTasks(TTContext *w) {
 }
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
     if ([op isEqual:@"tool"]) return executable(body);
+    if ([op isEqual:@"appleGitUnderRosetta"]) return appleGitUnderRosetta() ? @"yes" : @"";
     if ([op isEqual:@"biber.busy"]) return texTasks ? @"yes" : @"";
     if ([op isEqual:@"biber.clear"]) return clearBiberCache(w,data,body);
     if ([op isEqual:@"uri"]) return [NSURL fileURLWithPath:body].absoluteString;

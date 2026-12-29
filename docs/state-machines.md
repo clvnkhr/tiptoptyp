@@ -1033,6 +1033,14 @@ and change ranges own the paired rows. Scrolling reuses them. Original
 selection and copy have their own focus. Leaving comparison restores the
 regular rows and outer editor divider. A disk comparison retires Git
 ownership. A CLI wait tracks both the workspace and the tab.
+
+A translated Intel worker can encounter Apple developer tools with only
+an ARM slice. If the first Git on PATH is the system launcher, a worker
+under Rosetta asks macOS to start that launcher as ARM. The repository
+commands and Overleaf ignore checks share this choice. Other installations
+keep their own executable selection. The worker chooses the architecture
+before any operation, so a failed write never triggers a second attempt.
+
 ### GitHub setup in Blood
 
 A Git worker can also own one hosting operation. Checking, sign-in, waiting
