@@ -98,7 +98,7 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         if !win.stage.dirty { s.popout=.Some(move win);return }
         let box=win.bounds()
         let p=s.theme.swatches()
-        win.stage.frame.sheets.clear()
+        win.stage.frame.clear_sheets()
         win.stage.frame.hits.clear()
         let bar=Sheet { bounds:rect(0.0,0.0,box.w,title_height()) }
         bar.fill(rect(0.0,title_height()-0.5,box.w,0.5),p.muted.with_alpha(0.25))

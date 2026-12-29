@@ -100,7 +100,7 @@ fn Screen.leave_focus(mut s:Screen) {
         .Comparison|.History|.Versions|.Shelf(_)|.Panel(_)|.Terminal|.TerminalQuery=>{},
     }
     s.prefix=.None
-    s.field_pointer=FieldPointer {}
+    s.field_pointer.clear()
     s.stage.dirty=true
 }
 fn Screen.set_focus(mut s:Screen,to:Responder) {

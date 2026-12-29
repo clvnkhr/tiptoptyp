@@ -137,10 +137,10 @@ fn FieldLine.highlight(line:FieldLine,mut sh:Sheet,lo:u64,hi:u64,y:f32,h:f32,ink
     let end=line.x[hi]-line.scroll
     sh.fill(rect(std.num.min(start,end),y,std.f32.abs(end-start),h),ink)
 }
-fn FieldLine.paint(line:FieldLine,mut frame:Frame,p:Swatches,sel:ui.doc.Selection,focused:bool,hint:str) {
+fn FieldLine.paint(line:FieldLine,mut frame:Frame,p:Swatches,sel:ui.doc.Selection,focused:bool,hint:str,overlay:bool) {
     let b=line.viewport
     if b.w<=0.0 || b.h<=0.0 { return }
-    let sh=Sheet { bounds:b }
+    let sh=Sheet { bounds:b,overlay }
     if line.text.is_empty() {
         sh.text(rect(0.0,0.0,b.w,b.h),hint,p.muted,line.font.pt,line.font.face,.Left,false)
     } else {
@@ -193,7 +193,7 @@ test "a large single-line draft shapes only a bounded neighborhood and keeps its
 fn Stage.field_metrics(st:Stage,pt:f32) -> FieldMetrics needs { ui.WindowHost } {
     FieldMetrics { host:st.host.host_handle(),face:st.frame.faces.normal,pt,fonts:st.fonts.interface_generation }
 }
-fn FieldEdit.paint_line(mut f:FieldEdit,mut frame:Frame,font:FieldMetrics,box:ui.Rect,p:Swatches,focused:bool,hint:str) needs { ui.WindowHost } {
+fn FieldEdit.paint_line(mut f:FieldEdit,mut frame:Frame,font:FieldMetrics,box:ui.Rect,p:Swatches,focused:bool,hint:str,overlay:bool=false) needs { ui.WindowHost } {
     if box.w<=0.0 || box.h<=0.0 { return }
     let stored=std.mem.replace(mut f.line,.None)
     let line=if stored is .Some(old) && old.reusable(f.doc.rev(),font,f.caret(),f.doc.len()) { move old } else {
@@ -203,8 +203,9 @@ fn FieldEdit.paint_line(mut f:FieldEdit,mut frame:Frame,font:FieldMetrics,box:ui
         move shape
     }
     line.reveal(line_box(box,font.pt),f.caret())
-    line.paint(mut frame,p,f.selection,focused,hint)
+    line.paint(mut frame,p,f.selection,focused,hint,overlay)
     f.line=.Some(move line)
+    if focused { frame.input=InputLocation { cursor:f.ime(),composing:f.composition.active() } }
 }
 fn FieldEdit.ime(f:FieldEdit) -> ui.ImeCursor {
     let .Some(line)=f.line else { return ui.ImeCursor.inactive() }

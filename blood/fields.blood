@@ -19,11 +19,20 @@ fn FieldEdit.wheel(mut f:FieldEdit,r:ui.Rect,dy:f32) -> bool {
 fn search_content(box:ui.Rect) -> ui.Rect {
     rect(box.x+25.0,box.y,box.w-31.0,box.h)
 }
-fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,hint:str,area:bool=false,search:bool=false) {
+fn Sheet.field_outline(mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,search:bool) {
     let curve=if search { r.h*0.5 } else { 6.0 }
     sheet.fill(r,if search { p.surface.with_alpha(0.62) } else { p.bg.with_alpha(0.87) },curve)
     sheet.stroke(r,if focused { p.accent.with_alpha(0.82) } else { p.muted.with_alpha(0.19) },curve)
     if search { sheet.symbol(rect(r.x+7.0,r.y,22.0,r.h),"magnifyingglass",if focused { p.accent } else { p.muted },14.0) }
+}
+// The viewport starts after the optional search icon. Keep the outer box
+// clickable all the way to its horizontal edges.
+fn field_inset(r:ui.Rect,search:bool) -> ui.Rect {
+    let box=if search { search_content(r) } else { r }
+    rect(box.x+8.0,box.y,box.w-16.0,box.h)
+}
+fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,hint:str,area:bool=false,search:bool=false) {
+    sheet.field_outline(r,p,focused,search)
     let content=if search { search_content(r) } else { r }
     let x=content.x+8.0
     let pt=13.0

@@ -40,7 +40,7 @@ fn Dialog.menu_result(mut d:Dialog,move result:MenuInput) -> bool {
     }
     true
 }
-fn Dialog.menu_pointer(mut d:Dialog,mut stage:Stage,kind:str,x:f32,y:f32) -> bool {
+fn Dialog.menu_pointer(mut d:Dialog,mut stage:Stage,kind:str,x:f32,y:f32) -> bool needs { Platform } {
     if stage.menu.is_none() { return false }
     let result=stage.menu_pointer(kind,x,y)
     d.menu_result(move result)

@@ -88,8 +88,6 @@ fn Screen.panel_click(mut s:Screen,h:Hot) {
         "panel.search"=>{
             let .Some(panel)=list_panel(s.chrome.panel) else { return }
             s.set_focus(.PanelQuery(panel))
-            let at=s.lists[i].query.point(h.box,s.stage.x,s.stage.y,false)
-            s.lists[i].query.select(at,false)
         },
         "filter.source"|"filter.type"|"filter.category"=>s.context_menu=.Some(s.lists[i].menu(h)),
         "filter.group"=>{

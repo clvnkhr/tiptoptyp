@@ -18,7 +18,6 @@ struct Screen {
     spelling:Vec<str>=[]
     previous_shelves:Option<Vec<str>>=.None
     context_menu:Option<EditorMenu>=.None
-    ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
     blurred:bool=false
     parking:Parking=Parking {}
     frames:FrameCounts=FrameCounts {}
@@ -53,7 +52,7 @@ struct Screen {
     git_generation:u64 = 0
     markers:Vec<Marker> = []
     prefix:Option<PanePrefix>=.None
-    field_pointer:FieldPointer=FieldPointer {}
+    field_pointer:FieldPointer<FocusKey>=FieldPointer.new<FocusKey>()
     find_hover:Option<FindControl>=.None
     query:FieldEdit = FieldEdit {}
     replacement:FieldEdit = FieldEdit {}
@@ -128,7 +127,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     if switched {
         s.stage.dismiss_menu()
         s.prefix=.None
-        s.field_pointer=FieldPointer {}
+        s.field_pointer.clear()
         s.source_clicks=JumpGesture {}
         s.page_clicks=JumpGesture {}
         s.graph=UndoGraph {}
@@ -309,7 +308,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.notices.configure(s.prefs.float_options())
             if s.tex.data.ticket!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
             if s.parking.delay!=s.prefs.park_delay() { s.park_after_focus() }
-            s.field_pointer=FieldPointer {}
+            s.field_pointer.clear()
             s.source_clicks=JumpGesture {}
             s.page_clicks=JumpGesture {}
             if !s.prefs.cue("source_reveal_animation").enabled { s.source_cue.stop() }
@@ -526,7 +525,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}
             if s.find.focus || s.query.value()!=s.find.query {
-                s.field_pointer=FieldPointer {}
+                s.field_pointer.clear()
                 s.query.reset(s.find.query)
             }
             if s.replacement.value()!=s.find.replacement { s.replacement.reset(s.find.replacement) }

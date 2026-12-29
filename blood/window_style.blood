@@ -32,7 +32,7 @@ fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHos
     s.preview_dirty()
     s.reflow()
 }
-fn Screen.sidebar(mut s:Screen) {
+fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
     let b=s.layout.sidebar
     if b.w<1.0 { return }
     let p=s.theme.swatches()
@@ -119,6 +119,15 @@ fn Screen.sidebar(mut s:Screen) {
         s.rail_body(mut body,i,name,p)
         s.stage.frame.clip_hits(first,body.bounds)
         s.stage.frame.sheets.push(move body)
+        if s.focus==.ShelfQuery(i) || !s.rail[i].filter.value().is_empty() {
+            for j in first..s.stage.frame.hits.len() {
+                if s.stage.frame.hits[j].name!="rail.search" { continue }
+                let box=s.stage.frame.hits[j].box
+                let font=s.stage.field_metrics(std.num.min(13.0*s.scale,box.h*0.67))
+                s.rail[i].filter.paint_line(mut s.stage.frame,font,field_inset(box,true),p,s.focus==.ShelfQuery(i),"Find in $name")
+                break
+            }
+        }
         y=bottom
         if gap>0.0 { s.rail_handle(mut sheet,i,y,gap,p) }
     }
@@ -199,7 +208,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     let place=s.layout
     let k=s.scale
     if s.stage.headless { s.frames.panes+=1 }
-    s.stage.frame.sheets.clear()
+    s.stage.frame.clear_sheets()
     s.stage.frame.collaborators.clear()
     s.stage.frame.hits.clear()
     let sheet=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
@@ -294,6 +303,13 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
             s.stage.frame.clip_hits(first,panel.bounds)
         }
         s.stage.frame.sheets.push(move panel)
+        if s.stage.frame.hits.find_index({ h=>h.name=="panel.search" }) is .Some(j) {
+            let i=s.panel_index()
+            let box=s.stage.frame.hits[j].box
+            let font=s.stage.field_metrics(std.num.min(13.0*k,box.h*0.68))
+            let hint=if i==1 { "Search activity" } else { "Search problems" }
+            s.lists[i].query.paint_line(mut s.stage.frame,font,field_inset(box,false),p,s.focus is .PanelQuery(_),hint)
+        }
     }
     s.retain_panes()
 }
@@ -348,11 +364,11 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.chunk.is_some() { s.paint_chunk(p) }
     if s.suggestions.is_some() { s.draw_suggestions(p) }
     if s.context_menu is .Some(menu) { s.stage.frame.draw_context(menu,p,w,s.stage.height.to_f32(),k) }
+    s.locate_input()
     s.stage.preview_font()
     if !s.stage.draw_import(s.theme,p,s.prefs) { s.stage.draw_menu(p) }
     s.stage.present(false)
     s.collect_tabs()
-    s.ime()
     if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }
     if s.chrome.paused || s.chrome.layout=="Code" {
         s.paper.sources.pending=.None

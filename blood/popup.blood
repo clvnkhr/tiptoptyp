@@ -37,7 +37,7 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     let h=stage.height.to_f32()
     let sheet=Sheet { bounds:rect(0.0,0.0,w,h) }
     stage.frame.hits.clear()
-    stage.frame.sheets.clear()
+    stage.frame.clear_sheets()
     sheet.heading(d.title,p)
     let cite=d.kind is .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }
     if !d.hint.is_empty() && !cite && !(d.kind is .Diff(_)) {

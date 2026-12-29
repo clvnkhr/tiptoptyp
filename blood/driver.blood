@@ -164,10 +164,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         },
         "preedit" if args.len()>=2=>s.compose(value,integer(third,value.len())),
         "commit" if args.len()==2=>s.commit_text(value),
-        "ime"=>{
-            let c=s.ime_cursor
-            return "{\"composing\":${s.composing()},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"height\":${c.h},\"selection\":[${c.sel_start},${c.sel_end}]}"
-        },
+        "ime"=>return s.stage.ime_report(),
         "find"=>return "{\"find\":${s.find.report()}}",
         "chunk"=>return s.chunk_report(),
         "comparison"=>return s.diff_report(),
@@ -195,7 +192,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let w=integer(value,0)
             let h=integer(third,0)
             if w<640 || w>4096 || h<400 || h>4096 { return rejected("Window dimensions out of range") }
-            s.field_pointer=FieldPointer {}
+            s.field_pointer.clear()
             s.cancel_tab_drag()
             s.cancel_rail()
             s.dismiss_context()

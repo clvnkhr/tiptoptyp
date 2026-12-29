@@ -205,7 +205,7 @@ fn TablePane.draw(mut p:TablePane,t:Theme) needs { ui.WindowHost } {
     let w=p.stage.width.to_f32()
     let h=p.stage.height.to_f32()
     let c=t.swatches()
-    p.stage.frame.sheets.clear()
+    p.stage.frame.clear_sheets()
     p.stage.frame.hits.clear()
     let head=Sheet { bounds:rect(0.0,0.0,w,h) }
     let top=p.bar(mut head,c)

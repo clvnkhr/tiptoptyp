@@ -147,7 +147,7 @@ fn Screen.selected(mut s:Screen,action:str,value:str="") {
     s.stage.dirty=true
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
-    s.field_pointer=FieldPointer {}
+    s.field_pointer.clear()
     if s.context_menu.is_some() { return }
     if s.chunk.is_some() { s.chunk_action("close") }
     if s.stage.menu is .Some(menu) && menu.model.keys && !menu.prompt() {
@@ -188,7 +188,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         if s.stage.under(x,y) is .Some(hit) && hit.name.starts_with("menu.") { return }
     }
     if s.stage.menu.is_some() {
-        let result=s.stage.menu_pointer(kind,x,y)
+        let result=s.stage.menu_pointer(kind,x,y,mods)
         if s.menu_result(move result,mut clipboard) { return }
     }
     let slot=s.stage.frame.at(x,y)
@@ -249,7 +249,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         if hit is .Some(tab) && tab.tab_part() is .Some(part) { s.start_tab(tab,part,x,y,mods);return }
         s.strip.clicks=JumpGesture {}
         if hit is .Some(field) && s.field_press(field,x,y,mods,Platform.nanos()) { return }
-        s.field_pointer=FieldPointer {}
+        s.field_pointer.clear()
         s.stage.down=hit.clone()
         s.stage.input(.Down { x,y })
         if hit is .Some(h) {
@@ -329,8 +329,6 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     }
     if h.name=="rail.search" && h.owner<s.rail.len() {
         s.set_focus(.ShelfQuery(h.owner))
-        let at=s.rail[h.owner].filter.point(search_content(h.box),s.stage.x,s.stage.y,false)
-        s.rail[h.owner].filter.select(at,false)
         s.stage.dirty=true;return
     }
     if h.name=="rail.body" || h.name.starts_with("rail.resize.") {

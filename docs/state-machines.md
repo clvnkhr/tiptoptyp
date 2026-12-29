@@ -2245,6 +2245,15 @@ Contiguous typed Find input groups within 750 ms. Explicit selection,
 pastes and multi-character commits end a group. Merge drafts keep their
 existing larger review history instead of recording a second one.
 
+Each stage publishes a single IME location from the presented frame.
+An active dropdown supersedes the underlying pane. A read-only overlay
+hides the candidate anchor. Geometry comes from the same clipped field
+as the selection highlights and hit test, including after resizing.
+`FieldPointer<Key>` stores a typed owner with the revision, original
+selection unit and last pointer position. An editor uses its document
+and responder, while a dropdown uses its menu ticket. A new owner or an
+interrupted gesture cannot consume the old release.
+
 ### Blood source search
 
 Match ranges and the current index belong to the document revision,

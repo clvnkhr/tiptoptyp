@@ -33,7 +33,7 @@ struct Dropdown {
     selected:u64=0
     first:u64=0
     press:Option<u64>=.None
-    dragging:bool=false
+    gesture:FieldPointer<u64>=FieldPointer.new<u64>()
 }
 fn Dropdown.palette(d:Dropdown) -> bool { d.model.action=="application.command_palette" || d.model.action=="workflow.list" }
 fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value().is_empty() || d.filter.composition.active() }
@@ -91,7 +91,7 @@ fn Dropdown.refilter(mut d:Dropdown) {
     d.selected=0
     if d.commands() { d.match_commands() } else { d.results=filtered(d.model.items,d.filter.value()) }
     d.press=.None
-    d.dragging=false
+    d.gesture.clear()
     if d.filter.value().is_empty() && !d.model.checked.is_empty() {
         d.selected=d.results.find_index({ i=>d.model.items[i].value==d.model.checked }) ?? 0
         d.first=d.selected-std.num.min(d.selected,d.capacity()/2)
@@ -190,7 +190,7 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
     if d.filter.doc.rev()!=old { d.refilter() }
     .Keep
 }
-fn Dropdown.pointer(mut d:Dropdown,kind:str,x:f32,y:f32,hit:Option<Hot>) -> MenuInput {
+fn Dropdown.pointer(mut d:Dropdown,kind:str,x:f32,y:f32,hit:Option<Hot>,mods:u64=0,now:u64=0) -> MenuInput {
     if d.legacy.is_some() && (kind!="down" || covers(d.bounds(),x,y)) { return d.legacy_pointer(kind,hit) }
     if d.reader.is_some() && (kind!="down" || covers(d.bounds(),x,y)) {
         let .Some(log)=std.mem.replace(mut d.reader,.None) else { return .Close }
@@ -198,25 +198,14 @@ fn Dropdown.pointer(mut d:Dropdown,kind:str,x:f32,y:f32,hit:Option<Hot>) -> Menu
         d.reader=.Some(move log)
         return move answer
     }
-    if kind=="down" {
-        d.press=.None
-        d.dragging=false
-    }
-    if d.dragging && kind=="move" {
-        let area=d.bounds()
-        let box=rect(area.x+9.0,area.y+9.0,area.w-18.0,31.0)
-        d.filter.select(d.filter.point(search_content(box),x,y,false),true)
-        return .Keep
-    }
-    if kind=="up" { d.dragging=false }
+    if d.gesture.held.is_some() && d.gesture.motion(d.model.ticket,mut d.filter,kind,x) { return .Keep }
+    if kind=="down" { d.press=.None }
     if hit is .Some(row) && row.name=="menu.query" {
-        if kind=="down" {
-            d.dragging=true
-            d.filter.select(d.filter.point(search_content(row.box),x,y,false),false)
-        }
+        if kind=="down" { d.gesture.press(d.model.ticket,mut d.filter,x,y,mods,now) }
         if kind=="up" { d.press=.None }
         return .Keep
     }
+    if kind=="down" { d.gesture.clear() }
     if hit is .Some(row) && row.name.starts_with("menu.item.") {
         if row.owner>=d.results.len() { return .Close }
         let i=d.results[row.owner]
@@ -265,7 +254,7 @@ fn Frame.menu_sheet(mut frame:Frame,b:ui.Rect,c:Swatches,interactive:bool=true) 
     if interactive { frame.hit(b,"menu.surface") }
     move sh
 }
-fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches) {
+fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) needs { ui.WindowHost } {
     let b=d.bounds()
     let sh=frame.menu_sheet(b,c)
     if std.mem.replace(mut d.reader,.None) is .Some(log) {
@@ -276,7 +265,7 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches) {
     }
     if d.prompt() {
         let bar=rect(9.0,9.0,b.w-18.0,31.0)
-        d.filter.paint(mut sh,bar,c,true,if d.model.action=="application.command_palette" { "Search commands and settings" } else { "Search ${d.model.title.ascii_lower_str()}" },false,true)
+        sh.field_outline(bar,c,true,true)
         frame.hit(rect(b.x+bar.x,b.y+bar.y,bar.w,bar.h),"menu.query","",d.model.title)
         sh.fill(rect(13.0,45.0,b.w-26.0,0.5),c.muted.with_alpha(0.23))
     } else if d.model.keys {
@@ -316,6 +305,11 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches) {
         sh.fill(rect(b.w-5.0,y,2.8,length),c.muted.with_alpha(0.53),1.4)
     }
     frame.sheets.push(move sh)
+    if d.prompt() {
+        let bar=rect(b.x+9.0,b.y+9.0,b.w-18.0,31.0)
+        let hint=if d.model.action=="application.command_palette" { "Search commands and settings" } else { "Search ${d.model.title.ascii_lower_str()}" }
+        d.filter.paint_line(mut frame,font,field_inset(bar,true),c,true,hint,true)
+    }
 }
 fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect) {
     if model.items.is_empty() && !model.keys { return }
@@ -335,6 +329,7 @@ fn Stage.dismiss_menu(mut st:Stage) {
 fn Stage.menu_text(mut st:Stage,value:str,marked:bool=false,clause:u64=0) -> bool {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return false }
     if d.reader.is_some() || d.legacy.is_some() { st.menu=.Some(move d);return true }
+    d.gesture.clear()
     if marked { d.filter.preedit(value,clause);d.track() }
     else { d.filter.replace(value);d.refilter() }
     st.dirty=true
@@ -352,12 +347,13 @@ fn Stage.menu_event(mut st:Stage,move d:Dropdown,move answer:MenuInput) -> MenuI
 }
 fn Stage.menu_key(mut st:Stage,k:Chord,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return .Pass }
+    d.gesture.clear()
     let answer=d.key(k,st.host,st.headless,mut clipboard)
     st.menu_event(move d,move answer)
 }
-fn Stage.menu_pointer(mut st:Stage,kind:str,x:f32,y:f32) -> MenuInput {
+fn Stage.menu_pointer(mut st:Stage,kind:str,x:f32,y:f32,mods:u64=0) -> MenuInput needs { Platform } {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return .Pass }
-    let answer=d.pointer(kind,x,y,st.under(x,y))
+    let answer=d.pointer(kind,x,y,st.under(x,y),mods,if kind=="down" { Platform.nanos() } else { 0u64 })
     st.menu_event(move d,move answer)
 }
 fn Stage.menu_wheel(mut st:Stage,dy:f32,x:f32=0.0,y:f32=0.0) -> bool {
@@ -375,9 +371,11 @@ fn Stage.menu_wheel(mut st:Stage,dy:f32,x:f32=0.0,y:f32=0.0) -> bool {
     st.dirty=true
     true
 }
-fn Stage.draw_menu(mut st:Stage,c:Swatches) {
+fn Stage.draw_menu(mut st:Stage,c:Swatches) needs { ui.WindowHost } {
     if std.mem.replace(mut st.menu,.None) is .Some(d) {
-        d.paint(mut st.frame,c)
+        st.frame.input=InputLocation {}
+        let font=st.field_metrics(13.5)
+        d.paint(mut st.frame,c,font)
         st.menu=.Some(move d)
     }
 }

@@ -4,11 +4,17 @@ namespace tiptoptyp
 // Keep the original word span, even if the moving end reverses direction.
 @derive(Copy,Eq)
 enum FieldOrigin { Point(u64),Word(Span),All }
-@derive(Copy)
-struct FieldHold { owner:u64,focus:Responder,revision:u64,origin:FieldOrigin,last_x:f32 }
-struct FieldPointer {
+@derive(Copy,Eq)
+struct FocusKey { document:u64,focus:Responder }
+struct FieldHold<Key> { key:Key,revision:u64,origin:FieldOrigin,last_x:f32 }
+struct FieldPointer<Key> {
     tracker:ui.terminal.ClickTracker=ui.terminal.ClickTracker.new()
-    held:Option<FieldHold>=.None
+    held:Option<FieldHold<Key>>=.None
+}
+fn FieldPointer.new<Key>() -> FieldPointer<Key> { FieldPointer<Key> {} }
+fn FieldPointer.clear<Key>(mut pointer:FieldPointer<Key>) {
+    pointer.held=.None
+    pointer.tracker=ui.terminal.ClickTracker.new()
 }
 fn field_word(text:str,at:u64) -> Span {
     let (start,end)=ui.edit_run(text,0,text.len(),at)
@@ -25,12 +31,16 @@ fn FieldOrigin.selection(o:FieldOrigin,text:str,at:u64) -> ui.doc.Selection {
         .All=>ui.doc.Selection { anchor:0,caret:text.len() },
     }
 }
-fn FieldEdit.press_line(mut f:FieldEdit,owner:u64,focus:Responder,x:f32,click:ui.terminal.ClickKind,extend:bool) -> Option<FieldHold> {
-    let .Some(line)=f.line else { return .None }
-    if f.doc.rev()!=line.rev { return .None }
+fn FieldPointer.press<Key>(mut pointer:FieldPointer<Key>,move key:Key,mut f:FieldEdit,x:f32,y:f32,mods:u64,now:u64) {
+    pointer.held=.None
+    let .Some(line)=f.line else { return }
+    if f.doc.rev()!=line.rev { return }
     let at=line.hit(x)
-    let origin=if extend { FieldOrigin.Point(f.selection.anchor) } else {
-        match click {
+    let origin=if mods&2u64!=0 {
+        pointer.clear()
+        FieldOrigin.Point(f.selection.anchor)
+    } else {
+        match pointer.tracker.record(.Left,x,y,now) {
             .Single=>FieldOrigin.Point(at),
             .Double=>FieldOrigin.Word(field_word(f.value(),at)),
             .Triple=>FieldOrigin.All,
@@ -38,47 +48,50 @@ fn FieldEdit.press_line(mut f:FieldEdit,owner:u64,focus:Responder,x:f32,click:ui
     }
     let selection=origin.selection(f.value(),at)
     f.place(selection)
-    .Some(FieldHold { owner,focus,revision:f.doc.rev(),origin,last_x:x })
+    pointer.held=.Some(FieldHold<Key> { key:move key,revision:f.doc.rev(),origin,last_x:x })
 }
-fn FieldEdit.drag_line(mut f:FieldEdit,hold:FieldHold,x:f32) -> bool {
-    let .Some(line)=f.line else { return false }
-    if hold.revision!=f.doc.rev() || line.rev!=hold.revision { return false }
+fn FieldPointer.motion<Key:std.Eq + std.Storable>(mut pointer:FieldPointer<Key>,key:Key,mut f:FieldEdit,kind:str,x:f32) -> bool {
+    let .Some(hold)=std.mem.replace(mut pointer.held,.None) else { return false }
+    if kind=="down" { return false }
+    if hold.key!=key || hold.revision!=f.doc.rev() || kind=="up" && hold.last_x==x { return true }
+    let .Some(line)=f.line else { return true }
+    if line.rev!=hold.revision { return true }
     let selection=hold.origin.selection(f.value(),line.hit(x))
     f.place(selection)
+    if kind=="move" { hold.last_x=x;pointer.held=.Some(move hold) }
     true
 }
 fn Screen.field_press(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64,now:u64) -> bool {
     let to=match h.name {
         "find.query"=>Responder.Find(.Query),
         "find.replacement"=>Responder.Find(.Replacement),
+        "rail.search" if h.owner<s.rail.len() && searchable(h.owner)=>Responder.ShelfQuery(h.owner),
+        "panel.search"=>if list_panel(s.chrome.panel) is .Some(p) { Responder.PanelQuery(p) } else { return false },
         _=>return false,
     }
     s.set_focus(to)
-    let shift=mods&2u64!=0
-    if shift { s.field_pointer.tracker=ui.terminal.ClickTracker.new() }
-    let click=s.field_pointer.tracker.record(.Left,x,y,now)
-    s.field_pointer.held=match to {
-        .Find(.Query)=>s.query.press_line(s.owner,to,x,click,shift),
-        .Find(.Replacement)=>s.replacement.press_line(s.owner,to,x,click,shift),
-        _=>.None,
+    let key=FocusKey { document:s.owner,focus:to }
+    match to {
+        .Find(.Query)=>s.field_pointer.press(key,mut s.query,x,y,mods,now),
+        .Find(.Replacement)=>s.field_pointer.press(key,mut s.replacement,x,y,mods,now),
+        .ShelfQuery(i)=>s.field_pointer.press(key,mut s.rail[i].filter,x,y,mods,now),
+        .PanelQuery(p)=>s.field_pointer.press(key,mut s.lists[p.index()].query,x,y,mods,now),
+        _=>return false,
     }
     s.stage.down=.None
     s.stage.dirty=true
     true
 }
 fn Screen.field_motion(mut s:Screen,kind:str,x:f32) -> bool {
-    let .Some(hold)=std.mem.replace(mut s.field_pointer.held,.None) else { return false }
-    if kind=="down" { return false }
-    if hold.owner!=s.owner || hold.focus!=s.focus { return true }
-    if kind=="up" && hold.last_x==x { return true }
-    let valid=match hold.focus {
-        .Find(.Query)=>s.query.drag_line(hold,x),
-        .Find(.Replacement)=>s.replacement.drag_line(hold,x),
-        _=>false,
-    }
-    if kind=="move" && valid { s.field_pointer.held=.Some(FieldHold { last_x:x,..hold }) }
+    let key=FocusKey { document:s.owner,focus:s.focus }
     s.stage.dirty=true
-    true
+    match s.focus {
+        .Find(.Query)=>s.field_pointer.motion(key,mut s.query,kind,x),
+        .Find(.Replacement)=>s.field_pointer.motion(key,mut s.replacement,kind,x),
+        .ShelfQuery(i)=>s.field_pointer.motion(key,mut s.rail[i].filter,kind,x),
+        .PanelQuery(p)=>s.field_pointer.motion(key,mut s.lists[p.index()].query,kind,x),
+        _=>{ s.field_pointer.clear();false },
+    }
 }
 test "double-click and reverse drag extend by whole words while Shift preserves the fixed end" {
     let text="one two 日本"
@@ -88,4 +101,25 @@ test "double-click and reverse drag extend by whole words while Shift preserves 
     assert origin.selection(text,11)==ui.doc.Selection { anchor:4,caret:14 }
     assert FieldOrigin.Point(5).selection(text,0)==ui.doc.Selection { anchor:5,caret:0 }
     assert FieldOrigin.All.selection(text,2)==ui.doc.Selection { anchor:0,caret:14 }
+}
+test "gesture keys, draft revisions and canceled pointers reject late releases" {
+    let f=FieldEdit {}
+    f.reset("abc",false)
+    let p=FieldPointer.new<u64>()
+    let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:1 }
+    f.line=.Some(FieldLine { rev:f.doc.rev(),font,source:[0u64,1,2,3],x:[0.0f32,6.0,11.0,18.0] })
+    p.press(7u64,mut f,0.0,2.0,0,1)
+    assert p.motion(8u64,mut f,"move",18.0)
+    assert f.selection.is_empty() && !p.motion(7u64,mut f,"up",18.0)
+    p.press(8u64,mut f,11.0,2.0,0,2)
+    f.replace("x")
+    assert p.motion(8u64,mut f,"up",0.0)
+    assert f.value()=="abxc" && f.caret()==3 && f.selection.is_empty()
+    p.press(8u64,mut f,0.0,2.0,0,3)
+    assert p.held.is_none()
+    f.line=.Some(FieldLine { rev:f.doc.rev(),font,source:[0u64,1,2,3,4],x:[0.0f32,6.0,11.0,18.0,24.0] })
+    p.press(8u64,mut f,0.0,2.0,0,4)
+    assert p.motion(8u64,mut f,"move",24.0) && f.caret()==4
+    p.clear()
+    assert !p.motion(8u64,mut f,"up",6.0) && f.caret()==4
 }

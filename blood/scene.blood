@@ -75,6 +75,7 @@ struct Toolbar {
     model:Controls
 }
 struct Frame {
+    input:InputLocation=InputLocation {}
     faces:InterfaceFaces=InterfaceFaces {}
     collaborators:Vec<PaintedPeer>=[]
     color:ui.Color = ui.Color.clear()
@@ -210,6 +211,7 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 }
 
 struct Stage {
+    ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
     captures:CapturePolicy=CapturePolicy {}
     capture_name:str="main"
     capture_key:Option<Chord>=.None
@@ -281,6 +283,7 @@ fn Stage.present(mut stage:Stage,capture:bool) needs { ui.WindowHost } {
     if stage.headless || capture { let _=stage.host.present_offscreen(mut stage.scene,kind,false) }
     else { let _=stage.host.present(mut stage.scene,kind,false) }
     stage.frame.collect(stage.scene)
+    stage.publish_input()
     stage.dirty=false
 }
 fn Stage.capture(mut stage:Stage,label:str="") -> str needs { ui.WindowHost,Platform } {

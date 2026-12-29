@@ -144,7 +144,7 @@ fn Screen.rail_field(mut s:Screen,mut sheet:Sheet,id:u64,name:str,y:f32,bottom:f
     let value=!s.rail[id].filter.value().is_empty()
     let w=b.w-if value { 38.0 } else { 16.0 }
     let field=rect(8.0,y+2.0,w,h-4.0)
-    s.rail[id].filter.paint(mut sheet,field,c,focused,"Find in $name",false,true)
+    sheet.field_outline(field,c,focused,true)
     s.stage.frame.hit(rect(b.x+field.x,b.y+field.y,field.w,field.h),"rail.search","$id","Find in $name",id)
     if value {
         let x=b.w-29.0

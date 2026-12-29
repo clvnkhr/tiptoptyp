@@ -385,11 +385,11 @@ fn SettingsPane.down(mut p:SettingsPane,x:f32,y:f32) {
     if p.stage.down is .Some(hit) && (hit.name=="settings.markdown.preamble" ||
         hit.name.starts_with("settings.comments.") && hit.name!="settings.comments.reset") { p.pick(hit.clone(),x,y) }
 }
-fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
+fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32,mods:u64=0) -> bool needs { Platform } {
     p.stage.x=x;p.stage.y=y
     if kind=="move" { p.help_hover(x,y) } else { p.hide_help() }
     if p.stage.menu.is_some() {
-        let answer=p.stage.menu_pointer(kind,x,y)
+        let answer=p.stage.menu_pointer(kind,x,y,mods)
         if p.menu_result(move answer) { return true }
     }
     if p.recording.is_some() || p.reference.is_some() || p.services.is_some() || p.downloads.is_some() {
@@ -445,7 +445,7 @@ fn SettingsPane.resize(mut p:SettingsPane,w:u64,h:u64) needs { ui.WindowHost } {
     if std.mem.replace(mut p.tool,.None) is .Some(d) { d.reveal=true;p.tool=.Some(move d) }
     p.stage.resize(w,h)
 }
-fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost } {
+fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if p.stage.window_event(e) { return }
     if secondary_event(e) { p.stage.dismiss_menu();p.stage.down=.None;return }
     if e.kind==10u32 { p.action=.Some(.Close);return }
@@ -456,15 +456,15 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { return }
     match evt {
         .Commit { text,.. }=>p.text(text),
-        .Preedit { text,.. }=>if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() || p.recording.is_some() {} else if p.stage.menu_text(text,true) {} else if p.tool.is_some() { p.tool_text(text,true) }
+        .Preedit { text,cursor_start,.. }=>if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() || p.recording.is_some() {} else if p.stage.menu_text(text,true,cursor_start.to_u64()) {} else if p.tool.is_some() { p.tool_text(text,true) }
             else if p.packages.is_some() { p.package_text(text,true) }
             else if p.syntax.is_some() { p.syntax_text(text,true) }
-            else if p.json.page is .Find { p.json.find.preedit(text) }
-            else if p.json.page is .Text { p.json.editor.preedit(text) }
-            else if p.search.focus is .Marker(i) { p.comments.fields[i].preedit(text) } else if p.markdown.editing { p.markdown.field.preedit(text) } else { p.filter.preedit(text) },
+            else if p.json.page is .Find { p.json.find.preedit(text,cursor_start.to_u64()) }
+            else if p.json.page is .Text { p.json.editor.preedit(text,cursor_start.to_u64()) }
+            else if p.search.focus is .Marker(i) { p.comments.fields[i].preedit(text,cursor_start.to_u64()) } else if p.markdown.editing { p.markdown.field.preedit(text,cursor_start.to_u64()) } else { p.filter.preedit(text,cursor_start.to_u64()) },
         .Resize { width,height }=>p.resize(width.to_u64(),height.to_u64()),
         .Move { x,y }=>{ if !p.settings_pointer("move",x,y) { return } },
-        .Down { x,y }=>{ let _=p.settings_pointer("down",x,y) },
+        .Down { x,y }=>{ let _=p.settings_pointer("down",x,y,e.mods.to_u64()) },
         .Up { x,y }=>{ let _=p.settings_pointer("up",x,y) },
         .Wheel { x,y,dy,.. }=>p.wheel(x,y,dy),
         _=>return,
@@ -475,6 +475,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
     let value=arg(args,1)
     match cmd {
         "menu"=>return p.stage.menu_report(),
+        "ime"=>return p.stage.ime_report(),
         "shortcuts"=>return p.shortcut_report(),
         "downloads"=>return if p.downloads is .Some(g) { g.report() } else { "{\"downloads\":null}" },
         "services"=>return if p.services is .Some(g) { g.report() } else { "{\"services\":null}" },

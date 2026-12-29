@@ -11,34 +11,34 @@ fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
     let top=std.num.clamp(row.to_f32()*a.height-a.scroll,0.0,ui.nonneg_f32(b.h-a.height))
     ui.ImeCursor.at(rect(b.x+left,b.y+top,1.5,a.height),sel.start.to_u32(),sel.end.to_u32())
 }
-fn Screen.ime(mut s:Screen) needs { ui.WindowHost } {
-    let cursor=if s.context_menu.is_some() || s.blurred || s.stage.menu.is_some() { ui.ImeCursor.inactive() }
-        else { match s.focus {
-            .Source if s.versions.is_none() && s.owner>0=>s.code.ime(s.layout.code),
-            .Find(.Query) if s.layout.search.h>0.0=>s.query.ime(),
-            .Find(.Replacement) if s.layout.search.h>0.0 && s.find.replace=>s.replacement.ime(),
-            _=>ui.ImeCursor.inactive(),
-        } }
-    if cursor!=s.ime_cursor {
-        if s.stage.host.set_ime_cursor(cursor) || s.stage.headless { s.ime_cursor=cursor }
+// Candidate geometry belongs to the visible field in the frame that was
+// actually presented. An overlaid menu takes precedence over the editor.
+@derive(Copy)
+struct InputLocation { cursor:ui.ImeCursor=ui.ImeCursor.inactive(),composing:bool=false }
+fn Frame.clear_sheets(mut frame:Frame) {
+    frame.sheets.clear()
+    frame.input=InputLocation {}
+}
+fn Screen.locate_input(mut s:Screen) {
+    if s.blurred || s.context_menu.is_some() || s.stage.menu.is_some() {
+        s.stage.frame.input=InputLocation {}
+    } else if s.focus==.Source && s.versions.is_none() && s.owner>0 {
+        s.stage.frame.input=InputLocation { cursor:s.code.ime(s.layout.code),composing:!s.code.preedit.is_empty() }
     }
 }
-fn Screen.composing(s:Screen) -> bool {
-    if s.stage.menu is .Some(menu) { return menu.filter.composition.active() }
-    match s.focus {
-        .Source=>!s.code.preedit.is_empty(),
-        .Find(.Query)=>s.query.composition.active(),
-        .Find(.Replacement)=>s.replacement.composition.active(),
-        .ShelfQuery(i)=>s.rail[i].filter.composition.active(),
-        .PanelQuery(panel)=>s.lists[panel.index()].query.composition.active(),
-        .Preview(.Query)=>if s.reading_asset() { s.asset.bar.field.composition.active() } else { s.paper.bar.field.composition.active() },
-        .Preview(.Page)=>if s.reading_asset() { s.asset.bar.page.composition.active() } else { s.paper.bar.page.composition.active() },
-        _=>false,
+fn Stage.publish_input(mut stage:Stage) needs { ui.WindowHost } {
+    let cursor=stage.frame.input.cursor
+    if cursor!=stage.ime_cursor {
+        if stage.host.set_ime_cursor(cursor) || stage.headless { stage.ime_cursor=cursor }
     }
+}
+fn Stage.ime_report(stage:Stage) -> str {
+    let c=stage.ime_cursor
+    "{\"composing\":${stage.frame.input.composing},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"height\":${c.h},\"selection\":[${c.sel_start},${c.sel_end}]}"
 }
 fn Screen.compose(mut s:Screen,text:str,clause:u64) {
     if s.blurred || s.context_menu.is_some() { return }
-    s.field_pointer=FieldPointer {}
+    s.field_pointer.clear()
     if s.stage.menu_text(text,true,clause) { return }
     if s.focus is .Find(part) {
         if part is .Query { s.query.preedit(text,clause) } else { s.replacement.preedit(text,clause) }
