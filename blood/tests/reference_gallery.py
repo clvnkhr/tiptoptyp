@@ -73,7 +73,8 @@ def selection(s, scene, text):
     assert scene == "workspace-chooser"
     s.trigger("file.recent")
     bounds = menu(s, "Local workspaces")["bounds"]
-    assert sum(k.startswith("menu.item.") for k in s.controls()) == 5
+    rows = [h for h in s.post("controls")["controls"] if h["name"].startswith("menu.item.")]
+    assert len(rows) == 5 and [h["hint"] for h in rows[3:]] == ["Annual report", "Research notes"], rows
     return bounds
 
 
@@ -83,17 +84,17 @@ def focus(opts, scene, theme, work, source, text, path):
                      "workspace-chooser", "find-replace", "preview-controls", "diagnostic-tooltip"):
         return None
     if scene == "workspace-chooser":
-        # The current project supplies the first row. A second private directory
-        # produces the same height as the named scene's two sample workspaces.
+        # Opening the current project supplies the first row. Seeding it a
+        # second time can add both /tmp and /private/tmp versions on macOS.
         notes = work / "Recent/Research notes"
         notes.mkdir()
         prefs = work / "prefs"
         prefs.mkdir(exist_ok=True)
-        settings = {"recent_workspaces": [str(source.parent), str(notes)]}
+        settings = {"recent_workspaces": [str(notes)]}
         (prefs / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(settings)}))
     forced = scene == "preview-controls"
     extra = ("--ui-theme", theme) + (("--pdfium",) if forced else ())
-    with opened(source, opts, work, extra=extra) as s:
+    with opened(source, opts, work, extra=extra, env={"GIT_CEILING_DIRECTORIES": str(work.resolve())}) as s:
         if scene != "diagnostic-tooltip":
             s.renderer("Tinymist" if opts.interactive and not forced else "PDFium")
         bounds = selection(s, scene, text)
@@ -132,7 +133,10 @@ def capture(opts, folder, name, scene, theme):
         args = [opts.binary, "--partial" if opts.interactive else "--pdfium", "--ui-theme", theme,
                 "--ui-snapshot-scene", scene, "--ui-screenshot-latest", "--ui-screenshot-settle", "3",
                 "--ui-screenshot-exit", source]
-        env = {k: v for k, v in os.environ.items() if not k.startswith("TIPTOPTYP_UI_")}
+        # The two windows share a disposable project below the checkout.
+        # Its parent repository can change the sidebar behind a rounded menu.
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("TIPTOPTYP_UI_", "GIT_"))}
+        env.update(GIT_CEILING_DIRECTORIES=str(work.resolve()), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         run = subprocess.run(args, cwd=work, env={**env, "TIPTOPTYP_UI_TRACE": "1"},
                              capture_output=True, text=True, timeout=45)
         assert not run.returncode, (name, run.returncode, run.stderr[-500:])

@@ -162,7 +162,10 @@ def autosave(opts):
                     "references.bib": BIB.replace("{smith", "{smith2025")}
         wait_for("three independent autosaves", lambda: all((s.path.parent / name).read_text() == text
                                                             for name, text in expected.items()))
-        assert all(not row["dirty"] for row in s.post("state")["chrome"]["tabs"])
+        # The files can be visible before the window consumes the save receipts.
+        assert s.post("wait", "save", 10000)["saved"]
+        tabs = s.post("state")["chrome"]["tabs"]
+        assert {row["name"] for row in tabs} == set(expected) and all(not row["dirty"] for row in tabs)
         print("PASS independent autosaves after rename")
 
 

@@ -27,7 +27,7 @@ def inspect(s, label):
 
 def dimensions(path):
     assert path.is_file() and path.stat().st_mode & 0o077 == 0, path
-    assert path.parent == ROOT / ".tiptoptyp/screenshots/blood"
+    assert path.parent.resolve(strict=True) == ROOT / ".tiptoptyp/screenshots/blood"
     return struct.unpack(">II", path.read_bytes()[16:24])
 
 
@@ -43,7 +43,8 @@ def exercise(opts, frames):
         for target in ("refresh binary status", "ui_screenshots", "project_root", "toolchain_status"):
             data = inspect(s, target)
             assert Path(data["folder"]).samefile(s.path.parent)
-            assert Path(data["capture"]) == ROOT / ".tiptoptyp/screenshots/blood"
+            capture = Path(data["capture"])
+            assert capture.is_absolute() and capture.resolve() == ROOT / ".tiptoptyp/screenshots/blood"
             s.key("escape")
         s.button("Resources")
         s.button("Service status")
