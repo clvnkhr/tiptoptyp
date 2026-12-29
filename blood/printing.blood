@@ -89,31 +89,31 @@ fn Workspace.export_asset(mut w:Workspace) needs { Native } {
     if force && confirm("Replace ${basename(path)}?","An existing PDF is here.",["Replace","Cancel"])!="Replace" { return }
     if w.current()!=.Some(key) { return }
     let dir=send("scratch","")
-    if dir.is_empty() { w.message("Could not create a private export directory");return }
+    if dir.is_empty() { w.message("Could not create a private export directory",.Problem);return }
     defer tell("release",dir)
-    if !asset_snapshot(w.tabs[i].path,dir) { w.message("Could not read the open PDF");return }
+    if !asset_snapshot(w.tabs[i].path,dir) { w.message("Could not read the open PDF",.Problem);return }
     let saved=invoke("publish",std.json.encode(Publish { path:path.clone(),force }),"$dir/print.pdf")
-    if saved!="ok" { w.message("PDF save failed · $saved");return }
+    if saved!="ok" { w.message("PDF save failed · $saved",.Problem);return }
     w.published(key,w.build_inputs(i))
     w.message("Saved ${basename(path)}")
 }
 fn Workspace.start_print(mut w:Workspace) needs { Native } {
-    if !(w.printing is .Idle) { w.message("A print request is already running");return }
+    if !(w.printing is .Idle) { w.message("A print request is already running",.Waiting);return }
     let .Some(i)=w.display_index() else { w.message("Open a PDF or a typesetting document to print");return }
     let key=w.tabs[i].key()
     let lang=w.tabs[i].lang
     if lang!=.Pdf && !lang.compiles() { w.message("Open a PDF or a typesetting document to print");return }
     let dir=send("scratch","")
-    if dir.is_empty() { w.message("Could not create a private print directory");return }
+    if dir.is_empty() { w.message("Could not create a private print directory",.Problem);return }
     let data=Printable { key,inputs:w.build_inputs(i),dir:dir.clone(),pdf:"$dir/print.pdf",name:pdf_path(w.tabs[i].name()) }
     if lang==.Pdf {
         if !asset_snapshot(w.tabs[i].path,dir) {
-            tell("release",dir);w.message("Could not read the open PDF");return
+            tell("release",dir);w.message("Could not read the open PDF",.Problem);return
         }
     } else if w.builds.retained is .Some(doc) && doc.source==key && w.valid_inputs(key,doc.inputs) {
         if !doc.entry.is_empty() { data.name=pdf_path(basename(doc.entry)) }
         if invoke("publish",std.json.encode(Publish { path:data.pdf.clone(),force:false }),doc.pdf)!="ok" {
-            tell("release",dir);w.message("Could not copy the preview for printing");return
+            tell("release",dir);w.message("Could not copy the preview for printing",.Problem);return
         }
     } else {
         if lang==.TeX && !(field(w.prefs.get("tex"),"build_enabled").as_bool() ?? true) {
@@ -126,22 +126,22 @@ fn Workspace.start_print(mut w:Workspace) needs { Native } {
         let b=w.plan_project(i,root,dir,token,"",false)
         data.pdf=b.pdf.clone()
         let err=w.launch_build(mut b,i,root)
-        if !err.is_empty() { tell("release",dir);w.message(err);return }
+        if !err.is_empty() { tell("release",dir);w.message(err,.Problem);return }
         w.printing=.Compiling { token,data:move data }
-        w.message("Preparing a PDF for printing…")
+        w.message("Preparing a PDF for printing…",.Waiting)
         return
     }
     w.printers_for(move data)
 }
 fn Workspace.printers_for(mut w:Workspace,move data:Printable) needs { Native } {
     data.pages=integer(send("pageCount",data.pdf),0)
-    if data.pages==0 { tell("release",data.dir);w.message("Could not prepare a readable PDF");return }
+    if data.pages==0 { tell("release",data.dir);w.message("Could not prepare a readable PDF",.Problem);return }
     if send("isolated","")!="yes" {
         let token=w.fresh()
         let list=Process { token,tool:"/usr/bin/lpstat",args:["-e"],seconds:5 }
         if list.launch("").is_empty() {
             w.printing=.Listing { token,data:move data }
-            w.message("Looking for printers…")
+            w.message("Looking for printers…",.Waiting)
             return
         }
     }
@@ -175,7 +175,8 @@ fn Workspace.print_dialog(mut w:Workspace,data:Printable,queues:Vec<str>) needs 
             if force && confirm("Replace ${basename(path)}?","An existing PDF is here.",["Replace","Cancel"])!="Replace" { continue }
             if !w.can_print(data) { break }
             let result=invoke("publish",std.json.encode(Publish { path:path.clone(),force }),data.pdf)
-            w.message(if result=="ok" { "Saved ${basename(path)}" } else { "PDF save failed · $result" })
+            if result=="ok" { w.message("Saved ${basename(path)}") }
+            else { w.message("PDF save failed · $result",.Problem) }
             return
         }
         queue=answer.value("printer")
@@ -191,12 +192,12 @@ fn Workspace.print_dialog(mut w:Workspace,data:Printable,queues:Vec<str>) needs 
         let token=w.fresh()
         let job=Process { token,tool:"/usr/bin/lp",args:print_args(data.name,data.pdf,queue,count,ranges,sides),seconds:30 }
         let err=job.launch("")
-        if !err.is_empty() { w.message(err);return }
+        if !err.is_empty() { w.message(err,.Problem);return }
         w.printing=.Submitting { token,dir:data.dir.clone() }
-        w.message("Sending ${data.name} to $queue…")
+        w.message("Sending ${data.name} to $queue…",.Waiting)
         return
     }
-    w.message("The document changed. Print the current revision again.")
+    w.message("The document changed. Print the current revision again.",.Caution)
 }
 fn Workspace.print_result(mut w:Workspace,e:Event) -> bool needs { Native } {
     if !w.printing.accepts(e.token) { return false }
@@ -206,7 +207,7 @@ fn Workspace.print_result(mut w:Workspace,e:Event) -> bool needs { Native } {
             if !w.can_print(data) || e.value!="0" {
                 tell("release",data.dir)
                 if w.can_print(data) { w.activity_error("Could not build the PDF for printing",string(raw,"err")) }
-                else { w.message("The document changed. Print the current revision again.") }
+                else { w.message("The document changed. Print the current revision again.",.Caution) }
             } else { w.printers_for(move data) }
         },
         .Listing { data,.. }=>{

@@ -82,7 +82,7 @@ fn Workspace.download_event(mut w:Workspace,e:Event) needs { Native } {
         if send("downloadsActive","")=="$epoch" {
             w.downloads=.Ready { epoch,index:DownloadIndex {} }
             w.open_downloads(true,message)
-        } else { w.downloads=.Idle;w.message(message) }
+        } else { w.downloads=.Idle;w.message(message,if e.value=="ok" { .General } else { .Caution }) }
         return
     }
     if w.downloads.epoch()!=e.token || e.token==0 { return }

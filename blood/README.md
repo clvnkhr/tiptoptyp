@@ -980,6 +980,12 @@ a confirmed save. An amber icon signals that the output is stale or a build
 is in progress. A red warning means the attempt failed. Switching backends
 and editing preferences only update private preview files.
 
+In Commands, search for **Save PDF** or **Refresh preview only**. Assign a
+shortcut to the latter in Settings or send `["command","build.refresh_preview"]`
+in a private driver session. The bottom bar marks a stale preview with a
+clock and paused updates with a pause symbol. The PDF button tracks the
+saved file independently. A one-time refresh leaves automatic updates paused.
+
 ## Interactive preview
 
 Hover a PDFium link to see its destination page without leaving the current

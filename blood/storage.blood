@@ -112,7 +112,7 @@ fn Workspace.restore_layout(mut w: Workspace, layout: WindowLayout) needs { Nati
         let lang = language(p)
         if lang.asset() { w.add(p, lang, "") }
         else if file_text(p) is .Some(text) { w.add(p, lang, move text) }
-        else { w.message("Could not reopen ${basename(p)}") }
+        else { w.message("Could not reopen ${basename(p)}",.Problem) }
     }
     if layout.active_file is .Some(p) { w.active = w.for_path(p) ?? w.active }
     if w.tabs.len()>1 && layout.preview_file.is_none() { w.follow_active() }

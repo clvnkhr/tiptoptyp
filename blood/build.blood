@@ -145,7 +145,7 @@ fn Workspace.build_problem(mut w:Workspace,error:str,export:Option<Key>=.None) n
     if export is .Some(k) { w.pdf_failure(k) }
     w.builds.log=.None
     w.problems=CompilerProblems { raw:[error.clone()] }
-    w.message(error)
+    w.message(error,.Problem)
     w.render_panel()
     w.chrome()
 }
@@ -164,7 +164,7 @@ fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,for
         return
     }
     if destination.is_empty() { w.builds.stop(false) }
-    else if w.builds.export.is_some() { w.message("A PDF export is already running"); return }
+    else if w.builds.export.is_some() { w.message("A PDF export is already running",.Waiting); return }
     if !destination.is_empty() { w.builds.published = .None }
     let dir = send("scratch", "")
     if dir.is_empty() { w.build_problem("Could not create private build directory",attempt); return }
@@ -175,7 +175,7 @@ fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,for
         if destination.is_empty() { tell("release",dir);return }
         build.phase=.WaitingForFonts(ticket)
         w.builds.export=.Some(move build)
-        w.message("Checking project fonts before export…")
+        w.message("Checking project fonts before export…",.Waiting)
         w.chrome()
         return
     }
@@ -193,7 +193,7 @@ enum PdfDestination { BesideSource, Choose }
 
 fn Workspace.request_pdf(mut w: Workspace, destination_kind:PdfDestination) needs { Native } {
     let export=destination_kind==.Choose
-    if w.builds.export.is_some() { w.message("A PDF export is already running");return }
+    if w.builds.export.is_some() { w.message("A PDF export is already running",.Waiting);return }
     w.builds.published=.None
     if export && !w.tabs.is_empty() && w.tabs[w.active].lang==.Pdf && w.preview_index().is_none() { w.export_asset();return }
     let .Some(i) = w.preview_index() else { return }
@@ -230,7 +230,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
     let live = b.destination.is_empty()
     if !w.valid_inputs(b.source,b.inputs) || (live && w.preview_index() != w.index(b.source.owner)) {
         tell("release", b.temp)
-        if !live { w.message("The document changed. Compile again to save the current revision.") }
+        if !live { w.message("The document changed. Compile again to save the current revision.",.Caution) }
         return false
     }
     if status != "0" || send("verifyPdf", b.pdf) != "ok" {
@@ -243,7 +243,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         }
         if !live { w.pdf_failure(b.source) }
         if b.engine!="Typst" && w.clear_tex_warnings(b.source.owner) { w.annotations() }
-        w.message("${b.engine} build failed · see Problems")
+        w.message("${b.engine} build failed · see Problems",.Problem)
         w.builds.log=compiler_log(b.job.token,errors)
         let messages=b.compiler_problems(errors)
         if messages.is_empty() { messages.push("Compiler did not produce a readable PDF.") }
@@ -263,7 +263,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         if result != "ok" {
             tell("release", b.temp)
             w.pdf_failure(b.source)
-            w.message("PDF save failed · $result")
+            w.message("PDF save failed · $result",.Problem)
             return false
         }
         w.published(b.source,b.inputs,b.destination)
@@ -275,15 +275,15 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         return true
     }
     if invoke("pdf","{\"owner\":${b.source.owner},\"revision\":${b.source.revision}}",b.pdf) != "ok" {
-        w.message("Could not open PDFium preview")
+        w.message("Could not open PDFium preview",.Problem)
         tell("release", b.temp)
         return !live
     }
-    if live { w.preview_ready(b.engine,b.source) }
     if w.builds.retained is .Some(old) { tell("release", old.temp) }
     w.builds.retained = .Some(Artifact {
         inputs:move b.inputs,entry:move b.job.entry,
         source: b.source, pdf: move b.pdf, temp: move b.temp, mirror: move b.job.stage, root: move b.job.mirror,
     })
+    if live { w.preview_ready(b.engine,.Pdf(b.source)) }
     true
 }

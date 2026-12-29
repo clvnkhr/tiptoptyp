@@ -60,7 +60,7 @@ fn Workspace.file_moved(mut w:Workspace,e:Event) -> bool needs { Native } {
         w.for_path(e.value).is_some() || language(e.value)!=w.tabs[i].lang ||
         stamp.is_empty() || stamp=="missing" || send("fileStamp",e.value)!=stamp {
         w.tabs[i].autosave=.None
-        w.message("${basename(old)} moved outside the project. Your copy remains open.")
+        w.message("${basename(old)} moved outside the project. Your copy remains open.",.Caution)
         w.chrome()
         return false
     }
@@ -71,7 +71,7 @@ fn Workspace.file_moved(mut w:Workspace,e:Event) -> bool needs { Native } {
                 if i==w.active { w.show(false) }
                 w.sync_preview()
             },
-            .Dirty=>{ w.tabs[i].autosave=.None;w.message("File moved and changed. Save manually to review.") },
+            .Dirty=>{ w.tabs[i].autosave=.None;w.message("File moved and changed. Save manually to review.",.Caution) },
             .Unchanged=>if w.tabs[i].dirty() { w.queue_autosave(i) },
         }
     }

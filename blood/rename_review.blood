@@ -47,7 +47,7 @@ fn RenameProposal.changes(plan:RenameProposal,w:Workspace,ticket:RenameTicket) -
 fn Workspace.reject_rename(mut w:Workspace,text:str) needs { Native } {
     w.fixed.state="failed"
     w.fixed.error=text.clone()
-    w.message(text)
+    w.message(text,.Problem)
     w.chrome()
 }
 fn Workspace.cancel_rename(mut w:Workspace) needs { Native } {
@@ -110,7 +110,7 @@ fn Workspace.start_rename(mut w:Workspace,id:str) needs { Native } {
     if !error.is_empty() { w.reject_rename(error);return }
     w.renaming=.Some(move ticket)
     w.fixed=FixReport { token,state:"running" }
-    w.message("Checking project references…   Esc cancels")
+    w.message("Checking project references…   Esc cancels",.Waiting)
     w.chrome()
 }
 fn Workspace.review_rename(w:Workspace,changes:Vec<RenameChange>,ticket:RenameTicket) -> bool needs { Native } {

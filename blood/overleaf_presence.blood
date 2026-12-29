@@ -248,7 +248,7 @@ fn Workspace.click_peer(mut w:Workspace,id:str) needs { Native } {
         .Following(_)=>{
             schedule("peer.seek",0,0)
             if w.seek_peer(peer) { w.message("Following ${peer.name} · Navigate to stop") }
-            else { w.message("Waiting for ${peer.name}’s location in this version") }
+            else { w.message("Waiting for ${peer.name}’s location in this version",.Waiting) }
         },
     }
 }

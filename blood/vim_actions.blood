@@ -23,7 +23,7 @@ fn Workspace.vim_search(mut w: Workspace, command: str) needs { Native } {
     }
     if w.vim.search.panel.query.is_empty() { return }
     w.vim.search.scan(d)
-    if w.vim.search.state is .Failed { reason,.. } { let err=reason.clone(); w.message(err); return }
+    if w.vim.search.state is .Failed { reason,.. } { let err=reason.clone(); w.message(err,.Problem); return }
     let .Ready(set)=w.vim.search.state else { return }
     let count = set.matches.len()
     if count == 0 { w.message("Pattern not found"); return }
@@ -86,7 +86,7 @@ fn Workspace.vim_command(mut w: Workspace, command: str) needs { Native } {
         },
         _ => {
             let n = integer(value,0)
-            if n == 0 { w.message("Unknown Vim command"); return }
+            if n == 0 { w.message("Unknown Vim command",.Problem); return }
             let at = line_offset(w.tabs[i].source,n-1)
             w.select(Span.caret(at))
         },

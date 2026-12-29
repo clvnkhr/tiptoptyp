@@ -85,7 +85,7 @@ fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,war
     let .Some(i)=w.index(job.key.owner) else { return }
     let fixes:Vec<Correction>=if w.tabs[i].lang!=.TeX { [] } else { tex_corrections(w.tabs[i].source,w.prefs,provider) }
     let report=FixReport { state:"done",token:job.token,error:warning.clone() }
-    if !warning.is_empty() { w.message("Badness unavailable · $warning");report.state="partial" }
+    if !warning.is_empty() { w.message("Badness unavailable · $warning",.Caution);report.state="partial" }
     if job.intent==.Quick {
         w.offer_quick(QuickContext { job,fixes:move fixes,report:move report },"")
     } else {
@@ -138,7 +138,7 @@ fn Workspace.apply_fixes(mut w:Workspace,job:FixJob,move fixes:Vec<Correction>,m
             let suffix=""
             for r in fix_rules() { if r.id==rule { suffix=" · ${r.label}";break } }
             w.message("Applied ${plan.count} autofixes$suffix")
-        } else { report.state="failed";report.error="The proposed edits overlap or have invalid ranges";w.message(report.error) }
+        } else { report.state="failed";report.error="The proposed edits overlap or have invalid ranges";w.message(report.error,.Problem) }
     } else if report.error.is_empty() && job.intent==.Document { w.message("No enabled autofixes found.") }
     if job.intent==.Manual || job.intent==.Automatic {
         w.tabs[i].autosave=.None

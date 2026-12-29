@@ -92,7 +92,7 @@ fn Workspace.request_unicode(mut w:Workspace,token:u64) needs { Native } {
     if source.is_ascii() { w.unicode=.Complete { key };return }
     let process=Process { token,tool:send("executable",""),args:["--unicode-worker"],seconds:15,large_output:true }
     let err=if source.len()>16777216 { "Unicode checks support files up to 16 MiB." } else { process.launch(w.tabs[w.active].source) }
-    if !err.is_empty() { w.unicode=.Complete { key };w.message(err);w.chrome();return }
+    if !err.is_empty() { w.unicode=.Complete { key };w.message(err,.Problem);w.chrome();return }
     w.unicode=.Running { key,token }
 }
 fn Workspace.unicode_result(mut w:Workspace,e:Event) -> bool needs { Native } {
@@ -100,8 +100,8 @@ fn Workspace.unicode_result(mut w:Workspace,e:Event) -> bool needs { Native } {
     let .Running { key,.. }=w.unicode else { return false }
     w.unicode=.Complete { key }
     let reply=parse(send("payload",""))
-    if e.value!="0" { w.message("Unicode check failed");w.chrome();return true }
-    let .Ok(data)=try std.json.decode<Vec<UnicodeFinding>>(string(reply,"out")) else { w.message("Invalid Unicode result");w.chrome();return true }
+    if e.value!="0" { w.message("Unicode check failed",.Problem);w.chrome();return true }
+    let .Ok(data)=try std.json.decode<Vec<UnicodeFinding>>(string(reply,"out")) else { w.message("Invalid Unicode result",.Problem);w.chrome();return true }
     if data.is_empty() { return true }
     let guards=source_guards(w.tabs[w.active].source,w.tabs[w.active].lang,w.prefs,false)
     for item in data {

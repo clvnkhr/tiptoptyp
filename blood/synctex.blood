@@ -129,7 +129,7 @@ fn Workspace.run_map(mut w:Workspace) needs { Native } {
     let token=w.fresh()
     let task=Process { token,tool:"synctex",cwd:move cwd,args:move args,seconds:5,source_output:true }
     let err=task.launch("")
-    if !err.is_empty() { if !r.automatic() { w.message(err) };return }
+    if !err.is_empty() { if !r.automatic() { w.message(err,.Problem) };return }
     w.map_work=.Searching { request:move r,token,pdf:move pdf }
 }
 fn source_from_map(a:Artifact,target:TexPosition) -> Option<str> needs { Native } {
@@ -176,7 +176,7 @@ fn Workspace.map_result(mut w:Workspace,e:Event) -> bool needs { Native } {
         let detail=string(response,"err")
         w.message(if e.value=="127" { "Install SyncTeX with a TeX distribution to navigate the PDF" }
             else if e.value!="0" && !detail.is_empty() { "SyncTeX could not find this location" }
-            else { "No SyncTeX location for this position" })
+            else { "No SyncTeX location for this position" },.Caution)
         w.chrome()
     }
     true

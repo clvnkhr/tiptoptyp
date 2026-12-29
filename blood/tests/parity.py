@@ -336,12 +336,19 @@ def inventory_palette(out):
                 for name in re.findall(r'A::(\w+)', names)}
     aliases = {name: value for names, value in re.findall(r'((?:"[^"]+"\|?)+)=>"([^"]+)"', catalog.split("fn shortcut_terms", 1)[1].split("fn fix_terms", 1)[0])
                for name in re.findall(r'"([^"]+)"', names)}
-    assert aliases == expected, aliases.items() ^ expected.items()
+    # Keep every Rust alias, plus the former title of Save PDF and terms
+    # for the new renderer-independent one-shot action.
+    additions = {
+        "build.compile": expected["build.compile"] + " compile pdf",
+        "build.refresh_preview": "manual render once update paused private without saving",
+    }
+    assert aliases == expected | additions, aliases.items() ^ (expected | additions).items()
 
     out += ["", "## Additional command palette operations", "",
             f"{len(specs)} additional stable IDs in [Commands](../blood/palette.blood), plus the Settings destinations above. "
-            f"The audit checks {len(aliases)} shortcut aliases, the workspace and view metadata, "
+            f"The audit checks {len(expected)} shortcut aliases, the workspace and view metadata, "
             "refactor aliases, math labels and rule descriptions against Rust. "
+            "It also verifies search terms for Compile PDF and Refresh preview only. "
             "The [palette tests](../blood/tests/palette.py) cover selected paths, file replacement, "
             "terminal focus, preview windows, Settings, direct conversions and one-rule fixes. "
             "The [Overleaf tests](../blood/tests/overleaf_detach.py) use disposable records and a local server. "
@@ -587,4 +594,6 @@ if __name__ == "__main__":
             (ROOT / filename).write_text(text)
         elif read(filename) != text:
             raise SystemExit(f"Inventory changed. Review {filename} and run with --write.")
-        print("PASS", filename, sum(s.startswith("| ") for s in lines), "table lines including headings")
+        tables = sum(s.startswith("|---") for s in lines)
+        entries = sum(s.startswith("| ") for s in lines) - tables
+        print("PASS", filename, entries, "entries across", tables, "tables")

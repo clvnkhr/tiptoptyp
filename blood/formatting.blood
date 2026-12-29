@@ -31,7 +31,7 @@ fn Workspace.format_failed(mut w:Workspace,reason:str) needs { Native } {
     w.cancel_format()
     w.formatted.state="failed"
     w.formatted.error=reason.clone()
-    w.message("Formatting failed · $reason")
+    w.message("Formatting failed · $reason",.Problem)
     w.chrome()
 }
 fn Workspace.apply_format(mut w:Workspace,move value:str) needs { Native } {

@@ -47,6 +47,7 @@ def editor(opts, frames):
         s.key("cmd+,")
         defaults = shortcut_defaults()
         current = keys(s)
+        assert current["build.refresh_preview"] == ""
         for identity in shortcuts():
             assert current[identity] == defaults[identity], (identity, current.get(identity), defaults[identity])
         print("PASS 147 active Rust action IDs and Mac default bindings in Settings", flush=True)

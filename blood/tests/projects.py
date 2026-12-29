@@ -26,8 +26,22 @@ def pinned(opts, tex):
         child = s.path.parent / includes
         s.post("open", str(child))
         wait_for("open included tab", lambda: s.focused(includes))
+        s.trigger("build.toggle_automatic_compilation")
+        s.trigger("build.refresh_preview")
+        def rendered():
+            state = s.post("state")
+            return state["chrome"]["mark"] == "Current" and state["documentPreview"]["painted"]
+
+        wait_for("manual preview of pinned master", rendered, 30)
         s.replace("Revised chapter\n")
+        chrome = s.post("state")["chrome"]
+        assert chrome["paused"] and chrome["mark"] == "Paused", (chrome["caption"], chrome["mark"])
+        assert chrome["tabs"][chrome["active"]]["owner"] != chrome["preview_owner"]
+        if opts.capture:
+            s.snapshot("Changed included chapter")
+        s.trigger("build.toggle_automatic_compilation")
         s.renderer(renderer)
+        assert s.post("state")["chrome"]["mark"] == "Current"
         target = s.path.with_suffix(".pdf")
         assert not target.exists()
         s.button("build.options")

@@ -27,7 +27,7 @@ fn Workspace.start_table(mut w:Workspace,create:bool) needs { Native } {
     }
     if !Native.table(token,move grid) {
         if ticket.samples is .Some(job) { job.stop() }
-        w.message("Cannot open table workbench")
+        w.message("Cannot open table workbench",.Problem)
         return
     }
     w.table=.Some(move ticket)
@@ -56,7 +56,7 @@ fn Workspace.table_event(mut w:Workspace,e:Event) needs { Native } {
     if e.action=="table.cancel" { w.end_table();w.message("Table draft cancelled");w.chrome();return }
     if w.active>=w.tabs.len() || !draft.belongs(w.tabs[w.active]) {
         w.end_table()
-        w.message("The document changed. Reopen the table to continue")
+        w.message("The document changed. Reopen the table to continue",.Caution)
         w.chrome()
         return
     }

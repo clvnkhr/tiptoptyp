@@ -25,7 +25,7 @@ fn Workspace.sync_preview(mut w: Workspace,demand:PreviewDemand=.Automatic) need
         if d.lang.asset() {
             let op=if d.lang==.Image { "image" } else { "pdf" }
             if invoke(op,"{\"asset\":true}",d.path)!="ok" {
-                w.message("Could not load ${d.lang.name()} · ${d.name()}")
+                w.message("Could not load ${d.lang.name()} · ${d.name()}",.Problem)
                 w.chrome()
             }
         } else if d.lang.compiles() { w.last_source=.Some(d.owner) }
@@ -42,7 +42,7 @@ fn Workspace.sync_preview(mut w: Workspace,demand:PreviewDemand=.Automatic) need
     }
     let key = w.tabs[i].key()
     let lang = w.tabs[i].lang
-    if !w.tabs[i].ready() { w.message(w.tabs[i].mi_error()) }
+    if !w.tabs[i].ready() { w.message(w.tabs[i].mi_error(),.Problem) }
     if (w.paused && demand==.Automatic) || w.layout == .Code || !w.tabs[i].ready() {
         w.builds.stop(false)
         for server in mut w.servers { server.cancel_pages() }
@@ -62,7 +62,7 @@ fn Workspace.sync_preview(mut w: Workspace,demand:PreviewDemand=.Automatic) need
                 if w.paused { w.servers[k].pages.manual=.Some(w.servers[k].edition(key)) }
             } else if w.servers[k].phase != .Failed {
                 if demand==.Once { w.builds.refresh=.Server(w.servers[k].token,key) }
-                w.message("Tinymist · Starting preview…")
+                w.message("Tinymist · Starting preview…",.Waiting)
             }
         }
         return

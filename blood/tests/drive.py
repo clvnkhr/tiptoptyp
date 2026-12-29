@@ -27,13 +27,14 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "new source.typ"
         text = "= a🍎e\n\nA paragraph.\n"
-        result = invoke(None, ["command file.new", ["text", text], ["save-as", str(path)], "source",
-                               "wait preview 15000", "snapshot", "state", "quit"])
+        result = invoke(None, ["command file.new", ["text", text], ["save-as", str(path)], "wait save 10000",
+                               "source", "wait preview 15000", "snapshot", "state", "quit"])
         assert all(r["ok"] for r in result), result
-        assert path.read_text() == result[3]["source"] == text
-        assert result[4]["preview"]["painted"]
-        assert Path(result[5]["path"]).is_file()
-        assert result[6]["window"]["hidden"]
+        _, _, _, write, content, page, shot, view, _ = result
+        assert write["saved"] and path.read_text() == content["source"] == text
+        assert page["preview"]["painted"] and page["preview"]["renderer"] == "PDFium"
+        assert Path(shot["path"]).is_file()
+        assert view["window"]["hidden"] and view["chrome"]["preview_owner"] == view["owner"]
         print("PASS new, JSON text, save-as, preview and viewport")
         reply = invoke(path, ["select 4 1", "select 3 2", "key cmd+c", "clipboard", "text Pear",
                               "wait preview 1", "wait preview 15000", "source", "quit", "button Discard"])

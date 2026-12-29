@@ -94,7 +94,7 @@ fn Workspace.recent_choice(mut w:Workspace,answer:str) needs { Native } {
     if answer=="overleaf" { w.overleaf();return }
     if answer == "new" { w.new_workspace(); return }
     if answer!="folder" && (!answer.starts_with("/") || send("kind",answer)!="directory" || w.managed_leaf(answer)) {
-        w.message("That workspace is unavailable")
+        w.message("That workspace is unavailable",.Problem)
         return
     }
     let path = if answer == "folder" { send("folder", w.root) } else { answer.clone() }

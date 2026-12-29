@@ -67,7 +67,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `partial_zoom_stress` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `pdf_layout` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |
 | `pdf_link_preview` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py), [preview_fields](../blood/tests/preview_fields.py) |
-| `pdf_output` | PDF publication, preview versus export and receipts | Port | [pdf_output](../blood/tests/pdf_output.py), [projects](../blood/tests/projects.py), [toolbar](../blood/tests/toolbar.py) |
+| `pdf_output` | PDF publication, preview versus export and receipts | Port | [pdf_output](../blood/tests/pdf_output.py), [projects](../blood/tests/projects.py), [toolbar](../blood/tests/toolbar.py), [palette](../blood/tests/palette.py), [shortcuts](../blood/tests/shortcuts.py) |
 | `pdfium_resize` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `preview_find` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py), [preview_fields](../blood/tests/preview_fields.py) |
@@ -83,7 +83,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings_fields](../blood/tests/settings_fields.py), [settings_hint](../blood/tests/settings_hint.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py), [form_fields](../blood/tests/form_fields.py) |
 | `snippets` | New documents, templates, snippets and demo files | Port | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) |
 | `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py), [repository](../blood/tests/repository.py) |
-| `status_notifications` | Floating feedback and history | Port | [status](../blood/tests/status.py) |
+| `status_notifications` | Floating feedback and history | Port | [status](../blood/tests/status.py), [pdf_output](../blood/tests/pdf_output.py), [projects](../blood/tests/projects.py), [repository](../blood/tests/repository.py) |
 | `tab_drag` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
 | `tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py), [form_fields](../blood/tests/form_fields.py) |
 | `tabs` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
@@ -137,7 +137,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | App | `git.revert_hunk` | Revert hunk | `Primary+Alt+R` | `Primary+Alt+R` |
 | App | `git.previous_hunk` | Previous hunk | `Primary+Alt+ArrowUp` | `Primary+Alt+ArrowUp` |
 | App | `git.next_hunk` | Next hunk | `Primary+Alt+ArrowDown` | `Primary+Alt+ArrowDown` |
-| App | `file.export_pdf` | Export PDF | `Primary+Shift+E` | `Primary+Shift+E` |
+| App | `file.export_pdf` | Export PDF As… | `Primary+Shift+E` | `Primary+Shift+E` |
 | App | `file.print_pdf` | Print PDF | `Primary+P` | `Primary+P` |
 | App | `edit.undo` | Undo | `Primary+Z` | `Primary+Z` |
 | App | `edit.redo` | Redo | `Primary+Shift+Z` | `Primary+Shift+Z` |
@@ -171,7 +171,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | App | `view.code` | Code view | `Primary+2` | `Primary+2` |
 | App | `view.split` | Split view | `Primary+3` | `Primary+3` |
 | App | `view.preview` | Preview view | `Primary+4` | `Primary+4` |
-| App | `build.compile` | Compile PDF | `Primary+R` | `Primary+R` |
+| App | `build.compile` | Save PDF | `Primary+R` | `Primary+R` |
 | App | `build.toggle_automatic_compilation` | Pause or resume automatic preview updates | `Primary+Shift+R` | `Primary+Shift+R` |
 | App | `editor.complete` | Show completions | `Ctrl+Space` | `Ctrl+Space` |
 | App | `editor.pointer_tooltip` | Toggle tooltip under mouse | `Primary+Shift+Space` | `Primary+Shift+Space` |
@@ -264,7 +264,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 
 Other Blood command IDs include actions that Rust exposes outside its shortcut registry.
 
-`application.about`, `build.cancel`, `editor.convert_math`, `editor.definition`, `editor.goto_line`, `editor.handwriting`, `editor.insert_snippet`, `editor.references`, `file.cancel_save`, `file.duplicate`, `file.encoding`, `file.new_folder`, `file.new_md`, `file.new_tex`, `file.new_workspace`, `file.recent`, `file.reveal`, `file.save_all`, `git.commit`, `git.compare`, `git.fetch`, `git.github.cancel`, `git.github.copy`, `git.github.create`, `git.github.forget`, `git.github.inspect`, `git.github.login`, `git.github.open`, `git.github.retry`, `git.pull`, `git.push`, `git.refresh`, `git.revert`, `git.revert_line`, `git.select`, `git.setup`, `git.stage`, `git.stage_all`, `git.unstage`, `git.unstage_all`, `preview.back`, `preview.find`, `preview.forward`, `preview.goto`, `preview.outline`, `preview.popout`, `preview.unpin`, `quick_fix.math.option_$i`, `tabs.reopen`, `view.activity`, `view.contents`, `view.problems`, `view.symbols`.
+`application.about`, `build.cancel`, `build.refresh_preview`, `editor.convert_math`, `editor.definition`, `editor.goto_line`, `editor.handwriting`, `editor.insert_snippet`, `editor.references`, `file.cancel_save`, `file.duplicate`, `file.encoding`, `file.new_folder`, `file.new_md`, `file.new_tex`, `file.new_workspace`, `file.recent`, `file.reveal`, `file.save_all`, `git.commit`, `git.compare`, `git.fetch`, `git.github.cancel`, `git.github.copy`, `git.github.create`, `git.github.forget`, `git.github.inspect`, `git.github.login`, `git.github.open`, `git.github.retry`, `git.pull`, `git.push`, `git.refresh`, `git.revert`, `git.revert_line`, `git.select`, `git.setup`, `git.stage`, `git.stage_all`, `git.unstage`, `git.unstage_all`, `preview.back`, `preview.find`, `preview.forward`, `preview.goto`, `preview.outline`, `preview.popout`, `preview.unpin`, `quick_fix.math.option_$i`, `tabs.reopen`, `view.activity`, `view.contents`, `view.problems`, `view.symbols`.
 
 ## Settings search destinations
 
@@ -367,7 +367,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 
 ## Additional command palette operations
 
-81 additional stable IDs in [Commands](../blood/palette.blood), plus the Settings destinations above. The audit checks 67 shortcut aliases, the workspace and view metadata, refactor aliases, math labels and rule descriptions against Rust. The [palette tests](../blood/tests/palette.py) cover selected paths, file replacement, terminal focus, preview windows, Settings, direct conversions and one-rule fixes. The [Overleaf tests](../blood/tests/overleaf_detach.py) use disposable records and a local server. The folder and move captions also adapt to local projects.
+81 additional stable IDs in [Commands](../blood/palette.blood), plus the Settings destinations above. The audit checks 67 shortcut aliases, the workspace and view metadata, refactor aliases, math labels and rule descriptions against Rust. It also verifies search terms for Compile PDF and Refresh preview only. The [palette tests](../blood/tests/palette.py) cover selected paths, file replacement, terminal focus, preview windows, Settings, direct conversions and one-rule fixes. The [Overleaf tests](../blood/tests/overleaf_detach.py) use disposable records and a local server. The folder and move captions also adapt to local projects.
 
 | Category | Command ID | Blood label |
 |---|---|---|

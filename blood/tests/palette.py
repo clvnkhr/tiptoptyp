@@ -115,6 +115,20 @@ def explorer(opts):
 def viewers(opts):
     with workspace("PaletteView.typ", PAPER, opts, profile=PROFILE) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
+        search(s, "Compile PDF", "build.compile")
+        s.key("escape")
+        s.trigger("build.toggle_automatic_compilation")
+        assert s.post("state")["chrome"]["mark"] == "Paused"
+        act(s, "Refresh preview only", "build.refresh_preview")
+
+        def ready():
+            state = s.post("state")
+            return state["chrome"]["mark"] == "Current" and state["documentPreview"]["painted"]
+
+        wait_for("one-off palette render", ready, 20)
+        assert s.post("state")["chrome"]["paused"] and not s.path.with_suffix(".pdf").exists()
+        s.trigger("build.toggle_automatic_compilation")
+        print("PASS Compile PDF alias, manual palette refresh retains pause and leaves no PDF", flush=True)
         denied(s, "preview.restore")
         act(s, "preview.controls")
         assert "preview.minimize" in s.controls()

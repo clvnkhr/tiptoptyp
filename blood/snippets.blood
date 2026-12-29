@@ -173,7 +173,7 @@ fn snippet_rows(candidates: Vec<Suggestion>) -> Vec<Choice> {
     rows
 }
 fn Workspace.use_snippet(mut w: Workspace, candidate: Suggestion) -> bool needs { Native } {
-    let .Some(expansion) = candidate.snippet.expand() else { w.message("Invalid snippet fields"); return false }
+    let .Some(expansion) = candidate.snippet.expand() else { w.message("Invalid snippet fields",.Problem); return false }
     if !w.expand_completion(candidate.span,move expansion,[]) { return false }
     w.show(true)
     true

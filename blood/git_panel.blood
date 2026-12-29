@@ -113,7 +113,7 @@ fn Workspace.git_open_file(mut w: Workspace, file: Tracked, compare: bool) needs
 fn Workspace.git_files(mut w: Workspace, action: str, move files: Vec<str>) needs { Native } {
     let r: view Review = w.git.snapshot.review
     if action != "unstage" && w.tabs.any({ d => d.dirty() && inside(d.path,r.root) }) {
-        w.message("Save changes before using whole-file Git actions")
+        w.message("Save changes before using whole-file Git actions",.Caution)
         return
     }
     let description = std.text.join(files,"\n")
@@ -127,7 +127,7 @@ fn Workspace.git_files(mut w: Workspace, action: str, move files: Vec<str>) need
     }
     if action == "commit" {
         if r.metadata || r.changes.any({ file => file.conflict || file.special && !file.staged.is_empty() }) {
-            w.message("Resolve conflicts and review special files or app metadata before committing")
+            w.message("Resolve conflicts and review special files or app metadata before committing",.Caution)
             return
         }
         if plan.paths.is_empty() { w.message("No changes to commit"); return }
@@ -146,7 +146,7 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
     if action == "refresh" { w.git_refresh(); return }
     if action.ends_with("_hunk") || action == "revert_line" || action == "compare" { w.git_hunk(action,.None); return }
     if w.root.is_empty() { w.message("Open a workspace to use Git"); return }
-    if w.git.phase.busy() || w.git_changed() { w.message("Wait for Git to refresh"); return }
+    if w.git.phase.busy() || w.git_changed() { w.message("Wait for Git to refresh",.Waiting); return }
     let r: view Review = w.git.snapshot.review
     if action == "setup" { w.git_setup_form(); return }
     if r.root.is_empty() { w.git_setup_form(); return }
@@ -158,7 +158,7 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
                 return
             }
             if action == "pull" && (!r.changes.is_empty() || w.tabs.any({ d => d.dirty() && inside(d.path,r.root) })) {
-                w.message("Save and commit local changes before pulling")
+                w.message("Save and commit local changes before pulling",.Caution)
                 return
             }
             if action == "push" && confirm("Push ${r.branch}?", "Send local commits to origin.", ["Cancel","Push"]) != "Push" { return }

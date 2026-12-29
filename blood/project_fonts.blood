@@ -174,7 +174,7 @@ fn Workspace.resume_font_export(mut w:Workspace,token:u64) needs { Native } {
     b.inputs.fonts=w.fonts.generation(b.inputs.base)
     if !w.valid_inputs(b.source,b.inputs) {
         tell("release",b.temp)
-        w.message("The document changed. Compile again to save the current revision.")
+        w.message("The document changed. Compile again to save the current revision.",.Caution)
         return
     }
     let .Some(i)=w.index(b.source.owner) else { tell("release",b.temp);return }

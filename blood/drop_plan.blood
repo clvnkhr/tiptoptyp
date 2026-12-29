@@ -50,10 +50,10 @@ fn inspect_drop_entry() -> u8 needs { Native,std.sys.Process,std.sys.Stdio } {
 fn Workspace.inspect_drop(mut w:Workspace,move batch:FileBatch) needs { Native } {
     let token=batch.ticket
     let work=Process { token,tool:send("executable",""),args:["--inspect-drop"],seconds:120 }
-    if !work.launch(std.json.encode(batch.paths)).is_empty() { w.message("Could not inspect the dropped files.");return }
+    if !work.launch(std.json.encode(batch.paths)).is_empty() { w.message("Could not inspect the dropped files.",.Problem);return }
     w.importing=.Some(Importing { ticket:token,root:w.root.clone(),folder:batch.folder.clone(),
         count:batch.paths.len(),link:w.leaf.token,phase:.Inspecting(move batch) })
-    w.message("Checking names and ignore rules…  Esc to stop")
+    w.message("Checking names and ignore rules…  Esc to stop",.Waiting)
 }
 fn Workspace.inspected_drop(mut w:Workspace,e:Event) -> bool needs { Native } {
     if !(w.importing is .Some(importing) && importing.ticket==e.token && importing.phase is .Inspecting(_)) { return false }
@@ -61,13 +61,13 @@ fn Workspace.inspected_drop(mut w:Workspace,e:Event) -> bool needs { Native } {
     let .Inspecting(batch)=move job.phase else { return true }
     if job.root!=w.root || job.link!=w.leaf.token || w.leaf.detaching.is_some() ||
             batch.scope!=w.leaf.state.scope || batch.directory!=send("drop.directory",batch.folder) {
-        w.message("The Overleaf project changed. Drop the items again.")
+        w.message("The Overleaf project changed. Drop the items again.",.Caution)
     } else if e.value=="0" && (try std.json.decode<Vec<DropGroup>>(string(parse(send("payload","")),"out"))) is .Ok(groups) &&
             groups.len()==job.count && groups.any({ g=>!g.items.is_empty() }) {
         batch.plan=move groups
         batch.ticket=w.fresh()
         w.start_copy(move batch)
-    } else { w.message("No items copied. Check ignored names, links and the 50 MiB file limit.") }
+    } else { w.message("No items copied. Check ignored names, links and the 50 MiB file limit.",.Caution) }
     w.chrome()
     true
 }

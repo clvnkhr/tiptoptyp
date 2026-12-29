@@ -40,7 +40,7 @@ fn Workspace.recover_build(mut w:Workspace,mut b:Build,reason:TexRetry) -> bool 
     }
     b.job.token=w.fresh()
     if !b.job.launch("").is_empty() { return false }
-    w.message(label)
+    w.message(label,.Waiting)
     true
 }
 test "Biber recovery requires a reported protocol mismatch and a standard Tectonic bundle" {

@@ -62,13 +62,13 @@ fn Workspace.git_panel(w:Workspace,update:GitUpdate=.Rows) needs { Native } {
 }
 fn Workspace.git_error(mut w: Workspace, error: str) needs { Native } {
     w.git.snapshot.error = error.clone()
-    w.message("Git · $error")
+    w.message("Git · $error",.Problem)
     w.git_panel()
     w.render_panel()
     w.chrome()
 }
 fn Workspace.git_start(mut w: Workspace, move plan: GitPlan) needs { Native } {
-    if w.git.phase.writing() { w.message("Wait for the Git operation to finish"); return }
+    if w.git.phase.writing() { w.message("Wait for the Git operation to finish",.Waiting); return }
     if w.git.phase is .Reading(read) { cancel(read.token) }
     w.git.phase = .Idle
     if w.root.is_empty() { w.git_panel(); return }
@@ -179,7 +179,7 @@ fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
     w.git.snapshot = move snapshot
     if !w.git.snapshot.error.is_empty() {
         let message = w.git.snapshot.error.clone()
-        w.message("Git · $message")
+        w.message("Git · $message",.Problem)
     }
     if w.git.open_comparison {
         w.git.open_comparison = false

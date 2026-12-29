@@ -51,7 +51,7 @@ fn Workspace.resolve_disk(mut w:Workspace,i:u64) -> bool needs { Native } {
             return false
         }
         if stamp.is_empty() || stamp!=send("fileStamp",r.path) {
-            w.message("The file changed while loading. Review again once it settles.")
+            w.message("The file changed while loading. Review again once it settles.",.Caution)
             return false
         }
         if disk==w.tabs[i].canonical() {

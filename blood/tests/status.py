@@ -20,6 +20,24 @@ def status(s):
     return s.post("status")["status"]
 
 
+def filenames(opts):
+    with workspace("Error model.txt", "Measurements\n", opts, profile={"auto_save": False, "ltex": {"enabled": False}}) as s:
+        def success(message):
+            chrome = s.post("state")["chrome"]
+            assert chrome["caption"] == message and chrome["mark"] == "Done" and not chrome["failed"]
+            assert not status(s)["error"]
+
+        success("Opened Error model.txt")
+        s.post("text", "Statistics. ")
+        s.key("cmd+s")
+        wait_for("successful save", lambda: s.post("state")["chrome"]["status"] == "Saved Error model.txt")
+        success("Saved Error model.txt")
+        assert s.path.read_text() == "Statistics. Measurements\n"
+        if opts.capture:
+            s.snapshot("Success with error in filename")
+    print("PASS opening and saving a filename containing Error reports success", flush=True)
+
+
 def notifications(opts):
     with tempfile.TemporaryDirectory(prefix="ttt notices ") as folder:
         root = Path(folder).resolve()
@@ -30,6 +48,7 @@ def notifications(opts):
             s.post("wait", "git")
             s.button("git.push")
             assert s.post("state")["chrome"]["status"] == ERROR and status(s)["error"]
+            assert s.post("state")["chrome"]["mark"] == "Problem"
             s.button("Git")
             assert "git.push" not in s.controls() and s.post("state")["chrome"]["status"] == ERROR
             s.key("cmd+1")
@@ -281,6 +300,7 @@ def timing(opts):
 
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
+    filenames(options)
     stack(options)
     notifications(options)
     timing(options)

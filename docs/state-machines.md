@@ -791,13 +791,20 @@ Quit menu.
 
 ### Status history selection
 
-The workspace retains the status origin alongside the full history message.
-Compiling and rendered notices carry the document key. Only an accepted
-page set or PDF for the current preview can supply a ready caption.
-A new revision changes that caption even when the client keeps older pages
-on screen. Connecting a server does not publish a render. Closing the last
-local tab returns to the workspace notice. The CLI reports both the history
-text in `chrome.status` and the condensed caption in `chrome.caption`.
+An operation identifies success, progress, caution or failure when sending
+a status message. The view never infers failure from a file name or a
+translated message. History coalesces identical consecutive text with the
+same error flag. A change to that flag creates a new entry.
+Compiling and rendered notices carry the document key. A ready caption
+requires an accepted render. A Tinymist receipt matches the server token,
+page generation and retained edition. A PDFium receipt matches the retained
+artifact and its build inputs. Editing a chapter can therefore invalidate a
+pinned preview even with the main file unchanged. An older zoom texture or a
+server connection cannot establish readiness. A manual refresh can admit a
+new edition while automatic updates stay paused. Closing the last local
+tab returns to the workspace notice. The CLI reports the history text in
+`chrome.status`, the caption in `chrome.caption` and its icon state in
+`chrome.mark`.
 
 The floating overlay has a bounded line count and independent hold and fade
 times. `NoticePhase` is quiet, timed with an exact wake ticket, or holding

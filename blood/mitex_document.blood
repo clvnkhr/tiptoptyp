@@ -92,7 +92,7 @@ fn Workspace.toggle_mitex(mut w:Workspace) needs { Native } {
     if w.tabs.is_empty() { return }
     let i=w.active
     let error=w.tabs[i].toggle_mitex()
-    if !error.is_empty() { w.message(error);return }
+    if !error.is_empty() { w.message(error,.Problem);return }
     w.cancel_format()
     w.stop_server("tinymist")
     w.issues.retain { f=>f.key.owner!=w.tabs[i].owner }

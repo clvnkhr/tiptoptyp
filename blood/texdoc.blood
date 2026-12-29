@@ -60,9 +60,9 @@ fn Workspace.texdoc(mut w:Workspace) needs { Native } {
     let token=w.fresh()
     let proc=Process { token,tool:"texdoc",args:["--list","--machine","--",query.clone()],seconds:10,source_output:true }
     let error=proc.launch("")
-    if !error.is_empty() { w.message(error);return }
+    if !error.is_empty() { w.message(error,.Problem);return }
     w.documentation=.Some(ManualLookup { token,key:w.current(),query:move query })
-    w.message("Searching installed TeX documentation…")
+    w.message("Searching installed TeX documentation…",.Waiting)
 }
 fn Workspace.manual_result(mut w:Workspace,e:Event) -> bool needs { Native } {
     if !(w.documentation is .Some(current) && current.token==e.token) { return false }

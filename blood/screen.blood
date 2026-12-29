@@ -257,7 +257,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if !c.sidebar && s.focus.shelf().is_some() { s.set_focus(.Source) }
                 if c.paused!=s.chrome.paused || c.layout!=s.chrome.layout { s.preview_dirty() }
                 let rail_changed=s.chrome.sidebar!=c.sidebar
-                if c.status!=s.chrome.status {
+                if c.status!=s.chrome.status || c.failed!=s.chrome.failed {
                     s.notices.record(c.status,c.failed,Platform.nanos()/1000000,platform("statusTime","",""))
                 }
                 if c.root!=s.chrome.root || c.linked!=s.chrome.linked || c.sidebar!=s.chrome.sidebar { s.cancel_rail() }

@@ -156,14 +156,14 @@ fn Dialog.scroll_rows(mut d:Dialog,dy:f32) {
 fn Workspace.review_changes(mut w:Workspace,key:Key,caption:str,edits:Vec<Replacement>,selection:Option<Span>=.None) -> bool needs { Native } {
     if w.current()!=.Some(key) || edits.is_empty() { return false }
     let i=w.active
-    let .Some(result)=apply_replacements(w.tabs[i].source,edits) else { w.message("Cannot apply overlapping edits");return false }
+    let .Some(result)=apply_replacements(w.tabs[i].source,edits) else { w.message("Cannot apply overlapping edits",.Problem);return false }
     if result==w.tabs[i].source || result.trim_view().is_empty() { return false }
     let inputs=w.build_inputs(i)
     let review=ReviewText { title:"Review changes · ${w.tabs[i].name()}",caption:caption.clone(),
         original:w.tabs[i].source.clone(),proposal:result.clone(),split:w.prefs.text("git_diff_style","Unified")=="SideBySide" }
     let answer=ask("review",review)
     if answer!="Apply" { w.message("Changes cancelled");return false }
-    if w.current()!=.Some(key) || !w.valid_inputs(key,inputs) { w.message("Source changed. Review again.");return false }
+    if w.current()!=.Some(key) || !w.valid_inputs(key,inputs) { w.message("Source changed. Review again.",.Caution);return false }
     let chosen=if selection is .Some(span) { span } else {
         let r=w.tabs[i].selection
         Span { start:edited_offset(edits,r.start),end:edited_offset(edits,r.end) }

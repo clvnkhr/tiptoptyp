@@ -96,7 +96,7 @@ fn Workspace.git_compare(mut w: Workspace) needs { Native } {
         let f: view Baseline = w.git.snapshot.file
         if !f.editable {
             let warning = if f.warning.is_empty() { "No text baseline available" } else { f.warning.clone() }
-            w.message(warning)
+            w.message(warning,.Caution)
             return
         }
         w.git.comparison = .Some(Comparison {
@@ -135,7 +135,7 @@ fn Workspace.git_hunk(mut w: Workspace, action: str, picked: Option<u64>) needs 
     }
     if w.git.key != w.current() { w.git_diff() }
     if action == "compare" { w.git_compare(); w.git_diff(); return }
-    if !w.tabs[w.active].ready() { w.message(w.tabs[w.active].mi_error());return }
+    if !w.tabs[w.active].ready() { w.message(w.tabs[w.active].mi_error(),.Problem);return }
     let row = line_index(w.tabs[w.active].canonical(),w.tabs[w.active].mapped(w.tabs[w.active].selection).start)
     let direction = match action { "previous_hunk" => "prev","next_hunk" => "next", _ => "" }
     let selection = if picked.is_some() { picked } else { w.git.diff.nearest(row,direction) }
@@ -172,10 +172,10 @@ fn Workspace.git_hunk(mut w: Workspace, action: str, picked: Option<u64>) needs 
     }
     // A status refresh is disposable. git_start cancels its read, and the
     // writer checks both the reviewed tree and index under the repo lease.
-    if w.git.phase.writing() { w.message("Wait for the current Git operation");return }
+    if w.git.phase.writing() { w.message("Wait for the current Git operation",.Waiting);return }
     if w.git.comparison is .Some(comp) && (comp.root != w.git.snapshot.review.root ||
         comp.head != w.git.snapshot.review.head || comp.before != w.git.snapshot.file.before) {
-        w.message("Git baseline changed. Reopen the comparison first.")
+        w.message("Git baseline changed. Reopen the comparison first.",.Caution)
         return
     }
     let plan = GitPlan {

@@ -59,7 +59,11 @@ fn StatusLog.gesture(mut log:StatusLog,name:str) needs { Platform } {
     }
 }
 fn StatusLog.record(mut log:StatusLog,message:str,failed:bool,now:u64,time:str) {
-    if message.is_empty() || !log.items.is_empty() && log.items[log.items.len()-1].text==message { return }
+    if message.is_empty() { return }
+    if !log.items.is_empty() {
+        let previous:view Notice=log.items[log.items.len()-1]
+        if previous.text==message && previous.error==failed { return }
+    }
     if log.items.len()>=100 { log.items.drop_front(1) }
     let trigger=if log.style.inputs && now>=log.input_at && now-log.input_at<=250 { log.trigger.clone() } else { "" }
     log.trigger=""

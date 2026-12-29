@@ -76,25 +76,66 @@ test "standalone bibliographies use the editor width while pinned previews retai
 test "only an accepted render for this preview edition can report ready" {
     let w=Workspace { id:1,prefs:Preferences {},root:"/projects/Connected error analysis" }
     w.workspace_notice()
-    assert w.notice==.Folder && w.status_caption()=="Workspace · Connected error analysis"
+    assert w.notice==.Folder && w.status_caption().text=="Workspace · Connected error analysis"
     w.add("/projects/Connected error analysis/main.typ",.Typst,"first")
     let key=w.tabs[0].key()
     w.message("Tinymist · Connected")
-    assert w.status_caption()=="Tinymist · Connected"
+    assert w.status_caption().text=="Tinymist · Connected"
     w.message("Git · Local branch up to date")
-    assert w.status_caption()=="Git · Local branch up to date"
-    w.preview_ready("Tinymist",key)
-    assert w.status_caption()=="Preview ready" && w.status=="Tinymist · Preview up to date"
+    assert w.status_caption().text=="Git · Local branch up to date"
+    w.servers.push(Server { token:8,name:"tinymist",root:w.root.clone(),path:w.tabs[0].path.clone(),scratch:"",
+        owner:key.owner,viewer:"InteractivePartial",settings:"",phase:.Running(55) })
+    let first=w.servers[0].edition(key)
+    w.servers[0].pages.retained=.Some(first)
+    w.preview_ready("Tinymist",.Tinymist(8,first))
+    assert w.status_mark()==.Current && w.status_caption().text=="Preview ready" && w.status=="Tinymist · Preview up to date"
+    w.servers[0].pages.generation+=1
+    assert w.status_mark()==.Stale
+    let active=w.servers[0].edition(key)
+    w.servers[0].pages.retained=.Some(active)
+    w.preview_ready("Tinymist",.Tinymist(9,active))
+    w.preview_ready("Tinymist",.Tinymist(8,first))
+    assert w.status_mark()==.Stale
+    w.preview_ready("Tinymist",.Tinymist(8,active))
+    assert w.status_mark()==.Current
     assert w.tabs[0].update("second",Span {})
-    assert w.status_caption()=="Preview out of date"
+    assert w.status_caption().text=="Preview out of date" && w.status_mark()==.Stale
+    assert w.status_mark().symbol()=="clock.arrow.circlepath"
     w.paused=true
-    assert w.status_caption()=="Preview paused"
-    w.preview_ready("Tinymist",key)
-    assert w.status_caption()=="Preview paused"
+    assert w.status_caption().text=="Preview paused" && w.status_mark()==.Paused
+    w.preview_ready("Tinymist",.Tinymist(8,active))
+    assert w.status_caption().text=="Preview paused"
     let latest=w.tabs[0].key()
-    w.preview_ready("Tinymist",latest)
-    assert w.status_caption()=="Preview ready"
+    let fresh=w.servers[0].edition(latest)
+    w.servers[0].pages.retained=.Some(fresh)
+    w.preview_ready("Tinymist",.Tinymist(8,fresh))
+    assert w.status_caption().text=="Preview ready"
     assert w.retire(latest)
-    w.preview_ready("Tinymist",latest)
-    assert w.status_caption()=="Workspace · Connected error analysis"
+    w.preview_ready("Tinymist",.Tinymist(8,fresh))
+    assert w.status_caption().text=="Workspace · Connected error analysis"
+}
+test "a compiled master becomes stale on an included edit and recovers on the next accepted PDF" {
+    let w=Workspace { id:4,prefs:Preferences {},root:"/w" }
+    w.add("/w/master.tex",.TeX,"\\input{part}")
+    let key=w.tabs[0].key()
+    w.preview_choice=.Pinned(key.owner)
+    w.add("/w/part.tex",.TeX,"original")
+    w.builds.retained=.Some(Artifact { inputs:w.build_inputs(0),entry:"master.tex",source:key,
+        pdf:"master.pdf",temp:"",mirror:"",root:"/w" })
+    w.preview_ready("LaTeX",.Pdf(key))
+    assert w.status_mark()==.Current
+    assert w.tabs[1].update("edited",Span {})
+    assert w.status_mark()==.Stale
+    w.paused=true
+    w.preview_ready("LaTeX",.Pdf(key))
+    assert w.status_mark()==.Paused
+    let inputs=w.build_inputs(0)
+    if std.mem.replace(mut w.builds.retained,.None) is .Some(pdf) {
+        pdf.inputs=move inputs
+        w.builds.retained=.Some(move pdf)
+    }
+    w.preview_ready("LaTeX",.Pdf(key))
+    assert w.status_mark()==.Current
+    w.monitoring.epoch+=1
+    assert w.status_mark()==.Paused
 }

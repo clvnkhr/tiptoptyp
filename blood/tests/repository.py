@@ -157,7 +157,7 @@ def folder(s, opts, git):
         wait_for("return to project", lambda: "workspace.main" in s.controls())
         assert "shelf.2" not in s.controls() and abs(s.controls()["rail.resize.0"]["y"] - shifted) <= 1
         chrome = s.post("state")["chrome"]
-        assert chrome["caption"] == "Workspace · Heat equation" and not chrome["compiling"]
+        assert chrome["caption"] == "Workspace · Heat equation" and chrome["mark"] == "Folder" and not chrome["compiling"]
     assert not git("status", "--porcelain")
     print("PASS clean tracked folder, nested Files, Git history and independent document dividers", flush=True)
 

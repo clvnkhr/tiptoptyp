@@ -69,7 +69,7 @@ fn Workspace.palette_command_block(w:Workspace,o:PaletteOrigin,id:str) -> str {
     if id=="preview.unpin" && w.designated().is_none() { return "Preview already follows the active document." }
     if id=="tabs.use_for_preview" && (!source || !w.tabs[w.active].lang.compiles()) { return "Select a document that can be compiled." }
     if id=="file.print_pdf" && !empty && w.tabs[w.active].lang==.Pdf { return "" }
-    if matches_name(id,"file.export_pdf file.print_pdf build.compile") && w.preview_index().is_none() { return "Open a document with a preview." }
+    if matches_name(id,"file.export_pdf file.print_pdf build.compile build.refresh_preview") && w.preview_index().is_none() { return "Open a document with a preview." }
     ""
 }
 fn Workspace.palette_editor(w:Workspace,o:PaletteOrigin,mut b:PaletteBuilder) needs { Native } {

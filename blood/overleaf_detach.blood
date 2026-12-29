@@ -64,14 +64,14 @@ fn Workspace.forget_leaf(mut w:Workspace) needs { Native } {
     w.leaf.post("detach",",\"request\":${std.json.encode(job)}")
     w.leaf.detaching=.Some(move job)
     w.refresh_access()
-    w.message("Archiving Overleaf sync records…")
+    w.message("Archiving Overleaf sync records…",.Waiting)
 }
 fn Workspace.detached_leaf(mut w:Workspace,ticket:u64,reason:str) needs { Native } {
     if !(w.leaf.detaching is .Some(job) && job.ticket==ticket) { return }
     w.leaf.detaching=.None
     if !reason.is_empty() {
         w.refresh_access()
-        w.message(reason)
+        w.message(reason,.Problem)
         w.chrome()
         return
     }

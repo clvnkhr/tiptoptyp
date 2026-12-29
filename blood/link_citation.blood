@@ -56,7 +56,7 @@ fn Workspace.link_citation(mut w:Workspace,e:Event) needs { Native } {
     if a.source.owner!=e.start || a.source.revision!=e.length || !w.owns(a.source) ||
         w.preview_index()!=w.index(a.source.owner) || w.tabs.is_empty() || w.tabs[w.active].owner!=e.owner { return }
     let .Some(path)=w.link_file(a.root,a.entry,e.value) else {
-        w.message("Could not identify a unique bibliography entry in this project")
+        w.message("Could not identify a unique bibliography entry in this project",.Caution)
         w.chrome()
         return
     }
@@ -70,7 +70,7 @@ fn Workspace.link_citation(mut w:Workspace,e:Event) needs { Native } {
         w.select(Span.caret(at))
         tell("sourceDestination","")
         w.message("Bibliography · ${basename(path)}")
-    } else { w.message("The bibliography entry changed") }
+    } else { w.message("The bibliography entry changed",.Caution) }
     w.chrome()
     w.sync_preview()
     w.render_index()

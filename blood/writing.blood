@@ -100,7 +100,7 @@ fn Workspace.writing_failed(mut w:Workspace,req:WritingTicket,why:str) needs { N
     if w.writing.step.ticket()!=.Some(req) || w.current()!=.Some(req.key) { return }
     w.writing.step=.Finished(req)
     w.writing.failure=why.clone()
-    w.message(why)
+    w.message(why,.Problem)
     w.chrome()
     if w.panel=="Problems" { w.render_panel() }
 }
@@ -149,7 +149,7 @@ fn Workspace.provider_failed(mut w:Workspace,request:WritingTicket,provider:str,
     if !(w.writing.step is .Checking { request:active,.. } && active==request) || w.current()!=.Some(request.key) { return }
     w.writing.settled(request,provider)
     w.writing.failure=reason.clone()
-    w.message(reason)
+    w.message(reason,.Problem)
     w.chrome()
     if w.panel=="Problems" { w.render_panel() }
 }

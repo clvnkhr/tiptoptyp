@@ -51,8 +51,13 @@ def server(opts):
         check(s, START)
         if opts.capture:
             s.snapshot("LTeX+ corrections")
+        initial = s.post("state")["owner"]
         s.post("open", str(s.path.with_name("sample.tex")))
         wait_for("TeX", lambda: s.focused("sample.tex"))
+        tex = s.post("state")
+        assert tex["owner"] != initial and tex["chrome"]["preview_owner"] == initial
+        s.trigger("tabs.use_for_preview")
+        wait_for("TeX preview owner", lambda: s.post("state")["chrome"]["preview_owner"] == tex["owner"])
         s.renderer("PDFium")
         check(s, TEX)
         s.post("open", str(s.path.with_name("math.typ")))

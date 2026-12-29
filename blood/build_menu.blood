@@ -37,7 +37,7 @@ fn Workspace.build_menu(w:Workspace) needs { Native } {
         build_item(commands,"file.export_pdf","Export PDF As…"),
     ]
     if w.display_index()==.Some(i) { rows.push(build_item(commands,"file.print_pdf","Print PDF…")) }
-    rows.push(item("Refresh preview only","build.refresh_preview"))
+    rows.push(build_item(commands,"build.refresh_preview","Refresh preview only"))
     rows.push(build_item(commands,"build.toggle_automatic_compilation",if w.paused { "Resume automatic preview" } else { "Pause automatic preview" }))
     if w.builds.refresh!=.Idle || w.builds.live.is_some() || w.builds.delayed.is_some() || w.builds.export.is_some() || w.printing.preparing() ||
         w.servers.any({ s=>s.pages.work!=.Idle }) {

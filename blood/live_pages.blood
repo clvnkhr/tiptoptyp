@@ -97,7 +97,7 @@ fn Workspace.pages_failed(mut w:Workspace,i:u64,b:PageBatch) needs { Native } {
     }
     w.servers[i].pages.failed=.Some(b.edition)
     tell("trace","tinymist.failed")
-    w.message("Tinymist · Preview failed. Check Problems")
+    w.message("Tinymist · Preview failed. Check Problems",.Problem)
     w.chrome()
 }
 fn Workspace.pages_reply(mut w:Workspace,i:u64,b:PageBatch,result:std.json.Value) needs { Native } {
@@ -113,7 +113,7 @@ fn Workspace.pages_reply(mut w:Workspace,i:u64,b:PageBatch,result:std.json.Value
         if invoke("previewPages",std.json.encode(files),w.servers[i].pages.folder)=="ok" {
             w.servers[i].pages.retained=.Some(b.edition)
             w.servers[i].pages.failed=.None
-            if replace { w.preview_ready("Tinymist",b.edition.key);w.chrome() }
+            if replace { w.preview_ready("Tinymist",.Tinymist(token,b.edition));w.chrome() }
             return
         }
         tell("trace","tinymist.invalid_pages")
@@ -136,7 +136,7 @@ fn jump_point(message:str) -> Option<PaperPoint> {
 fn Workspace.live_event(mut w:Workspace,e:Event) needs { Native } {
     let .Some(i)=w.servers.find_index({ s=>s.token==e.token && s.name=="tinymist" }) else { return }
     if e.action=="tinymist.disconnected" {
-        w.message("Tinymist · Source navigation disconnected")
+        w.message("Tinymist · Source navigation disconnected",.Problem)
         w.chrome()
         return
     }

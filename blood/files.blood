@@ -89,7 +89,7 @@ fn Workspace.bind_save(mut w:Workspace,i:u64,path:str,durable:bool,move text:str
         w.repair_preview()
     }
     if durable { w.message("Saved ${basename(path)}") }
-    else { w.message("File replaced, but directory sync failed") }
+    else { w.message("File replaced, but directory sync failed",.Problem) }
     durable
 }
 fn overwrite_question(name:str) -> Question {
@@ -105,12 +105,12 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, destination: str, 
     if i >= w.tabs.len() || w.tabs[i].lang.asset() { return false }
     let key = w.tabs[i].key()
     if w.saving.busy(key.owner) {
-        if !automatic { w.message("A save is in progress. Your newer edits remain open.") }
+        if !automatic { w.message("A save is in progress. Your newer edits remain open.",.Waiting) }
         return false
     }
     if !w.tabs[i].ready() {
         let reason=w.tabs[i].mi_error()
-        w.message(reason)
+        w.message(reason,.Problem)
         if !automatic { alert("Cannot save miTeX",reason) }
         return false
     }
@@ -141,7 +141,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, destination: str, 
     if background && !exists { return w.start_save(i,intent,move spec) }
     let reply = if exists { "conflict" } else { commit(spec, w.tabs[i].canonical().to_owned()) }
     if reply == "conflict" {
-        if automatic { w.message("Disk contents changed. Save manually to review."); return false }
+        if automatic { w.message("Disk contents changed. Save manually to review.",.Caution); return false }
         if path==previous { return w.resolve_disk(i) }
         let inspected = file_text(path)
         if inspected.is_none() && send("kind", path) != "missing" {
@@ -175,7 +175,7 @@ fn Workspace.finish_save(mut w:Workspace,key:Key,path:str,previous:str,reply:str
     if !w.owns(key) { return false }
     if reply != "ok" && reply != "uncertain" {
         if !automatic { alert("Save failed", reply) }
-        w.message("Failed to save ${basename(path)}")
+        w.message("Failed to save ${basename(path)}",.Problem)
         return false
     }
     let ok = w.saved(key, path, reply == "ok")
@@ -225,12 +225,12 @@ fn Workspace.check_disk(mut w: Workspace) needs { Native } {
     let i = w.active
     if w.tabs[i].path.is_empty() || w.tabs[i].lang.asset() || w.saving.busy(w.tabs[i].owner) { return }
     let .Some(text) = file_text(w.tabs[i].path) else {
-        w.message("Original file is unavailable. Use Save As to keep a copy.")
+        w.message("Original file is unavailable. Use Save As to keep a copy.",.Problem)
         return
     }
     match w.tabs[i].admit_disk(move text) {
         .Unchanged=>return,
-        .Dirty=>{ w.tabs[i].autosave=.None;w.message("File changed on disk. Save manually to review.") },
+        .Dirty=>{ w.tabs[i].autosave=.None;w.message("File changed on disk. Save manually to review.",.Caution) },
         .Reloaded=>{ w.message("Reloaded changed file");w.show(false) },
     }
 }

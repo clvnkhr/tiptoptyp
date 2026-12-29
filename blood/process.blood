@@ -91,9 +91,9 @@ fn pdf_path(path: str) -> str {
 fn Workspace.activity_error(mut w: Workspace, summary: str, text: str) {
     for line in text.lines() {
         if !line.trim().is_empty() {
-            w.message(line[0..line.floor_char_boundary(std.num.min(2048u64, line.len()))].clone())
+            w.message(line[0..line.floor_char_boundary(std.num.min(2048u64, line.len()))].clone(),.Problem)
         }
     }
-    w.message(summary)
+    w.message(summary,.Problem)
 }
 fn cancel(token: u64) needs { Native } { post("cancel", token) }

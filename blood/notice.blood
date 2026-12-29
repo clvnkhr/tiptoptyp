@@ -1,0 +1,104 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum NoticeOrigin { General,Caution,Problem,Folder,Waiting,Paused,Building(Key),Rendered(RenderReceipt) }
+@derive(Copy,Eq)
+enum RenderReceipt { Pdf(Key), Tinymist(u64,Edition) }
+fn RenderReceipt.source(r:RenderReceipt) -> Key {
+    match r { .Pdf(key)=>key,.Tinymist(_,edition)=>edition.key }
+}
+fn RenderReceipt.current(r:RenderReceipt,w:Workspace) -> bool {
+    match r {
+        .Pdf(key)=>w.builds.retained is .Some(pdf) && pdf.source==key && w.valid_inputs(key,pdf.inputs),
+        .Tinymist(token,edition)=>w.owns(edition.key) && w.servers.any { server=>
+            server.token==token && server.pages.generation==edition.generation && server.pages.retained==.Some(edition)
+        },
+    }
+}
+fn Workspace.workspace_notice(mut w:Workspace) {
+    w.message(if w.root.is_empty() { "Ready" } else { "Workspace · ${basename(w.root)}" },.Folder)
+}
+fn Workspace.compiling(mut w:Workspace,engine:str,name:str,source:Key) {
+    w.message("$engine · Compiling $name…",.Building(source))
+}
+fn Workspace.preview_ready(mut w:Workspace,engine:str,receipt:RenderReceipt) {
+    if w.preview_index() is .Some(i) && w.tabs[i].key()==receipt.source() && receipt.current(w) {
+        w.message("$engine · Preview up to date",.Rendered(receipt))
+    }
+}
+fn Workspace.message(mut w: Workspace, s: str, origin:NoticeOrigin=.General) {
+    if s.is_empty() { return }
+    w.notice=origin
+    if w.status == s { return }
+    if w.activity.len() >= 256 { w.activity.drop_front(1) }
+    w.activity.push(s.clone())
+    w.status = s.clone()
+}
+
+// Keep history text separate from the state of the page on screen.
+// A filename, a network connection or another document can never
+// indicate that a preview completed.
+@derive(Copy,Eq,std.Json)
+enum StatusMark { Done,Current,Waiting,Building,Stale,Paused,Folder,Document,Locked,Caution,Problem }
+struct StatusCaption { mark:StatusMark,text:str }
+fn Workspace.status_mark(w:Workspace) -> StatusMark {
+    match w.notice {
+        .Rendered(receipt)=>{
+            if w.preview_index() is .Some(i) && w.tabs[i].owner==receipt.source().owner {
+                if receipt.current(w) { return .Current }
+                return if w.paused { .Paused } else { .Stale }
+            }
+            .Document
+        },
+        .Building(key)=>if w.owns(key) { .Building } else { .Document },
+        .Problem=>.Problem,
+        .Waiting=>.Waiting,
+        .Folder=>.Folder,
+        .Paused=>.Paused,
+        .Caution=>.Caution,
+        .General=>.Done,
+    }
+}
+fn Workspace.status_caption(w:Workspace) -> StatusCaption {
+    let mark=w.status_mark()
+    let text=match mark {
+        .Current=>"Preview ready",
+        .Paused=>"Preview paused",
+        .Stale=>"Preview out of date",
+        .Document=>if w.active<w.tabs.len() { w.tabs[w.active].name() } else { "Ready" },
+        _=>w.status.clone(),
+    }
+    StatusCaption { mark,text:move text }
+}
+fn StatusMark.symbol(m:StatusMark) -> str {
+    match m {
+        .Problem=>"exclamationmark.triangle",.Caution=>"exclamationmark.circle",.Building=>"hammer",.Waiting=>"hourglass",
+        .Stale=>"clock.arrow.circlepath",.Paused=>"pause.circle",.Locked=>"lock",
+        .Document=>"doc.text",.Folder=>"folder",.Done|.Current=>"checkmark.circle",
+    }
+}
+fn StatusMark.tint(m:StatusMark,t:Theme) -> ui.Color {
+    t.ink(match m {
+        .Problem=>"error",.Stale|.Caution=>"warning",.Done|.Current=>"success",
+        .Document|.Locked=>"muted",.Building|.Waiting|.Paused|.Folder=>"accent",
+    })
+}
+test "status outcomes come from the operation and survive repeated text" {
+    let w=Workspace { id:3,prefs:Preferences {} }
+    w.message("Saved Failure analysis.typ")
+    assert w.status_mark()==.Done
+    w.message("Git · Add a remote URL",.Problem)
+    assert w.status_mark()==.Problem
+    w.message("Git · Add a remote URL",.Caution)
+    assert w.status_mark()==.Caution
+    w.message("Checking names…",.Waiting)
+    assert w.status_mark()==.Waiting
+    let log=StatusLog {}
+    log.record("Disk changed",false,10,"09:10")
+    log.record("Disk changed",false,11,"09:10")
+    assert log.items.len()==1 && !log.error()
+    log.record("Disk changed",true,12,"09:10")
+    assert log.items.len()==2 && log.error()
+    log.record("Disk changed",false,14,"09:10")
+    assert log.items.len()==3 && !log.error()
+}

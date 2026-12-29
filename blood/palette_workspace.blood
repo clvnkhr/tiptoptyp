@@ -134,12 +134,12 @@ fn Workspace.choose_workspace(mut w:Workspace,o:PaletteOrigin,id:str) needs { Na
         let current=w.palette_origin()
         if o.scene.selected!=current.scene.selected || o.identity!=current.identity || o.folder!=current.folder ||
             o.generation!=current.generation {
-            w.message("Explorer selection changed. Reopen Commands to try again.")
+            w.message("Explorer selection changed. Reopen Commands to try again.",.Caution)
             return
         }
     }
     let reason=w.palette_workspace_block(o,id)
-    if !reason.is_empty() { w.message(reason);return }
+    if !reason.is_empty() { w.message(reason,.Caution);return }
     if !action.is_empty() {
         if action=="tree.window" { tell("paletteOpen",o.scene.selected) }
         else {
@@ -170,7 +170,7 @@ fn Workspace.choose_workspace(mut w:Workspace,o:PaletteOrigin,id:str) needs { Na
                     let _=w.resolve_disk(w.active)
                 } else { w.compare_disk(text) }
             }
-            else { w.message("Original file unavailable. Use Save As to keep a copy.") }
+            else { w.message("Original file unavailable. Use Save As to keep a copy.",.Caution) }
         },
         "workspace.overleaf_link"=>w.overleaf(true),
         "workspace.overleaf_disconnect"=>{ w.leaf.requested=false;w.leaf.post("disconnect") },

@@ -117,7 +117,7 @@ fn Workspace.generate_diff(mut w:Workspace,d:DiffForm) -> str needs { Native } {
     w.follow_active()
     w.show(true)
     let pdf=pdf_path(output)
-    if status=="uncertain" { w.message("Created ${basename(output)}. Check the file because directory sync failed.") }
+    if status=="uncertain" { w.message("Created ${basename(output)}. Check the file because directory sync failed.",.Problem) }
     else if send("fileStamp",pdf)!="missing" || w.for_path(pdf).is_some() || send("otherTab",pdf)=="yes" {
         w.message("Created ${basename(output)}. Kept the existing PDF.")
     } else {

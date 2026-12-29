@@ -24,7 +24,7 @@ fn Workspace.open_batch(mut w:Workspace,paths:Vec<str>) needs { Native } {
         w.open(paths[i],paths,i+1)
         if w.menu_job.is_some() { return }
     }
-    if skipped!=0 { w.message("Skipped $skipped · Drop regular files onto the editor to open them.") }
+    if skipped!=0 { w.message("Skipped $skipped · Drop regular files onto the editor to open them.",.Caution) }
 }
 fn Workspace.external_drop(mut w:Workspace,e:Event) needs { Native } {
     let .Ok(batch)=try std.json.decode<FileBatch>(e.value) else { return }
@@ -34,30 +34,30 @@ fn Workspace.external_drop(mut w:Workspace,e:Event) needs { Native } {
         w.open_batch(batch.paths)
         return
     }
-    if w.importing.is_some() { w.message("An import is running. Press Escape to stop it.");return }
+    if w.importing.is_some() { w.message("An import is running. Press Escape to stop it.",.Waiting);return }
     if !w.tree_member(batch.folder) || send("kind",batch.folder)!="directory" {
-        w.message("The destination folder changed. Drop the files again.")
+        w.message("The destination folder changed. Drop the files again.",.Caution)
         return
     }
     if w.leaf.active() && (w.root!=w.leaf.root || !w.leaf.state.persistent || w.leaf.detaching.is_some()) {
-        w.message("Keep a local Overleaf copy to import files here.")
+        w.message("Keep a local Overleaf copy to import files here.",.Caution)
         return
     }
     batch.ticket=w.fresh()
     batch.directory=send("drop.directory",batch.folder)
-    if batch.directory.is_empty() { w.message("The destination folder is no longer available.");return }
+    if batch.directory.is_empty() { w.message("The destination folder is no longer available.",.Problem);return }
     if w.leaf.active() {
-        if w.leaf.state.scope.is_empty() { w.message("Wait for the local Overleaf session to finish opening.");return }
+        if w.leaf.state.scope.is_empty() { w.message("Wait for the local Overleaf session to finish opening.",.Caution);return }
         batch.scope=w.leaf.state.scope.clone()
         w.inspect_drop(move batch)
-    } else if w.managed_leaf(w.root) { w.message("Reopen this Overleaf project to import here.") }
+    } else if w.managed_leaf(w.root) { w.message("Reopen this Overleaf project to import here.",.Caution) }
     else { w.start_copy(move batch) }
 }
 fn Workspace.start_copy(mut w:Workspace,move batch:FileBatch) needs { Native } {
-    if ask("import.start",batch)!="ok" { w.message("Unable to start the import.");return }
+    if ask("import.start",batch)!="ok" { w.message("Unable to start the import.",.Problem);return }
     w.importing=.Some(Importing { ticket:batch.ticket,root:batch.root.clone(),folder:batch.folder.clone(),
         count:batch.paths.len(),link:w.leaf.token,scope:batch.scope.clone(),phase:.Copying(move batch.plan) })
-    w.message("Copying to ${basename(batch.folder)}…  Esc to stop")
+    w.message("Copying to ${basename(batch.folder)}…  Esc to stop",.Waiting)
 }
 fn Workspace.cancel_import(mut w:Workspace) needs { Native } {
     if std.mem.replace(mut w.importing,.None) is .Some(j) {
@@ -76,7 +76,7 @@ fn Workspace.import_done(mut w:Workspace,e:Event) needs { Native } {
     let noun=if job.link!=0 { if e.start==1 { "item" } else { "items" } }
         else if e.start==1 { "file" } else { "files" }
     let warning=if e.length>0 { " · ${e.length} skipped (existing name, link or unreadable file)" } else { "" }
-    w.message("Copied ${e.start} $noun to ${basename(job.folder)}$warning")
+    w.message("Copied ${e.start} $noun to ${basename(job.folder)}$warning",if e.length>0 { .Caution } else { .General })
     if e.start!=0 {
         if job.link!=0 && job.scope==w.leaf.state.scope && w.leaf.state.additions.is_empty() {
             let ids=std.json.decode<Vec<u64>>(e.value) ?? []

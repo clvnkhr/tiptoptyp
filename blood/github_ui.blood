@@ -64,7 +64,7 @@ fn Workspace.github_cancel(mut w: Workspace) needs { Native } {
     let .Hosting { job,step,.. } = w.git.phase else { return }
     cancel(job.token)
     if step is .Creating || step is .Connecting {
-        w.message("GitHub operation interrupted. Check for a recovery request before creating again.")
+        w.message("GitHub operation interrupted. Check for a recovery request before creating again.",.Caution)
     } else { w.message("GitHub operation cancelled") }
     w.git.phase = .Idle
     w.git.hosting = .None
@@ -79,7 +79,7 @@ fn Workspace.github_action(mut w: Workspace, action: str) needs { Native } {
         }
         return
     }
-    if w.git.phase.busy() || w.git_changed() { w.message("Wait for the current Git request"); return }
+    if w.git.phase.busy() || w.git_changed() { w.message("Wait for the current Git request",.Waiting); return }
     if w.root.is_empty() { w.message("Open a workspace first"); return }
     if w.git.snapshot.review.root.is_empty() { w.git_setup_form(); return }
     let plan = GitPlan { workspace:w.root.clone(),action:action.clone(),review:w.git.snapshot.review.clone() }

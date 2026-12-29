@@ -29,7 +29,7 @@ fn LocalSaves.take(mut s:LocalSaves,ticket:u64) -> Option<LocalWrite> {
     s.jobs.try_remove(index)
 }
 fn Workspace.save_notice(mut w:Workspace) needs { Native } {
-    w.message("Save in progress. Wait for it to finish or choose Cancel save.")
+    w.message("Save in progress. Wait for it to finish or choose Cancel save.",.Waiting)
     w.chrome()
 }
 fn Workspace.cancel_save(mut w:Workspace,i:u64) needs { Native } {
@@ -37,7 +37,7 @@ fn Workspace.cancel_save(mut w:Workspace,i:u64) needs { Native } {
         for job in w.saving.jobs {
             if job.key.owner==w.tabs[i].owner {
                 let cancelled=ask("disk.cancel",job.ticket)=="ok"
-                w.message(if cancelled { "Cancelling save…" } else { "Finishing save…" })
+                w.message(if cancelled { "Cancelling save…" } else { "Finishing save…" },.Waiting)
                 return
             }
         }
@@ -49,7 +49,7 @@ fn Workspace.start_save(mut w:Workspace,i:u64,intent:SaveFlow,move spec:Write) -
     let d:view Document=w.tabs[i]
     let job=LocalWrite {ticket,key:d.key(),previous:d.path.clone(),path:spec.path.clone(),text:d.canonical().to_owned(),intent}
     let result=invoke("disk.write",std.json.encode(WriteRequest {ticket,spec:move spec}),job.text)
-    if result!="ok" { w.message("Could not start the save");return false }
+    if result!="ok" { w.message("Could not start the save",.Problem);return false }
     w.tabs[i].autosave=.None
     w.saving.jobs.push(move job)
     true
@@ -90,13 +90,13 @@ fn Workspace.write_reply(mut w:Workspace,e:Event,closing:bool) -> bool needs { N
             let _=w.resolve_disk(i)
         } else {
             w.tabs[i].autosave=.None
-            w.message("${basename(j.path)} changed on disk. Save manually to review.")
+            w.message("${basename(j.path)} changed on disk. Save manually to review.",.Caution)
             w.chrome()
         }
         return false
     }
     if e.value!="ok" && e.value!="uncertain" {
-        w.message("Failed to save ${basename(j.path)} · ${e.value}")
+        w.message("Failed to save ${basename(j.path)} · ${e.value}",.Problem)
         w.chrome()
         if (manual || j.intent==.CloseTab) && current && i==w.active && w.pending_read.is_none() { alert("Save failed",e.value) }
         return false
@@ -110,7 +110,7 @@ fn Workspace.write_reply(mut w:Workspace,e:Event,closing:bool) -> bool needs { N
             if j.intent==.CloseTab && w.table.is_none() { w.close_tab(j.key.owner) }
         }
     } else if moved && !w.tabs[i].ready() {
-        w.message("Saved a copy as ${basename(j.path)}. Correct miTeX errors before changing this document’s format.")
+        w.message("Saved a copy as ${basename(j.path)}. Correct miTeX errors before changing this document’s format.",.Caution)
     } else {
         // Only advance the disk baseline. A later edit, undo or projection
         // still owns the buffer, selection, undo tree and pending autosave.

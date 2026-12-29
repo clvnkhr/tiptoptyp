@@ -32,7 +32,7 @@ fn Workspace.shell(mut w: Workspace, mut sessions: Sessions, replace: bool) need
     w.console.startup=.Manual
     if w.console.panes.len() >= 8 && !replace { w.message("This window has eight terminals"); w.chrome(); return }
     let .Ok(plan) = try std.json.decode<ShellPlan>(send("shellPlan",w.root)) else {
-        w.message("Cannot find a shell or working directory")
+        w.message("Cannot find a shell or working directory",.Problem)
         w.chrome()
         return
     }
@@ -43,7 +43,7 @@ fn Workspace.shell(mut w: Workspace, mut sessions: Sessions, replace: bool) need
         t.pane.feed(sample,Native.nanos(),mut actions)
         t.exited = true
     } else if !sessions.start(w.id,id,plan,t.pane.term.size()) {
-        w.message("Could not start the terminal in this workspace")
+        w.message("Could not start the terminal in this workspace",.Problem)
         w.chrome()
         return
     }
@@ -172,12 +172,12 @@ fn Workspace.terminal_actions(mut w: Workspace, mut sessions: Sessions, i: u64, 
         match move action {
             .SendBytes(b) => {
                 if slot is .Some(at) && (try sessions.tabs[at].child.send(b.view_of())) is .Err(_) {
-                    w.message("Terminal input queue is full or closed")
+                    w.message("Terminal input queue is full or closed",.Caution)
                     w.chrome()
                 }
             },
             .ResizePty { size,pixels } => if slot is .Some(at) && (try sessions.tabs[at].child.resize(size,pixels)) is .Err(_) {
-                if live { w.message("Could not resize this terminal"); w.chrome() }
+                if live { w.message("Could not resize this terminal",.Problem); w.chrome() }
             },
             // An escape sequence alone must never access the system clipboard
             // or open a link. Only the current pane's input gestures may do so.
@@ -206,7 +206,7 @@ fn Workspace.terminal_event(mut w: Workspace, mut sessions: Sessions, e: Event) 
         "terminal.paint" => {
             if w.console.paint == .Some(e.token) {
                 w.console.paint = .None
-                if !w.console.draw() { w.message("Blood UI could not render the terminal"); w.chrome() }
+                if !w.console.draw() { w.message("Blood UI could not render the terminal",.Problem); w.chrome() }
             }
             return
         },
@@ -233,7 +233,7 @@ fn Workspace.terminal_event(mut w: Workspace, mut sessions: Sessions, e: Event) 
         w.console.panes[i].pane.tick(now,mut actions)
     } else if active || e.action == "terminal.focus" && e.start == 0 {
         if e.action=="terminal.paste" && e.value.len()>262144 {
-            w.message("Terminal pastes are limited to 256 KiB")
+            w.message("Terminal pastes are limited to 256 KiB",.Caution)
             w.chrome()
             return
         }

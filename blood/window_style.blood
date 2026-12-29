@@ -224,17 +224,15 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     let line=p.muted.with_alpha(0.34)
     sheet.fill(rect(0.0,place.title.bottom()-0.5,w,0.5),line)
     sheet.fill(rect(0.0,foot.y,w,1.0),line)
-    let compiling=s.chrome.compiling && s.chrome.rejection.is_empty()
-    let failed=!s.chrome.rejection.is_empty() || s.notices.error()
+    let mark:StatusMark=if s.table.is_some() { .Locked } else if !s.chrome.rejection.is_empty() { .Problem } else { s.chrome.mark }
     let status=if s.table.is_some() { "Read-only · Table workbench open" }
         else if !s.chrome.rejection.is_empty() { s.chrome.rejection.clone() } else { s.chrome.caption.clone() }
     let lead=if s.chrome.vim.is_empty() { 0.0 } else { 90.0*k }
     sheet.text(rect(6.0,foot.y,lead,foot.h),s.chrome.vim,p.accent,12.0*k,ui.FACE_MONO)
     s.footer_info(mut sheet,foot,lead,p)
     s.stage.frame.hit(s.notices.lane,"view.status_history","","Recent status")
-    let color=s.theme.ink(if failed { "error" } else if compiling { "accent" } else { "success" })
-    let symbol=if failed { "exclamationmark.triangle" } else if compiling { "hammer" } else { "checkmark.circle" }
-    sheet.symbol(rect(lead+6.0*k,foot.y,18.0*k,foot.h),symbol,color,12.0*k)
+    let color=mark.tint(s.theme)
+    sheet.symbol(rect(lead+6.0*k,foot.y,18.0*k,foot.h),mark.symbol(),color,12.0*k)
     sheet.text(s.notices.lane,status,color,11.5*k)
     if place.sidebar.w>0.0 {
         let rail=place.sidebar

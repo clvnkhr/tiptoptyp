@@ -54,22 +54,22 @@ fn Workspace.disk_event(mut w:Workspace,e:Event) needs { Native } {
     if send("fileStamp",path)!=e.value { return }
     let name=basename(path)
     if e.value=="missing" {
-        w.message("$name was deleted outside tiptoptyp. Your copy remains open.")
+        w.message("$name was deleted outside tiptoptyp. Your copy remains open.",.Caution)
     } else if e.value.is_empty() {
-        w.message("Could not inspect $name. Your copy remains open.")
+        w.message("Could not inspect $name. Your copy remains open.",.Problem)
     } else if w.tabs[i].lang.asset() {
         if i==w.active { w.sync_preview() }
         return
     } else {
         let raw=send("payload","")
-        if !raw.starts_with("+") { w.message("Could not read $name. Your copy remains open.");w.chrome();return }
+        if !raw.starts_with("+") { w.message("Could not read $name. Your copy remains open.",.Problem);w.chrome();return }
         if w.saving.echo(w.tabs[i].owner,path,raw[1..raw.len()]) { return }
         let remote=w.leaf.active() && inside(path,w.root)
         match w.tabs[i].admit_disk(raw[1..raw.len()].clone(),remote) {
             .Unchanged=>return,
             .Dirty=>{
                 w.tabs[i].autosave=.None
-                w.message("$name changed on disk. Save manually to compare with your edits.")
+                w.message("$name changed on disk. Save manually to compare with your edits.",.Caution)
             },
             .Reloaded=>{
                 if i==w.active {

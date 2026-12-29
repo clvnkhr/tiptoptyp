@@ -63,15 +63,23 @@ def main():
         receipt(s, "Stale")
         s.renderer(renderer)
         s.button("build.toggle_automatic_compilation")
-        assert s.post("state")["chrome"]["paused"]
+        chrome = s.post("state")["chrome"]
+        assert chrome["paused"] and chrome["mark"] == "Paused" and chrome["caption"] == "Preview paused", chrome
         current = s.post("geometry")["admissions"]
         s.button("build.options")
         assert s.controls()["menu.item.build.toggle_automatic_compilation"]["hint"].startswith("Resume")
         if opts.capture:
             s.snapshot("Paused and stale")
         s.button("menu.item.build.refresh_preview")
-        wait_for("fresh private pages", lambda: s.post("geometry")["admissions"] > current, 20)
-        assert s.post("state")["chrome"]["paused"]
+        # A zoom texture from an earlier render can arrive here too.
+        def refreshed():
+            state = s.post("state")
+            pages = state["documentPreview"]
+            return state["chrome"]["mark"] == "Current" and pages["painted"] and pages["admissions"] > current
+
+        wait_for("fresh private pages", refreshed, 20)
+        chrome = s.post("state")["chrome"]
+        assert chrome["paused"] and chrome["mark"] == "Current" and chrome["caption"] == "Preview ready", chrome
         s.button("build.options")
         s.button("menu.item.build.toggle_automatic_compilation")
         assert not s.post("state")["chrome"]["paused"]

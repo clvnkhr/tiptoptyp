@@ -161,7 +161,7 @@ fn fragment_edit(s:str,lang:Language,span:Span,fragment:str,label:str) -> Refact
 }
 fn Workspace.apply_formula(mut w:Workspace,key:Key,plan:RefactorPlan) -> bool needs { Native } {
     if w.current()!=.Some(key) { return false }
-    if !plan.error.is_empty() { w.message(plan.error);return false }
+    if !plan.error.is_empty() { w.message(plan.error,.Problem);return false }
     let i=w.active
     let .Some(result)=apply_replacements(w.tabs[i].source,plan.edits) else { return false }
     let .Some(selection)=plan.selection else { return false }

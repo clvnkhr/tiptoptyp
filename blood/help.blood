@@ -13,7 +13,7 @@ fn help_rows(commands:Vec<Command>) -> Vec<PrefRow> {
             "Choose your project folder as the workspace root. Use the eye on a tab to keep its preview visible while you edit another file. Open a Markdown file for PDF preview. Its preamble is in Tools.",
             "file.change_workspace_root tabs.use_for_preview preview.unpin"),
         guide("Preview and export","compilation pdfium tinymist zoom popout synctex",
-            "Automatic updates use private output. Compile PDF writes beside the previewed source. Export PDF lets you choose another path. In Preview settings, choose Tinymist partial for nearby pages or PDFium for compiled PDFs.",
+            "Save PDF writes beside the previewed source. Export PDF As lets you choose another path. Refresh preview only updates the view, even while automatic updates are paused. In Preview settings, choose Tinymist partial for nearby pages or PDFium for compiled PDFs.",
             "build.compile file.export_pdf edit.sync_preview preview.popout preview.find preview.outline"),
         guide("Recover an earlier edit","branches backup restore revision history versions redo undo",
             "Undo History lets you return to an earlier edit. After branching, use Redo Alternate Branch to follow a different path. Revert To lists saved versions you can compare or restore.",

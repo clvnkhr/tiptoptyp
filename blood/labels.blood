@@ -12,7 +12,7 @@ fn RefactorPlan.description(plan:RefactorPlan) -> str {
     "${plan.label} · $uses"
 }
 fn Workspace.admit_plan(mut w:Workspace,key:Key,plan:RefactorPlan) -> bool needs { Native } {
-    if !plan.error.is_empty() { w.message(plan.error);return false }
+    if !plan.error.is_empty() { w.message(plan.error,.Problem);return false }
     if plan.edits.is_empty() { w.message("No changes available here");return false }
     w.review_changes(key,plan.description(),plan.edits,plan.selection)
 }
@@ -89,7 +89,7 @@ fn Workspace.label_action(mut w:Workspace,action:str) -> bool needs { Native } {
     if w.tabs[i].source.len()>4194304 { w.message("Label review supports source files up to 4 MiB");return false }
     let data=analyze_labels(w.tabs[i].source,w.prefs,.Some(w.tabs[i].selection.start))
     let project=w.label_project(i,data.data,action=="label.reference")
-    if !project.failure.is_empty() { w.message(project.failure);return false }
+    if !project.failure.is_empty() { w.message(project.failure,.Problem);return false }
     let plan=if action=="label.reference" {
         let .Some(r)=data.reference else { return false }
         reference_edit(w.tabs[i].source,r,project,w.prefs)

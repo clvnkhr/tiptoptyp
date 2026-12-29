@@ -169,11 +169,11 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
     let scratch = ""
     if path.is_empty() {
         scratch = send("scratch", "")
-        if scratch.is_empty() { w.message("Cannot create a private language server document"); return }
+        if scratch.is_empty() { w.message("Cannot create a private language server document",.Problem); return }
         path = std.path.join(scratch, if embedded { "embedded-$owner.tex" } else { w.tabs[i].name() })
         if !embedded && commit(Write { path: path.clone() }, w.tabs[i].canonical().to_owned()) != "ok" {
             tell("release", scratch)
-            w.message("Cannot prepare the unsaved source")
+            w.message("Cannot prepare the unsaved source",.Problem)
             return
         }
         root = scratch.clone()
@@ -183,7 +183,7 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
         folder=send("scratch","")
         if folder.is_empty() {
             if !scratch.is_empty() { tell("release",scratch) }
-            w.message("Cannot prepare private preview output")
+            w.message("Cannot prepare private preview output",.Problem)
             return
         }
     }
@@ -200,7 +200,7 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
     let initial=if name=="tinymist" { server.settings.clone() } else { "null" }
     let packet = frame(message("initialize", initialize(send("uri", root),initial), 1))
     let error = job.launch(packet)
-    if !error.is_empty() { w.message(error); server.stop(); return }
+    if !error.is_empty() { w.message(error,.Problem); server.stop(); return }
     w.servers.push(move server)
     schedule("server.timeout.$name", 30000, token)
 }
@@ -302,7 +302,7 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
         if w.servers[i].pending.try_remove(n) is .Some(request) {
             w.servers[i].cancel_request(request.id)
             if request.tooltip!=0 { post("tip.content",TipContent { token:request.tooltip });return }
-            if w.current() == .Some(request.key) { w.message("$name · Request timed out"); w.chrome() }
+            if w.current() == .Some(request.key) { w.message("$name · Request timed out",.Problem); w.chrome() }
         }
         return
     }
@@ -359,6 +359,6 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
         return
     }
     if request.method=="textDocument/formatting" { w.format_reply(e.token,request,result,error);return }
-    if !error.is_null() { w.message("$name · ${string(error, "message")}"); w.chrome(); return }
+    if !error.is_null() { w.message("$name · ${string(error, "message")}",.Problem); w.chrome(); return }
     w.language_result(request, result)
 }

@@ -105,12 +105,12 @@ fn Workspace.launch_leaf(mut w:Workspace,url:str,mode:LeafLaunch) needs { Native
     let additions=if keep && string(prior,"directory")==w.root { string(prior,"sync_new_files") } else { "" }
     let config=LeafStart { root:w.root.clone(),url:url.clone(),data:data.clone(),isolated,online,resume,persistent:keep,additions:move additions }
     let (token,error)=w.start_leaf(config)
-    if !error.is_empty() { w.message(error);return }
+    if !error.is_empty() { w.message(error,.Problem);return }
     w.cancel_import()
     w.leaf=LeafPanel { token,requested:online,root:w.root.clone(),profile:move data,
         temporary:if keep { "" } else { w.root.clone() },
         state:LeafStatus { phase:"Connecting",url:url.clone(),persistent:keep } }
-    w.message("Opening Overleaf project…")
+    w.message("Opening Overleaf project…",.Waiting)
     w.render_explorer()
     w.chrome()
 }
@@ -297,7 +297,7 @@ fn Workspace.review_leaf(mut w:Workspace,v:std.json.Value) needs { Native } {
     w.leaf.pending=0
     let full=std.path.join(w.root,review.path)
     let c:view LeafConflict=review.comparison
-    if send("path",full)!=full || file_text(full)!=.Some(c.local.clone()) { w.message("Check the changed file before continuing.");return }
+    if send("path",full)!=full || file_text(full)!=.Some(c.local.clone()) { w.message("Check the changed file before continuing.",.Caution);return }
     w.open(full)
     let .Some(i)=w.for_path(full) else { return }
     if w.tabs[i].dirty() || w.tabs[i].saved!=c.local { alert("Save local edits first","Save or undo local edits, then review these versions again.");return }
@@ -336,7 +336,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
         w.leaf.state.phase="Offline"
         w.refresh_access()
         if w.leaf.state.message.is_empty() { w.leaf.state.message="The Overleaf worker stopped. Reconnect to try again." }
-        w.message(w.leaf.state.message)
+        w.message(w.leaf.state.message,.Problem)
         w.chrome()
         w.render_explorer()
         return
@@ -347,7 +347,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
         "detached"=>{ w.detached_leaf(number(v,"ticket"),string(v,"error"));return },
         "barrier"=>{ w.leaf.response=number(v,"ticket");return },
         "checkpoint"=>{ if w.leaf.awaiting==number(v,"ticket") { w.leaf.awaiting=0 };return },
-        "failure"=>{ w.leaf.state.message=string(v,"message");w.message(w.leaf.state.message) },
+        "failure"=>{ w.leaf.state.message=string(v,"message");w.message(w.leaf.state.message,.Problem) },
         "status"=>{
             let .Ok(status)=try std.json.decode<LeafStatus>(raw) else { return }
             w.leaf.initialized=true
@@ -359,8 +359,9 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
             w.leaf.state=move status
             w.refresh_access()
             if w.leaf.state.phase=="Connected" && w.leaf.requested { w.record_leaf();w.leaf.requested=false }
-            if !w.leaf.state.message.is_empty() { w.message(w.leaf.state.message) }
-            else if w.leaf.state.phase!=prior { w.message(w.leaf.label()) }
+            let origin:NoticeOrigin=match w.leaf.state.phase { "Saving"=>.Waiting,"Connected"=>.General,_=>.Caution }
+            if !w.leaf.state.message.is_empty() { w.message(w.leaf.state.message,origin) }
+            else if w.leaf.state.phase!=prior { w.message(w.leaf.label(),origin) }
         },
         "incoming"=>{ w.incoming(v);return },
         "file"=>{ w.leaf_created(v);return },
@@ -377,7 +378,7 @@ fn Workspace.leaf_file(mut w:Workspace,job:LeafFile,source:str="") needs { Nativ
     if !job.valid() { alert("Invalid Overleaf path","Use a single file name and a folder in this project.");return }
     let offline=w.leaf.state.epoch==0 && w.leaf.state.persistent && job.relocates()
     if !offline && (w.leaf.state.phase!="Connected" || !w.leaf.state.writable) {
-        w.message("Reconnect with write access before changing the Overleaf project.")
+        w.message("Reconnect with write access before changing the Overleaf project.",.Caution)
         return
     }
     if !job.path.is_empty() {
@@ -388,7 +389,7 @@ fn Workspace.leaf_file(mut w:Workspace,job:LeafFile,source:str="") needs { Nativ
     }
     let status:view LeafStatus=w.leaf.state
     w.leaf.post("mutate",",\"source\":${quote(source)},\"job\":${std.json.encode(job)},\"epoch\":${status.epoch},\"generation\":${status.generation},\"tree\":${quote(status.tree)}")
-    w.message(if offline { "Queuing ${job.path} for reconnect…" } else { "Waiting for Overleaf to confirm the file change…" })
+    w.message(if offline { "Queuing ${job.path} for reconnect…" } else { "Waiting for Overleaf to confirm the file change…" },.Waiting)
 }
 fn Workspace.leaf_created(mut w:Workspace,v:std.json.Value) needs { Native } {
     let action=string(v,"action")
