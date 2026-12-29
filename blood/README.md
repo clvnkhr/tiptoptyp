@@ -489,6 +489,8 @@ python3 tests/window_alignment.py --capture
 python3 tests/toolbar.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
+python3 -B tests/reference_gallery.py
+python3 -B tests/reference_gallery.py --interactive
 python3 tests/settings_search.py --capture
 python3 tests/reading.py --capture
 python3 tests/reading.py --interactive --capture

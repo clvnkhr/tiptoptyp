@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Tiptoptyp · Viewport comparison</title>
+<style>
+* { box-sizing:border-box }
+:root { font:14px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color:#212d2a; background:#f8f9f7; --edge:#dce2de; --accent:#125947; --muted:#62726c }
+body { margin:0; display:grid; grid-template-columns:232px 1fr; height:100dvh }
+aside { background:#eff3ef; border-right:1px solid var(--edge); display:flex; flex-direction:column; min-height:0 }
+header { padding:22px 18px; font-weight:550; font-size:15px }
+code { font:12px ui-monospace,monospace; color:var(--muted) }
+header b { margin-right:8px; color:var(--accent); font:600 19px ui-monospace,monospace; letter-spacing:-1px }
+nav { overflow:auto; padding:0 10px 14px }
+button, select { font:inherit; color:inherit; border:1px solid #ccd6cf; border-radius:7px; background:#fff; cursor:pointer; padding:7px 10px; white-space:nowrap }
+button:hover,select:hover { background:#eaf0ec }
+button:focus-visible, a:focus-visible,select:focus-visible { outline:2px solid #0d8764; outline-offset:2px }
+nav button { width:100%; display:flex; gap:8px; text-align:left; align-items:center; padding:9px 10px; font-size:13px; border:none; background:transparent }
+nav button:hover { background:#e0e9e3 }
+nav button[aria-current=true] { background:#d0e5d9; color:#134b39; font-weight:600 }
+nav button::before { content:""; width:9px; height:9px; border-radius:50%; background:#fff; border:1px solid #c6d1ca }
+nav button.dark::before { background:#41445b; border-color:#41445b }
+nav small { margin-left:auto; font-size:11px; color:var(--muted) }
+main { display:flex; flex-direction:column; padding:26px 2.2vw 17px; min-width:0; min-height:0 }
+section, footer, figcaption, .controls { display:flex; align-items:center; flex-wrap:wrap; gap:9px }
+section,footer,figcaption { justify-content:space-between }
+h1 { margin:4px 0 0; font-size:clamp(22px,2.1vw,32px); font-weight:600; letter-spacing:-.035em }
+#meta { color:var(--accent); font-weight:550; font-size:12px; letter-spacing:.02em }
+#selector { display:none }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; flex:1; margin:24px 0 16px; min-height:300px }
+figure { display:flex; flex-direction:column; margin:0; padding:0; min-width:0 }
+figcaption { padding:0 1px 10px; gap:4px; font-size:13px }
+figcaption b { font-size:15px; font-weight:600 }
+a { color:var(--accent); text-underline-offset:3px; text-decoration-thickness:1px }
+p,footer { color:var(--muted); font-size:12px; margin:10px 0 0 }
+p { margin-top:8px }
+.canvas { flex:1; overflow:hidden; position:relative; border-radius:10px; box-shadow:0 0 0 1px #1f362522; background:#fff; touch-action:pan-y pinch-zoom; cursor:zoom-in }
+body[data-ground="ink"] .canvas { background:#222a32 }
+body[data-ground="check"] .canvas { background:repeating-conic-gradient(#e3e7e4 0 25%,#f6f7f6 0 50%) 0 0/24px 24px }
+.canvas img { position:absolute; pointer-events:none; user-select:none; top:0; left:0 }
+.canvas.close { cursor:grab; touch-action:none }
+.canvas.close:active { cursor:grabbing }
+footer { border-top:1px solid var(--edge); padding-top:13px }
+@media(prefers-color-scheme:dark) {
+  :root { color-scheme:dark; color:#e4eee8; background:#141b19; --muted:#a7bdb2; --edge:#34443e; --accent:#8adcb4 }
+  aside { background:#192320 }
+  button,select { background:#212e29; border-color:#43564c }
+  button:hover,select:hover,nav button:hover { background:#30433a }
+  nav button[aria-current=true] { background:#315740; color:#e0f8e7 }
+  nav button.dark::before { border-color:#9297b3 }
+  body[data-ground="check"] .canvas { background:repeating-conic-gradient(#303936 0 25%,#27312c 0 50%) 0 0/24px 24px }
+  button:focus-visible,a:focus-visible,select:focus-visible { outline-color:var(--accent) }
+}
+@media(max-width:1020px) {
+  body { display:block } aside { display:none } #selector { display:block; max-width:100% }
+  main { min-height:100dvh; padding:17px } .grid { min-height:58vh } .controls { gap:6px }
+}
+@media(max-width:760px) {
+  .grid { grid-template-columns:1fr; gap:22px; margin-top:16px }
+  .canvas { min-height:42vh } .controls { margin-top:6px }
+}
+</style>
+<body data-ground="check">
+<aside><header><b>ttt</b> Viewport comparison</header><nav aria-label="Scenes"></nav></aside>
+<main>
+  <section>
+    <div><div id="meta"></div><h1></h1></div>
+    <div class="controls">
+      <select id="selector" aria-label="Scene"></select>
+      <select id="ground" aria-label="Background"><option value="check">Checkerboard</option><option value="white">White</option><option value="ink">Dark</option></select>
+      <select id="fit" aria-label="Scale"><option value="content">Fit content</option><option value="frame">Full frame</option><option value="same">Same scale</option></select>
+      <button id="previous" aria-label="Previous scene">←</button><button id="next" aria-label="Next scene">→</button>
+    </div>
+  </section>
+  <div class="grid"></div>
+  <footer><span>Click an image to zoom. Drag to pan. Use ← and → to switch scenes.</span><code></code></footer>
+  <p id="note"></p>
+</main>
+<script>
+const data=__FRAMES__;
+const find=selector=>document.querySelector(selector), all=data.pairs, nav=find('nav'), selector=find('#selector');
+const nameOf=row=>row.scene.replaceAll('-',' ').replace(/^./,ch=>ch.toUpperCase()).replace('Pdfium','PDFium');
+const mode=row=>row.theme.endsWith('mocha')?'Mocha':'Latte';
+const fit=find('#fit'), sides=[];
+const anchor=row=>'#'+row.scene+'--'+row.theme;
+let index=0;
+function layout(){
+  const scale=sides.map(s=>{
+    const f=s.frame, focus=s.key==='blood'&&all[index].focus;
+    const box=fit.value==='frame'?[0,0,f.width,f.height]:(focus||f.visible);
+    s.box=box;
+    const [x,y,w,h]=box;
+    s.img.style.clipPath='inset('+[y/f.height,1-(x+w)/f.width,1-(y+h)/f.height,x/f.width]
+      .map(n=>Math.max(0,n*100)+'%').join(' ')+')';
+    return Math.min((s.canvas.clientWidth-22)/box[2],(s.canvas.clientHeight-22)/box[3],1);
+  });
+  sides.forEach((s,i)=>{
+    const [x,y,w,h]=s.box;
+    s.base=fit.value==='same'?Math.min(...scale):scale[i];
+    s.zoom=1; s.cx=x+w/2; s.cy=y+h/2;
+    paint(s);
+  });
+}
+function paint(s){
+  const k=s.base*s.zoom, {canvas,img,frame}=s;
+  const [x,y,w,h]=s.box;
+  function center(c,start,span,space){
+    const edge=Math.min(span/2,space/(2*k));
+    return Math.min(start+span-edge,Math.max(start+edge,c));
+  }
+  s.cx=center(s.cx,x,w,canvas.clientWidth);
+  s.cy=center(s.cy,y,h,canvas.clientHeight);
+  img.style.width=frame.width*k+'px';
+  img.style.height=frame.height*k+'px';
+  img.style.transform='translate('+(canvas.clientWidth/2-s.cx*k)+'px,'+(canvas.clientHeight/2-s.cy*k)+'px)';
+  canvas.classList.toggle('close',s.zoom>1);
+}
+function pane(key,label){
+  const fig=document.createElement('figure');
+  fig.innerHTML='<figcaption><b></b><a target="_blank" rel="noopener">Original PNG ↗</a></figcaption><div class="canvas"><img draggable="false" alt=""></div><p></p>';
+  find('.grid').append(fig);
+  const canvas=fig.querySelector('div'), img=fig.querySelector('img');
+  const side={fig,canvas,img,key,label};
+  sides.push(side);
+  let press;
+  canvas.onpointerdown=e=>{
+    if(e.button!==0)return;
+    canvas.setPointerCapture(e.pointerId);
+    press={x:e.clientX,y:e.clientY,cx:side.cx,cy:side.cy,id:e.pointerId};
+  };
+  canvas.onpointermove=e=>{
+    if(!press||e.pointerId!==press.id||side.zoom===1)return;
+    const k=side.base*side.zoom;
+    side.cx=press.cx-(e.clientX-press.x)/k;
+    side.cy=press.cy-(e.clientY-press.y)/k;
+    paint(side);
+  };
+  canvas.onpointercancel=()=>{press=null};
+  canvas.onpointerup=e=>{
+    if(!press||e.pointerId!==press.id)return;
+    const click=Math.hypot(e.clientX-press.x,e.clientY-press.y)<5;
+    press=null;
+    if(!click)return;
+    if(side.zoom===1){
+      const r=canvas.getBoundingClientRect();
+      side.cx+=(e.clientX-r.left-r.width/2)/side.base;
+      side.cy+=(e.clientY-r.top-r.height/2)/side.base;
+      side.zoom=Math.max(2,0.6/side.base);
+    } else {
+      side.cx=side.box[0]+side.box[2]/2; side.cy=side.box[1]+side.box[3]/2; side.zoom=1;
+    }
+    paint(side);
+  };
+}
+function show(value){
+  index=(value+all.length)%all.length;
+  const row=all[index];
+  if(location.hash!==anchor(row)) history.replaceState(null,'',anchor(row));
+  Array.from(nav.children).forEach((button,i)=>button.setAttribute('aria-current',String(i===index)));
+  nav.children[index].scrollIntoView({block:'nearest'});
+  selector.selectedIndex=index;
+  find('h1').textContent=nameOf(row);
+  find('#meta').textContent=(index+1)+' / '+all.length+'    ·    Catppuccin '+mode(row);
+  for(const s of sides){
+    const f=s.frame=row[s.key];
+    s.img.alt=s.label+' · '+nameOf(row);
+    s.img.src=f.file;
+    s.fig.querySelector('b').textContent=s.label;
+    s.fig.querySelector('a').href=f.file;
+    s.fig.querySelector('p').textContent=f.width+' × '+f.height+' px   ·   Alpha '+f.alpha.join('–')+
+      (s.key==='blood'&&row.painted?'   ·   '+row.renderer:'');
+  }
+  const detail=row.scene==='diagnostic-tooltip'?'An extra # in the test copy triggers the Blood diagnostic. ':'';
+  find('#note').textContent=detail+(row.focus?'Fit content shows the area measured by the CLI. Select Full frame to see its position in Blood. ':'Fit content hides transparent outer margins. ')+ 'The original PNGs preserve transparency.';
+  layout();
+}
+pane('rust','Rust reference');pane('blood','Blood UI');
+all.forEach((row,i)=>{
+  const b=document.createElement('button'),small=document.createElement('small');
+  b.textContent=nameOf(row);small.textContent=mode(row);b.append(small);b.onclick=()=>show(i);
+  b.classList.toggle('dark',mode(row)==='Mocha');nav.append(b);
+  selector.add(new Option(nameOf(row)+' · '+mode(row)));
+});
+find('code').textContent='Blood build '+data.binary.slice(0,12);
+selector.onchange=()=>show(selector.selectedIndex);
+find('#previous').onclick=()=>show(index-1);
+find('#next').onclick=()=>show(index+1);
+find('#ground').onchange=e=>document.body.dataset.ground=e.target.value;
+fit.onchange=layout;
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='SELECT'||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1))}
+});
+function showLinked(){
+  show(Math.max(0,all.findIndex(row=>anchor(row)===location.hash)));
+}
+window.addEventListener('hashchange',showLinked);
+showLinked();
+new ResizeObserver(layout).observe(find('.grid'));
+</script>
+</body></html>

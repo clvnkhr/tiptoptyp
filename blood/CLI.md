@@ -381,15 +381,20 @@ Other Settings scenes include `settings-window`, `settings-editor`,
 `settings-font-picker`, `shortcuts`, `snippets` and `templates`. The two theme menus open on top
 of the Appearance pane. `tests/scenes.py` compares unmodified RGBA frames
 from the standalone command and from user actions in separate processes.
+Its native measurements are in `.tiptoptyp/blood/settings-scenes-{pdfium,tinymist}.json`.
+`tests/scene_inventory.py` writes the full list of named renders, file hashes,
+renderer reports and `ui.preview.bounds` traces to separate
+`.tiptoptyp/blood/scenes-{pdfium,tinymist}.json` files.
 
 In a drive session enter `key cmd+shift+p`, `text code_font_family` and
 `key return` to open the editor font selector. Use `text Menlo`, `menu`
-and `key return` to inspect and select it. For a proportional editor font,
+and `key return` to inspect and select it.
+
 The `find` summary distinguishes a selected hit (`1 / 3`), a count
 with no selected hit (`3 matches`) and a pending refresh (`Searching…`).
 Wait for the refresh when checking the result after a source edit.
 
-`cellWidth` is the tab and hint unit. Use `ime` after `select` to get the
+For a proportional editor font, `cellWidth` is the tab and hint unit. Use `ime` after `select` to get the
 measured position of a specific offset. Mixed-direction lines can have
 decreasing x coordinates as the logical offset advances. `select` and
 `ime.selection` use UTF-16 units, including for text with emoji.
@@ -467,6 +472,39 @@ blood/out/ttt --capture` switches through the maintained gallery manifest
 and checks the rendered title, controls, alpha and page color. Add
 `--interactive` to check Tinymist. Its raw and inspected paths and measured
 colors are in `.tiptoptyp/blood/theme-gallery-{pdfium,tinymist}.json`.
+
+### Compare with the Rust gallery
+
+From the repository root, run
+
+```sh
+scripts/capture-theme-gallery.sh --validate-latest
+python3 -B blood/tests/reference_gallery.py --binary blood/out/ttt
+python3 -B blood/tests/reference_gallery.py --binary blood/out/ttt --interactive
+```
+
+Open the printed `index.html` in a browser. Each run writes its own folder
+under `.tiptoptyp/screenshots/blood`. The viewer works offline with both
+sets of original PNGs. Use the arrow keys to switch scenes, click to zoom
+and drag to pan. Copy the local URL to return to a scene. Switch the
+background to check transparency. **Full frame**
+shows placement and **Same scale** uses the same pixel ratio on each side.
+The viewer never edits the source files or flattens alpha.
+
+The script reads the Rust gallery manifest, copies its retained references
+and renders the same 25 scene and theme pairs in isolated Blood UI windows.
+The default uses PDFium. `--interactive` requests Tinymist partial preview.
+The PDFium preview and outline scenes always use PDFium. One extra `#` in
+the temporary diagnostic example triggers a real compiler error.
+
+**Fit content** hides transparent outer margins. Where Blood draws the
+corresponding menu, Find bar, preview controls or tooltip inside the editor,
+a second session opens it through input and measures its bounds. The test
+compares those pixels to the named Blood capture. For the workspace chooser
+it compares the shared commands and checks the number of rows, since the
+recent folders' private paths differ from the sample labels. Rust and Blood
+are compared visually. `frames.json` records the build hash, hashes and
+sizes of the PNGs, alpha ranges, focus rectangles and preview reports.
 
 ## Scope and limitations
 

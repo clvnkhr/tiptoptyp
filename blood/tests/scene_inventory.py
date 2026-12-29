@@ -39,6 +39,7 @@ def icon_sheet(binary, path):
 
 
 def inventory(opts):
+    binary = hashlib.sha256(opts.binary.read_bytes()).hexdigest()
     names = json.loads(subprocess.check_output([opts.binary, "scenes"], timeout=5))
     assert len(names) >= 74 and len(set(names)) == len(names)
     renderer = "tinymist" if opts.interactive else "pdfium"
@@ -62,10 +63,15 @@ def inventory(opts):
             assert any("popout=true" in line for line in entry["bounds"]), entry
         elif scene == "main":
             assert entry["bounds"], entry
-        # main with --pdfium intentionally shows the same split as pdfium-preview.
+        reports = [json.loads(line) for line in run.stderr.splitlines() if line.startswith('{"page"')]
+        if reports:
+            entry.update(renderer=reports[-1]["renderer"], painted=reports[-1]["painted"])
         if scene in ("pdfium-preview", "preview-controls", "pdfium-reveal", "tabs-pdf"):
-            reports = [json.loads(line) for line in run.stderr.splitlines() if line.startswith('{"page"')]
-            assert reports and reports[-1]["painted"] and reports[-1]["renderer"] == "PDFium", run.stderr[-600:]
+            assert entry.get("painted") and entry["renderer"] == "PDFium", entry
+        if scene in ("main", "preview-window", "preview-native-window"):
+            expected = "Tinymist" if opts.interactive or scene == "preview-native-window" else "PDFium"
+            assert entry.get("painted") and entry["renderer"] == expected, entry
+        # main with --pdfium intentionally shows the same split as pdfium-preview.
         if scene not in ("main", "pdfium-preview"):
             assert entry["sha256"] != entries["main"]["sha256"], (scene, "plain editor capture")
         if scene == "icons":
@@ -76,8 +82,8 @@ def inventory(opts):
     for kind in ("table-editor", "table-editor-tex"):
         assert entries[kind]["dimensions"][0] > entries[kind+"-narrow"]["dimensions"][0]
     out = EVIDENCE / f"scenes-{renderer}.json"
-    out.write_text(json.dumps({"binary": hashlib.sha256(opts.binary.read_bytes()).hexdigest(),
-                               "theme": theme, "scenes": entries}, indent=2))
+    assert hashlib.sha256(opts.binary.read_bytes()).hexdigest() == binary, "Build changed during capture"
+    out.write_text(json.dumps({"binary": binary, "theme": theme, "scenes": entries}, indent=2))
     print("PASS", renderer, len(entries), "named offscreen scenes and detached preview bounds", out)
 
 

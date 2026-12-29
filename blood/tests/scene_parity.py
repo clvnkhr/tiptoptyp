@@ -5,7 +5,7 @@ import subprocess
 from document import configure, workspace, wait_for
 from menus import menu, point, closed
 from context import hover
-from scenes import region, standalone
+from scenes import control_bounds, region, standalone
 from sticky import scroll
 from window_alignment import SOURCE, pixels
 
@@ -127,16 +127,8 @@ def editor(opts):
             box = s.controls()["source"]
             compare_boxes = [(box["x"]-box["width"]/2, box["y"]-box["height"]/2, box["width"]-12, 10*h)]
             if scene.startswith("find-"):
-                controls = s.controls()
-                # Follow the rendered bar, including both input fields, the
-                # match counter, all toggles, navigation and the close target.
-                find = [controls[k] for k in ("find.toggle", "find.query", "find.replacement",
-                                              "find.close", "edit.replace_all")]
-                left = min(c["x"]-c["width"]/2 for c in find)
-                top = min(c["y"]-c["height"]/2 for c in find)
-                right = max(c["x"]+c["width"]/2 for c in find)
-                bottom = max(c["y"]+c["height"]/2 for c in find)
-                compare_boxes.append((left, top, right-left, bottom-top))
+                compare_boxes.append(control_bounds(s, "find.toggle", "find.query", "find.replacement",
+                                                    "find.close", "edit.replace_all"))
                 compare(s, opts, "find-replace", compare_boxes[-1:])
             compare(s, opts, scene, compare_boxes)
             scroll(s, 0)

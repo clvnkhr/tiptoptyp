@@ -17,6 +17,16 @@ def region(image, bounds):
     return b"".join(data[(j*w+left)*4:(j*w+right)*4] for j in range(top, bottom))
 
 
+def control_bounds(s, *names):
+    controls = s.controls()
+    items = [controls[k] for k in names]
+    left = min(c["x"]-c["width"]/2 for c in items)
+    top = min(c["y"]-c["height"]/2 for c in items)
+    right = max(c["x"]+c["width"]/2 for c in items)
+    bottom = max(c["y"]+c["height"]/2 for c in items)
+    return left, top, right-left, bottom-top
+
+
 def standalone(opts, theme, scene, *paths):
     engine = "--partial" if opts.interactive else "--pdfium"
     run = subprocess.run([opts.binary, engine, "--ui-theme", theme, "--ui-snapshot-scene", scene,
@@ -64,7 +74,7 @@ def settings(opts):
         s.key("escape")
         s.key("cmd+w")
         assert s.source() == "= Sample\n"
-    frame_check(opts, frames, "scenes")
+    frame_check(opts, frames, "settings-scenes")
     print("PASS five named Settings scenes match independent CLI interactions, including alpha", flush=True)
 
 
