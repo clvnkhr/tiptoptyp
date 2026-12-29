@@ -1,0 +1,88 @@
+namespace tiptoptyp
+
+// Keep the active input and a dismissal target inside the PDF, even
+// with the source Find bar and a bottom panel competing for height.
+@derive(Copy,Eq)
+enum ViewerRows { Full, Compact, Input }
+@derive(Copy)
+struct ViewerLayout {
+    k:f32
+    bounds:ui.Rect
+    rows:ViewerRows
+    nav:ui.Rect=blank()
+    page:ui.Rect=blank()
+    query:ui.Rect=blank()
+    line:ui.Rect=blank()
+    count:ui.Rect=blank()
+    history:bool=false
+    zoom:bool=false
+    percent:bool=false
+    fit:bool=false
+    marks:u64=0
+    pitch:f32=0.0
+}
+fn ViewerLayout.make(b:PreviewBar,area:ui.Rect,scale:f32,focus:PreviewFocus) -> ViewerLayout {
+    let k=std.num.min(scale,std.num.max(0.8,std.num.min((area.w-8.0)/306.0,(area.h-6.0)/102.0)))
+    let width=std.num.min(374.0*k,ui.nonneg_f32(area.w-8.0))
+    let rows=if area.h>=108.0*k { ViewerRows.Full }
+        else if area.h>=74.0*k { ViewerRows.Compact } else { ViewerRows.Input }
+    let count=match b.outline { .Closed=>0u64,.Shown(items)=>items.len(),.Loading|.Missing=>1u64 }
+    let pitch=25.0*k
+    let capacity=if rows is .Full { (ui.nonneg_f32(area.h-119.0*k)/pitch).to_u64() } else { 0u64 }
+    let marks=std.num.min(count,std.num.min(capacity,12u64))
+    let height=match rows {
+        .Full=>if marks==0 { 102.0*k } else { 113.0*k+pitch*marks.to_f32() },
+        .Compact=>68.0*k,
+        .Input=>std.num.min(38.0*k,ui.nonneg_f32(area.h-4.0)),
+    }
+    let g=ViewerLayout { bounds:b.layout(area,width,height),k,rows,pitch,marks }
+    let header=if rows is .Full { 31.0*k } else { 0.0f32 }
+    if !(rows is .Input) || focus is .Page {
+        let space=width-if rows is .Full { 0.0f32 } else { 28.0*k }
+        g.nav=rect(6.0*k,header+5.0*k,space-12.0*k,26.0*k)
+        g.history=space>=346.0*k
+        g.fit=space>=184.0*k
+        g.zoom=space>=233.0*k
+        g.percent=space>=284.0*k
+        let x=g.nav.x+if g.history { 62.0*k } else { 0.0f32 }
+        let arrows=if space>=106.0*k { 27.0*k } else { 0.0f32 }
+        let entry=std.num.min(43.0*k,space-18.0*k-2.0*arrows)
+        g.page=rect(x+arrows,g.nav.y,entry,g.nav.h)
+    }
+    if !(rows is .Input) || !(focus is .Page) {
+        let y=if rows is .Input { (height-27.0*k)*0.5 } else { header+34.0*k }
+        let usable=width-if rows is .Input { 28.0*k } else { 0.0f32 }
+        let tools=if usable>=204.0*k { 58.0*k } else { 0.0f32 }
+        g.query=rect(7.0*k,y,usable-14.0*k-tools,27.0*k)
+        let right=g.query.right()-if g.query.w>=125.0*k { 35.0*k } else { 6.0*k }
+        let reserve=if g.query.w>=228.0*k { 76.0*k } else if g.query.w>=155.0*k { 50.0*k } else { 0.0f32 }
+        g.count=rect(right-reserve,y+4.0*k,reserve,19.0*k)
+        let left=g.query.x+if g.query.w>=102.0*k { 27.0*k } else { 7.0*k }
+        g.line=rect(left,y,g.count.x-left-3.0*k,g.query.h)
+    }
+    g
+}
+fn ViewerLayout.hide(g:ViewerLayout) -> ui.Rect {
+    rect(g.bounds.w-30.0*g.k,if g.rows is .Input { (g.bounds.h-25.0*g.k)*0.5 } else { 5.0*g.k },25.0*g.k,25.0*g.k)
+}
+fn ViewerLayout.arrows(g:ViewerLayout) -> bool { g.page.x>g.nav.x+10.0*g.k || g.history }
+
+test "preview controls stay inside very short and narrow panes with either input focused" {
+    let b=PreviewBar { open:true,outline:.Missing }
+    for width in [80.0f32,92.0,103.0,128.0,155.0,196.0,238.0,333.0,368.0,548.0,1000.0] {
+        for height in [32.0f32,35.0,51.0,67.0,96.0,119.0,150.0,380.0] {
+            for scale in [0.75f32,1.0,1.5] {
+                for focus in [PreviewFocus.Query,PreviewFocus.Page] {
+                    let area=rect(444.0,106.0,width,height)
+                    let g=ViewerLayout.make(b,area,scale,focus)
+                    assert g.bounds.x>=area.x && g.bounds.y>=area.y
+                    assert g.bounds.right()<=area.right()+0.01 && g.bounds.bottom()<=area.bottom()+0.01
+                    let input=if focus is .Page { g.page } else { g.line }
+                    assert input.w>=12.0 && input.h>=16.0 && input.y>=0.0
+                    assert input.right()<=g.hide().x || input.y>=g.hide().bottom()
+                    assert input.bottom()<=g.bounds.h && g.hide().bottom()<=g.bounds.h
+                }
+            }
+        }
+    }
+}

@@ -61,7 +61,48 @@ fn FieldPointer.motion<Key:std.Eq + std.Storable>(mut pointer:FieldPointer<Key>,
     if kind=="move" { hold.last_x=x;pointer.held=.Some(move hold) }
     true
 }
+fn preview_field(name:str) -> Option<PreviewFocus> {
+    match name {
+        "preview.query"|"asset.query"=>.Some(.Query),
+        "preview.page"|"asset.page"=>.Some(.Page),
+        _=>.None,
+    }
+}
+fn Paper.press_input(mut p:Paper,mut pointer:FieldPointer<FocusKey>,from:PreviewFocus,to:PreviewFocus,x:f32,y:f32,mods:u64,now:u64) {
+    if !p.bar.open { return }
+    if from!=to { pointer.clear() }
+    let key=FocusKey { document:p.owner,focus:.Preview(to) }
+    match to {
+        .Canvas=>{},
+        .Page if from!=to=>p.bar.page.reset("${p.page}"),
+        .Page=>pointer.press(key,mut p.bar.page,x,y,mods,now),
+        .Query=>{
+            pointer.press(key,mut p.bar.field,x,y,mods,now)
+            // First activation selects the previous query for replacement.
+            // A drag still extends from the actual point of the press.
+            if from!=to && mods&2u64==0 { p.bar.field.select_all() }
+        },
+    }
+}
+fn Paper.move_input(mut p:Paper,mut pointer:FieldPointer<FocusKey>,focus:PreviewFocus,kind:str,x:f32) -> bool {
+    let key=FocusKey { document:p.owner,focus:.Preview(focus) }
+    if !p.bar.open { pointer.clear();return false }
+    match focus {
+        .Query=>pointer.motion(key,mut p.bar.field,kind,x),
+        .Page=>pointer.motion(key,mut p.bar.page,kind,x),
+        .Canvas=>{ pointer.clear();false },
+    }
+}
 fn Screen.field_press(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64,now:u64) -> bool {
+    if preview_field(h.name) is .Some(part) {
+        let asset=h.name.starts_with("asset.")
+        let from=if s.reading_asset()==asset { s.focus.viewer() } else { PreviewFocus.Canvas }
+        s.set_preview_focus(asset,part)
+        if asset { s.asset.press_input(mut s.field_pointer,from,part,x,y,mods,now) }
+        else { s.paper.press_input(mut s.field_pointer,from,part,x,y,mods,now) }
+        s.stage.down=.None
+        return true
+    }
     let to=match h.name {
         "find.query"=>Responder.Find(.Query),
         "find.replacement"=>Responder.Find(.Replacement),
@@ -86,6 +127,8 @@ fn Screen.field_motion(mut s:Screen,kind:str,x:f32) -> bool {
     let key=FocusKey { document:s.owner,focus:s.focus }
     s.stage.dirty=true
     match s.focus {
+        .Preview(part)=>if s.reading_asset() { s.asset.move_input(mut s.field_pointer,part,kind,x) }
+            else { s.paper.move_input(mut s.field_pointer,part,kind,x) },
         .Find(.Query)=>s.field_pointer.motion(key,mut s.query,kind,x),
         .Find(.Replacement)=>s.field_pointer.motion(key,mut s.replacement,kind,x),
         .ShelfQuery(i)=>s.field_pointer.motion(key,mut s.rail[i].filter,kind,x),

@@ -21,7 +21,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `comment_controls_settings` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
 | `completion` | Completions and snippet insertion | Port | [completions](../blood/tests/completions.py), [completion_details](../blood/tests/completion_details.py), [document_fonts](../blood/tests/document_fonts.py), [mitex](../blood/tests/mitex.py), [desktop](../blood/tests/desktop.py) |
 | `context_menu` | Inline menus, right-click, flyouts and dismissal | Port | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [scene_parity](../blood/tests/scene_parity.py) |
-| `controls` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py) |
+| `controls` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py) |
 | `diagnostic_fix` | Liquid selection checks and suggested repairs | Deferred | — |
 | `diagnostic_fix_setup` | Liquid selection checks and suggested repairs | Deferred | — |
 | `diagnostics` | Successful compiler warnings, failures and output | Port | [compiler_warnings](../blood/tests/compiler_warnings.py), [tex_warnings](../blood/tests/tex_warnings.py), [tex_ui](../blood/tests/tex_ui.py) |
@@ -66,13 +66,13 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `partial_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `partial_zoom_stress` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `pdf_layout` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |
-| `pdf_link_preview` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py) |
+| `pdf_link_preview` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py), [preview_fields](../blood/tests/preview_fields.py) |
 | `pdf_output` | PDF publication, preview versus export and receipts | Port | [pdf_output](../blood/tests/pdf_output.py), [projects](../blood/tests/projects.py) |
 | `pdfium_resize` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
-| `preview_find` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py) |
+| `preview_find` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py), [preview_fields](../blood/tests/preview_fields.py) |
 | `preview_jump` | SyncTeX, source navigation, reveal and follow edits | Port | [preview_jump](../blood/tests/preview_jump.py), [preview_follow](../blood/tests/preview_follow.py), [synctex](../blood/tests/synctex.py) |
-| `preview_keyboard` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py) |
+| `preview_keyboard` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py) |
 | `print_pdf` | Print source or PDF | Native | [printing](../blood/tests/printing.py) |
 | `problems_focus` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
 | `rectangle` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
@@ -97,7 +97,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `tex_intelligence` | TexLab, Badness and formatting | Port | [tex](../blood/tests/tex.py), [formatting](../blood/tests/formatting.py) |
 | `tex_magic` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |
 | `tex_math_conversion` | Math conversions, arrows, brackets and format-after-conversion | Port | [equations](../blood/tests/equations.py) |
-| `tex_preview_scroll` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py) |
+| `tex_preview_scroll` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py) |
 | `tex_refactor` | Macros, labels, references and project renames | Port | [macros](../blood/tests/macros.py), [labels](../blood/tests/labels.py), [rename](../blood/tests/rename.py) |
 | `tex_reference_hover` | Hover, definition, references and documentation | Port | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) |
 | `tex_save` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |

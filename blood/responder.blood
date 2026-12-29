@@ -127,7 +127,7 @@ fn Screen.restore_focus(mut s:Screen,name:str) {
     }
     s.set_focus(if valid { to } else { Responder.Source })
 }
-fn PreviewBar.leave(mut b:PreviewBar) { b.page.leave();b.field.leave() }
+fn PreviewBar.leave(mut b:PreviewBar) { b.anchor=.None;b.page.leave();b.field.leave() }
 fn Screen.take_prefix(mut s:Screen,now:u64) -> bool {
     let .Some(press)=std.mem.replace(mut s.prefix,.None) else { return false }
     press.owner==s.focus && now>=press.at && now-press.at<3000000000

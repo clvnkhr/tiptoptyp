@@ -4,7 +4,7 @@ fn Screen.in_preview(s:Screen) -> bool { s.focus is .Preview(_) }
 fn Screen.set_preview_focus(mut s:Screen,asset:bool,to:PreviewFocus) {
     if !asset && s.popout.is_some() {
         if std.mem.replace(mut s.popout,.None) is .Some(win) {
-            if win.responder!=to { s.paper.bar.leave() }
+            if win.responder!=to { s.paper.bar.leave();win.gesture.clear() }
             win.responder=to
             win.stage.dirty=true
             s.popout=.Some(move win)
@@ -63,6 +63,7 @@ fn Paper.bar_control(mut p:Paper,action:str,value:str) -> PreviewFocus {
     .Canvas
 }
 fn Screen.viewer_button(mut s:Screen,asset:bool,name:str,value:str) needs { Platform,ui.WindowHost } {
+    if name=="preview.bar" || name=="preview.drag" { return }
     if name=="preview.popout" && !asset { if s.popout.is_some() { s.dock() } else { s.detach_preview() };return }
     if name=="preview.case" { s.page_find(asset,"edit.find_case");return }
     if name=="preview.outline" {
@@ -78,6 +79,7 @@ fn Screen.viewer_button(mut s:Screen,asset:bool,name:str,value:str) needs { Plat
     s.set_preview_focus(asset,focus)
 }
 fn PreviewBar.insert(mut b:PreviewBar,focus:PreviewFocus,text:str,marked:bool,clause:u64=0) -> bool {
+    if !b.open { return false }
     if focus is .Page {
         if marked { b.page.preedit(text,clause) } else { b.page.replace(text) }
     } else if focus is .Query {

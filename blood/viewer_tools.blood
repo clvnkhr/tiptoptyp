@@ -1,0 +1,169 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum ViewerTool {
+    Back, Forward, Earlier, Later, Smaller, Larger, Fit,
+    Outline, Dock, Detach, Hide, Show, Case, Previous, Next
+}
+fn ViewerTool.spec(t:ViewerTool) -> (str,str,str) {
+    match t {
+        .Back=>("back","Go back","chevron.left"),
+        .Forward=>("forward","Go forward","chevron.right"),
+        .Earlier=>("previous","Previous page","arrow.up"),
+        .Later=>("next","Next page","arrow.down"),
+        .Smaller=>("zoom-out","Zoom out","minus"),
+        .Larger=>("zoom-in","Zoom in","plus"),
+        .Fit=>("fit","Fit width","arrow.left.and.right"),
+        .Outline=>("outline","Outline","list.bullet"),
+        .Detach=>("popout","Open separate preview","rectangle.on.rectangle"),
+        .Dock=>("popout","Dock preview","rectangle.split.2x1"),
+        .Hide=>("minimize","Hide preview controls","xmark"),
+        .Show=>("restore","Show preview controls","ellipsis"),
+        .Case=>("case","Match case",""),
+        .Previous=>("previous_hit","Previous result","chevron.up"),
+        .Next=>("next_hit","Next result","chevron.down"),
+    }
+}
+enum ViewerButton { Normal, Selected, Unavailable }
+fn ViewerTool.state(t:ViewerTool,p:Paper) -> ViewerButton {
+    match t {
+        .Back if p.history.is_empty()=>.Unavailable,
+        .Forward if p.future.is_empty()=>.Unavailable,
+        .Earlier if p.page<=1=>.Unavailable,
+        .Later if p.page>=p.sizes.len()=>.Unavailable,
+        .Case if p.bar.sensitive=>.Selected,
+        .Outline if !(p.bar.outline is .Closed)=>.Selected,
+        .Previous|.Next if p.bar.lookup is .Idle | .Failed || p.bar.lookup is .Ready(m) && m.result.hits.is_empty()=>.Unavailable,
+        _=>.Normal,
+    }
+}
+@derive(Copy)
+struct ReaderStyle { color:Swatches,k:f32,x:f32,y:f32 }
+fn ReaderStyle.hover(t:ReaderStyle,b:ui.Rect) -> bool { covers(b,t.x,t.y) }
+fn Sheet.viewer_tool(mut sh:Sheet,mut frame:Frame,p:Paper,t:ReaderStyle,b:ui.Rect,tool:ViewerTool) {
+    let (name,label,symbol)=tool.spec()
+    let state=tool.state(p)
+    let k=t.k
+    let c=t.color
+    let hover=t.hover(b) && !(state is .Unavailable)
+    let ink=if state is .Unavailable { c.muted.with_alpha(0.56) }
+        else if state is .Selected || hover { ui.Color.mix_srgb(c.accent,c.ink,0.34) } else { c.ink }
+    if state is .Selected || hover {
+        sh.fill(b,c.accent.with_alpha(if state is .Selected { 0.175 } else { 0.105 }),6.0*k)
+    }
+    if tool==.Case {
+        sh.text(line_box(b,12.0*k),"Aa",ink,12.0*k,ui.FACE_SEMIBOLD,.Center)
+    } else if tool==.Outline && b.w>=70.0*k {
+        sh.symbol(rect(b.x+3.0*k,b.y,22.0*k,b.h),symbol,ink,13.0*k,2u8)
+        sh.text(line_box(rect(b.x+26.0*k,b.y,b.w-29.0*k,b.h),12.0*k),label,ink,12.0*k,ui.FACE_MEDIUM,.Center)
+    } else {
+        let small=tool is .Back|.Forward|.Previous|.Next|.Hide
+        sh.symbol(b,symbol,ink,if small { 12.0*k } else { 14.0*k },if small { 2u8 } else { 1u8 })
+    }
+    if !(state is .Unavailable) { frame.hit(ui_box(sh.bounds,b),"preview.$name","",label) }
+}
+
+fn Sheet.viewer_header(mut sh:Sheet,mut frame:Frame,p:Paper,t:ReaderStyle,g:ViewerLayout,detached:bool) {
+    let k=t.k
+    let w=g.bounds.w
+    let c=t.color
+    let hide=g.hide()
+    sh.viewer_tool(mut frame,p,t,hide,.Hide)
+    if !(g.rows is .Full) { return }
+    let right=hide.x-3.0*k
+    if !p.asset && w>=100.0*k {
+        right-=26.0*k
+        sh.viewer_tool(mut frame,p,t,rect(right,hide.y,26.0*k,hide.h),if detached { ViewerTool.Dock } else { ViewerTool.Detach })
+        right-=3.0*k
+    }
+    if right>=66.0*k {
+        let width=if right>=179.0*k { 79.0*k } else { 26.0*k }
+        right-=width
+        sh.viewer_tool(mut frame,p,t,rect(right,hide.y,width,hide.h),.Outline)
+        right-=5.0*k
+    }
+    let handle=rect(5.0*k,hide.y,right-5.0*k,hide.h)
+    let grip=if t.hover(handle) || p.bar.anchor.is_some() { c.accent } else { c.muted.with_alpha(0.68) }
+    for col in 0..2 {
+        for row in 0..3 {
+            sh.fill(rect((11.0+col.to_f32()*4.0)*k,(12.5+row.to_f32()*4.0)*k,2.1*k,2.1*k),grip,1.1*k)
+        }
+    }
+    if handle.w>=81.0*k {
+        let caption=rect(23.0*k,handle.y,handle.right()-23.0*k,handle.h)
+        sh.text(line_box(caption,13.0*k),"Preview",c.ink,13.0*k,ui.FACE_SEMIBOLD)
+    }
+    frame.hit(ui_box(g.bounds,handle),"preview.drag","","Move preview controls")
+}
+fn Sheet.viewer_nav(mut sh:Sheet,mut frame:Frame,p:Paper,t:ReaderStyle,g:ViewerLayout,focus:PreviewFocus) {
+    if g.page.w<=0.0 { return }
+    let k=g.k
+    let c=t.color
+    let y=g.nav.y
+    let h=g.nav.h
+    let x=g.nav.x
+    let box=g.page
+    if g.history {
+        sh.viewer_tool(mut frame,p,t,rect(x,y,25.0*k,h),.Back)
+        sh.viewer_tool(mut frame,p,t,rect(x+25.0*k,y,25.0*k,h),.Forward)
+        sh.fill(rect(x+55.0*k,y+5.0*k,1.0,h-10.0*k),c.line)
+    }
+    if g.arrows() { sh.viewer_tool(mut frame,p,t,rect(box.x-27.0*k,y,25.0*k,h),.Earlier) }
+    sh.fill(box,c.muted.with_alpha(0.09),6.0*k)
+    if focus is .Page || t.hover(box) { sh.stroke(box,c.accent.with_alpha(if focus is .Page { 0.85 } else { 0.35 }),6.0*k) }
+    if !(focus is .Page) { sh.text(line_box(box,13.0*k),"${p.page}",c.ink,13.0*k,ui.FACE_MEDIUM,.Center) }
+    frame.hit(ui_box(g.bounds,box),"preview.page","","Go to page")
+    let n=box.right()
+    if g.nav.right()-n>=71.0*k {
+        sh.text(line_box(rect(n+5.0*k,y,41.0*k,h),12.0*k),"/ ${p.sizes.len()}",c.muted,12.0*k)
+        n+=46.0*k
+    }
+    if g.arrows() { sh.viewer_tool(mut frame,p,t,rect(n,y,25.0*k,h),.Later) }
+    let right=g.nav.right()
+    if g.fit {
+        right-=26.0*k
+        sh.viewer_tool(mut frame,p,t,rect(right,y,26.0*k,h),.Fit)
+        right-=3.0*k
+    }
+    if g.zoom {
+        right-=25.0*k
+        sh.viewer_tool(mut frame,p,t,rect(right,y,25.0*k,h),.Larger)
+        if g.percent {
+            right-=48.0*k
+            let label="${(p.zoom*100.0+0.5).to_u64()}%"
+            sh.text(line_box(rect(right,y,48.0*k,h),12.0*k),label,c.ink,12.0*k,ui.FACE_MEDIUM,.Center)
+        }
+        right-=25.0*k
+        sh.viewer_tool(mut frame,p,t,rect(right,y,25.0*k,h),.Smaller)
+        if right-n>34.0*k { sh.fill(rect((n+25.0*k+right)*0.5,y+5.0*k,1.0,h-10.0*k),c.line) }
+    }
+}
+fn Sheet.viewer_query(mut sh:Sheet,mut frame:Frame,p:Paper,t:ReaderStyle,g:ViewerLayout,focus:PreviewFocus) {
+    let q=g.query
+    if q.w<=0.0 { return }
+    let k=g.k
+    let c=t.color
+    sh.fill(q,c.bg.with_alpha(0.82),7.0*k)
+    sh.stroke(q,if focus is .Query { c.accent.with_alpha(0.86) } else { c.muted.with_alpha(0.26) },7.0*k)
+    if q.w>=102.0*k {
+        sh.symbol(rect(q.x+3.0*k,q.y,22.0*k,q.h),"magnifyingglass",if focus is .Query { c.accent } else { c.muted },13.0*k)
+    }
+    frame.hit(ui_box(g.bounds,q),"preview.query","","Find in preview")
+    if q.w>=125.0*k {
+        sh.viewer_tool(mut frame,p,t,rect(q.right()-31.0*k,q.y+3.0*k,28.0*k,q.h-6.0*k),.Case)
+        sh.fill(rect(q.right()-33.5*k,q.y+6.0*k,1.0,q.h-12.0*k),c.muted.with_alpha(0.22))
+    }
+    let summary=p.bar.summary()
+    if !summary.is_empty() && g.count.w>0.0 {
+        let txt=if g.count.w<60.0*k && summary.len()>6 { "…" } else { summary.clone() }
+        let width=std.num.min(g.count.w-5.0*k,(15.0+6.4*txt.len().to_f32())*k)
+        let tag=rect(g.count.right()-width-4.0*k,g.count.y,width,g.count.h)
+        let ink=if p.bar.lookup is .Ready(m) && !m.result.hits.is_empty() { c.accent } else { c.muted }
+        sh.fill(tag,ink.with_alpha(0.13),tag.h*0.5)
+        sh.text(line_box(tag,11.5*k),txt,ui.Color.mix_srgb(ink,c.ink,0.40),11.5*k,ui.FACE_SEMIBOLD,.Center)
+    }
+    if q.right()+60.0*k<=g.bounds.w && !(g.rows is .Input && q.right()+88.0*k>g.bounds.w) {
+        sh.viewer_tool(mut frame,p,t,rect(q.right()+5.0*k,q.y,26.0*k,q.h),.Previous)
+        sh.viewer_tool(mut frame,p,t,rect(q.right()+32.0*k,q.y,26.0*k,q.h),.Next)
+    }
+}

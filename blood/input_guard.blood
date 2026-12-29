@@ -50,6 +50,7 @@ fn ShellRoot.suspend_presses(mut r:ShellRoot) {
         }
         if std.mem.replace(mut s.popout,.None) is .Some(win) {
             s.paper.bar.leave()
+            win.gesture.clear()
             win.stage.suspend_press()
             win.menu=.None
             s.popout=.Some(move win)

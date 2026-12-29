@@ -105,6 +105,7 @@ END
 | `links`, `links asset`, `preview-window links` | Inspect a PDF link viewer's target, load state and viewport as fractions of the destination page. Use `hover X Y` or `preview-window hover X Y` on `preview.link.citation` or `preview.link.page` |
 | `cues` | Check whether source and preview cues are waiting or live, their center in window coordinates, drawn frames, options and pending timer |
 | `click X Y cmd`, `preview-window click X Y cmd` | Command-click in the editor or preview. Two nearby clicks drive the double-click gesture |
+| `preview-window ime`, `preview-window preedit TEXT BYTES`, `preview-window commit TEXT` | Inspect the detached field's candidate position and selection, mark text with a UTF-8 caret offset and commit a replacement |
 | `preview-window menu` | Inspect the detached preview’s context menu or read `null` after dismissal |
 | `preview-window context X Y` | Open the detached preview menu. Choose `preview-window button context.preview.reveal_source` or dismiss with Escape |
 | `wheel DX DY [X Y [cmd\|ctrl]]` | Scroll at the point or in the active editor or preview. Hold Command or Control to zoom at the point |
@@ -476,7 +477,10 @@ match and destination page in `preview.search`. The `requests` and
 `admissions` counters track new page images. The detached window accepts
 `preview-window key cmd+f`, `preview-window text TEXT` and
 `preview-window key enter` independently of the main window. Inspect
-`preview-window state` to see its responder.
+`preview-window state` to see its responder. Use Tab to move between query
+and page entry. In a short pane the controls show only the focused row.
+A drag extends the field selection. Command-Z reverts the field's last
+edit. A different preview document cancels the drag and composition.
 
 In a split with an open PDF, use `focus asset` for the PDF or `focus preview`
 for the typeset document. `assetPreview` and `documentPreview` in `state`

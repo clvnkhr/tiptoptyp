@@ -518,6 +518,8 @@ python3 tests/tex_ui.py
 python3 tests/tex_warnings.py --capture
 python3 tests/previews.py
 python3 tests/preview_find.py
+python3 tests/preview_fields.py --capture
+python3 tests/preview_fields.py --capture --interactive
 python3 tests/assets.py
 python3 tests/thumbnails.py --capture
 python3 tests/resize.py

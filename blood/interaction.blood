@@ -193,6 +193,13 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     }
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    if kind=="move" && s.stage.down.is_none() {
+        if hit is .Some(h) && h.reader_control() && !covers(h.box,stage_x,stage_y) { s.stage.dirty=true }
+        else if covers(s.layout.paper,stage_x,stage_y) || covers(s.layout.asset,stage_x,stage_y) {
+            if s.stage.frame.at(stage_x,stage_y) is .Some(i) && slot!=.Some(i) &&
+                (s.stage.frame.hits[i].reader_control() || hit is .Some(next) && next.reader_control()) { s.stage.dirty=true }
+        }
+    }
     s.grip_hover(kind,hit)
     if s.chunk.is_some() && s.chunk_pointer(kind,hit) { return }
     if s.context_menu.is_some() && s.context_pointer(kind,hit,context,stage_x,mut clipboard) { return }

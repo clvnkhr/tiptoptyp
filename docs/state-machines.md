@@ -2254,6 +2254,22 @@ selection unit and last pointer position. An editor uses its document
 and responder, while a dropdown uses its menu ticket. A new owner or an
 interrupted gesture cannot consume the old release.
 
+### Blood preview controls
+
+The viewer owns its query, page entry, outline and history. `ViewerLayout`
+fits the visible pane. A tall pane shows the heading and both input rows.
+Shorter panes drop the heading, then show just the row selected by
+`PreviewFocus`. The other field retains its committed text. Tab switches
+rows even in this last layout. Disabling a control removes its hit region.
+
+The asset, pinned document and detached preview use separate input owners.
+Docking and detaching transfer the visible document and its selected
+field. They cancel any active press and composition on the old stage.
+Changing the preview document removes the query, menu and pointer press,
+then focuses the canvas before the new document can receive input.
+Refreshing pixels for the same document retains its search and outline.
+`tests/preview_fields.py` exercises both hosts across these transitions.
+
 ### Blood source search
 
 Match ranges and the current index belong to the document revision,

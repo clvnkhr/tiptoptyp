@@ -14,15 +14,11 @@ fn PreviewBar.layout(b:PreviewBar,area:ui.Rect,w:f32,h:f32) -> ui.Rect {
     let offset=b.offset ?? BarPoint { x:x-12.0,y:12.0 }
     rect(area.x+std.num.clamp(offset.x,0.0,x),area.y+std.num.clamp(offset.y,0.0,y),w,h)
 }
-fn PreviewBar.rows(b:PreviewBar,height:f32) -> u64 {
-    let count=match b.outline { .Closed=>0u64,.Shown(items)=>items.len(),_=>1u64 }
-    std.num.min(count,std.num.min(12u64,(ui.nonneg_f32(height-103.0)/25.0).to_u64()))
-}
 fn PreviewBar.scroll_outline(mut b:PreviewBar,x:f32,y:f32,dy:f32) -> bool {
     if !b.open || !covers(b.bounds,x,y) { return false }
     if b.outline is .Shown(items) && dy!=0.0 {
-        let delta=std.num.max(1u64,(dy.abs()/25.0).to_u64())
-        let shown=b.rows(b.bounds.h)
+        let delta=std.num.max(1u64,(dy.abs()/b.pitch).to_u64())
+        let shown=std.num.min(items.len(),b.visible_marks)
         if dy>0.0 { b.first=std.num.min(b.first+delta,items.len()-shown) }
         else { b.first-=std.num.min(delta,b.first) }
     }
@@ -39,94 +35,90 @@ fn PreviewBar.summary(b:PreviewBar) -> str {
         _=>"Searching…",
     }
 }
+fn Hot.reader_control(h:Hot) -> bool { h.target==0 && (h.name.starts_with("preview.") || h.name.starts_with("asset.")) }
 fn ui_box(origin:ui.Rect,b:ui.Rect) -> ui.Rect { rect(origin.x+b.x,origin.y+b.y,b.w,b.h) }
-fn Paper.controls(mut p:Paper,mut frame:Frame,area:ui.Rect,t:Theme,focus:PreviewFocus,popout:bool) {
-    if area.w<64.0 || area.h<42.0 || p.renderer=="Image" || p.sizes.is_empty() { return }
-    let c=t.swatches()
+fn Sheet.viewer_outline(mut sh:Sheet,mut frame:Frame,p:Paper,t:ReaderStyle,g:ViewerLayout) {
+    if g.marks==0 { return }
+    let w=g.bounds.w
+    let k=t.k
+    let c=t.color
+    sh.fill(rect(9.0*k,102.0*k,w-18.0*k,1.0),c.muted.with_alpha(0.22))
+    if p.bar.outline is .Shown(items) {
+        let start=std.num.min(p.bar.first,items.len()-g.marks)
+        for i in 0..g.marks {
+            let at=start+i
+            let item:view Choice=items[at]
+            let here=integer(item.value,0)<=p.page && (at+1==items.len() || integer(items[at+1].value,0)>p.page)
+            let y=107.0*k+i.to_f32()*g.pitch
+            let row=rect(6.0*k,y,w-12.0*k,g.pitch)
+            let over=t.hover(row)
+            let ink=if here { ui.Color.mix_srgb(c.accent,c.ink,0.38) } else { c.ink }
+            if here || over { sh.fill(row,c.accent.with_alpha(if here { 0.14 } else { 0.08 }),6.0*k) }
+            if here { sh.fill(rect(10.0*k,y+5.0*k,2.5*k,g.pitch-10.0*k),c.accent,2.0*k) }
+            let detail=if w>154.0*k { 47.0*k } else { 0.0f32 }
+            let title=rect(18.0*k,y,w-36.0*k-detail,g.pitch)
+            sh.text(line_box(title,12.5*k),item.label,ink,12.5*k,ui.FACE_MEDIUM)
+            if detail>0.0 {
+                let page=rect(w-18.0*k-detail,y,detail,g.pitch)
+                sh.text(line_box(page,11.5*k),item.detail,if here { ink } else { c.muted },11.5*k,ui.FACE_REGULAR,.Right)
+            }
+            frame.hit(ui_box(g.bounds,row),"preview.destination",item.value,item.label)
+        }
+        if items.len()>g.marks {
+            let h=g.pitch*g.marks.to_f32()
+            let length=std.num.max(12.0*k,h*g.marks.to_f32()/items.len().to_f32())
+            let y=107.0*k+(h-length)*start.to_f32()/(items.len()-g.marks).to_f32()
+            sh.fill(rect(w-5.0*k,y,2.5*k,length),c.muted.with_alpha(0.54),1.5*k)
+        }
+    } else {
+        let message=if p.bar.outline is .Loading { "Loading outline…" } else { "No document outline" }
+        sh.text(line_box(rect(10.0*k,107.0*k,w-20.0*k,g.pitch),12.0*k),message,c.muted,12.0*k,ui.FACE_REGULAR,.Center)
+    }
+}
+fn Paper.controls(mut p:Paper,mut stage:Stage,area:ui.Rect,theme:Theme,focus:PreviewFocus,popout:bool,scale:f32) needs { ui.WindowHost } {
+    if area.w<80.0 || area.h<32.0 || p.renderer=="Image" || p.sizes.is_empty() { return }
+    let c=theme.swatches()
     if !p.bar.open {
-        let pill=Sheet { bounds:rect(area.right()-39.0,area.y+9.0,28.0,23.0) }
-        pill.button(mut frame,rect(0.0,0.0,28.0,23.0),"preview.restore","⋯",c)
-        frame.sheets.push(move pill)
+        let k=std.num.min(scale,area.h/32.0)
+        let pill=Sheet { bounds:rect(area.right()-40.0*k,area.y+std.num.min(9.0*k,area.h-25.0*k),29.0*k,24.0*k) }
+        let t=ReaderStyle { color:c,k,x:stage.x-pill.bounds.x,y:stage.y-pill.bounds.y }
+        let r=rect(0.0,0.0,pill.bounds.w,pill.bounds.h)
+        pill.fill(r,c.bg.with_alpha(0.88),8.0*k)
+        pill.stroke(r,c.muted.with_alpha(0.30),8.0*k)
+        pill.viewer_tool(mut stage.frame,p,t,r,.Show)
+        stage.frame.sheets.push(move pill)
         return
     }
-    let w=std.num.min(358.0,area.w-8.0)
-    let rows=p.bar.rows(area.h-6.0)
-    let h=if rows==0 { 89.0 } else { 103.0+25.0*rows.to_f32() }
-    let origin=p.bar.layout(area,w,h)
+    let g=ViewerLayout.make(p.bar,area,scale,focus)
+    let origin=g.bounds
+    let w=origin.w
+    let h=origin.h
+    let k=g.k
+    let t=ReaderStyle { color:c,k,x:stage.x-origin.x,y:stage.y-origin.y }
     p.bar.bounds=origin
-    frame.hit(origin,"preview.bar")
+    p.bar.visible_marks=g.marks
+    p.bar.pitch=g.pitch
+    if p.bar.outline is .Shown(items) { p.bar.first=std.num.min(p.bar.first,items.len()-g.marks) }
+    stage.frame.hit(origin,"preview.bar")
     let sh=Sheet { bounds:origin }
-    sh.fill(rect(0.0,0.0,w,h),c.surface.with_alpha(0.97),8.0)
-    sh.fill(rect(0.0,0.0,w,h),c.muted.with_alpha(0.23),8.0)
-    sh.stroke(rect(0.0,0.0,w,h),c.muted.with_alpha(0.64),8.0)
-    let left=if p.asset { w-94.0 } else { w-154.0 }
-    let handle=rect(6.0,5.0,left-10.0,23.0)
-    frame.hit(ui_box(origin,handle),"preview.drag","","Move preview controls")
-    sh.text(handle,"Preview",c.ink,13.0,ui.FACE_MEDIUM,.Center)
-    if w>=195.0 {
-        sh.button(mut frame,rect(left,6.0,54.0,22.0),"preview.outline","Outline",c,!(p.bar.outline is .Closed))
-        if !p.asset { sh.button(mut frame,rect(w-94.0,6.0,58.0,22.0),"preview.popout",if popout { "Dock" } else { "Pop out" },c) }
+    let surface=rect(0.0,0.0,w,h)
+    sh.fill(surface,ui.Color.mix_srgb(c.bg,c.surface,0.64).with_alpha(0.97),11.0*k)
+    sh.stroke(surface,c.muted.with_alpha(0.35),11.0*k)
+    sh.viewer_header(mut stage.frame,p,t,g,popout)
+    sh.viewer_nav(mut stage.frame,p,t,g,focus)
+    sh.viewer_query(mut stage.frame,p,t,g,focus)
+    sh.viewer_outline(mut stage.frame,p,t,g)
+    stage.frame.sheets.push(move sh)
+    let font=stage.field_metrics(13.0*k)
+    if g.page.w>0.0 && focus is .Page {
+        let r=g.page
+        let inset=rect(r.x+4.0*k,r.y,r.w-8.0*k,r.h)
+        p.bar.page.paint_line(mut stage.frame,font,ui_box(origin,inset),c,true,"")
     }
-    sh.button(mut frame,rect(w-30.0,6.0,23.0,22.0),"preview.minimize","−",c)
-    let compact=w<314.0
-    let x=7.0
-    if !compact {
-        sh.button(mut frame,rect(x,33.0,24.0,22.0),"preview.back","←",c)
-        sh.button(mut frame,rect(x+29.0,33.0,24.0,22.0),"preview.forward","→",c)
-        sh.fill(rect(67.0,33.0,1.0,22.0),c.line)
-        x=75.0
+    if g.line.w>0.0 {
+        let hint=if g.line.w>=106.0*k { "Find in preview" } else { "Find" }
+        p.bar.field.paint_line(mut stage.frame,font,ui_box(origin,g.line),c,focus is .Query,hint)
     }
-    if w>=155.0 {
-        sh.button(mut frame,rect(x,33.0,21.0,22.0),"preview.previous","‹",c)
-        let number=rect(x+26.0,33.0,42.0,22.0)
-        if focus is .Page { p.bar.page.paint(mut sh,number,c,true,"") }
-        else {
-            sh.fill(number,c.bg.with_alpha(0.80),3.0)
-            sh.text(number,"${p.page}",c.ink,13.0,ui.FACE_REGULAR,.Center)
-        }
-        frame.hit(ui_box(origin,number),"preview.page","","Go to page")
-        sh.text(rect(x+72.0,33.0,39.0,22.0),"/ ${p.sizes.len()}",c.ink,12.0)
-        sh.button(mut frame,rect(x+112.0,33.0,21.0,22.0),"preview.next","›",c)
-        x+=141.0
-        if w-x>87.0 {
-            sh.fill(rect(x,33.0,1.0,22.0),c.line)
-            sh.button(mut frame,rect(x+8.0,33.0,22.0,22.0),"preview.zoom-out","−",c)
-            sh.button(mut frame,rect(x+35.0,33.0,22.0,22.0),"preview.zoom-in","+",c)
-            sh.button(mut frame,rect(x+62.0,33.0,24.0,22.0),"preview.fit","↔",c)
-            sh.text(rect(x+91.0,33.0,w-x-95.0,22.0),"${(p.zoom*100.0+0.5).to_u64()}%",c.ink,12.0)
-        }
-    }
-    let summary=p.bar.summary()
-    let space=if summary.is_empty() || w<246.0 { 0.0 } else { 76.0 }
-    let tools=if w<204.0 { 0.0 } else { 87.0 }
-    let query=rect(7.0,60.0,w-14.0-tools-space,22.0)
-    p.bar.field.paint(mut sh,query,c,focus is .Query,"Find in preview")
-    frame.hit(ui_box(origin,query),"preview.query","","Find in preview")
-    x=query.right()+5.0
-    if tools>0.0 {
-        sh.button(mut frame,rect(x,60.0,27.0,22.0),"preview.case","Aa",c,p.bar.sensitive)
-        sh.button(mut frame,rect(x+32.0,60.0,22.0,22.0),"preview.previous_hit","‹",c)
-        sh.button(mut frame,rect(x+59.0,60.0,22.0,22.0),"preview.next_hit","›",c)
-        if space>0.0 { sh.text(rect(x+84.0,60.0,space,22.0),summary,c.muted,11.5,ui.FACE_REGULAR,.Center) }
-    }
-    if rows>0 {
-        sh.fill(rect(7.0,89.0,w-14.0,1.0),c.line)
-        if p.bar.outline is .Shown(items) {
-            let start=std.num.min(p.bar.first,items.len()-rows)
-            for i in 0..rows {
-                let item:view Choice=items[start+i]
-                let y=96.0+i.to_f32()*25.0
-                let r=rect(7.0,y,w-14.0,22.0)
-                sh.fill(r,c.bg.with_alpha(0.74),3.0)
-                sh.text(rect(13.0,y,w-78.0,22.0),item.label,c.ink,12.0)
-                sh.text(rect(w-56.0,y,44.0,22.0),item.detail,c.muted,11.0,ui.FACE_REGULAR,.Center)
-                frame.hit(ui_box(origin,r),"preview.destination",item.value,item.label)
-            }
-        } else {
-            sh.text(rect(12.0,95.0,w-24.0,22.0),if p.bar.outline is .Loading { "Loading outline…" } else { "No document outline" },c.muted,12.0)
-        }
-    }
-    frame.sheets.push(move sh)
 }
 test "a stationary drag follows one press across repeated frames and clamps to the viewport" {
     let area=rect(412.0,33.0,600.0,400.0)

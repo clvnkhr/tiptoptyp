@@ -21,6 +21,8 @@ struct PreviewBar {
     lookup:Lookup=.Idle
     outline:Bookmarks=.Closed
     first:u64=0
+    visible_marks:u64=0
+    pitch:f32=25.0
     offset:Option<BarPoint>=.None
     anchor:Option<BarPoint>=.None
     bounds:ui.Rect=blank()
