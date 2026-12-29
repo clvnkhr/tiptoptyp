@@ -21,6 +21,7 @@ struct Screen {
     blurred:bool=false
     parking:Parking=Parking {}
     frames:FrameCounts=FrameCounts {}
+    footer:Option<FooterMetrics>=.None
     notices:StatusLog=StatusLog {}
     archives:ArchiveState=ArchiveState {}
     graph:UndoGraph=UndoGraph {}

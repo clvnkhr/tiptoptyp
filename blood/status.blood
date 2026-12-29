@@ -31,6 +31,7 @@ struct StatusLog {
     style:FloatOptions=FloatOptions {}
     shown:Vec<NoticeRow>=[]
     lane:ui.Rect=blank()
+    floating:ui.Rect=blank()
     held:Option<u64>=.None
     trigger:str=""
     input_at:u64=0
@@ -72,15 +73,21 @@ fn StatusLog.dismiss(mut log:StatusLog) {
     log.held=.None
     log.alarm=.None
 }
-fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,shift:f32=0.0,lift:f32=0.0,top:f32=0.0) -> Option<NoticeAlarm> {
-    log.shown.clear()
+fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,available:Option<ui.Rect>=.None) -> Option<NoticeAlarm> {
+    let lane=available ?? rect(log.lane.x,0.0,log.lane.w,log.lane.y)
     let style=log.style
     let wait=91000u64
-    let lane=log.lane
     let h=16.0*k
-    let bottom=lane.y-lift-4.0*k
+    let bottom=lane.bottom()-4.0*k
+    if log.held.is_some() && !log.shown.is_empty() {
+        let b=log.floating
+        if b.x!=lane.x || b.y!=lane.y || b.w!=lane.w || b.h!=lane.h ||
+            log.shown[0].bounds.h!=h || log.shown.len()>style.lines { log.held=.None }
+    }
+    log.floating=lane
+    log.shown.clear()
     let i=log.items.len()
-    while style.enabled && i>1 && log.shown.len()<style.lines && bottom>=h {
+    while style.enabled && i>1 && log.shown.len()<style.lines && bottom>=h && lane.w>=48.0*k {
         i-=1
         let item:view Notice=log.items[i-1]
         let .Some(since)=item.since else { continue }
@@ -89,9 +96,9 @@ fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,shift:f32=0.0,lift:f32=0.0,
         let elapsed=age-std.num.min(age,style.hold)
         let fade=elapsed.to_f32()/style.fade.to_f32()
         let y=bottom-h-style.rise*fade
-        if y<top { break }
+        if y<lane.y { break }
         let extent=std.num.min(lane.w,(item.text.len()+item.input.len()+4).to_f32()*6.8*k)
-        log.shown.push(NoticeRow { index:i-1,bounds:rect(lane.x+shift,y,lane.w,h),alpha:style.opacity*(1.0-fade),span:extent })
+        log.shown.push(NoticeRow { index:i-1,bounds:rect(lane.x,y,lane.w,h),alpha:style.opacity*(1.0-fade),span:extent })
         if log.held.is_none() { wait=std.num.min(wait,if age<style.hold { style.hold-age } else { std.num.min(32u64,style.fade-elapsed) }) }
         bottom-=h+4.0*k
     }

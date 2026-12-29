@@ -97,6 +97,69 @@ def notifications(opts):
         print("PASS Git failure, collapse, geometry, shortcut, full copy, compact inline history, dismiss and opt-out", flush=True)
 
 
+def compact(opts):
+    from preview_find import PAPER, PROFILE
+    profile = {**PROFILE, "floating_status": {"hold_seconds": 60}, "interface_theme": "Dark"}
+    with workspace("Small.typ", PAPER, opts, profile=profile) as s:
+        renderer = "Tinymist" if opts.interactive else "PDFium"
+        s.renderer(renderer)
+        s.post("resize", 640, 400)
+        s.key("cmd+alt+f")
+        s.trigger("view.problems")
+        s.post("focus", "preview")
+        s.key("cmd+f")
+        before = status(s)
+        assert before["count"] >= 2 and not before["floating"] and not before["timer"], before
+        if opts.capture:
+            s.snapshot("Short editor")
+        s.post("resize", 900, 570)
+        drag = s.controls()["preview.drag"]
+        s.post("pointer", "down", drag["x"], drag["y"])
+        s.post("pointer", "move", drag["x"], 310)
+        s.post("pointer", "up", drag["x"], 310)
+        bar = s.controls()["preview.bar"]
+        recent = status(s)["floating"]
+        assert recent and status(s)["timer"]
+        for row in recent:
+            x, y, w, h = row["bounds"]
+            assert x+w < bar["x"] - bar["width"]/2 and y+h < bar["y"] + bar["height"]/2
+        s.post("hover", x+4, y+h/2)
+        assert "status.dismiss" in s.controls() and not status(s)["timer"]
+        s.post("resize", 640, 400)
+        assert not status(s)["floating"] and not status(s)["timer"] and "status.dismiss" not in s.controls()
+        s.post("resize", 900, 570)
+        assert status(s)["floating"] and status(s)["timer"] and "status.dismiss" not in s.controls()
+        assert status(s)["count"] >= before["count"] and s.source() == PAPER
+        if opts.capture:
+            s.snapshot("Moved toolbar")
+        print("PASS", renderer, "Find, Problems, moved preview, resize while hovering and retained history")
+
+
+def scale(opts):
+    from preview_find import PAPER, PROFILE
+    for pct in [75, 150]:
+        profile = {**PROFILE, "interface_theme": "Light", "ui_scale_percent": pct,
+                   "floating_status": {"hold_seconds": 60}}
+        with workspace("Small.typ", PAPER, opts, profile=profile) as s:
+            renderer = "Tinymist" if opts.interactive else "PDFium"
+            s.renderer(renderer)
+            s.post("resize", 640, 400)
+            s.key("cmd+alt+f")
+            s.trigger("view.problems")
+            s.post("focus", "preview")
+            s.key("cmd+f")
+            before = status(s)
+            assert before["lane"][2] >= 125 * pct/100 and not before["floating"], before
+            if opts.capture:
+                s.snapshot(f"{pct}% status")
+            s.select(0, 13)
+            after = status(s)
+            assert after["lane"][2] >= 125 * pct/100 and after["lane"][2] <= before["lane"][2]
+            s.select(0)
+            assert status(s)["lane"] == before["lane"]
+            print("PASS", renderer, pct, "percent footer fits position, selection and status")
+
+
 def shadow(opts):
     # Compare the exact same viewport with and without the floating label.
     # Blank spaces within the text and the hover button must keep the tint.
@@ -111,7 +174,8 @@ def shadow(opts):
             report = status(s)
             row = report["floating"][0]
             x, y, width, h = row["bounds"]
-            assert row["text"] == "Hid Explorer" and width == report["lane"][2]
+            window_width = s.post("state")["window"]["size"][0]
+            assert row["text"] == "Hid Explorer" and width == min(report["lane"][2], window_width-x-6)
             assert x > s.controls()["split.sidebar"]["x"] + 20
             s.post("hover", x+4, y+h/2)
             before = s.post("snapshot")
@@ -179,3 +243,5 @@ if __name__ == "__main__":
     notifications(options)
     timing(options)
     shadow(options)
+    compact(options)
+    scale(options)

@@ -18,26 +18,33 @@ fn Sheet.floating_text(mut sheet:Sheet,box:ui.Rect,text:str,ink:ui.Color,shade:u
     }
     sheet.text(box,text,ink.with_alpha(alpha),pt,ui.FACE_MEDIUM)
 }
-// When Explorer is visible its bottom rows are permanent controls. Start
-// messages over the document instead. Keep the footer's width and height.
-fn Placement.notice_shift(p:Placement,lane:ui.Rect,gutter:f32,k:f32) -> f32 {
-    if p.sidebar.w<=0.0 { return 0.0 }
-    let x=p.sidebar.right()+5.0+std.num.max(gutter,24.0*k)
-    std.num.clamp(x-lane.x,0.0,ui.nonneg_f32(p.footer.right()-lane.right()-6.0*k))
+// Reserve the working area for the document. Older messages can use the
+// bottom third, without covering Find, panel headings or a moved toolbar.
+fn Placement.notice_area(p:Placement,lane:ui.Rect,gutter:f32,k:f32) -> ui.Rect {
+    let x=if p.sidebar.w>0.0 { std.num.max(lane.x,p.sidebar.right()+5.0+std.num.max(gutter,24.0*k)) } else { lane.x }
+    let bottom=if p.panel.h>0.0 { p.panel.y-5.0 } else { lane.y }
+    let top=std.num.max(p.title.bottom(),std.num.max(p.search.bottom(),p.compare.bottom()))
+    let width=std.num.min(lane.w,p.footer.right()-x-6.0*k)
+    let height=ui.nonneg_f32(std.num.min((bottom-top-4.0*k)/3.0,bottom-top-90.0*k))
+    rect(x,bottom-height,width,height)
+}
+fn Paper.avoid_toolbar(p:Paper,available:ui.Rect,area:ui.Rect,k:f32) -> ui.Rect {
+    let r=p.bar.bounds
+    if !p.bar.open || p.sizes.is_empty() || p.renderer=="Image" || area.w<80.0 || area.h<32.0 ||
+        r.y>=available.bottom() || r.bottom()<=available.y || r.right()<=available.x-22.0*k || r.x>=available.right() { return available }
+    rect(available.x,available.y,r.x-available.x-6.0*k,available.h)
 }
 fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform } {
     let now=Platform.nanos()/1000000
     let k=s.scale
-    let lane=s.notices.lane
-    let shift=s.layout.notice_shift(lane,s.code.gutter,k)
-    let lift=if s.layout.panel.h>0.0 { ui.nonneg_f32(lane.y-s.layout.panel.y+5.0) } else { 0.0f32 }
-    lane.y-=lift
-    if s.notices.arrange(now,k,shift,lift,s.layout.title.bottom()+2.0) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
+    let lane=s.layout.notice_area(s.notices.lane,s.code.gutter,k)
+    lane=s.asset.avoid_toolbar(lane,s.layout.asset,k)
+    if s.popout.is_none() { lane=s.paper.avoid_toolbar(lane,s.layout.paper,k) }
+    if s.notices.arrange(now,k,.Some(lane)) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
     if s.notices.shown.is_empty() || s.stage.menu is .Some(d) && d.reader.is_some() { return }
-    lane.x+=shift
     let left=ui.nonneg_f32(lane.x-21.0*k)
-    let top=ui.nonneg_f32(lane.y-(s.notices.shown.len().to_f32()*20.0+5.0)*k-s.notices.style.rise)
-    let sheet=Sheet { bounds:rect(left,top,lane.right()-left,lane.y-top),overlay:true }
+    let top=ui.nonneg_f32(lane.bottom()-(s.notices.shown.len().to_f32()*20.0+5.0)*k-s.notices.style.rise)
+    let sheet=Sheet { bounds:rect(left,top,lane.right()-left,lane.bottom()-top),overlay:true }
     for row in s.notices.shown {
         let item:view Notice=s.notices.items[row.index]
         let b=row.bounds
@@ -94,17 +101,17 @@ test "floating messages clear the sidebar and keep their width and hover geometr
     let p=Placement { sidebar:rect(0.0,32.0,230.0,605.0),footer:rect(0.0,637.0,820.0,23.0) }
     let lane=rect(22.0,637.0,448.0,23.0)
     let log=StatusLog { lane }
-    let shift=p.notice_shift(lane,45.0,1.0)
+    let area=p.notice_area(lane,45.0,1.0)
     log.record("Hid explorer",false,10,"")
     log.record("Showed explorer",false,20,"")
-    let _=log.arrange(30,1.0,shift)
+    let _=log.arrange(30,1.0,.Some(area))
     let b=log.shown[0].bounds
     assert b.x==280.0 && b.w==lane.w && b.right()<p.footer.right()
     assert !log.hover(lane.x+12.0,b.y+6.0,31) && log.hover(b.x+12.0,b.y+6.0,31)
-    let _=log.arrange(31,1.0,shift,200.0,32.0)
+    let _=log.arrange(31,1.0,.Some(rect(area.x,32.0,area.w,405.0)))
     assert log.shown[0].bounds.bottom()<=437.0
-    let _=log.arrange(32,1.0,shift,605.0,32.0)
+    let _=log.arrange(32,1.0,.Some(blank()))
     assert log.shown.is_empty() && log.held.is_none() && log.alarm.is_none()
     p.sidebar=blank()
-    assert p.notice_shift(lane,45.0,1.0)==0.0
+    assert p.notice_area(lane,45.0,1.0).x==lane.x
 }

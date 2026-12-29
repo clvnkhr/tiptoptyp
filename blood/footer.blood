@@ -1,0 +1,62 @@
+namespace tiptoptyp
+
+// Keep the exact info string on the wire. A narrow window can hide totals
+// without losing the position and selection readout.
+struct FooterMetrics {
+    font:FieldMetrics
+    info:str
+    width:f32
+    position:str
+}
+@derive(Copy)
+struct FooterLayout { status:ui.Rect,info:ui.Rect,compact:bool }
+
+fn FieldMetrics.label_width(f:FieldMetrics,label:str) -> f32 needs { ui.WindowHost } {
+    if label.is_empty() { return 0.0 }
+    let bytes=std.bytes.of_str(label)
+    let w=ui.WindowHost.measure_text(f.host,bytes,f.pt,f.face.to_u64(),bytes[0..0])
+    if w.is_finite() && w>0.0 { w } else { label.char_count().to_f32()*f.pt*0.56 }
+}
+fn FooterMetrics.measure(font:FieldMetrics,info:str) -> FooterMetrics needs { ui.WindowHost } {
+    let position=if (try info.split_once("   │   ")) is .Ok(parts) { parts.before.clone() } else { info.clone() }
+    FooterMetrics { font,info:info.clone(),position:move position,width:font.label_width(info) }
+}
+fn FooterLayout.fit(foot:ui.Rect,k:f32,lead:f32,measured:f32) -> FooterLayout {
+    let x=foot.x+lead+22.0*k
+    let last=foot.right()-8.0*k
+    let available=ui.nonneg_f32(last-14.0*k-x)
+    let limit=std.num.max(available*0.5,available-125.0*k)
+    let width=if measured>0.0 { std.num.min(limit,measured+4.0*k) } else { 0.0f32 }
+    let info=rect(last-width,foot.y,width,foot.h)
+    let status=rect(x,foot.y,available-width,foot.h)
+    FooterLayout { status,info,compact:measured>width }
+}
+fn Screen.footer_info(mut s:Screen,mut sheet:Sheet,foot:ui.Rect,lead:f32,p:Swatches) needs { ui.WindowHost } {
+    let k=s.scale
+    let font=s.stage.field_metrics(11.5*k)
+    if !(s.footer is .Some(old) && old.font==font && old.info==s.chrome.info) {
+        s.footer=.Some(FooterMetrics.measure(font,s.chrome.info))
+    }
+    let .Some(stats)=s.footer else { return }
+    let layout=FooterLayout.fit(foot,k,lead,stats.width)
+    s.notices.lane=layout.status
+    let text=if layout.compact { stats.position.clone() } else { stats.info.clone() }
+    sheet.text(layout.info,text,p.muted,font.pt,ui.FACE_REGULAR,.Right)
+}
+
+test "the footer leaves room for status at all interface scales, including Vim and long selections" {
+    for width in [640.0f32,900.0,1600.0] {
+        for k in [0.75f32,1.0,1.5] {
+            for lead in [0.0f32,90.0*k] {
+                let foot=rect(0.0,410.0,width,23.0*k)
+                for stats in [0.0f32,188.0*k,500.0*k] {
+                    let layout=FooterLayout.fit(foot,k,lead,stats)
+                    assert layout.status.w>=125.0*k && layout.status.x>lead
+                    assert layout.status.right()+13.0*k<=layout.info.x && layout.info.right()<width
+                    assert layout.compact || layout.info.w>=stats
+                    if width==640.0 && stats>600.0 { assert layout.compact }
+                }
+            }
+        }
+    }
+}

@@ -796,6 +796,15 @@ times. Hover restarts the timer at the configured opacity cap. Dismiss clears
 all floating timestamps, including overflow, while preserving the current
 notice and the history log. No frames are scheduled after expiry.
 
+Blood reserves space for the measured document readout, retaining position
+and selection ahead of totals on narrow windows. The last measurement is
+keyed by the displayed string, host, face, size and font generation.
+Floating history fits the bottom third of the document, clear of Find,
+the bottom panel and a moved preview toolbar. Changing the available area
+releases any hover. A short pane hides older notices and cancels their
+wake-up without deleting history. Restoring space checks the original
+timestamps.
+
 Opening status history captures the bounded log for that popup. The popup
 owns selection, initial row focus, and scrolling, so a background notice
 cannot change which message the user is reading or copying. Copy uses the
