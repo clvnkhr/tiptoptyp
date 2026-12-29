@@ -184,7 +184,7 @@ test "Rail filters preserve source ordering and independent state" {
 }
 
 fn Screen.focus_rail(mut s:Screen,id:u64) {
-    if !searchable(id) { return }
+    if !searchable(id) && id!=1 { return }
     s.set_focus(.Shelf(id))
     s.stage.dirty=true
 }
@@ -195,7 +195,7 @@ fn Screen.rail_selection(s:Screen,mut sheet:Sheet,id:u64,index:u64,y:f32,pitch:f
 }
 fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
     let .Some(id)=s.focus.shelf() else { return false }
-    if !searchable(id) || !s.chrome.sidebar { return false }
+    if (!searchable(id) && id!=1) || !s.chrome.sidebar { return false }
     let editing=s.focus is .ShelfQuery(_)
     if mods==0 && (code==63232 || code==63233) {
         let name=shelf_names()[id].clone()
@@ -218,6 +218,7 @@ fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
     if editing || mods!=0 { return false }
     if code==27 { s.set_focus(.Source);s.stage.dirty=true }
     else if code==13 { s.rail_accept() }
+    else if id==1 { return false }
     else if !key_text(code,0).is_empty() { s.find_shelf(id);s.edit_field(key_text(code,0)) }
     true
 }

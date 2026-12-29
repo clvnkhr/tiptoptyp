@@ -7,7 +7,7 @@ struct RailLayout {
     open:Vec<u64>=[]
     minimum:f32=0.0
 }
-fn rail_layout(order:Vec<u64>,expanded:Vec<str>,room:f32,k:f32,weights:Vec<f32>) -> RailLayout {
+fn rail_layout(order:Vec<u64>,expanded:Vec<str>,room:f32,k:f32,weights:Vec<f32>,git_rows:u64=2) -> RailLayout {
     let names=shelf_names()
     let layout=RailLayout {}
     for _ in names { layout.heights.push(0.0) }
@@ -22,7 +22,9 @@ fn rail_layout(order:Vec<u64>,expanded:Vec<str>,room:f32,k:f32,weights:Vec<f32>)
     layout.minimum=std.num.min(44.0*k+8.0,room/count)
     let spare=ui.nonneg_f32(room-layout.minimum*count)
     let git=layout.open.contains(1) && count>1.0
-    let git_height=if git { std.num.clamp(44.0*k+8.0,layout.minimum,layout.minimum+spare) } else { 0.0f32 }
+    let grip=if git && layout.open[layout.open.len()-1]==1 && git_rows>2 { 0.0f32 } else { 8.0f32 }
+    let desired=22.0*k*std.num.clamp(git_rows,2u64,8u64).to_f32()+grip
+    let git_height=if git { std.num.clamp(desired,layout.minimum,room/count) } else { 0.0f32 }
     let shared=(room-git_height)/std.num.max(1.0f32,count-if git { 1.0 } else { 0.0 })
     for id in layout.open {
         layout.heights[id]=if total>0.0 { layout.minimum+spare*(weights.get(id) ?? 1.0)/total }
@@ -70,4 +72,17 @@ test "Explorer dividers transfer height to the next open identity, with a shared
     assert end.stretch(2,-90.0,move1)==move1
     let tiny=rail_layout(order,open,63.0,1.0,move1)
     assert tiny.heights[0]==21.0 && tiny.heights[7]==21.0
+}
+test "only automatic Git heights respond to changed files, with room for smaller sections" {
+    let order:Vec<u64>=[0,1,2]
+    let expanded:Vec<str>=["Files","Git","Contents"]
+    let clean=rail_layout(order,expanded,600.0,1.0,[])
+    let changed=rail_layout(order,expanded,600.0,1.0,[],7)
+    assert clean.heights[1]==52.0 && changed.heights[1]==162.0
+    assert changed.heights[0]==changed.heights[2]
+    let weights=changed.stretch(0,23.0,[])
+    let resized=rail_layout(order,expanded,600.0,1.0,weights)
+    assert resized.heights==rail_layout(order,expanded,600.0,1.0,weights,8).heights
+    let small=rail_layout(order,expanded,282.0,1.0,[],8)
+    assert small.heights[0]==94.0 && small.heights[1]==94.0
 }

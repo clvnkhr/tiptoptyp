@@ -133,8 +133,8 @@ fn Workspace.render_explorer(w: Workspace) needs { Native } {
     if !w.sidebar { return }
     let rows = Map.new<str,Vec<Choice>>()
     rows.insert("Files", w.tree_rows())
-    rows.insert("Git", w.git.rows())
     post("shelves", rows)
+    w.git_panel()
     w.render_index()
 }
 fn Workspace.folder(w: Workspace) -> str {

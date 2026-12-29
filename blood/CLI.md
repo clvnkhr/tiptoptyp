@@ -565,7 +565,11 @@ write actions in temporary directories.
 `git.error` after each operation. `working` and `staged` list saved paths.
 `hunks` compares HEAD with the current editor, including unsaved changes.
 The ranges use zero-based lines with an exclusive end. A deletion has
-an empty range on the new side.
+an empty range on the new side. In `controls`, the `explore` entries
+under Git identify the branch and repository-relative changed paths.
+Use `context X Y` on a row to open its menu. Two successive `click X Y`
+commands on a changed file open a comparison. Use `hover X Y` over the
+mark near a Files row’s right edge to read its staged or working state.
 
 ```sh
 blood/out/ttt drive --pdfium path/to/changed.typ <<'END'

@@ -43,6 +43,9 @@ struct Screen {
     owner:u64 = 0
     focus:Responder = .Source
     tree_choice:str=""
+    file_marks:FileMarks=FileMarks {}
+    badge_path:str=""
+    git_opening:Option<GitClick>=.None
     resize_hover:str=""
     hover_status:bool=false
     hover_control:str=""
@@ -245,6 +248,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     s.shelf_scroll.clear()
                     s.context_menu=.None
                     s.rail=rail_panes()
+                    s.file_marks=FileMarks {}
+                    s.badge_path=""
                     if s.focus.shelf().is_some() { s.set_focus(.Source) }
                 }
                 if !c.sidebar && s.focus.shelf().is_some() { s.set_focus(.Source) }
@@ -520,6 +525,13 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "undoGraph"=>{
             if (try std.json.decode<UndoTree>(json)) is .Ok(tree) { s.graph.load(move tree) }
         },
+        "git.shelf"=>{
+            if (try std.json.decode<GitShelf>(json)) is .Ok(data) && data.workspace==s.chrome.root && (data.paths.is_some() || data.rows!=s.rail[1].items) {
+                if s.stage.down is .Some(h) && h.name=="explore" && h.owner==1 { s.stage.down=.None }
+                s.file_marks.update(data)
+                s.load_rows(1,move data.rows)
+            }
+        },
         "shelves"=>{
             if (try std.json.decode<Map<str,Vec<Choice>>>(json)) is .Ok(lists) {
                 let names=shelf_names()
@@ -532,7 +544,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "rail.catalog"=>if (try std.json.decode<CatalogReply>(json)) is .Ok(reply) { s.inventory_reply(move reply) },
         "rail.refresh"=>{ s.inventory_clear();if s.rail[0].searching() { s.update_filter(0) } },
         "searchExplorer"=>s.find_shelf(0),
-        "resetSearch"=>{ s.tree_choice="";s.inventory_clear();s.rail=rail_panes();s.set_focus(.Source) },
+        "resetSearch"=>{ s.tree_choice="";s.inventory_clear();s.rail=rail_panes();s.file_marks=FileMarks {};s.set_focus(.Source) },
         "section"=>s.open_shelf(body),
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}

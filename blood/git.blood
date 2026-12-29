@@ -55,11 +55,10 @@ fn Workspace.git_changed(w: Workspace) -> bool {
     if w.tabs.is_empty() || w.tabs[w.active].lang.asset() { return w.git.target.owner != 0 }
     w.git.target.owner != w.tabs[w.active].owner || w.git.target.path != w.tabs[w.active].path
 }
-fn Workspace.git_panel(w: Workspace) needs { Native } {
-    if !w.sidebar { return }
-    let rows = Map.new<str,Vec<Choice>>()
-    rows.insert("Git",w.git.rows())
-    post("shelves",rows)
+fn Workspace.git_panel(w:Workspace,update:GitUpdate=.Rows) needs { Native } {
+    if !w.sidebar && update==.Rows { return }
+    if w.git.target.root!=w.root { return }
+    post("git.shelf",w.git.shelf(update))
 }
 fn Workspace.git_error(mut w: Workspace, error: str) needs { Native } {
     w.git.snapshot.error = error.clone()
@@ -163,9 +162,12 @@ fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
         w.render_explorer()
         w.sync_preview()
     }
+    let update:GitUpdate=if w.git.snapshot.review.root!=snapshot.review.root ||
+        w.git.snapshot.review.changes!=snapshot.review.changes { .Status } else { .Rows }
     if action=="setup_hosted" && snapshot.error.is_empty() {
         w.git.snapshot = move snapshot
         if next { w.git.snapshot.file = Baseline {} }
+        w.git_panel(update)
         w.github_action("github.inspect")
         return
     }
@@ -184,7 +186,7 @@ fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
         w.git_compare()
     }
     w.git_diff()
-    w.git_panel()
+    w.git_panel(update)
     w.render_panel()
     w.chrome()
 }

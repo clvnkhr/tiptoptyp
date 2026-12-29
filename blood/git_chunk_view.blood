@@ -148,38 +148,3 @@ fn Screen.chunk_report(s:Screen) -> str {
     let .Some(c)=s.chunk else { return "{\"chunk\":null}" }
     "{\"chunk\":{\"ticket\":${c.owner.ticket},\"index\":${c.owner.index},\"count\":${c.count},\"kind\":${quote(c.kind)},\"split\":${c.review.split},\"bounds\":${std.json.encode(tip_box(c.bounds))},\"first\":${c.first},\"visible\":${c.visible},\"rows\":${c.review.rows.len()}}}"
 }
-fn Sheet.git_row(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme) {
-    let p=theme.swatches()
-    let w=sh.bounds.w
-    let file=row.value.starts_with("git:file.")
-    let group=row.value=="git:stage_all" || row.value=="git:unstage_all"
-    let branch=row.label.starts_with("⑂")
-    let symbol=if file { "doc" } else if branch { "arrow.triangle.branch" } else {
-        match row.value {
-            "git:push"=>"arrow.up","git:pull"=>"arrow.down","git:fetch"=>"arrow.triangle.2.circlepath",
-            "git:setup"=>"gearshape","git:commit"=>"checkmark.circle","git:revert"=>"arrow.uturn.backward",
-            "git:refresh" if row.label=="Refresh"=>"arrow.clockwise",
-            "git:log"=>"clock",_=>"",
-        }
-    }
-    let tint=if file && matches_name(row.detail,"D DD UD") { theme.ink("error") }
-        else if file && matches_name(row.detail,"A ? ??") { theme.ink("success") } else { p.accent }
-    let left=if !symbol.is_empty() { 32.0*k } else { 12.0*k }
-    let reserve=if row.detail.is_empty() { 0.0f32 } else if file { 32.0*k } else {
-        std.num.min(w*0.4,(row.detail.char_count().to_f32()*6.8+8.0)*k)
-    }
-    if group { sh.fill(rect(6.0,y,w-12.0,pitch),p.muted.with_alpha(0.08),5.0) }
-    if !symbol.is_empty() { sh.symbol(rect(10.0*k,y,18.0*k,pitch),symbol,if file || branch { tint } else { p.muted },12.0*k) }
-    let label=if branch { row.label.strip_prefix("⑂  ") ?? row.label.clone() } else { row.label.clone() }
-    let pt=12.0*k
-    let line=line_box(rect(left,y,w-left-reserve-10.0,pitch),pt)
-    sh.text(line,label,p.ink,pt,if branch || group { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
-    if reserve==0.0 { return }
-    if file {
-        let width=reserve-6.0*k
-        sh.fill(rect(w-reserve-3.0*k,y+2.0,width,pitch-4.0),tint.with_alpha(0.16),4.0)
-        sh.text(rect(w-reserve-3.0*k,line.y,width,line.h),row.detail,p.ink,pt,ui.FACE_MEDIUM,.Center)
-    } else {
-        sh.text(rect(w-reserve-10.0,line.y,reserve,line.h),row.detail,if group { p.accent } else { p.muted },pt,ui.FACE_REGULAR,.Right)
-    }
-}

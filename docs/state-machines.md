@@ -2449,6 +2449,20 @@ and open document rebinding. Linked projects keep their explicit move flow.
 
 ### Blood Explorer filtering and layout
 
+An accepted Git review supplies both the changed-file rows and a separate
+index for Files. A changed status replaces the index, including removals.
+Section-only updates keep it. Workspace departure clears both. The tree
+covers changes past the display limit of 500 rows per group and only
+marks ancestors in the open workspace. An automatic height allows up to
+eight visible Git rows when there is room. Manual weights take precedence.
+
+The first Git file click opens a menu immediately. The inline menu owns
+the first click and may capture a second press on the same path and
+generation. Releasing elsewhere cancels. A successful double-click submits
+the menu’s Compare action with the original ticket. A secondary click
+opens the same choices without starting a double-click. Keyboard input,
+scrolling or dismissal cancels the gesture.
+
 Each section owns a query, matched rows, keyboard selection and a viewport
 size. Changing a query rebuilds its results and returns it to the top.
 A Files query first filters the current tree, then starts one name scan

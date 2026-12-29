@@ -1,0 +1,172 @@
+namespace tiptoptyp
+
+fn file_symbol(path:str) -> str {
+    match language(path) {
+        .Typst|.TeX=>"doc.text",.Markdown=>"doc.plaintext",.Image=>"photo",.Pdf=>"doc.richtext",
+        .Bib=>"books.vertical",.Json=>"curlybraces",
+        .Text=>match extension(path) {
+            "csv"|"tsv"=>"tablecells",
+            "py"|"js"|"ts"|"rs"|"c"|"h"|"cpp"|"swift"|"blood"|"sh"|"html"|"css"=>"chevron.left.forwardslash.chevron.right",
+            "toml"|"yml"|"yaml"|"ini"|"ron"=>"slider.horizontal.3",
+            _=>if path==".gitignore" { "arrow.triangle.branch" } else { "doc" },
+        },
+    }
+}
+fn Sheet.change_letter(mut sh:Sheet,box:ui.Rect,t:Theme,area:GitArea,kind:FileChange) {
+    let k=box.h/22.0
+    let ink=kind.ink(t)
+    if area==.Index { sh.fill(rect(box.x,box.y+2.0*k,box.w,18.0*k),ink.with_alpha(0.16),4.0*k) }
+    sh.text(line_box(box,11.5*k),kind.letter(),ink,11.5*k,ui.FACE_SEMIBOLD,.Center)
+}
+fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme,active:bool,mark:Option<FileMark>) {
+    let w=sh.bounds.w
+    let p=theme.swatches()
+    let folder=row.value.starts_with("dir:")
+    let open=folder && row.detail=="open"
+    let step=15.0*k
+    let depth=std.num.min(row.group.len(),(w*0.36/step).to_u64())
+    let x=12.0+depth.to_f32()*step
+    let ink=if active || folder { p.accent } else { p.muted }
+    let icon=if folder { if open { "folder.fill" } else { "folder" } } else { file_symbol(row.label) }
+    if active { sh.fill(rect(7.0,y,w-14.0,pitch),p.accent.with_alpha(0.14),5.0) }
+    for i in 0..depth {
+        let guide=std.f32.round(12.0+(i.to_f32()*15.0+3.0)*k)
+        sh.fill(rect(guide,y,1.0,pitch),p.muted.with_alpha(0.22))
+    }
+    let end=w-11.0
+    if mark is .Some(tag) {
+        let last=rect(w-30.0*k,y,18.0*k,pitch)
+        match tag {
+            .Folder=>{
+                sh.fill(rect(last.x+6.0*k,y+8.0*k,6.0*k,6.0*k),p.accent.with_alpha(0.8),3.0*k)
+                end=last.x
+            },
+            .Single(area,kind)=>{ sh.change_letter(last,theme,area,kind);end=last.x-3.0*k },
+            .Both { staged,working }=>{
+                let prev=rect(last.x-20.0*k,y,last.w,pitch)
+                sh.change_letter(prev,theme,.Index,staged)
+                sh.change_letter(last,theme,.Worktree,working)
+                end=prev.x-3.0*k
+            },
+        }
+    }
+    if folder { sh.symbol(rect(x-3.0*k,y,12.0*k,pitch),if open { "chevron.down" } else { "chevron.right" },p.muted,9.0*k) }
+    sh.symbol(rect(x+8.0*k,y,20.0*k,pitch),icon,ink,13.5*k)
+    let left=x+32.0*k
+    sh.text(line_box(rect(left,y,end-left,pitch),12.4*k),row.label,p.ink,12.4*k,if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+}
+
+fn FileMarks.measure(mut marks:FileMarks,font:FieldMetrics,value:str) -> f32 needs { ui.WindowHost } {
+    if marks.font!=.Some(font) { marks.widths.clear();marks.font=.Some(font) }
+    if (try marks.widths.get(value)) is .Ok(width) { return width }
+    let width=font.label_width(value)
+    if marks.widths.len()>=512 { marks.widths.clear() }
+    marks.widths.insert(value.clone(),width)
+    width
+}
+fn FileMarks.git_row(mut marks:FileMarks,mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,t:Theme,font:FieldMetrics) -> ui.Rect needs { ui.WindowHost } {
+    let p=t.swatches()
+    let w=sh.bounds.w
+    let pt=12.0*k
+    let full=rect(7.0,y,w-14.0,pitch)
+    let group=row.value=="git:stage_all" || row.value=="git:unstage_all"
+    if group || row.value=="git:log" && row.label=="Recent commits" {
+        sh.fill(full,p.muted.with_alpha(0.085),5.0)
+        let width=std.num.min(full.w*0.46,marks.measure(font,row.detail)+14.0*k)
+        let action=rect(full.right()-width,y,width,pitch)
+        let left=full.x+7.0*k
+        sh.text(line_box(rect(left,y,action.x-left,pitch),pt),row.label,p.ink,pt,ui.FACE_SEMIBOLD)
+        if group { sh.text(line_box(action,pt),row.detail,p.accent,pt,ui.FACE_REGULAR,.Center);return action }
+        return full
+    }
+    let branch=row.value=="git:branch"
+    let file=row.value.starts_with("git:file.")
+    let kind=file_change(row.detail)
+    let symbol=if file { file_symbol(basename(row.label)) } else {
+        match row.value {
+            "git:branch"=>"arrow.triangle.branch","git:setup"=>"gearshape",
+            "git:commit"=>"checkmark.circle","git:revert"=>"arrow.uturn.backward",
+            "git:refresh" if row.label=="Refresh"=>"arrow.clockwise",
+            "git:refresh" if row.label=="No saved changes"=>"checkmark",
+            "git:log"=>"clock",_=>"",
+        }
+    }
+    let left=if symbol.is_empty() { 13.0*k } else { 33.0*k }
+    let end=full.right()-4.0*k
+    if !symbol.is_empty() {
+        let tint=if branch || row.value=="git:commit" { p.accent } else { p.muted }
+        sh.symbol(rect(10.0*k,y,19.0*k,pitch),symbol,tint,13.0*k)
+    }
+    if file {
+        let box=rect(end-19.0*k,y,19.0*k,pitch)
+        sh.change_letter(box,t,.Index,kind)
+        end=box.x-6.0*k
+    } else if !row.detail.is_empty() {
+        let reserve=std.num.min(w*0.43,marks.measure(font,row.detail)+4.0*k)
+        sh.text(line_box(rect(end-reserve,y,reserve,pitch),pt),row.detail,p.muted,pt,ui.FACE_REGULAR,.Right)
+        end-=reserve+5.0*k
+    }
+    let label=if file { basename(row.label) } else { row.label.clone() }
+    let line=line_box(rect(left,y,end-left,pitch),pt)
+    sh.text(line,label,p.ink,pt,if branch { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+    let context=if branch { row.group.clone() } else if file && row.label.contains("/") { dirname(row.label) } else { "" }
+    if branch || !context.is_empty() {
+        let at=left+marks.measure(font,label)+8.0*k
+        if branch && end-at>14.0*k {
+            sh.symbol(rect(at-2.0*k,y,11.0*k,pitch),"chevron.down",p.muted,9.0*k)
+            at+=15.0*k
+        }
+        if end-at>29.0*k {
+            sh.text(rect(at,line.y+0.7*k,end-at,line.h),context,p.muted,11.0*k)
+        }
+    }
+    full
+}
+fn FileChange.name(kind:FileChange) -> str {
+    match kind {
+        .Added=>"Added",.Deleted=>"Deleted",.Untracked=>"Untracked",.Conflict=>"Merge conflict",
+        .Renamed=>"Renamed",.Copied=>"Copied",.Type=>"Type changed",.Modified=>"Modified",
+    }
+}
+fn FileMark.hint(tag:FileMark) -> str {
+    match tag {
+        .Folder=>"Contains Git changes",
+        .Single(.Index,kind)=>"Staged · ${kind.name()}",
+        .Single(.Worktree,.Untracked)=>"Untracked file",
+        .Single(.Worktree,kind)=>"Working tree · ${kind.name()}",
+        .Both { staged:.Conflict,.. }=>"Merge conflict",
+        .Both { staged,working }=>"Staged · ${staged.name()}     Working tree · ${working.name()}",
+    }
+}
+fn Screen.badge_motion(mut s:Screen,kind:str,hit:Option<Hot>,x:f32) -> bool {
+    let path=""
+    if kind=="move" && !s.blurred && s.stage.down.is_none() && hit is .Some(h) && h.name=="explore" && h.owner==0 &&
+        (try s.file_marks.by_path.get(h.value)) is .Ok(mark) {
+        let zone=if mark is .Both { .. } { 47.0f32 } else { 27.0f32 }
+        if x>=h.box.right()-zone*s.scale { path=h.value.clone() }
+    }
+    if path!=s.badge_path { s.badge_path=move path;s.stage.dirty=true }
+    if s.badge_path.is_empty() { return false }
+    let _=s.cancel_tip()
+    true
+}
+fn Screen.badge_hint(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
+    if s.badge_path.is_empty() || s.blurred || s.stage.menu.is_some() || s.context_menu.is_some() { return }
+    let .Some(h)=s.stage.under(s.stage.x,s.stage.y) else { return }
+    if h.value!=s.badge_path || h.name!="explore" || h.owner!=0 { return }
+    let .Ok(mark)=try s.file_marks.by_path.get(h.value) else { return }
+    let note=mark.hint()
+    let k=s.scale
+    let pt=12.0*k
+    let width=std.num.min(s.stage.width.to_f32()-22.0,s.stage.field_metrics(pt).label_width(note)+22.0*k)
+    let left=std.num.min(s.layout.sidebar.right()+3.0,s.stage.width.to_f32()-width-8.0)
+    let box=rect(left,h.box.y-2.0*k,width,26.0*k)
+    let sh=Sheet { bounds:box,overlay:true }
+    let body=rect(0.0,0.0,width,box.h)
+    sh.fill(body,p.bg,7.0*k)
+    sh.fill(body,p.surface.with_alpha(0.75),7.0*k)
+    sh.stroke(body,p.muted.with_alpha(0.4),7.0*k)
+    sh.text(line_box(body,pt),note,p.ink,pt,ui.FACE_REGULAR,.Center)
+    s.stage.frame.sheets.push(move sh)
+    s.hint=move note
+}

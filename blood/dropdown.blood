@@ -19,6 +19,7 @@ struct MenuRequest {
 struct MenuSelection { owner:u64, action:str, value:str, ticket:u64=0, payload:str="" }
 enum MenuInput { Pass, Keep, Close, Commit(MenuSelection), Copy(str) }
 struct Dropdown {
+    repeat:GitRepeat=.Idle
     legacy:Option<LegacyImport>=.None
     dialog_keys:DialogKeys=DialogKeys {}
     font:Option<FontSample>=.None
@@ -39,7 +40,10 @@ struct Dropdown {
 fn Dropdown.palette(d:Dropdown) -> bool { d.model.action=="application.command_palette" || d.model.action=="workflow.list" }
 fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value().is_empty() || d.filter.composition.active() }
 fn Dropdown.pitch(d:Dropdown) -> f32 { if d.palette() { 33.0 } else { 31.0 } }
-fn Dropdown.header(d:Dropdown) -> f32 { if font_picker(d.model.action) { 88.0 } else if d.prompt() { 45.0 } else if d.model.build.is_some() { 54.0 } else if d.model.keys { 30.0 } else { 0.0 } }
+fn Dropdown.titled(d:Dropdown) -> bool {
+    d.model.keys || d.model.action=="workflow.git_branch" || d.model.action=="workflow.git_file"
+}
+fn Dropdown.header(d:Dropdown) -> f32 { if font_picker(d.model.action) { 88.0 } else if d.prompt() { 45.0 } else if d.model.build.is_some() { 54.0 } else if d.titled() { 30.0 } else { 0.0 } }
 fn Dropdown.capacity(d:Dropdown) -> u64 {
     let below=d.height-d.anchor.bottom()-12.0
     let above=d.anchor.y-40.0
@@ -193,6 +197,11 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,stage:Stage,mut clipboard:str) -> MenuInp
     .Keep
 }
 fn Dropdown.pointer(mut d:Dropdown,kind:str,x:f32,y:f32,hit:Option<Hot>,mods:u64=0,now:u64=0) -> MenuInput {
+    if !(d.repeat is .Idle) {
+        match d.repeat.motion(kind,x,y,hit,mods,now) {
+            .Compare=>return d.commit("compare"),.Capture=>return .Keep,.Cancel=>return .Close,.Ignore=>{},
+        }
+    }
     if d.legacy.is_some() && (kind!="down" || covers(d.bounds(),x,y)) { return d.legacy_pointer(kind,hit) }
     if d.reader.is_some() && (kind!="down" || covers(d.bounds(),x,y)) {
         let .Some(log)=std.mem.replace(mut d.reader,.None) else { return .Close }
@@ -236,6 +245,7 @@ fn Dropdown.scroll(mut d:Dropdown,dy:f32) {
     let count=d.capacity()
     if dy==0.0 || n<=count { return }
     d.press=.None
+    d.repeat=.Idle
     let amount=std.num.max(1u64,std.f32.round(std.f32.abs(dy)/d.pitch()).to_u64())
     if dy<0.0 { d.first-=std.num.min(amount,d.first) }
     else { d.first=std.num.min(n-count,d.first+amount) }
@@ -272,8 +282,8 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) n
         sh.fill(rect(13.0,45.0,b.w-26.0,0.5),c.muted.with_alpha(0.23))
     } else if d.model.build is .Some(data) {
         sh.build_header(data,b.w,c)
-    } else if d.model.keys {
-        sh.text(rect(16.0,4.0,b.w-32.0,27.0),d.model.title,c.muted,12.0,ui.FACE_MEDIUM)
+    } else if d.titled() {
+        sh.text(line_box(rect(16.0,4.0,b.w-32.0,27.0),12.0),d.model.title,c.muted,12.0,ui.FACE_MEDIUM)
         sh.fill(rect(13.0,31.0,b.w-26.0,0.5),c.muted.with_alpha(0.23))
     }
     if d.font is .Some(sample) {
@@ -316,11 +326,12 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) n
         d.filter.paint_line(mut frame,font,field_inset(bar,.Search),c,.Menu,hint)
     }
 }
-fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect) {
+fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect,move repeat:GitRepeat=.Idle) {
     if model.items.is_empty() && !model.keys { return }
     st.dismiss_menu()
     st.down=.None
     let d=open_dropdown(move model,owner,anchor,st.width.to_f32(),st.height.to_f32())
+    d.repeat=move repeat
     if d.model.keys || d.model.action=="workflow.encoding" { d.dialog_keys=st.dialog_keys.clone() }
     st.menu=.Some(move d)
     st.dirty=true
@@ -353,6 +364,7 @@ fn Stage.menu_event(mut st:Stage,move d:Dropdown,move answer:MenuInput) -> MenuI
 fn Stage.menu_key(mut st:Stage,k:Chord,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return .Pass }
     d.gesture.clear()
+    d.repeat=.Idle
     let answer=d.key(k,st,mut clipboard)
     st.menu_event(move d,move answer)
 }

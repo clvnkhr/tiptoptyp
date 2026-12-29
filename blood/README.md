@@ -446,6 +446,8 @@ python3 tests/pdf_output.py --interactive
 python3 tests/projects.py
 python3 tests/tab_strip.py --capture
 python3 tests/explorer.py --capture
+python3 tests/repository.py --capture
+python3 tests/repository.py --interactive --capture
 python3 tests/shelves.py --capture
 python3 tests/rail_search.py --capture
 make services
@@ -1206,8 +1208,18 @@ input and output, see [Terminal sessions](CLI.md#terminal-sessions).
 ## Local Git
 
 Expand Git in Explorer or press Command-Option-G. Setup changes only the
-selected repository’s author, origin and private exclusion file. Click a colored gutter marker to
-review one change. Use the left and right arrows to step between changes.
+selected repository’s author, origin and private exclusion file. In an
+existing repository, click the branch to see its upstream, fetch, pull
+or push. Click or right-click a changed file for review and staging.
+The section initially makes room for changes. Resizing it yourself keeps
+your preferred split as the number of changes varies.
+
+In Files, a dot on a folder means it contains Git changes. A shaded letter
+marks a staged change. Plain letters mark work still outside the index.
+Both appear when a file also changed after staging. Hover a mark to read
+its meaning.
+
+Click a colored gutter marker to review one change. Use the left and right arrows to step between changes.
 Switch between unified and side-by-side review if there is enough room.
 Press Escape to dismiss the review or Return to open the full comparison.
 Double-clicking a changed text file also opens the full comparison.

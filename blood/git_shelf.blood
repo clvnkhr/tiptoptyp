@@ -1,0 +1,173 @@
+namespace tiptoptyp
+
+// Use the same accepted status snapshot for the Git shelf and the tree.
+// Expanding folders, scrolling and painting never run git status.
+fn Hot.git_options(h:Hot) -> bool {
+    h.name=="explore" && h.owner==1 && (h.value=="git:branch" || h.value.starts_with("git:file."))
+}
+@derive(Copy,Eq,std.Json)
+enum GitArea { Index, Worktree }
+fn GitArea.heading(area:GitArea,count:u64) -> Choice {
+    if area==.Index { choice("Staged · $count","git:unstage_all","Unstage all") }
+    else { choice("Changes · $count","git:stage_all","Stage all") }
+}
+@derive(Copy,Eq,std.Json)
+enum FileChange { Added, Modified, Deleted, Untracked, Conflict, Renamed, Copied, Type }
+fn file_change(code:str) -> FileChange {
+    match code {
+        "A"=>.Added,"D"=>.Deleted,"?"=>.Untracked,"!"|"U"=>.Conflict,"R"=>.Renamed,
+        "C"=>.Copied,"T"=>.Type,_=>.Modified,
+    }
+}
+fn FileChange.letter(kind:FileChange) -> str {
+    match kind {
+        .Added=>"A",.Deleted=>"D",.Untracked=>"?",.Conflict=>"!",.Renamed=>"R",
+        .Copied=>"C",.Type=>"T",.Modified=>"M",
+    }
+}
+fn FileChange.ink(kind:FileChange,t:Theme) -> ui.Color {
+    t.ink(match kind {
+        .Deleted|.Conflict=>"error",.Added|.Copied=>"success",.Modified|.Type=>"warning",
+        .Renamed|.Untracked=>"accent",
+    })
+}
+
+@derive(Copy,Eq,std.Json)
+enum FileMark {
+    Folder
+    Single(GitArea,FileChange)
+    Both { staged:FileChange,working:FileChange }
+}
+@derive(std.Json)
+struct GitPath { name:str,mark:FileMark }
+fn Tracked.mark(file:Tracked) -> FileMark {
+    if file.conflict { return .Both { staged:.Conflict,working:.Conflict } }
+    if file.working.is_empty() { return .Single(.Index,file_change(file.staged)) }
+    if file.staged.is_empty() { return .Single(.Worktree,file_change(file.working)) }
+    .Both { staged:file_change(file.staged),working:file_change(file.working) }
+}
+
+@derive(Copy,Eq)
+enum GitUpdate { Rows, Status }
+@derive(std.Json)
+struct GitShelf {
+    root:str
+    workspace:str
+    rows:Vec<Choice>
+    paths:Option<Vec<GitPath>>=.None
+}
+fn Repository.shelf(g:Repository,update:GitUpdate) -> GitShelf {
+    let review:view Review=g.snapshot.review
+    let shelf=GitShelf { root:review.root.clone(),workspace:g.target.root.clone(),rows:g.rows() }
+    // Republish the paths only on a change to the accepted review. The
+    // 500-row display limit per group does not constrain this index.
+    if update==.Status {
+        shelf.paths=.Some(review.changes.map { file=>GitPath { name:file.path.clone(),mark:file.mark() } })
+    }
+    move shelf
+}
+struct FileMarks {
+    font:Option<FieldMetrics>=.None
+    widths:Map<str,f32>=Map.new<str,f32>()
+    repository:bool=false
+    preferred:u64=2
+    by_path:Map<str,FileMark>=Map.new<str,FileMark>()
+}
+fn FileMarks.update(mut marks:FileMarks,data:GitShelf) {
+    marks.repository=!data.root.is_empty()
+    marks.preferred=2
+    if !marks.repository { marks.by_path.clear();return }
+    if data.rows.find_index({ row=>row.value=="git:commit" }) is .Some(i) {
+        marks.preferred=std.num.clamp(i+1,2u64,8u64)
+    }
+    let .Some(paths)=data.paths else { return }
+    marks.by_path.clear()
+    for file in paths {
+        if !git_project_file(file.name) { continue }
+        let path=std.path.join(data.root,file.name)
+        if !inside(path,data.workspace) { continue }
+        marks.by_path.insert("open:$path",file.mark)
+        for _ in 0..32 {
+            path=dirname(path)
+            if path==data.workspace || path==data.root || marks.by_path.contains("dir:$path") { break }
+            if !inside(path,data.workspace) { break }
+            marks.by_path.insert("dir:$path",.Folder)
+        }
+    }
+}
+
+test "Git projects both sides of a path and only the ancestors in the open workspace" {
+    let r=Review { root:"/repo",branch:"paper",upstream:"origin/paper",changes:[
+        Tracked { path:"docs/lib/energy.typ",staged:"A",working:"M" },
+        Tracked { path:"other/notes.md",working:"?" },
+        Tracked { path:"docs/dual.typ",staged:"U",working:"U",conflict:true },
+    ] }
+    let g=Repository { generation:4,target:GitTarget { root:"/repo/docs" },snapshot:GitSnapshot { review:r } }
+    let panel=g.shelf(.Status)
+    let marks=FileMarks {}
+    marks.update(panel)
+    assert marks.repository && marks.preferred==8
+    assert panel.rows[0].value=="git:branch" && panel.rows[0].group=="origin/paper"
+    assert panel.rows[1].label=="Staged · 2" && panel.rows[4].label=="Changes · 3"
+    assert (marks.by_path.get("dir:/repo/docs/lib") ?? FileMark.Single(.Index,.Added))==.Folder
+    assert (marks.by_path.get("open:/repo/docs/lib/energy.typ") ?? FileMark.Folder)==.Both { staged:.Added,working:.Modified }
+    assert (marks.by_path.get("open:/repo/docs/dual.typ") ?? FileMark.Folder)==.Both { staged:.Conflict,working:.Conflict }
+    assert !marks.by_path.contains("dir:/repo/docs") && !marks.by_path.contains("open:/repo/other/notes.md")
+}
+// The first release opens the menu immediately. Only the same visible
+// file can turn a second press and release into that menu's Compare action.
+struct GitClick { value:str,x:f32,y:f32,when:u64 }
+enum GitRepeat { Idle, First(GitClick), Held(str) }
+@derive(Copy,Eq)
+enum RepeatResult { Ignore, Capture, Compare, Cancel }
+fn GitRepeat.motion(mut gesture:GitRepeat,kind:str,x:f32,y:f32,hit:Option<Hot>,mods:u64,now:u64) -> RepeatResult {
+    if kind=="move" { return if gesture is .Held(_) { .Capture } else { .Ignore } }
+    if kind=="down" {
+        let .First(first)=std.mem.replace(mut gesture,.Idle) else { return .Ignore }
+        if mods!=0 || now<first.when { return .Ignore }
+        let .Some(h)=hit else { return .Ignore }
+        if !h.git_options() || h.value!=first.value { return .Ignore }
+        let clicks=ui.terminal.ClickTracker.new()
+        let _=clicks.record(.Left,first.x,first.y,first.when)
+        if clicks.record(.Left,x,y,now) is .Double {
+            gesture=.Held(first.value.clone())
+            return .Capture
+        }
+    }
+    if kind=="up" && gesture is .Held(_) && std.mem.replace(mut gesture,.Idle) is .Held(value) {
+        if hit is .Some(h) && h.git_options() && h.value==value { return .Compare }
+        return .Cancel
+    }
+    .Ignore
+}
+test "Compare accepts a same-row double click once, rejects an old generation and releases elsewhere" {
+    let item=Hot { name:"explore",owner:1,value:"git:file.4.0",box:rect(0.0,10.0,200.0,22.0) }
+    let updated=Hot { name:"explore",owner:1,value:"git:file.5.0",box:item.box }
+    let first=GitClick { value:item.value.clone(),x:50.0,y:25.0,when:1000000000 }
+    let gesture=GitRepeat.First(first.clone())
+    assert gesture.motion("up",50.0,25.0,.Some(item.clone()),0,0)==.Ignore
+    assert gesture.motion("down",50.0,25.0,.Some(item.clone()),0,1100000000)==.Capture
+    assert gesture.motion("up",50.0,25.0,.Some(item.clone()),0,0)==.Compare
+    assert gesture.motion("up",50.0,25.0,.Some(item.clone()),0,0)==.Ignore
+    gesture=.First(first.clone())
+    assert gesture.motion("down",50.0,25.0,.Some(updated),0,1100000000)==.Ignore
+    gesture=.First(first.clone())
+    assert gesture.motion("down",50.0,25.0,.Some(item.clone()),0,3100000000)==.Ignore
+    gesture=.First(move first)
+    assert gesture.motion("down",50.0,25.0,.Some(move item),0,1100000000)==.Capture
+    assert gesture.motion("up",90.0,70.0,.None,0,0)==.Cancel
+}
+test "marks survive list truncation and row-only updates and clear with a clean review" {
+    let g=Repository { target:GitTarget { root:"/repo" },snapshot:GitSnapshot { review:Review { root:"/repo" } } }
+    for n in 0..510 { g.snapshot.review.changes.push(Tracked { path:"lib/path-$n.typ",working:"M" }) }
+    let snapshot=g.shelf(.Status)
+    assert !snapshot.rows.any({ row=>row.label=="lib/path-509.typ" })
+    let marks=FileMarks {}
+    marks.update(snapshot)
+    assert marks.by_path.contains("open:/repo/lib/path-509.typ") && marks.by_path.contains("dir:/repo/lib")
+    marks.update(g.shelf(.Rows))
+    assert marks.by_path.len()==511
+    g.snapshot.review.changes.clear()
+    marks.update(g.shelf(.Status))
+    assert marks.by_path.is_empty() && marks.preferred==2
+}

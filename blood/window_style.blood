@@ -71,7 +71,7 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
     let count=if maximized { 1.0 } else { sections.len().to_f32() }
     let head=std.num.min(std.f32.round(28.0*k),std.f32.floor(ui.nonneg_f32(b.h-y)/count*0.80))
     let room=ui.nonneg_f32(b.h-y-head*count)
-    s.rail_layout=rail_layout(s.shelf_order,s.expanded,room,k,s.rail_weights)
+    s.rail_layout=rail_layout(s.shelf_order,s.expanded,room,k,s.rail_weights,s.file_marks.preferred)
     for pos in 0..s.shelf_order.len() {
         let i=s.shelf_order[pos]
         let name=sections[i].clone()
@@ -99,7 +99,7 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
             s.stage.frame.hit(rect(b.x+x,b.y+y,24.0,head),"rail.find.$i","","Find in $name",i)
         }
         s.stage.frame.hit(rect(b.x+b.w-31.0,b.y+y,24.0,head),"shelf.pop",name,if maximized { "Restore sections" } else { "Expand section" },i)
-        if name=="Git" && expanded && b.w>=185.0*k && s.rail[i].items.any({ r=>r.value=="git:push" }) {
+        if name=="Git" && expanded && b.w>=185.0*k && s.file_marks.repository {
             let commands=["git.fetch","git.pull","git.push","git.setup"]
             let titles=["Fetch","Pull","Push","Configure Git"]
             let labels=["arrow.clockwise","arrow.down","arrow.up","gearshape"]
@@ -137,7 +137,7 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
 
 // Keep row metrics fixed even for the part at the foot of the pane. The
 // sheet clips all marks and icons, and only full rows count for paging.
-fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) {
+fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) needs { ui.WindowHost } {
     let k=s.scale
     let b=sheet.bounds
     let pitch=22.0*k
@@ -180,14 +180,19 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) {
         if name=="Files" && (row.value.starts_with("dir:") || row.value.starts_with("open:")) {
             let active=if !s.tree_choice.is_empty() { row.value=="open:${s.tree_choice}" || row.value=="dir:${s.tree_choice}" }
                 else { s.chrome.active<s.chrome.tabs.len() && row.value=="open:${s.chrome.tabs[s.chrome.active].path}" }
-            sheet.tree_entry(row,y,pitch,k,p,active)
+            let mark:Option<FileMark>=if (try s.file_marks.by_path.get(row.value)) is .Ok(tag) { .Some(tag) } else { .None }
+            sheet.tree_entry(row,y,pitch,k,s.theme,active,mark)
             s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
             y+=pitch
             continue
         }
         if name=="Git" {
-            sheet.git_row(row,y,pitch,k,s.theme)
-            s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
+            let font=s.stage.field_metrics(12.0*k)
+            let area=s.file_marks.git_row(mut sheet,row,y,pitch,k,s.theme,font)
+            if !row.value.is_empty() {
+                s.stage.frame.hit(rect(b.x+area.x,b.y+y,area.w,pitch),"explore",row.value,
+                    if row.value=="git:stage_all" || row.value=="git:unstage_all" { row.detail.clone() } else { row.label.clone() },i)
+            }
             y+=pitch
             continue
         }
@@ -344,6 +349,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.check_tip_origin()
     s.paint_tip(p)
     s.hint=""
+    s.badge_hint(p)
     if s.hover_status && s.chrome.linked && s.stage.frame.hits.any({ h=>h.name=="overleaf.status" && covers(h.box,s.stage.x,s.stage.y) }) {
         let hint="Overleaf · ${s.chrome.connection}"
         let width=std.num.min(244.0*k,w)
@@ -415,19 +421,4 @@ fn shelf_icon(name:str) -> str {
         "Draw symbol"=>"pencil.and.scribble",
         _=>"clock.arrow.circlepath",
     }
-}
-fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,p:Swatches,active:bool) {
-    let w=sh.bounds.w
-    let folder=row.value.starts_with("dir:")
-    let open=folder && row.detail=="open"
-    let x=std.num.min(13.0+row.group.len().to_f32()*13.0*k,w*0.43)
-    let color=if active || folder { p.accent } else { p.muted }
-    let icon=if folder { if open { "folder.fill" } else { "folder" } }
-        else if row.label.ends_with(".pdf") { "doc.richtext" }
-        else if row.label.ends_with(".png") || row.label.ends_with(".jpg") { "photo" }
-        else if row.label.ends_with(".typ") || row.label.ends_with(".tex") { "doc.text" } else { "doc" }
-    if active { sh.fill(rect(7.0,y,w-14.0,pitch),p.muted.with_alpha(0.14),5.0) }
-    if folder { sh.symbol(rect(x-3.0,y,12.0,pitch),if open { "chevron.down" } else { "chevron.right" },p.muted,9.0*k) }
-    sh.symbol(rect(x+9.0,y,20.0,pitch),icon,color,13.5*k)
-    sh.text(rect(x+33.0,y,w-x-43.0,pitch),row.label,p.ink,12.4*k,if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
 }

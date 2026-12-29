@@ -4,46 +4,51 @@ fn Repository.rows(g: Repository) -> Vec<Choice> {
     if g.target.root.is_empty() && g.snapshot.review.root.is_empty() { return [item("Open a workspace…","folder")] }
     let rows: Vec<Choice> = []
     let r: view Review = g.snapshot.review
-    if g.phase is .Reading(_) { rows.push(item("Refreshing Git…","")) }
+    if g.phase is .Reading(_) && r.root.is_empty() { rows.push(item("Refreshing Git…","")) }
     if g.phase is .Writing { action,.. } { rows.push(item("Working · $action…","")) }
     if !g.snapshot.error.is_empty() { rows.push(item(g.snapshot.error,"git:refresh")) }
-    g.hosted_rows(mut rows)
+    if g.phase is .Hosting { .. } { g.hosted_rows(mut rows) }
     if r.root.is_empty() {
         if !g.phase.busy() { rows.push(item("Set up Git…","git:setup")) }
         rows.push(item("Refresh","git:refresh"))
         return move rows
     }
     let tracking = if r.upstream.is_empty() { "Local" } else { "↑${r.ahead} ↓${r.behind}" }
-    rows.push(choice("⑂  ${r.branch}","git:refresh",tracking))
-    rows.push(item("Configure Git…","git:setup"))
-    if !r.upstream.is_empty() { rows.push(item(r.upstream,"git:refresh")) }
-    for action in ["Push","Pull","Fetch"] { rows.push(item(action,"git:${action.ascii_lower_str()}")) }
+    rows.push(Choice { label:r.branch.clone(),value:"git:branch",detail:move tracking,group:r.upstream.clone() })
     if r.metadata { rows.push(item("Unstage app metadata in Git","git:refresh")) }
     if r.changes.is_empty() { rows.push(item("No saved changes","git:refresh")) }
     else {
-        let label = if r.staged() { "Commit staged changes…" } else { "Stage and commit all…" }
-        rows.push(item(label,"git:commit"))
-        for staged in [true,false] {
-            let n = 0u64
+        for area in [GitArea.Index,GitArea.Worktree] {
+            let start=rows.len()
+            let count=0u64
             for i in 0..r.changes.len() {
                 let file: view Tracked = r.changes[i]
-                let status = if staged { file.staged.clone() } else { file.working.clone() }
+                let status = if area==.Index { file.staged.clone() } else { file.working.clone() }
                 if status.is_empty() { continue }
-                if n == 0 {
-                    if staged { rows.push(choice("Staged","git:unstage_all","Unstage all")) }
-                    else { rows.push(choice("Changes","git:stage_all","Stage all")) }
-                }
-                n += 1
-                if n > 500 { continue }
-                rows.push(choice(file.path,"git:file.${g.generation}.$i",status))
+                if count==0 { rows.push(area.heading(0)) }
+                count+=1
+                if count>500 { continue }
+                rows.push(choice(file.path,"git:file.${g.generation}.$i",if file.conflict { "!" } else { status.clone() }))
             }
-            if n > 500 { rows.push(item("${n-500} more files…","git:select")) }
-            if n > 0 && !staged { rows.push(item("Revert changes…","git:revert")) }
+            if count>0 { rows[start]=area.heading(count) }
+            if count>500 { rows.push(item("${count-500} more files…","git:select")) }
         }
+        let label = if r.staged() { "Commit staged changes…" } else { "Stage and commit all…" }
+        rows.push(item(label,"git:commit"))
+        if r.changes.any({ file=>!file.working.is_empty() }) { rows.push(item("Revert changes…","git:revert")) }
     }
+    if !(g.phase is .Hosting { .. }) { g.hosted_rows(mut rows) }
+    if !g.snapshot.recent.is_empty() { rows.push(item("Recent commits","git:log")) }
     for commit in g.snapshot.recent { rows.push(item(commit,"git:log")) }
     rows.push(item("Refresh","git:refresh"))
     move rows
+}
+fn Workspace.git_branch(mut w:Workspace) needs { Native } {
+    let review:view Review=w.git.snapshot.review
+    let title=if review.upstream.is_empty() { review.branch.clone() } else { "${review.branch}  →  ${review.upstream}" }
+    let actions:Vec<Choice>=[item("Fetch","fetch"),item("Pull","pull"),item("Push…","push"),item("Configure Git…","setup"),
+        item("Refresh status","refresh"),item("Recent commits","log")]
+    w.offer(.Git { generation:w.git.generation,action:"branch" },title,move actions,"git_branch")
 }
 fn Workspace.git_setup_form(mut w: Workspace) needs { Native } {
     let r: view Review = w.git.snapshot.review
@@ -76,10 +81,14 @@ fn Workspace.git_file_action(mut w: Workspace, file: Tracked) needs { Native } {
         if !file.working.is_empty() { rows.push(item("Stage file","stage")); rows.push(item("Revert file…","revert")) }
         if !file.staged.is_empty() { rows.push(item("Unstage file","unstage")) }
     }
-    w.offer(.Git { generation:w.git.generation,action:"file.${file.path}" },file.path,move rows,"pointer")
+    w.offer(.Git { generation:w.git.generation,action:"file.${file.path}" },file.path,move rows,"git_file")
 }
 fn Workspace.git_choice(mut w:Workspace,action:str,value:str) needs { Native } {
     if action=="log" { tell("copy",value);return }
+    if action=="branch" {
+        if matches_name(value,"fetch pull push setup refresh log") { w.git_action(value) }
+        return
+    }
     let path=action.strip_prefix("file.") ?? value.clone()
     let .Some(i)=w.git.snapshot.review.file(path) else { return }
     let file=w.git.snapshot.review.changes[i].clone()
@@ -141,6 +150,7 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
     if action == "setup" { w.git_setup_form(); return }
     if r.root.is_empty() { w.git_setup_form(); return }
     match action {
+        "branch"=>w.git_branch(),
         "push" | "pull" | "fetch" => {
             if r.origin.is_empty() && !r.blocked_origin {
                 w.git_error("Add a remote URL in Configure Git before you $action.")
@@ -166,13 +176,13 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
             let paths = if action == "select" { r.changes.map { f => f.path.clone() } } else { r.paths(action == "unstage") }
             w.offer(.Git { generation:w.git.generation,action:action.clone() },"Choose a Git file",option_rows(paths))
         },
-        _ if action.starts_with("file.") || action.starts_with("compare.") => {
+        _ if action.starts_with("file.") => {
             let parts = action.split(".")
             if parts.len() != 3 || integer(parts[1],0) != w.git.generation { return }
             let index = integer(parts[2],r.changes.len())
             if index >= r.changes.len() { return }
             let file = r.changes[index].clone()
-            if parts[0] == "compare" { w.git_open_file(file,true) } else { w.git_file_action(file) }
+            w.git_file_action(file)
         },
         _ => {},
     }
