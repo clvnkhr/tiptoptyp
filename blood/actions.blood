@@ -10,7 +10,7 @@ fn schedule(action: str, ms: u64, token: u64) needs { Native } {
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.retire_menu()
     w.cancel_format()
-    w.fx_enabled=w.prefs.read("editor_effects.enabled").as_bool() ?? false
+    w.fx_enabled=w.prefs.read("editor_effects.enabled").as_bool() ?? true
     w.writing.options=w.prefs.ltex()
     w.prune_fixes(0,true)
     w.dismiss_completions()
@@ -493,7 +493,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
                 w.show(false)
             } else if !r.empty() {
                 tell("copy", r.text(w.tabs[i].source))
-                if a=="fold.copy" && w.fx_enabled { post("editorImpulse",EditorImpulse { owner:e.owner,action:"Copy",bytes:r.end-r.start }) }
+                if a=="fold.copy" && w.fx_enabled { post("editorImpulse",EditorImpulse { owner:e.owner,action:.Copy,bytes:r.end-r.start }) }
                 if a == "fold.cut" { let _ = w.change(r,"",Span.caret(r.start)) }
             }
         },

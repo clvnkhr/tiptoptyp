@@ -1,9 +1,10 @@
 namespace tiptoptyp
 
 @derive(Copy,Eq)
-enum SparkKind { Explosion,Shotgun,Flame,Rail,Plasma,Smoke,Embers,Jet,Ribbon,Stardust,Ripple }
+enum SparkKind { Twinkle,Gather,Orbit,Confetti,Explosion,Shotgun,Flame,Rail,Plasma,Smoke,Embers,Jet,Ribbon,Stardust,Ripple }
 fn spark_kind(name:str) -> SparkKind {
     match name {
+        "Twinkle"=>.Twinkle,"Gather"=>.Gather,"Orbit"=>.Orbit,"Confetti"=>.Confetti,
         "Shotgun"=>.Shotgun,"Flamethrower"=>.Flame,"Railgun"=>.Rail,"Plasma"=>.Plasma,
         "Smoke"=>.Smoke,"Embers"=>.Embers,"Jet"=>.Jet,"Ribbon"=>.Ribbon,"Stardust"=>.Stardust,
         "Ripple"=>.Ripple,_=>.Explosion,
@@ -11,6 +12,7 @@ fn spark_kind(name:str) -> SparkKind {
 }
 fn SparkKind.name(k:SparkKind) -> str {
     match k {
+        .Twinkle=>"Twinkle",.Gather=>"Gather",.Orbit=>"Orbit",.Confetti=>"Confetti",
         .Explosion=>"Explosion",.Shotgun=>"Shotgun",.Flame=>"Flamethrower",.Rail=>"Railgun",.Plasma=>"Plasma",
         .Smoke=>"Smoke",.Embers=>"Embers",.Jet=>"Jet",.Ribbon=>"Ribbon",.Stardust=>"Stardust",.Ripple=>"Ripple",
     }
@@ -24,6 +26,7 @@ test "cursor style identities are distinct from document edit effects" {
 }
 fn SparkKind.life(k:SparkKind) -> u64 {
     match k {
+        .Twinkle=>355000000,.Gather=>310000000,.Orbit=>425000000,.Confetti=>510000000,
         .Smoke=>2800000000,.Embers=>1800000000,.Jet|.Ribbon|.Stardust|.Ripple=>450000000,_=>640000000,
     }
 }
@@ -40,15 +43,17 @@ fn Generator.sample(mut g:Generator) -> f32 {
     g.state=g.state*48271%2147483647
     g.state.to_f32()/2147483647.0
 }
-fn Spark.steer(mut p:Spark,action:str) {
+@derive(Copy)
+enum SparkSource { Edit(EffectAction),Trail(FxPoint) }
+fn Spark.steer(mut p:Spark,action:EffectAction) {
     match action {
-        "Copy"=>{ p.vx*=0.65;p.vy= -p.vy.abs()-65.0 },
-        "Paste"=>{ p.vx*=1.35;p.vy= -p.vy.abs()*0.75-35.0 },
-        "Cut"=>{ p.vx*=1.2;p.vy=p.vy.abs()+70.0 },
-        "Comment"|"Redo"|"Indent"=>{ p.vx=p.vx.abs()+75.0;p.vy*=0.35 },
-        "Undo"=>{ p.vx= -p.vx.abs()-75.0;p.vy*=0.35 },
-        "Delete"=>{ p.vx*=0.6;p.vy=p.vy.abs()+45.0 },
-        "Newline"=>{ p.vx*=0.8;p.vy= -p.vy.abs()-85.0 },
+        .Copy=>{ p.vx*=0.65;p.vy= -p.vy.abs()-65.0 },
+        .Paste=>{ p.vx*=1.35;p.vy= -p.vy.abs()*0.75-35.0 },
+        .Cut=>{ p.vx*=1.2;p.vy=p.vy.abs()+70.0 },
+        .Comment|.Redo|.Indent=>{ p.vx=p.vx.abs()+75.0;p.vy*=0.35 },
+        .Undo=>{ p.vx= -p.vx.abs()-75.0;p.vy*=0.35 },
+        .Delete=>{ p.vx*=0.6;p.vy=p.vy.abs()+45.0 },
+        .Newline=>{ p.vx*=0.8;p.vy= -p.vy.abs()-85.0 },
         _=>{},
     }
 }
@@ -57,16 +62,21 @@ fn Spark.launch(mut p:Spark,angle:f32,speed:f32,radius:f32) {
     p.vy=std.f32.sin(angle)*speed
     p.r=radius
 }
-fn Generator.spark(mut g:Generator,kind:SparkKind,pos:FxPoint,action:str,now:u64,index:u64,n:u64,delta:FxPoint) -> Spark {
+fn Generator.spark(mut g:Generator,kind:SparkKind,pos:FxPoint,source:SparkSource,now:u64,index:u64,n:u64) -> Spark {
     let angle=g.sample()*6.2831853
     let energy=g.sample()
     let size=g.sample()
     let spread=angle/6.2831853-0.5
     let p=Spark { kind,at:pos,born:now,tint:g.sample() }
     match kind {
+        .Twinkle|.Gather|.Orbit|.Confetti=>{
+            p.launch_edit(source,index,n,energy,size,spread)
+            return p
+        },
         .Smoke=>{ p.vx=22.0*spread;p.vy= -12.0-25.0*energy;p.r=2.0+3.0*size;return p },
         .Embers=>{ p.vx=95.0*spread;p.vy= -24.0-80.0*energy;p.r=0.6+0.8*size;return p },
         .Jet|.Ribbon|.Stardust|.Ripple=>{
+            let .Trail(delta)=source else { return p }
             let len=std.num.max(1.0f32,std.f32.sqrt(delta.x*delta.x+delta.y*delta.y))
             let x= -delta.x/len
             let y= -delta.y/len
@@ -97,7 +107,7 @@ fn Generator.spark(mut g:Generator,kind:SparkKind,pos:FxPoint,action:str,now:u64
         .Plasma=>p.launch(angle,90.0+energy*135.0,1.7+size*1.7),
     }
     if index==0 { p.core=true;p.vx=0.0;p.vy=0.0;p.r=18.0 }
-    else { p.steer(action) }
+    else if source is .Edit(action) { p.steer(action) }
     p
 }
 @derive(Copy)

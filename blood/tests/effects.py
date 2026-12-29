@@ -18,6 +18,9 @@ def panel(s):
 
 def choose(s, name, value):
     s.button(PREFIX+name)
+    if name.endswith(".particles"):
+        choices = s.controls()
+        assert all("menu.item."+style in choices for style in (*STYLES, "Twinkle", "Gather", "Orbit", "Confetti", "Off"))
     s.button("menu.item."+value)
 
 
@@ -50,14 +53,77 @@ def painted(opts, s, label):
     print("Capture", label, live["path"], len(xs), "changed source columns", flush=True)
 
 
+def defaults(opts):
+    theme = "forest-dark" if opts.interactive else "ocean-light"
+    with workspace("Defaults.typ", SOURCE, opts, profile=PROFILE, extra=("--ui-theme", theme)) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        initial = s.post("effects")
+        settings = initial["options"]
+        assert settings["enabled"] and not settings["same_for_all"] and not settings["cursor_afterburner"]
+        styles = {"typing": "Twinkle", "newline": "Confetti", "indent": "Twinkle", "delete": "Gather",
+                  "comment": "Confetti", "undo": "Orbit", "redo": "Orbit", "cut": "Gather",
+                  "copy": "Twinkle", "paste": "Confetti"}
+        assert {k: v["particles"] for k, v in settings["actions"].items()} == styles
+        assert all(not any(v[key] for key in ("shake", "flash", "glow", "lingering"))
+                   for v in settings["actions"].values())
+        s.select(len(SOURCE))
+        s.key("delete")
+        s.key("cmd+z")
+        assert s.post("effects") == initial
+        panel(s)
+        for key in styles:
+            s.button("settings.effects.try."+key)
+            demo = s.post("effects")
+            assert demo["counts"]["last_action"].lower() == key
+            assert set(demo["live_styles"]) == {styles[key]}, (key, demo)
+        if opts.capture:
+            s.snapshot("per-action preview")
+        s.key("cmd+w")
+        assert s.post("effects") == initial and s.source() == SOURCE
+        for action, cmd, value in (("Typing", "text", "x"), ("Delete", "key", "backspace"),
+                                   ("Undo", "key", "cmd+z"), ("Redo", "key", "cmd+shift+z"),
+                                   ("Paste", "paste", "ink")):
+            s.post(cmd, value)
+            fx = s.post("effects")
+            style = styles[action.lower()]
+            assert fx["counts"]["last_action"] == action and set(fx["live_styles"]) == {style}
+            assert 1 < fx["active_count"] <= 20 and not fx["feedback"]
+            if opts.capture:
+                time.sleep(.08)
+                painted(opts, s, theme+" "+action)
+            else:
+                quiet(s)
+        s.select(8)
+        s.key("delete")
+        assert s.post("effects")["counts"]["last_action"] == "Delete"
+        panel(s)
+        s.button(PREFIX+"enabled")
+        s.key("cmd+w")
+        assert not s.post("effects")["options"]["enabled"]
+        s.post("text", "quiet")
+        s.key("cmd+z")
+        assert not s.post("effects")["live"] and not s.post("cues")["scheduled"]
+        panel(s)
+        assert not s.post("effects")["options"]["enabled"]
+        s.button("settings.effects.try.undo")
+        assert s.post("effects")["live_styles"] == {"Orbit": 16}
+        s.key("cmd+w")
+        assert not s.post("effects")["live"]
+        s.restore()
+        print("PASS enabled defaults, all ten row previews, both deletes, directional history, toggle and retirement", flush=True)
+
+
 def actions(opts):
-    with workspace("Actions.typ", SOURCE, opts, profile=PROFILE) as s:
+    # An explicit off switch, including a saved action with the original
+    # missing-particle fallback, must survive the new defaults.
+    profile = {**PROFILE, "editor_effects": {"enabled": False, "actions": {"typing": {}}}}
+    with workspace("Actions.typ", SOURCE, opts, profile=profile) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
         orig = s.post("effects")
         defaults = orig["options"]
         assert not defaults["enabled"] and defaults["density"] == "Medium"
         assert len(defaults["actions"]) == 10
-        assert all(t["particles"] == "Explosion" and t["lingering"] is None for t in defaults["actions"].values())
+        assert defaults["actions"]["typing"]["particles"] == "Explosion"
         s.select(len(SOURCE))
         s.key("cmd+z")
         s.key("cmd+shift+z")
@@ -239,6 +305,7 @@ def trails(opts):
 
 if __name__ == "__main__":
     opts = configure(argparse.ArgumentParser())
+    defaults(opts)
     actions(opts)
     feedback(opts)
     trails(opts)

@@ -83,7 +83,7 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
         "english_grammar"=>"harper spelling and grammar",
         "ltex.enabled"=>"ltex spelling and grammar",
         "dark_images"=>"dark images invert",
-        "editor_effects"=>"particles explosion shotgun flamethrower plasma railgun lingering smoke embers shake flash glow cursor afterburner trail stardust ribbon ripple",
+        "editor_effects"=>"particles twinkle gather orbit confetti explosion shotgun flamethrower plasma railgun lingering smoke embers shake flash glow cursor afterburner trail stardust ribbon ripple",
         _=>"",
     }
     if !keywords.is_empty() && keywords.contains(query) { return 2 }

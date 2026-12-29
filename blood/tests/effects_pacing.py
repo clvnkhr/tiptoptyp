@@ -20,7 +20,9 @@ def distribution(samples):
 
 def exercise(opts, ext):
     profile = {"ltex": {"enabled": False}, "floating_status_history": False, "auto_save": False,
-               "editor_effects": {"enabled": True, "density": "Low"}}
+               # Keep the established 24/12-particle workload across default changes.
+               "editor_effects": {"enabled": True, "density": "Low",
+                                  "actions": {"typing": {"particles": "Explosion"}, "copy": {"particles": "Explosion"}}}}
     source = effects_pacing_fixture(typst=ext == "typ")
     events = []
     with workspace("pacing." + ext, source, opts, profile=profile) as s:

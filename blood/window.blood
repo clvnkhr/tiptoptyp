@@ -8,7 +8,7 @@ fn Layout.name(x: Layout) -> str {
 }
 
 struct Workspace {
-    fx_enabled:bool=false
+    fx_enabled:bool=true
     id: u64
     prefs: Preferences
     profile:str=""

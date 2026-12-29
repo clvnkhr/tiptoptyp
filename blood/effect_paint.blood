@@ -26,6 +26,7 @@ fn Spark.color(p:Spark,palette:Swatches) -> ui.Color {
 fn Spark.draw(p:Spark,mut sh:Sheet,now:u64,palette:Swatches) {
     let dt=(now-p.born).to_f32()*0.000000001
     let t=(now-p.born).to_f32()/p.kind.life().to_f32()
+    if p.kind is .Twinkle | .Gather | .Orbit | .Confetti { p.draw_edit(mut sh,t,palette);return }
     let fade=1.0-t
     let color=p.color(palette)
     if p.core {

@@ -1,7 +1,8 @@
 namespace tiptoptyp
 
-// The spelling in the shared settings envelope is significant. In particular
-// a missing particle style means Explosion, while null disables that layer.
+// An explicit action object with no particle key retains the historical
+// Explosion fallback. Null still disables the layer. Only missing rows
+// take the new per-action defaults.
 @derive(std.Json,Eq)
 struct ActionEffects {
     particles:Option<str>=.Some("Explosion")
@@ -12,7 +13,7 @@ struct ActionEffects {
 }
 @derive(std.Json)
 struct EditorEffects {
-    enabled:bool=false
+    enabled:bool=true
     same_for_all:bool=false
     cursor_afterburner:bool=false
     cursor_trail:str="Jet"
@@ -20,15 +21,32 @@ struct EditorEffects {
     density:str="Medium"
     actions:Map<str,ActionEffects>=Map.new<str,ActionEffects>()
 }
-fn effect_actions() -> Vec<str> { ["Typing","Newline","Indent","Delete","Comment","Undo","Redo","Copy","Cut","Paste"] }
-fn burst_styles() -> Vec<str> { ["Off","Explosion","Shotgun","Flamethrower","Railgun","Plasma"] }
+@derive(Copy,Eq,std.Json)
+enum EffectAction { Typing,Newline,Indent,Delete,Comment,Undo,Redo,Copy,Cut,Paste }
+fn effect_actions() -> Vec<EffectAction> { [.Typing,.Newline,.Indent,.Delete,.Comment,.Undo,.Redo,.Copy,.Cut,.Paste] }
+fn EffectAction.label(a:EffectAction) -> str {
+    match a {
+        .Typing=>"Typing",.Newline=>"Newline",.Indent=>"Indent",.Delete=>"Delete",.Comment=>"Comment",
+        .Undo=>"Undo",.Redo=>"Redo",.Copy=>"Copy",.Cut=>"Cut",.Paste=>"Paste",
+    }
+}
+fn EffectAction.defaults(a:EffectAction) -> ActionEffects {
+    let style:SparkKind=match a {
+        .Typing|.Indent|.Copy=>.Twinkle,
+        .Delete|.Cut=>.Gather,
+        .Undo|.Redo=>.Orbit,
+        .Newline|.Comment|.Paste=>.Confetti,
+    }
+    ActionEffects {particles:.Some(style.name())}
+}
+fn burst_styles() -> Vec<str> { ["Off","Twinkle","Gather","Orbit","Confetti","Explosion","Shotgun","Flamethrower","Railgun","Plasma"] }
 fn lingering_styles() -> Vec<str> { ["Off","Smoke","Embers"] }
 fn cursor_styles() -> Vec<str> { ["Jet","Ribbon","Stardust","Ripple"] }
 fn effect_densities() -> Vec<str> { ["Low","Medium","High"] }
 fn EditorEffects.fill(mut options:EditorEffects) {
     for action in effect_actions() {
-        let key=action.ascii_lower_str()
-        if !options.actions.contains(key) { options.actions.insert(move key,ActionEffects {}) }
+        let key=action.label().ascii_lower_str()
+        if !options.actions.contains(key) { options.actions.insert(move key,action.defaults()) }
     }
 }
 fn Preferences.effects(p:Preferences) -> EditorEffects {
@@ -36,9 +54,9 @@ fn Preferences.effects(p:Preferences) -> EditorEffects {
     config.fill()
     move config
 }
-fn EditorEffects.style(options:EditorEffects,name:str) -> ActionEffects {
-    let key=if options.same_for_all { "typing" } else { name.ascii_lower_str() }
-    options.actions.get(key) ?? ActionEffects {}
+fn EditorEffects.style(options:EditorEffects,action:EffectAction) -> ActionEffects {
+    let a=if options.same_for_all { EffectAction.Typing } else { action }
+    options.actions.get(a.label().ascii_lower_str()) ?? a.defaults()
 }
 fn ActionEffects.visible(style:ActionEffects) -> bool {
     style.particles.is_some() || style.lingering.is_some() || style.shake || style.glow || style.flash
@@ -49,16 +67,16 @@ fn Preferences.effect_error(p:Preferences) -> str {
     if !effect_densities().contains(o.density) { return "Choose Low, Medium or High for particle density" }
     if !cursor_styles().contains(o.cursor_trail) { return "Unknown cursor trail" }
     for action in effect_actions() {
-        let .Ok(style)=try o.actions.get(action.ascii_lower_str()) else { continue }
-        if style.particles is .Some(v) && (v=="Off" || !burst_styles().contains(v)) { return "Unknown $action particle style" }
-        if style.lingering is .Some(v) && (v=="Off" || !lingering_styles().contains(v)) { return "Unknown $action lingering style" }
+        let .Ok(style)=try o.actions.get(action.label().ascii_lower_str()) else { continue }
+        if style.particles is .Some(v) && (v=="Off" || !burst_styles().contains(v)) { return "Unknown ${action.label()} particle style" }
+        if style.lingering is .Some(v) && (v=="Off" || !lingering_styles().contains(v)) { return "Unknown ${action.label()} lingering style" }
     }
     ""
 }
-fn EditorEffects.count(o:EditorEffects,action:str,bytes:u64) -> u64 {
+fn EditorEffects.count(o:EditorEffects,action:EffectAction,bytes:u64) -> u64 {
     let n=match o.density { "Low"=>24u64,"High"=>80u64,_=>48u64 }
-    if action=="Cut" || action=="Paste" { n*=2 }
-    if matches_name(action,"Copy Newline Indent Delete") { n/=2 }
+    if action is .Cut | .Paste { n*=2 }
+    if action is .Copy | .Newline | .Indent | .Delete { n/=2 }
     let changes=bytes
     let factor=0u64
     while o.scale_with_edit && changes>=4 && factor<6 { factor+=1;changes/=4 }
@@ -90,26 +108,42 @@ fn EditorEffects.update(mut o:EditorEffects,key:str,value:str) -> bool {
     true
 }
 
+test "editor effects respect explicit disable, original particles and absent rows" {
+    let p=Preferences {}
+    p.set("editor_effects",parse("{\"enabled\":false,\"actions\":{\"typing\":{},\"cut\":{\"particles\":null},\"undo\":{\"particles\":\"Plasma\"}}}"))
+    let o=p.effects()
+    assert !o.enabled && o.style(.Typing).particles==.Some("Explosion")
+    assert !o.style(.Cut).visible() && o.style(.Undo).particles==.Some("Plasma")
+    assert o.style(.Redo).particles==.Some("Orbit")
+    for action in effect_actions() {
+        let event=EditorImpulse {owner:11,action,bytes:3}
+        let .Ok(decoded)=try std.json.decode<EditorImpulse>(std.json.encode(event)) else { assert false;return }
+        assert decoded.action==action
+    }
+    assert o.update("enabled","") && o.enabled
+    p.set("editor_effects",parse(std.json.encode(o)))
+    assert p.validate().is_empty() && p.effects().actions==o.actions
+}
 test "unified effects reuse typing without overwriting choices and null stays off on disk" {
     let p=Preferences {}
     let o=p.effects()
-    assert !o.enabled && o.density=="Medium" && o.actions.len()==10 && !o.same_for_all && o.cursor_trail=="Jet"
+    assert o.enabled && o.density=="Medium" && o.actions.len()==10 && !o.same_for_all && o.cursor_trail=="Jet"
     assert o.update("copy.particles","Railgun") && o.update("typing.particles","Off")
     assert o.update("typing.glow","") && o.update("same_for_all","")
-    assert o.style("Copy").particles.is_none() && o.style("Copy").glow
+    assert o.style(.Copy).particles.is_none() && o.style(.Copy).glow
     p.set("editor_effects",parse(std.json.encode(o)))
     assert p.validate().is_empty()
     let restored=p.effects()
-    assert restored.style("Copy").particles.is_none()
-    assert restored.update("same_for_all","") && restored.style("Copy").particles==.Some("Railgun")
+    assert restored.style(.Copy).particles.is_none()
+    assert restored.update("same_for_all","") && restored.style(.Copy).particles==.Some("Railgun")
     assert !restored.update("copy.particles","noise")
     p.set("editor_effects",parse("{\"actions\":{\"cut\":{\"particles\":\"noise\"}}}"))
     assert !p.validate().is_empty()
 }
 test "particle emission counts scale logarithmically and stay bounded" {
     let o=EditorEffects {}
-    assert o.count("Typing",1)==48 && o.count("Copy",100)==24 && o.count("Paste",1)==96
+    assert o.count(.Typing,1)==48 && o.count(.Copy,100)==24 && o.count(.Paste,1)==96
     o.scale_with_edit=true
-    assert o.count("Typing",3)==48 && o.count("Typing",4)==72 && o.count("Typing",16)==96
-    assert o.count("Paste",100000)==256 && o.count("Typing",100000)==192
+    assert o.count(.Typing,3)==48 && o.count(.Typing,4)==72 && o.count(.Typing,16)==96
+    assert o.count(.Paste,100000)==256 && o.count(.Typing,100000)==192
 }

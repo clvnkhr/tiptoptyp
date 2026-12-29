@@ -466,6 +466,13 @@ returns failure. In `drive`, use `select` on the name or value, then
 `context`, `text Menlo` and `key return`. The menu responds to the same
 keyboard and pointer events as the other inline selectors.
 
+In the Effects section, use `button settings.effects.try.undo` to
+preview Undo. Replace `undo` with any lowercase action key reported by
+`effects`. Use `button settings.effects.preview` to repeat the last
+preview and `button settings.editor.effects.enabled` to toggle the
+master switch. A preview is independent of that switch and does not
+change document history.
+
 ## Verify title bars and translucency
 
 Build the standalone Mac inspector and pipe isolated snapshot replies to it.

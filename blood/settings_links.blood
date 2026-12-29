@@ -19,7 +19,7 @@ fn settings_links() -> Vec<SettingsLink> {
         destination("dark_images","dark_images","Apply dark page appearance to images","image images invert inversion colors colours dark light page appearance"),
         destination("source_reveal_animation","source_reveal_animation.enabled","Reveal in source","source navigation jump reveal animation effects rings pulse spotlight duration size"),
         destination("preview_reveal_animation","preview_reveal_animation.enabled","Reveal in preview","preview navigation jump reveal animation effects rings pulse spotlight duration size"),
-        destination("editor_effects","editor_effects","Editor effects","editor typing particles copy cut paste comment undo redo delete newline indent sparks effects animation density style weapon explosion shotgun flamethrower railgun plasma smoke embers lingering afterburner cursor movement trail jet ribbon stardust ripple scale change size same all shake flash glow per action"),
+        destination("editor_effects","editor_effects","Editor effects","editor typing particles copy cut paste comment undo redo delete newline indent sparks effects animation density style twinkle gather orbit confetti weapon explosion shotgun flamethrower railgun plasma smoke embers lingering afterburner cursor movement trail jet ribbon stardust ripple scale change size same all shake flash glow per action"),
         destination("wrap_lines","line_wrap","Wrap lines","editor soft wrapping word wrap"),
         destination("vim_mode","vim_mode","Vim mode","vim modal editing normal insert visual"),
         destination("vim_key_bindings","vim_key_bindings","Vim key bindings","vim remap mappings key shortcuts"),

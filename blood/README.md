@@ -1061,12 +1061,17 @@ search in your browser or start a new local search.
 
 ## Action effects
 
-Open **Settings → Effects** and click the preview to try an effect in an
-isolated sample. Enable **Editor effects** to use the selected styles in a
-document. Choose particles, smoke or embers, and optional shake, flash and
-glow for each editing command. **Same effects for all actions** uses the
-Typing row and retains the other choices. The separate cursor trail follows
-keyboard navigation. All editor effects start disabled.
+Editor effects start on. Typing, indentation and copy send small stars
+above the caret. Deleting and cutting draw sparks inward. Undo and redo
+sweep in opposite directions. Pasting, commenting and starting a new line
+scatter confetti. The effects stay inside the editor.
+
+Open **Settings → Effects** to change these choices or turn off **Editor
+effects**. Click the play icon beside an action to preview it without
+editing a document. Click the sample below the list to replay it. **Same
+effects for all actions** uses the Typing row and retains the other choices.
+Cursor trails, lingering particles, shake, flash and glow are optional and
+start off. Existing explicit choices are preserved.
 
 ## Appearance
 

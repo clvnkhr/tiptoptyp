@@ -1,27 +1,26 @@
 namespace tiptoptyp
 
 @derive(std.Json)
-struct EditorImpulse { owner:u64,action:str,bytes:u64 }
-fn action_effect(action:str) -> str {
+struct EditorImpulse { owner:u64,action:EffectAction,bytes:u64 }
+fn action_effect(action:str) -> Option<EffectAction> {
     match action {
-        "typed"=>"Typing","paste"=>"Paste","backspace"=>"Delete","newline"=>"Newline",
-        "indent"|"outdent"=>"Indent","fold.cut"=>"Cut","edit.toggle_comment"=>"Comment",
-        "edit.undo"=>"Undo","edit.redo"|"edit.redo_alternate"=>"Redo",_=>"",
+        "typed"=>.Some(.Typing),"paste"=>.Some(.Paste),"backspace"=>.Some(.Delete),"newline"=>.Some(.Newline),
+        "indent"|"outdent"=>.Some(.Indent),"fold.cut"=>.Some(.Cut),"edit.toggle_comment"=>.Some(.Comment),
+        "edit.undo"=>.Some(.Undo),"edit.redo"|"edit.redo_alternate"=>.Some(.Redo),_=>.None,
     }
 }
 fn Workspace.route(mut w:Workspace,e:Event) needs { Native } {
     // Inspect accepted input once, independently of how many times the UI
     // repaints. Copy is reported by the branch that accepted the selection.
     if !w.fx_enabled || w.tabs.is_empty() { w.handle_event(e);return }
-    let name=action_effect(e.action)
-    if name.is_empty() { w.handle_event(e);return }
+    let .Some(name)=action_effect(e.action) else { w.handle_event(e);return }
     let key=w.tabs[w.active].key()
     let len=w.tabs[w.active].source.len()
     w.handle_event(e)
     if w.current() is .Some(now) && key.owner==now.owner && key!=now {
         let end=w.tabs[w.active].source.len()
         let bytes=std.num.max(std.num.max(len,end)-std.num.min(len,end),e.value.len())
-        post("editorImpulse",EditorImpulse { owner:key.owner,action:move name,bytes })
+        post("editorImpulse",EditorImpulse { owner:key.owner,action:name,bytes })
     }
 }
 
@@ -88,7 +87,7 @@ fn Effects.accept(mut fx:Effects,owner:u64,move event:EditorImpulse) {
     if !fx.options.style(event.action).visible() { return }
     fx.pending.push(move event)
 }
-fn Effects.scatter(mut fx:Effects,kind:SparkKind,pos:FxPoint,action:str,now:u64,n:u64,delta:FxPoint=FxPoint {}) {
+fn Effects.scatter(mut fx:Effects,kind:SparkKind,pos:FxPoint,source:SparkSource,now:u64,n:u64) {
     let count=std.num.min(256u64,n)
     let len=fx.pool.len()
     if len+count>256 {
@@ -96,23 +95,26 @@ fn Effects.scatter(mut fx:Effects,kind:SparkKind,pos:FxPoint,action:str,now:u64,
         for i in skip..len { fx.pool[i-skip]=fx.pool[i] }
         while fx.pool.len()>len-skip { if (try fx.pool.pop()) is .Err(_) { break } }
     }
-    for i in 0..count { fx.pool.push(fx.generator.spark(kind,pos,action,now,i,count,delta)) }
+    for i in 0..count { fx.pool.push(fx.generator.spark(kind,pos,source,now,i,count)) }
     if fx.observed {
         fx.stats.emitted_count+=count
         fx.stats.peak=std.num.max(fx.stats.peak,fx.pool.len())
     }
 }
-fn Effects.emit(mut fx:Effects,action:str,at:FxPoint,now:u64,bytes:u64) {
+fn Effects.emit(mut fx:Effects,action:EffectAction,at:FxPoint,now:u64,bytes:u64) {
     let style=fx.options.style(action)
-    if style.particles is .Some(name) { fx.scatter(spark_kind(name),at,action,now,fx.options.count(action,bytes)) }
-    if style.lingering is .Some(name) { fx.scatter(spark_kind(name),at,action,now,fx.options.count("Typing",1)/4) }
+    if style.particles is .Some(name) {
+        let kind=spark_kind(name)
+        fx.scatter(kind,at,.Edit(action),now,kind.particles(fx.options.count(action,bytes)))
+    }
+    if style.lingering is .Some(name) { fx.scatter(spark_kind(name),at,.Edit(action),now,fx.options.count(.Typing,1)/4) }
     if style.shake || style.flash || style.glow {
         fx.feedback=.Some(Impulse { born:now,at,shake:style.shake,flash:style.flash,glow:style.glow })
-        if fx.observed { fx.stats.feedback_count+=1;fx.stats.last_feedback=action.clone() }
+        if fx.observed { fx.stats.feedback_count+=1;fx.stats.last_feedback=action.label() }
     }
     if fx.observed && (style.particles.is_some() || style.lingering.is_some()) {
         fx.stats.burst_count+=1
-        fx.stats.last_action=action.clone()
+        fx.stats.last_action=action.label()
         fx.stats.last_style=style.particles ?? (style.lingering ?? "")
     }
 }
@@ -122,9 +124,9 @@ fn Effects.advance(mut fx:Effects,now:u64,current:CursorSample) {
     if fx.nav && visible && fx.pending.is_empty() && fx.options.cursor_afterburner && fx.cursor is .Some(old) &&
         current.delta(old) is .Some(delta) {
         let style=spark_kind(fx.options.cursor_trail)
-        let count=fx.options.count("Typing",1)
+        let count=fx.options.count(.Typing,1)
         count=match style { .Jet=>count/4,.Ripple=>count,_=>count/2 }
-        fx.scatter(style,current.at,"",now,std.num.min(count,24u64),delta)
+        fx.scatter(style,current.at,.Trail(delta),now,std.num.min(count,24u64))
         if fx.observed { fx.stats.cursor_bursts+=1 }
     }
     fx.nav=false
@@ -133,7 +135,7 @@ fn Effects.advance(mut fx:Effects,now:u64,current:CursorSample) {
         let events=std.mem.replace(mut fx.pending,[])
         let at=FxPoint { x:std.num.clamp(current.at.x,0.0,current.width),y:std.num.clamp(current.at.y,0.0,current.height) }
         for event in events {
-            if visible || event.action!="Typing" { fx.emit(event.action,at,now,event.bytes) }
+            if visible || event.action!=.Typing { fx.emit(event.action,at,now,event.bytes) }
         }
     }
 }

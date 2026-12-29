@@ -3,6 +3,7 @@ namespace tiptoptyp
 struct EffectControls {
     demo:Effects=Effects {}
     preview:bool=false
+    sample:EffectAction=.Typing
 }
 fn EffectControls.height(c:EffectControls,w:f32) -> f32 {
     let rows=if c.demo.options.same_for_all { 1.0f32 } else { 10.0f32 }
@@ -64,11 +65,19 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
         sh.text(rect(flags+pitch*label.1,y,pitch,20.0),label.0,c.muted,if narrow { 9.5 } else { 11.0 },ui.FACE_MEDIUM,.Center)
     }
     y+=21.0
+    if opts.same_for_all { ctrl.sample=.Typing }
     for action in effect_actions() {
-        let key=action.ascii_lower_str()
+        let key=action.label().ascii_lower_str()
         let style=opts.style(action)
-        let title=if opts.same_for_all { "All actions" } else { action.clone() }
-        sh.text(rect(11.0,y,name-3.0,22.0),title,c.ink,12.0)
+        let title=if opts.same_for_all { "All actions" } else { action.label() }
+        let color=if ctrl.sample==action { c.accent } else { c.muted }
+        let left_edge=if name>=84.0 { 26.0f32 } else { 11.0f32 }
+        if name>=84.0 { sh.symbol(rect(9.0,y,16.0,22.0),"play.fill",color,9.0) }
+        sh.text(rect(left_edge,y,x-left_edge-2.0,22.0),title,if ctrl.sample==action { color } else { c.ink },12.0)
+        if y+22.0>0.0 && y<b.h {
+            let top=ui.nonneg_f32(y)
+            frame.hit(rect(b.x+9.0,b.y+top,name,std.num.min(y+22.0,b.h)-top),"settings.effects.try.$key",key,"Preview $title")
+        }
         sh.effect_control(mut frame,rect(x,y,first,22.0),"$key.particles",style.particles ?? "Off",false,c,true)
         sh.effect_control(mut frame,rect(x+first,y,rest-first,22.0),"$key.lingering",style.lingering ?? "Off",false,c,true)
         sh.effect_control(mut frame,rect(flags,y,pitch,22.0),"$key.shake","",style.shake,c)
@@ -81,7 +90,7 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
     if r.y>=b.h || r.bottom()<=0.0 { ctrl.demo.stop();ctrl.preview=false;return }
     sh.fill(r,c.muted.with_alpha(0.04),5.0)
     sh.stroke(r,c.line,5.0)
-    let hint="Click to preview"
+    let hint="Preview · ${ctrl.sample.label()}"
     sh.text(rect(r.x+10.0,r.y+6.0,128.0,18.0),hint,c.muted,11.0)
     let top=ui.nonneg_f32(r.y)
     frame.hit(rect(b.x+r.x,b.y+top,r.w,std.num.min(r.bottom(),b.h)-top),"settings.effects.preview","",hint)
@@ -90,7 +99,7 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
     if ctrl.preview || ctrl.demo.live() {
         let fx=Sheet { bounds:r }
         let now=Platform.nanos()
-        if ctrl.preview { ctrl.preview=false;ctrl.demo.emit("Typing",anchor,now,1) }
+        if ctrl.preview { ctrl.preview=false;ctrl.demo.emit(ctrl.sample,anchor,now,1) }
         ctrl.demo.advance(now,CursorSample { caret:0,at:anchor,width:w,height:r.h,pan:0.0,scroll:0.0 })
         shift=ctrl.demo.render(mut fx,c,now)
         for mark in mut fx.fills {
@@ -105,7 +114,15 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
     sh.fill(rect(x0,y0-9.0,1.4,18.0),c.accent)
 }
 fn SettingsPane.effect_pick(mut p:SettingsPane,hit:Hot) -> bool {
-    if hit.name=="settings.effects.preview" { p.fx.preview=true;p.stage.dirty=true;return true }
+    if hit.name=="settings.effects.preview" || hit.name.starts_with("settings.effects.try.") {
+        for action in effect_actions() {
+            if hit.value==action.label().ascii_lower_str() { p.fx.sample=action;break }
+        }
+        p.fx.demo.stop()
+        p.fx.preview=true
+        p.stage.dirty=true
+        return true
+    }
     if !hit.name.starts_with("settings.editor.effects.") { return false }
     let key=hit.value.clone()
     let options=match key {

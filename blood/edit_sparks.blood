@@ -1,0 +1,124 @@
+namespace tiptoptyp
+
+// The small default effects occupy a few characters around the caret.
+// They share the bounded particle pool, Metal clip and one-shot clock.
+fn SparkKind.particles(k:SparkKind,n:u64) -> u64 {
+    match k {
+        .Twinkle=>std.num.clamp(n/8,3u64,12u64),
+        .Gather=>std.num.clamp(n/4,4u64,15u64),
+        .Orbit=>std.num.clamp(n/3,8u64,28u64),
+        .Confetti=>std.num.clamp(n/7+3,5u64,18u64),
+        _=>n,
+    }
+}
+fn Spark.launch_edit(mut p:Spark,source:SparkSource,index:u64,count:u64,energy:f32,size:f32,jitter:f32) {
+    let fraction=(index.to_f32()+0.5)/count.to_f32()
+    match p.kind {
+        .Twinkle=>{
+            // A fan clears the baseline quickly and leaves the caret legible.
+            let angle= -2.76+fraction*2.62+jitter*0.35
+            p.launch(angle,19.0+20.0*energy,if index%3==0 { 3.1+size*1.4 } else { 0.9+size*0.8 })
+        },
+        .Gather=>{
+            p.launch(fraction*6.2831853+jitter*0.45,18.0+16.0*energy,1.2+size)
+        },
+        .Orbit=>{
+            // The head traces the arc, followed by a tapering tail.
+            p.vx=if source is .Edit(.Undo) { -1.0 } else { 1.0 }
+            p.vy=index.to_f32()/count.to_f32()
+            p.r=if index==0 { 3.8 } else { 2.0-1.45*p.vy }
+            p.tint=p.vy
+        },
+        .Confetti=>{
+            p.vx=(fraction-0.5)*88.0+jitter*12.0
+            p.vy= -36.0-energy*48.0
+            p.r=1.15+size*1.25
+        },
+        _=>{},
+    }
+}
+fn Spark.edit_ink(p:Spark,c:Swatches) -> ui.Color {
+    let night=c.bg.g<0.34
+    let honey=if night { ui.Color.srgb(255u8,210u8,105u8,1.0) } else { ui.Color.srgb(210u8,126u8,20u8,1.0) }
+    let coral=if night { ui.Color.srgb(255u8,141u8,134u8,1.0) } else { ui.Color.srgb(205u8,71u8,88u8,1.0) }
+    let sky=if night { ui.Color.srgb(128u8,214u8,255u8,1.0) } else { ui.Color.srgb(55u8,117u8,202u8,1.0) }
+    if p.kind==.Gather { return if p.tint<0.58 { coral } else { honey } }
+    if p.kind==.Orbit {
+        if p.tint<0.08 { return honey }
+        return if p.tint<0.48 { sky } else { c.accent }
+    }
+    if p.tint<0.30 { return honey }
+    if p.tint<0.55 { return sky }
+    if p.kind==.Confetti && p.tint>0.76 { return coral }
+    c.accent
+}
+fn Sheet.star(mut sh:Sheet,x:f32,y:f32,r:f32,color:ui.Color) {
+    if r<0.40 { return }
+    // Taper each point toward its tip. A faint center glows without
+    // drawing a solid disk behind the star.
+    sh.circle(x,y,1.18*r,color.scale_alpha(0.07),0.0)
+    let tip=std.num.max(0.24f32,r*0.087)
+    sh.fill(rect(x-r,y-tip,2.0*r,2.0*tip),color,tip)
+    sh.fill(rect(x-tip,y-r*1.20,2.0*tip,r*2.40),color,tip)
+    sh.fill(rect(x-0.63*r,y-0.21*r,1.26*r,0.42*r),color,0.21*r)
+    sh.fill(rect(x-0.21*r,y-0.73*r,0.42*r,1.46*r),color,0.21*r)
+    sh.circle(x,y,r*0.39,color,0.0)
+}
+fn Spark.draw_edit(p:Spark,mut sh:Sheet,t:f32,c:Swatches) {
+    let fade=1.0-t
+    let ink=p.edit_ink(c)
+    let opacity=1.0-t*t
+    let axis=if p.at.y<30.0 && sh.bounds.h>58.0 { -1.0f32 } else { 1.0f32 }
+    match p.kind {
+        .Twinkle=>{
+            let travel=1.0-0.86*fade*fade*fade
+            let x=p.at.x+p.vx*travel
+            let y=p.at.y+axis*(-3.5+p.vy*travel+6.0*t*t)
+            let r=p.r*(0.44+0.56*std.f32.sin(3.141593*(0.10+0.89*t)))*opacity
+            if p.r>=3.0 { sh.star(x,y,r,ink.with_alpha(opacity)) }
+            else { sh.circle(x,y,r,ink.with_alpha(opacity),0.0) }
+        },
+        .Gather=>{
+            let radius=fade*(1.0-0.4*t)
+            let x=p.at.x+(p.vx-p.vy*t*1.6)*radius
+            let y=p.at.y+(p.vy+p.vx*t*1.6)*radius*0.78
+            let r=p.r*(1.0-0.65*t)
+            let width=r*(1.0+1.4*fade)
+            sh.fill(rect(x-width*0.5,y-r*0.62,width,r*1.24),ink.with_alpha(opacity),r*0.44)
+            sh.circle(x+p.vx*0.12*fade,y+p.vy*0.12*fade,r*0.50,ink.with_alpha(opacity*0.48),0.0)
+        },
+        .Orbit=>{
+            let progress=t*(1.66-0.66*t)
+            let angle=p.vx*(5.75*progress-p.vy*2.55-0.25)
+            let radius=std.f32.sin(3.141593*(0.21+0.79*t))
+            let x=p.at.x+std.f32.sin(angle)*radius*22.0
+            let y=p.at.y-axis*std.f32.cos(angle)*radius*15.0
+            let color=ink.with_alpha(opacity*(1.0-0.8*p.vy))
+            if p.vy==0.0 { sh.star(x,y,p.r*opacity,color) }
+            else { sh.circle(x,y,p.r*opacity,color,0.0) }
+        },
+        .Confetti=>{
+            let x=p.at.x+p.vx*(0.18+0.82*t*(1.70-0.70*t))
+            let y=p.at.y+axis*(-6.0+p.vy*t+83.0*t*t-5.0*p.tint*fade)
+            let fold=std.f32.cos(12.0*t+6.0*p.tint)
+            let w=p.r*(1.6+fold)
+            let h=p.r*(1.6-fold)
+            sh.fill(rect(x-w*0.5,y-h*0.5,w,h),ink.with_alpha(opacity),0.65)
+        },
+        _=>{},
+    }
+}
+
+test "defaults are local, bounded and reverse their arc for undo" {
+    let g=Generator {}
+    let a=g.spark(.Orbit,FxPoint {},.Edit(.Undo),0,0,16)
+    let b=g.spark(.Orbit,FxPoint {},.Edit(.Redo),0,0,16)
+    assert a.vx== -b.vx && a.vy==b.vy && a.r==b.r
+    let o=EditorEffects {}
+    for action in effect_actions() {
+        let .Some(name)=action.defaults().particles else { assert false;return }
+        let kind=spark_kind(name)
+        assert kind.name()==name && kind.particles(o.count(action,1))<=20
+        assert kind.life()<550000000 && kind.particles(256)<=28
+    }
+}

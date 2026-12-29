@@ -39,7 +39,11 @@ struct Dropdown {
 }
 fn Dropdown.palette(d:Dropdown) -> bool { d.model.action=="application.command_palette" || d.model.action=="workflow.list" }
 fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value().is_empty() || d.filter.composition.active() }
-fn Dropdown.pitch(d:Dropdown) -> f32 { if d.palette() { 33.0 } else { 31.0 } }
+fn Dropdown.pitch(d:Dropdown) -> f32 {
+    if d.palette() { 33.0 }
+    else if d.model.action.starts_with("effects.") { 22.0 }
+    else { 31.0 }
+}
 fn Dropdown.titled(d:Dropdown) -> bool {
     d.model.keys || d.model.action=="workflow.git_branch" || d.model.action=="workflow.git_file"
 }
@@ -421,6 +425,14 @@ fn Stage.menu_report(st:Stage) -> str {
     let legacy=if d.legacy is .Some(v) { v.report() } else { "null" }
     let a=d.anchor
     "{\"encoding\":$legacy,\"menu\":{${d.command_report()}\"title\":${quote(d.model.title)},\"action\":${quote(d.model.action)},\"owner\":${d.owner},\"ticket\":${d.model.ticket},\"count\":$count,\"selected\":${quote(name)},\"first\":$first,\"query\":${quote(d.filter.value())},\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${a.x},${a.y},${a.w},${a.h}]}}"
+}
+test "the full set of effect choices fits from any row at the default Settings height" {
+    let items=burst_styles().map { name=>item(name,name) }
+    let model=MenuRequest {action:"effects.typing.particles",title:"Effects",items:move items}
+    for y in [174.0f32,240.0,280.0,300.0,382.0] {
+        let d=open_dropdown(model.clone(),0,rect(260.0,y,128.0,22.0),730.0,560.0)
+        assert d.capacity()>=d.results.len() && d.bounds().bottom()<=552.0 && d.bounds().y>=36.0
+    }
 }
 test "dropdown stays below native buttons and ignores a release over another row" {
     let model=MenuRequest { action:"view.layout",title:"Layout",items:[item("Code","code"),item("Split","split")] }

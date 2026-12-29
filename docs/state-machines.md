@@ -2484,6 +2484,12 @@ changing those preferences.
 
 ### Blood action effects
 
+The editor defaults to enabled when no switch has been saved. Missing
+action rows take a style from the action type. Stored rows keep their
+particle selection, including an explicit null. An action can request
+an edit burst or feedback. Only keyboard movement can start a cursor
+trail. The action name is serialized for preferences and CLI reports.
+
 An accepted edit posts one impulse only if its document still owns the
 active revision and that revision changed. Copy posts on successful
 selection transfer. The receiving screen filters by owner and master
@@ -2492,8 +2498,10 @@ The cursor sampler ignores scrolling, reflow, repeated caret positions and
 large jumps. Changing trails retires the old trail independently. Switching
 documents, losing focus or disabling effects drops pending and live work.
 The Settings demo has its own pool and never sends document edits.
+A row preview replaces the previous sample, even with effects disabled.
+Closing the pane or scrolling the sample out of view retires the demo.
 
-Reveal cues, the document and the Settings demo share one one-shot timer
+Tab motion, reveal cues, the document and Settings share one one-shot timer
 per window. An idle clock schedules a new serial only while a consumer is
 live. A tick matching the scheduled serial begins the drawing phase. Every
 other tick is inert. The next request accounts for the elapsed render time,
