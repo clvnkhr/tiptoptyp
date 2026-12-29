@@ -245,16 +245,38 @@ struct Stage {
     y:f32 = -1.0
     down:Option<Hot> = .None
 }
-fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) -> Option<Stage> needs { ui.WindowHost } {
+// Window behavior must not depend on its display name. A prompt titled
+// "Settings" is still a dialog, including in the capture and input driver.
+enum WindowRole { Editor, Settings, Table, Preview, Icons, Dialog(str) }
+struct WindowSpec {
+    title:str
+    capture:str="modal"
+    min_width:f32=320.0
+    min_height:f32=180.0
+}
+fn WindowRole.spec(role:WindowRole) -> WindowSpec {
+    match role {
+        .Editor=>WindowSpec { title:"tiptoptyp",capture:"main",min_width:640.0,min_height:400.0 },
+        .Settings=>WindowSpec { title:"Settings",capture:"settings",min_width:360.0,min_height:280.0 },
+        .Table=>WindowSpec { title:"Table workbench",capture:"table-editor",min_width:620.0,min_height:420.0 },
+        .Preview=>WindowSpec { title:"Document Preview",capture:"preview-window" },
+        .Icons=>WindowSpec { title:"Interface icons" },
+        .Dialog(title)=>WindowSpec { title:title.clone() },
+    }
+}
+fn Theme.host_theme(t:Theme) -> ui.tokens.Theme { if t.dark { .Dark } else { .Light } }
+fn Stage.open(width:u64,height:u64,role:WindowRole,headless:bool,theme:ui.tokens.Theme) -> Option<Stage> needs { ui.WindowHost } {
+    let spec=role.spec()
+    let main=role is .Editor
     let w=width.to_f32()
     let h=height.to_f32()
     // Keep the offscreen inspection flags in sync with the visible host.
     let unified=false
     let mode:ui.SurfaceMode = if headless { .Headless {} } else {
         .Standard { start_hidden:true,unified_toolbar:unified,tabbed:main,
-            min_w_pt:if title=="Settings" { 360.0 } else if title=="Table workbench" { 620.0 } else if main { 640.0 } else { 320.0 },min_h_pt:if title=="Settings" { 280.0 } else if title=="Table workbench" { 420.0 } else if main { 400.0 } else { 180.0 } }
+            min_w_pt:spec.min_width,min_h_pt:spec.min_height }
     }
-    let host=ui.Window.open(w,h,title,if dark { .Dark } else { .Light },mode)
+    let host=ui.Window.open(w,h,spec.title,theme,mode)
     if !host.is_open() { host.close();return .None }
     // Use the host clock and real event inbox for drive, never the scripted demo stream.
     if headless { let _=host.post_event(ui.engine.EV_TICK,0u32,0i32,0i32) }
@@ -262,10 +284,7 @@ fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) 
     scene.reserve_paint(2048)
     scene.reserve_paint_text(4096)
     scene.set_pixel_scale(if headless { 2.0 } else { host.ui_scale() })
-    let target=if main { "main" } else { match title {
-        "Settings"=>"settings","Table workbench"=>"table-editor","Document Preview"=>"preview-window",_=>"modal",
-    } }
-    .Some(Stage { host:move host,scene:move scene,width,height,headless,tabbed:main,unified,capture_name:move target })
+    .Some(Stage { host:move host,scene:move scene,width,height,headless,tabbed:main,unified,capture_name:spec.capture.clone() })
 }
 fn Stage.close(mut stage:Stage) needs { ui.WindowHost } {
     stage.scene.close()
@@ -333,4 +352,12 @@ test "partially visible image projections preserve the bitmap coordinate origin"
 fn Sheet.tool(mut s:Sheet,mut frame:Frame,r:ui.Rect,name:str,title:str,symbol:str,p:Swatches) {
     s.symbol(r,symbol,p.ink,15.0)
     frame.hit(rect(s.bounds.x+r.x,s.bounds.y+r.y,r.w,r.h),name,"",title)
+}
+test "dialog titles cannot request the special window role of another stage" {
+    for role in [WindowRole.Settings,WindowRole.Preview,WindowRole.Table,WindowRole.Editor] {
+        let s=role.spec()
+        let prompt=WindowRole.Dialog(s.title.clone()).spec()
+        assert prompt.capture=="modal" && s.capture!="modal"
+        assert prompt.min_width==320.0 && prompt.min_height==180.0
+    }
 }

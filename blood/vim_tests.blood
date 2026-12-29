@@ -54,3 +54,15 @@ test "Vim visual lines, motions and commands keep their own pending state" {
     let _ = play_keys(mut v,mut d,"2d<esc>")
     assert v.verb.is_empty() && v.count == 0
 }
+test "Vim motions select inclusive, exclusive and linewise operator ranges" {
+    let v = Vim {}
+    let d = Document { owner:1,lang:.Typst,source:"one two\nsecond\nthird" }
+    let _ = play_keys(mut v,mut d,"ye")
+    assert v.register=="one" && !v.linewise
+    let _ = play_keys(mut v,mut d,"yw")
+    assert v.register=="one " && !v.linewise
+    let _ = play_keys(mut v,mut d,"yft")
+    assert v.register=="one t" && !v.linewise
+    let _ = play_keys(mut v,mut d,"yj")
+    assert v.register=="one two\nsecond\n" && v.linewise
+}

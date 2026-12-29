@@ -62,7 +62,7 @@ fn Vim.character_search(mut v: Vim, mut d: Document, key: str, p: Preferences) {
         let count = v.size()
         let value = vim_find_char(d.source,origin,direction,spec.1,count)
         if repeat && value == .Some(origin) { value = vim_find_char(d.source,origin,direction,spec.1,count+1) }
-        if value is .Some(to) { v.go(mut d,to,direction == "t" || direction == "f",false,p) }
+        if value is .Some(to) { v.go(mut d,to,if direction == "t" || direction == "f" { .Inclusive } else { .Exclusive },p) }
     }
     v.clear_command()
 }
@@ -98,7 +98,7 @@ fn Vim.chord_key(mut v: Vim, mut d: Document, key: str, p: Preferences) -> str {
     let seq = "${v.chord}$key"
     if seq == "gg" {
         let pos = vim_indent(d.source,line_offset(d.source,n-1))
-        v.go(mut d,pos,false,true,p)
+        v.go(mut d,pos,.Linewise,p)
         return ""
     }
     if seq == "gc" && v.mode == .Normal {
@@ -155,8 +155,7 @@ fn Vim.normal_key(mut v: Vim, mut d: Document, key: str, p: Preferences) -> str 
         return ""
     }
     let move_to: Option<u64> = .None
-    let inclusive = false
-    let lines = false
+    let motion = VimMotion.Exclusive
     match k {
         "h" | "l" => {
             let pos = at
@@ -170,7 +169,7 @@ fn Vim.normal_key(mut v: Vim, mut d: Document, key: str, p: Preferences) -> str 
         "j" | "k" | "<cr>" => {
             let next = vim_vertical(d.source,at,n,k == "k",column)
             move_to = .Some(if k == "<cr>" { vim_indent(d.source,next) } else { next })
-            lines = true
+            motion = .Linewise
             v.column = .Some(column)
         },
         "0" => move_to = .Some(line_start(d.source,at)),
@@ -182,18 +181,18 @@ fn Vim.normal_key(mut v: Vim, mut d: Document, key: str, p: Preferences) -> str 
                 if vim_object(d.source,at,k,false,n) is .Some(range) { move_to = .Some(range.end) }
             } else {
                 move_to = .Some(vim_word(d.source,at,k,n))
-                inclusive = k == "e" || k == "E"
+                if k == "e" || k == "E" { motion = .Inclusive }
             }
         },
         "G" => {
             let row = if v.count == 0 { d.source.len() } else { line_offset(d.source,n-1) }
             move_to = .Some(vim_indent(d.source,row))
-            lines = true
+            motion = .Linewise
         },
-        "%" => { move_to = vim_match(d.source,at); inclusive = true },
+        "%" => { move_to = vim_match(d.source,at); motion = .Inclusive },
         _ => {},
     }
-    if move_to is .Some(to) { v.go(mut d,to,inclusive,lines,p); return "" }
+    if move_to is .Some(to) { v.go(mut d,to,motion,p); return "" }
     if !v.verb.is_empty() { v.clear_command(); return "" }
     v.clear_command()
     match k {

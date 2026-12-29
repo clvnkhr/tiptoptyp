@@ -1,0 +1,40 @@
+namespace tiptoptyp
+
+// Decode physical keys once. Lists clamp at the ends. Menus additionally
+// wrap single-row movements and skip unavailable commands.
+@derive(Copy,Eq)
+enum ListMove { Previous, Next, PageUp, PageDown, Home, End }
+fn list_move(code:i32) -> Option<ListMove> {
+    match code {
+        63232=>.Some(.Previous),63233=>.Some(.Next),
+        63276=>.Some(.PageUp),63277=>.Some(.PageDown),
+        63273=>.Some(.Home),63275=>.Some(.End),_=>.None,
+    }
+}
+fn ListMove.index(m:ListMove,start:u64,last:u64,page:u64) -> u64 {
+    let i=std.num.min(start,last)
+    match m {
+        .Home=>0u64,.End=>last,
+        .Previous=>i-std.num.min(i,1u64),
+        .Next=>i+std.num.min(last-i,1u64),
+        .PageUp=>i-std.num.min(i,page),
+        .PageDown=>i+std.num.min(last-i,page),
+    }
+}
+@derive(Copy)
+enum ScrollRows { Up(u64), Down(u64) }
+fn scroll_rows(dy:f32,amount:u64) -> ScrollRows {
+    if dy>0.0 { .Down(amount) } else { .Up(amount) }
+}
+fn ScrollRows.index(delta:ScrollRows,start:u64,last:u64) -> u64 {
+    match delta {
+        .Up(by)=>ListMove.PageUp.index(start,last,by),
+        .Down(by)=>ListMove.PageDown.index(start,last,by),
+    }
+}
+test "list motion clamps single rows, pages, stale offsets and empty ranges" {
+    assert ListMove.Previous.index(0,3,1)==0 && ListMove.Next.index(3,3,1)==3
+    assert ListMove.PageDown.index(3,5,8)==5 && ListMove.PageUp.index(3,5,8)==0
+    assert ListMove.End.index(77,0,100)==0 && ListMove.Home.index(99,3,1)==0
+    assert ScrollRows.Up(3).index(100,7)==4 && ScrollRows.Down(2).index(1,0)==0
+}

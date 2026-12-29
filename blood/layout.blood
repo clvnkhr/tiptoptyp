@@ -30,7 +30,11 @@ struct Dividers {
     edge:Option<f32> = .None
     comparison:f32 = 0.50
 }
-fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,comparing:bool,git:bool,detached:bool,search:FindPanel) -> Placement {
+@derive(Copy,Eq)
+enum PaneContent { Asset, Source(CompareMode) }
+fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,pane:PaneContent,detached:bool,search:FindPanel) -> Placement {
+    let asset=pane is .Asset
+    let comparing=pane==.Source(.Disk) || pane==.Source(.Git)
     let p=Placement {}
     let top=title_height()
     let foot=std.f32.round(23.0*scale)
@@ -62,7 +66,7 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
         content-=rh
         y+=rh
     }
-    let preview=!detached && c.layout!="Code" && (!comparing || git) && (!asset || c.preview_owner!=0)
+    let preview=!detached && c.layout!="Code" && pane!=.Source(.Disk) && (!asset || c.preview_owner!=0)
     let code=!preview || c.layout!="Preview" || comparing
     let source=if code && preview {
         let preferred=if d.edge is .Some(edge) { edge-x-5.0 } else { std.f32.round((w-5.0)*d.fraction)-3.0 }
@@ -75,7 +79,7 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
     }
     if !code { return p }
     if asset { p.asset=rect(x,y,source,content);return p }
-    if git && comparing {
+    if pane==.Source(.Git) {
         let bar=std.f32.round(29.0*scale)
         p.compare=rect(x,y,source,bar)
         y+=bar
@@ -108,7 +112,7 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     let independent=s.prefs.enabled("independent_main_dividers",false)
     if !independent { s.dividers.edge=.None }
     let p=placement(s.stage.width.to_f32(),s.stage.height.to_f32(),s.chrome,s.scale,s.dividers,
-        s.lang=="Image" || s.lang=="PDF",s.diff.open(),s.diff.git(),s.popout.is_some(),s.find)
+        if s.lang=="Image" || s.lang=="PDF" { .Asset } else { .Source(s.diff.mode) },s.popout.is_some(),s.find)
     if s.history_pdf() { p.asset=p.paper;p.paper=blank() }
     // Keep the preview edge anchored to the window even when Explorer
     // was toggled while the split was hidden. Clamp to the actual panes
@@ -166,15 +170,15 @@ test "asset split, single viewer, hidden pin and detached document use distinct 
     c.preview_owner=1
     for mode in ["Code","Preview","Split"] {
         c.layout=mode.clone()
-        let layout=placement(1140.0,880.0,c,1.0,Dividers {},true,false,false,false,FindPanel {})
+        let layout=placement(1140.0,880.0,c,1.0,Dividers {},.Asset,false,FindPanel {})
         assert layout.code.w==0.0 && (layout.asset.w>0.0)==(mode!="Preview") && (layout.paper.w>0.0)==(mode!="Code")
         if mode=="Split" { assert layout.asset.right()+5.0==layout.paper.x }
-        let detached=placement(1140.0,880.0,c,1.0,Dividers {},true,false,false,true,FindPanel {})
+        let detached=placement(1140.0,880.0,c,1.0,Dividers {},.Asset,true,FindPanel {})
         assert detached.code.w==0.0 && detached.asset.w>0.0 && detached.paper.w==0.0
     }
     c.preview_owner=0
     c.layout="Preview"
-    let only=placement(1140.0,880.0,c,1.0,Dividers {},true,false,false,false,FindPanel {})
+    let only=placement(1140.0,880.0,c,1.0,Dividers {},.Asset,false,FindPanel {})
     assert only.asset.w>0.0 && only.paper.w==0.0
 }
 test "Explorer cannot displace an anchored preview or erase a source or asset pane" {
@@ -186,11 +190,26 @@ test "Explorer cannot displace an anchored preview or erase a source or asset pa
     for sidebar in [true,false,true] {
         c.sidebar=sidebar
         for width in [640.0f32,1320.0f32] {
-            for asset in [false,true] {
-                let p=placement(width,840.0,c,1.0,d,asset,false,false,false,FindPanel {})
-                assert (if asset { p.asset.w } else { p.code.w })>=140.0
+            for pane in [PaneContent.Source(.Closed),PaneContent.Asset] {
+                let p=placement(width,840.0,c,1.0,d,pane,false,FindPanel {})
+                assert (if pane is .Asset { p.asset.w } else { p.code.w })>=140.0
                 assert p.paper.w>=105.0 && p.paper.x==std.num.min(724.0f32,width-105.0)
             }
+        }
+    }
+}
+test "comparisons retain the two sources and only Git can show a pinned preview" {
+    let c=empty_chrome()
+    c.tabs.push(TabInfo { owner:1,name:"Main",path:"",dirty:false,pinned:true })
+    c.preview_owner=1
+    for mode in ["Split","Preview","Code"] {
+        c.layout=mode.clone()
+        for comparison in [CompareMode.Disk,CompareMode.Git] {
+            let p=placement(1140.0,880.0,c,1.0,Dividers {},.Source(comparison),false,FindPanel {})
+            assert p.code.w>0.0 && p.before.w>0.0 && p.asset.w==0.0
+            assert (p.compare.w>0.0)==(comparison==.Git)
+            assert (p.paper.w>0.0)==(comparison==.Git && mode!="Code")
+            assert p.code.y==p.before.y && p.code.h==p.before.h
         }
     }
 }

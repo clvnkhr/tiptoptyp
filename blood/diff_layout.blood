@@ -2,6 +2,7 @@ namespace tiptoptyp
 
 // Padding belongs only to the layout. A pad points to the start of the
 // following real row (or EOF). It occupies no bytes and no UTF-16 units.
+@derive(Copy,Eq)
 enum CompareMode { Closed, Disk, Git }
 @derive(Copy)
 struct DiffStripe { rows:Span,word:Span,hunk:u64,first:bool }

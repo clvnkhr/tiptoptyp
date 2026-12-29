@@ -201,3 +201,33 @@ fn set_grid_option(mut items: Vec<GridOption>, name: str, value: str) {
     for item in mut items { if item.name==name { item.value=value.clone(); return } }
     items.push(GridOption { name:name.clone(),value:value.clone() })
 }
+@derive(Copy)
+enum CellMove { Left, Right, Up, Down }
+fn Grid.destination(g:Grid,start:u64,direction:CellMove) -> Option<u64> {
+    let n=g.cells.len()
+    if start>=n { return .None }
+    // A vertical move stays in one column, even when merged or locked
+    // cells cover every possible destination. Visit each slot at most once.
+    let (stride,limit)=match direction {
+        .Left=>(n-1,n),.Right=>(1u64,n),
+        .Up=>(n-g.columns,g.rows),.Down=>(g.columns,g.rows),
+    }
+    let slot=start
+    for _ in 0..limit {
+        slot=(slot+stride)%n
+        if !g.cells[slot].locked && g.cells[slot].cover.is_none() { return .Some(slot) }
+    }
+    .None
+}
+test "grid navigation wraps in the same column and skips covered and locked cells" {
+    let g=Grid { kind:"table" }
+    assert g.destination(0,.Left).is_none() && g.initialize(3,3)
+    assert g.cover(0,2,1)
+    g.cells[4].locked=true
+    assert g.destination(0,.Right)==.Some(2) && g.destination(2,.Left)==.Some(0)
+    assert g.destination(2,.Right)==.Some(3) && g.destination(0,.Left)==.Some(8)
+    assert g.destination(7,.Down)==.Some(7) && g.destination(7,.Up)==.Some(7)
+    assert g.destination(2,.Up)==.Some(8) && g.destination(2,.Down)==.Some(5)
+    g.cells[7].locked=true
+    assert g.destination(4,.Up).is_none()
+}

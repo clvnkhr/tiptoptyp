@@ -126,11 +126,39 @@ test "palette search keeps an exact unavailable action inert and skips disabled 
     d.filter.reset("open")
     d.refilter()
     assert d.pick() is .Commit(c) && c.value=="file.open"
-    d.step(true,1,true)
+    d.step(.Next)
     assert d.pick() is .Commit(c) && c.value=="file.new_window"
-    d.step(true,1,true)
+    d.step(.Next)
     assert d.pick() is .Commit(c) && c.value=="file.open"
     d.filter.reset("unknown nonexistent")
     d.refilter()
     assert d.results.is_empty() && d.pick() is .Keep
+}
+test "palette edges and clamped pages land on available commands without wrapping" {
+    let b=PaletteBuilder {}
+    for n in 0..6 {
+        b.add(item("Row $n","row$n"),"",if n==1 || n==4 { "" } else { "Disabled" })
+    }
+    let d=open_dropdown(MenuRequest { action:"application.command_palette",title:"Commands",
+        items:move b.items,catalog:move b.hints },1,blank(),700.0,610.0)
+    d.results=[0,1,2,3,4,5]
+    d.selected=0
+    d.step(.Home)
+    assert d.selected==1
+    d.step(.End)
+    assert d.selected==4
+    d.step(.PageUp)
+    assert d.selected==1
+    d.step(.PageDown)
+    assert d.selected==4
+    d.step(.Next)
+    assert d.selected==1
+    d.step(.Previous)
+    assert d.selected==4
+    d.results=[0,2,5]
+    d.selected=1
+    for m in [ListMove.End,ListMove.Home,ListMove.Next,ListMove.Previous,ListMove.PageUp,ListMove.PageDown] {
+        d.step(m)
+        assert d.selected==1 && d.pick() is .Keep
+    }
 }

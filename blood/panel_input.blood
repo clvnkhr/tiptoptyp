@@ -33,18 +33,9 @@ fn Screen.panel_edit(mut s:Screen,panel:ListPanel,k:Chord,mut clipboard:str) -> 
 }
 fn Screen.panel_input(mut s:Screen,code:i32) {
     let i=s.panel_index()
-    let page=std.num.max(1u64,s.lists[i].visible)
     match code {
         27=>s.emit("view.focus_editor"),
         9=>s.panel_search(),
-        63232|63233=>s.lists[i].step(code==63233,1),
-        63276|63277=>s.lists[i].step(code==63277,page),
-        63273=>{ s.lists[i].selected=.None;s.lists[i].start=0;s.lists[i].step(false,1) },
-        63275 if !s.lists[i].lines.is_empty()=>{
-            let n=s.lists[i].lines.len()
-            s.lists[i].selected=.Some(n-1)
-            s.lists[i].step(true,1)
-        },
         13=>{
             let index=s.lists[i].selected ?? s.lists[i].first_line()
             if index>=s.lists[i].lines.len() { return }
@@ -55,7 +46,7 @@ fn Screen.panel_input(mut s:Screen,code:i32) {
                 if value.starts_with("issue:") { s.emit("event",value) }
             }
         },
-        _=>return,
+        _=>if list_move(code) is .Some(m) { s.lists[i].step(m) } else { return },
     }
     s.stage.dirty=true
 }

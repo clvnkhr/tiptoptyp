@@ -46,6 +46,12 @@ def explorer(opts):
     with workspace("Chooser.typ", PAPER, opts, {"notes.txt": "one"}, PROFILE) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
         m = search(s, "")
+        # An unavailable suffix must not strand End on the first entry.
+        for stroke, dest in (("end", -1), ("pagedown", -1), ("down", 0), ("up", -1),
+                             ("home", 0), ("pageup", 0)):
+            s.key(stroke)
+            after = menu(s, "Commands")
+            assert after["selected"] == m["enabled"][dest] and not after["reason"], (stroke, after["selected"])
         ids = set(m["results"])
         assert len([i for i in ids if i.startswith("tex_refactor.")]) == 12
         assert len([i for i in ids if i.startswith("tex_autofix.")]) == 21

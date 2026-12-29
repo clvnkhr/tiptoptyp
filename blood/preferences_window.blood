@@ -84,7 +84,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     let fresh=s.settings.is_none()
     if fresh {
         if !open { return }
-        let .Some(stage)=Stage.open(730,560,"Settings",s.stage.headless,s.theme.dark,false) else { return }
+        let .Some(stage)=Stage.open(730,560,.Settings,s.stage.headless,s.theme.host_theme()) else { return }
         if !stage.headless { stage.host.set_visible(true) }
         s.settings=.Some(SettingsPane { stage:move stage,data:model.clone(),group:model.group.clone() })
     }

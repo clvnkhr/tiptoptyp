@@ -88,7 +88,7 @@ fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.page_clicks=JumpGesture {}
     s.paper.links.hover=.Idle
     if s.chrome.preview_owner==0 { s.emit("preview.error","Open a typesetting document first");return }
-    let .Some(stage)=Stage.open(720,855,"Document Preview",s.stage.headless,s.theme.dark,false) else {
+    let .Some(stage)=Stage.open(720,855,.Preview,s.stage.headless,s.theme.host_theme()) else {
         s.emit("preview.error","Could not open preview window")
         return
     }

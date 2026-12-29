@@ -239,7 +239,7 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
     stage.dirty=true
 }
 fn Screen.dialog_stage(s:Screen,mut dlg:Dialog) -> Option<Stage> needs { Platform,ui.WindowHost } {
-    let stage=Stage.open(dlg.width,dlg.height,dlg.title,s.stage.headless,s.theme.dark,false)?
+    let stage=Stage.open(dlg.width,dlg.height,.Dialog(dlg.title.clone()),s.stage.headless,s.theme.host_theme())?
     stage.inherit_captures(s.stage)
     stage.style(s.theme,s.stage.backdrop,s.prefs)
     dlg.keys=stage.dialog_keys.clone()

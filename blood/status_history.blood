@@ -45,36 +45,23 @@ fn NoticeReader.select(mut r:NoticeReader,index:u64) {
     if r.first>index { r.first=index }
     if r.first+r.visible<=index { r.first=index+1-r.visible }
 }
-fn NoticeReader.scroll(mut r:NoticeReader,detail:bool,down:bool,by:u64) {
+fn NoticeReader.scroll(mut r:NoticeReader,detail:bool,delta:ScrollRows) {
     if detail || !r.output.is_empty() {
         let max=r.lines-std.num.min(r.page,r.lines)
-        r.start=if down { std.num.min(r.start+by,max) } else { r.start-std.num.min(by,r.start) }
+        r.start=delta.index(r.start,max)
     } else {
         let max=r.rows.len()-std.num.min(r.visible,r.rows.len())
-        r.first=if down { std.num.min(r.first+by,max) } else { r.first-std.num.min(by,r.first) }
+        r.first=delta.index(r.first,max)
     }
 }
 fn NoticeReader.action(mut r:NoticeReader,k:Chord) -> bool {
     if r.prefs.dialog_binding("dialog.cancel","Escape",k) || k==(Chord { code:119,mods:1 }) { return true }
     if r.rows.is_empty() { return false }
     if r.prefs.dialog_binding("dialog.accept","Enter",k) || r.prefs.dialog_binding("edit.copy","Primary+C",k) { r.copy=true }
-    else if k.mods==0 && !r.output.is_empty() {
-        match k.code {
-            63232|63233=>r.scroll(true,k.code==63233,1),
-            63273=>r.start=0,
-            63275=>r.scroll(true,true,r.lines),
-            63276|63277=>r.scroll(true,k.code==63277,r.page),
-            _=>{},
-        }
-    } else if k.mods==0 {
-        match k.code {
-            63232=>r.select(r.selected-std.num.min(r.selected,1u64)),
-            63233=>r.select(std.num.min(r.selected+1,r.rows.len()-1)),
-            63273=>r.select(0),
-            63275=>r.select(r.rows.len()-1),
-            63276|63277=>r.scroll(true,k.code==63277,r.page),
-            _=>{},
-        }
+    else if k.mods==0 && list_move(k.code) is .Some(m) {
+        if !r.output.is_empty() || m==.PageUp || m==.PageDown {
+            r.start=m.index(r.start,r.lines-std.num.min(r.page,r.lines),r.page)
+        } else { r.select(m.index(r.selected,r.rows.len()-1,r.visible)) }
     }
     false
 }

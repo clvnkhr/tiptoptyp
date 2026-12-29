@@ -95,7 +95,7 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
         "isolate" => { r.headless=body!="review"; r.capture=body!="drive"; return platform(op,json,body) },
         "window" => {
             let id=integer(json,0)
-            let .Some(stage)=Stage.open(1512,887,"tiptoptyp",r.headless,false,true) else { return "unavailable" }
+            let .Some(stage)=Stage.open(1512,887,.Editor,r.headless,.Light) else { return "unavailable" }
             let _=platform(op,json,body)
             let _=platform("window.host",std.json.encode(stage.host.host_handle()),"")
             stage.captures=r.captures.clone()

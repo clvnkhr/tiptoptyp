@@ -133,24 +133,38 @@ fn Dropdown.key_choice(d:Dropdown,k:Chord) -> MenuInput {
     }
     .Keep
 }
-fn Dropdown.step(mut d:Dropdown,next:bool,amount:u64,wrap:bool) {
-    d.press=.None
+fn Dropdown.destination(d:Dropdown,m:ListMove) -> u64 {
     let n=d.results.len()
-    if n==0 { return }
-    let start=d.selected
-    if next {
-        d.selected=if wrap && d.selected+1==n { 0u64 } else { std.num.min(n-1,d.selected+amount) }
-    } else { d.selected=if wrap && d.selected==0 { n-1 } else { d.selected-std.num.min(d.selected,amount) } }
-    if d.commands() && !d.enabled(d.selected) {
-        let first=d.selected
+    if n==0 { return 0 }
+    let start=std.num.min(d.selected,n-1)
+    // Only arrows and Tab cycle through the list.
+    if m==.Previous || m==.Next {
+        let i=start
         for _ in 0..n {
-            if !wrap && (next && d.selected==n-1 || !next && d.selected==0) { break }
-            d.selected=if next { (d.selected+1)%n } else { (d.selected+n-1)%n }
-            if d.enabled(d.selected) { break }
+            i=if m==.Next { (i+1)%n } else { (i+n-1)%n }
+            if d.enabled(i) { return i }
         }
-        if !d.enabled(d.selected) && d.enabled(start) { d.selected=start }
-        else if !d.enabled(d.selected) { d.selected=first }
+        return start
     }
+    let target=m.index(start,n-1,d.capacity())
+    // For a page move prefer continuing in that direction, but never
+    // jump backwards past the current row when the rest is disabled.
+    if m==.Home || m==.PageDown {
+        for i in target..n { if d.enabled(i) { return i } }
+        if m==.PageDown {
+            for offset in 1..(target-start) { if d.enabled(target-offset) { return target-offset } }
+        }
+    } else {
+        for offset in 0..(target+1) { if d.enabled(target-offset) { return target-offset } }
+        if m==.PageUp {
+            for i in (target+1)..start { if d.enabled(i) { return i } }
+        }
+    }
+    start
+}
+fn Dropdown.step(mut d:Dropdown,m:ListMove) {
+    d.press=.None
+    d.selected=d.destination(m)
     d.track()
 }
 fn Dropdown.key(mut d:Dropdown,k:Chord,stage:Stage,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
@@ -182,10 +196,8 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,stage:Stage,mut clipboard:str) -> MenuInp
     if k.mods==0 || k.mods==2 {
         match k.code {
             32 if !d.prompt()=>return d.pick(),
-            63232|63233|9=>{ d.step(k.code==63233 || k.code==9 && k.mods==0,1,true);return .Keep },
-            63276|63277=>{ d.step(k.code==63277,d.capacity(),false);return .Keep },
-            63273|63275=>{ d.step(k.code==63275,d.results.len(),false);return .Keep },
-            _=>{},
+            9=>{ d.step(if k.mods==0 { .Next } else { .Previous });return .Keep },
+            _=>if list_move(k.code) is .Some(m) { d.step(m);return .Keep },
         }
     }
     if k.mods&9u64!=0 && field_binding(k) is .Pass { return .Pass }
@@ -381,7 +393,7 @@ fn Stage.menu_wheel(mut st:Stage,dy:f32,x:f32=0.0,y:f32=0.0) -> bool {
         d.legacy=.Some(move open)
     } else if std.mem.replace(mut d.reader,.None) is .Some(log) {
         log.press=""
-        if dy!=0.0 { log.scroll(covers(log.detail,x,y),dy>0.0,std.num.max(1u64,(dy.abs()/24.0).to_u64())) }
+        if dy!=0.0 { log.scroll(covers(log.detail,x,y),scroll_rows(dy,std.num.max(1u64,(dy.abs()/24.0).to_u64()))) }
         d.reader=.Some(move log)
     } else { d.scroll(dy) }
     st.menu=.Some(move d)

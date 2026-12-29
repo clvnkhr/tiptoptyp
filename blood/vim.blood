@@ -127,15 +127,21 @@ fn Vim.operate(mut v: Vim, mut d: Document, op: str, range: Span, lines: bool, p
         d.selection = Span.caret(vim_normal_pos(d.source,dest))
     }
 }
-fn Vim.go(mut v: Vim, mut d: Document, to: u64, inclusive: bool, lines: bool, prefs: Preferences) {
+@derive(Copy,Eq)
+enum VimMotion { Exclusive, Inclusive, Linewise }
+fn Vim.go(mut v: Vim, mut d: Document, to: u64, motion: VimMotion, prefs: Preferences) {
     let from = v.head(d)
     let target = vim_normal_pos(d.source,to)
     if !v.verb.is_empty() {
         let op = v.verb.clone()
+        let start = std.num.min(from,to)
         let end = std.num.max(to,from)
-        if inclusive { end = next_char(d.source,end) }
-        let r = if lines { vim_lines(d.source,from,to) } else { Span { start:std.num.min(from,to),end } }
-        v.operate(mut d,op,r,lines,prefs)
+        let r = match motion {
+            .Linewise => vim_lines(d.source,from,to),
+            .Exclusive => Span { start,end },
+            .Inclusive => Span { start,end:next_char(d.source,end) },
+        }
+        v.operate(mut d,op,r,motion == .Linewise,prefs)
     } else if v.mode is .Visual { anchor,lines:whole,.. } {
         v.visual(mut d,anchor,target,whole)
     } else { d.selection = Span.caret(target) }

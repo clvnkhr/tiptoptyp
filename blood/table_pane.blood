@@ -42,15 +42,8 @@ fn TablePane.selected(p:TablePane,i:u64) -> bool {
     i%c>=std.num.min(a%c,b%c) && i%c<=std.num.max(a%c,b%c) &&
     i/c>=std.num.min(a/c,b/c) && i/c<=std.num.max(a/c,b/c)
 }
-fn TablePane.step(mut p:TablePane,step:u64,back:bool,extend:bool) {
-    let n=p.grid.cells.len()
-    let slot=p.slot
-    for _ in 0..n {
-        slot=(slot+if back { n-step } else { step })%n
-        if p.grid.cells[slot].locked || p.grid.cells[slot].cover.is_some() { continue }
-        p.select(slot,extend)
-        return
-    }
+fn TablePane.step(mut p:TablePane,direction:CellMove,extend:bool) {
+    if p.grid.destination(p.slot,direction) is .Some(slot) { p.select(slot,extend) }
 }
 fn TablePane.changed(mut p:TablePane) {
     if p.grid.cells[p.slot].locked || p.grid.cells[p.slot].cover.is_some() { return }
@@ -208,11 +201,11 @@ fn TablePane.key(mut p:TablePane,k:Chord,mut clipboard:str) needs { ui.WindowHos
     }
     if p.input.is_empty() {
         if code==9 {
-            if p.grid.tex && !p.grid.math { p.text("  ") } else { p.step(1,shift,false) }
+            if p.grid.tex && !p.grid.math { p.text("  ") } else { p.step(if shift { .Left } else { .Right },false) }
             return
         }
         if alt && code>=63232 && code<=63235 {
-            p.step(if code<=63233 { p.grid.columns } else { 1u64 },code==63232 || code==63234,shift)
+            p.step(match code { 63232=>.Up,63233=>.Down,63234=>.Left,_=>.Right },shift)
             return
         }
         if shift && code==97 && (cmd || k.mods&8u64!=0) { p.select(0,false);p.anchor=p.grid.cells.len()-1;return }
@@ -227,7 +220,7 @@ fn TablePane.key(mut p:TablePane,k:Chord,mut clipboard:str) needs { ui.WindowHos
 }
 fn Screen.open_table(mut s:Screen,token:u64,move grid:Grid) -> bool needs { Platform,ui.WindowHost } {
     if s.table.is_some() { return false }
-    let .Some(stage)=Stage.open(860,560,"Table workbench",s.stage.headless,s.theme.dark,false) else { return false }
+    let .Some(stage)=Stage.open(860,560,.Table,s.stage.headless,s.theme.host_theme()) else { return false }
     stage.inherit_captures(s.stage)
     stage.style(s.theme,s.stage.backdrop,s.prefs)
     let p=TablePane { stage:move stage,token,grid:move grid }

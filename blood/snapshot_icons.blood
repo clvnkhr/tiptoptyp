@@ -38,7 +38,7 @@ fn Sheet.paint_symbols(mut sheet:Sheet,p:Swatches) {
     sheet.fill(rect(32.0,709.0,1336.0,1.0),p.line.with_alpha(0.4))
 }
 fn Screen.capture_icons(s:Screen,label:str) -> str needs { Platform,ui.WindowHost,std.sys.Fs } {
-    let .Some(stage)=Stage.open(1400,900,"Interface icons",true,s.theme.dark,false) else { return "" }
+    let .Some(stage)=Stage.open(1400,900,.Icons,true,s.theme.host_theme()) else { return "" }
     defer { stage.close() }
     stage.inherit_captures(s.stage)
     let p=s.theme.swatches()

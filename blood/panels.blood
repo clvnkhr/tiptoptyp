@@ -134,21 +134,19 @@ fn PanelList.band(l:PanelList,id:u64) -> u64 {
     l.bands.find_index({ band=>id>=band.first && id<band.end }) ?? 0
 }
 fn PanelList.limit(mut l:PanelList) { l.start=std.num.min(l.last(),l.start) }
-fn PanelList.scroll(mut l:PanelList,down:bool,amount:u64,search:bool) {
-    if down {
-        if l.revealed && !l.filtered() && !search { l.revealed=false }
-        l.start+=std.num.min(amount,l.last()-std.num.min(l.last(),l.start))
-    } else if l.start==0 { l.revealed=true }
-    else { if amount>l.start { l.revealed=true };l.start-=std.num.min(l.start,amount) }
+fn PanelList.scroll(mut l:PanelList,delta:ScrollRows,search:bool) {
+    match delta {
+        .Down(_)=>if l.revealed && !l.filtered() && !search { l.revealed=false },
+        .Up(by)=>if by>l.start { l.revealed=true },
+    }
+    l.start=delta.index(l.start,l.last())
     l.selected=.None
 }
-fn PanelList.step(mut l:PanelList,down:bool,n:u64) {
+fn PanelList.step(mut l:PanelList,m:ListMove) {
     if l.lines.is_empty() { return }
     let last=l.lines.len()-1
-    let at=std.num.min(l.first_line(),last)
-    if l.selected is .Some(i) {
-        at=if down { i+std.num.min(last-i,n) } else { i-std.num.min(i,n) }
-    }
+    let at=if l.selected.is_none() && m!=.Home && m!=.End { std.num.min(l.first_line(),last) }
+        else { m.index(l.selected ?? 0,last,std.num.max(1u64,l.visible)) }
     l.selected=.Some(at)
     let band=l.band(at)
     if band<l.start { l.start=band }
@@ -168,12 +166,12 @@ test "Problems filters preserve publication indexes, facet counts and grouping a
         PanelItem { row:item("Related warning","issue:72"),state:"Error",source:"Editor",category:"Style" },
     ]
     p.replace(rows.clone())
-    p.scroll(true,2,false)
+    p.scroll(.Down(2),false)
     assert p.start==1
-    p.scroll(false,1,false)
+    p.scroll(.Up(1),false)
     assert p.start==0 && !p.revealed
-    p.scroll(false,1,false)
-    p.scroll(true,1,false)
+    p.scroll(.Up(1),false)
+    p.scroll(.Down(1),false)
     assert !p.revealed && p.start==1
     p.query.reset("WaRning")
     p.source="Editor"
@@ -187,8 +185,8 @@ test "Problems filters preserve publication indexes, facet counts and grouping a
     p.toggle("Editor · Warning")
     assert p.lines.len()==1 && p.found==1
     p.toggle("Editor · Warning")
-    p.step(true,1)
-    p.step(true,1)
+    p.step(.Next)
+    p.step(.Next)
     assert p.selected==.Some(1)
     p.replace([rows[2].clone()])
     assert p.found==0 && p.lines.is_empty() && p.selected.is_none() && p.state=="Warning"
