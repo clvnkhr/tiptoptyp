@@ -195,6 +195,14 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
     if kind=="move" && s.stage.down.is_none() {
+        // Blood UI owns hover on the control strips. Forward the first
+        // move back onto a painted pane too, even if a local handler below
+        // consumes it. Subsequent editor motion needs no scene work.
+        let prior=s.stage.scene.hovered()
+        if !prior.is_none() || hit is .Some(h) && h.target!=0 {
+            s.stage.input(.Move { x,y })
+            if s.stage.scene.hovered()!=prior { s.stage.dirty=true }
+        }
         if hit is .Some(h) && h.reader_control() && !covers(h.box,stage_x,stage_y) { s.stage.dirty=true }
         else if covers(s.layout.paper,stage_x,stage_y) || covers(s.layout.asset,stage_x,stage_y) {
             if s.stage.frame.at(stage_x,stage_y) is .Some(i) && slot!=.Some(i) &&
@@ -306,8 +314,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                 s.reflow()
             }
         }
-        if hit is .Some(h) && h.target>0 || s.stage.down.is_some() { s.stage.input(.Move { x,y }) }
-        else { return }
+        if s.stage.down.is_none() { return }
+        s.stage.input(.Move { x,y })
     } else {
         let down=move s.stage.down
         s.stage.down=.None

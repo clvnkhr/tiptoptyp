@@ -38,6 +38,7 @@ fn Screen.open_menu(mut s:Screen,move model:MenuRequest) {
             if covers(hit.box,s.stage.x,s.stage.y) { break }
         }
     }
+    if !s.stage.scene.hovered().is_none() { s.stage.input(.Cancel) }
     s.stage.show_menu(move model,s.owner,anchor,move repeat)
 }
 fn Screen.menu_result(mut s:Screen,move result:MenuInput,mut clipboard:str) -> bool needs { ui.WindowHost } {

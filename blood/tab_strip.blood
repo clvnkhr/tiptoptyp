@@ -155,6 +155,7 @@ fn Screen.start_tab(mut s:Screen,h:Hot,part:TabPart,x:f32,y:f32,mods:u64) {
     let middle=ui.engine.button_from_mods(mods.to_u32())==.Middle
     if !s.strip.slots.any({ slot=>slot.owner==h.owner }) { return }
     s.stage.down=.None
+    if !s.stage.scene.hovered().is_none() { s.stage.input(.Cancel) }
     if part!=.Title || middle { s.strip.clicks=JumpGesture {} }
     s.strip.press=.Some(.Held(TabHold {owner:h.owner,x,y,part,middle,anchor:s.strip.anchor}))
     s.stage.dirty=true

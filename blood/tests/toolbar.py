@@ -3,7 +3,7 @@ import argparse
 
 from document import configure, wait_for, workspace
 from settings_search import prefs, search
-from window_alignment import frame_check
+from window_alignment import frame_check, pixels
 
 PROFILE = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False,
            "titlebar_menus": True, "compact_layout_controls": True, "toolbar_style": "Icons",
@@ -24,6 +24,35 @@ def change(s, title, key, value):
         s.key("space")
     wait_for(title, lambda: prefs(s)[key] == value)
     s.key("cmd+w")
+
+
+def hover_return(s, opts, controls):
+    # Use native pointer events. Compare the whole control, including its
+    # selected-state fill, so clearing hover cannot erase a pinned tab.
+    def ink(at, label):
+        shot = s.post("snapshot")
+        data, w, _, k = pixels(opts.binary, shot)
+        x = round((at["x"] - at["width"] / 2) * k)
+        z = round((at["x"] + at["width"] / 2) * k)
+        y = round((at["y"] - at["height"] / 2) * k)
+        if opts.capture:
+            print("Capture", label, shot["path"], flush=True)
+        return b"".join(data[4*(row*w+x):4*(row*w+z)] for row in range(y, y+round(k*at["height"])))
+
+    def move(at):
+        s.post("window", "move", "editor", at["x"], at["y"])
+
+    for name, leave in (("menu.file", "source"), ("tabs.select", "preview"), ("edit.find", "source"),
+                        ("window.color", "source"), ("build.compile", "preview")):
+        at = controls[name]
+        move(controls[leave])
+        before = ink(at, name+" normal")
+        move(at)
+        over = ink(at, name+" hover")
+        assert over != before, name
+        move(controls[leave])
+        assert ink(at, name+" leave") == before, (name, leave)
+    print("PASS menu, tab, Find, logo and PDF restore their exact pre-hover pixels", flush=True)
 
 
 def test(opts):
@@ -62,6 +91,7 @@ def test(opts):
         s.post("resize", 1536, 810)
         capture("icons")
         compact = s.controls()
+        hover_return(s, opts, compact)
         assert "view.layout" in compact and "menu.file" in compact and compact["edit.find"]["width"] < 32
         change(s, "Show menus in title bar", "titlebar_menus", False)
         assert "menu.file" not in s.controls()
