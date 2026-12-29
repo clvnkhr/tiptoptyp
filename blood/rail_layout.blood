@@ -35,6 +35,43 @@ fn rail_layout(order:Vec<u64>,expanded:Vec<str>,room:f32,k:f32,weights:Vec<f32>,
     }
     move layout
 }
+// In automatic layout only, give clipped lists unused height from short
+// sections. Walk visible section IDs so a reordered list keeps priority.
+// The divider allocation remains intact whenever all content already fits.
+fn RailLayout.fit_lists(mut l:RailLayout,natural:Vec<f32>) {
+    for id in l.open {
+        let need=natural[id]-l.heights[id]
+        if need<=0.0 { continue }
+        for donor in l.open {
+            let spare=l.heights[donor]-std.num.max(l.minimum,natural[donor])
+            if spare<=0.0 { continue }
+            let take=std.num.min(need,spare)
+            l.heights[donor]-=take
+            l.heights[id]+=take
+            need-=take
+            if need<=0.0 { break }
+        }
+    }
+}
+fn Screen.fit_rail(mut s:Screen,composer:f32) {
+    if !s.shelves.weights.is_empty() || s.rail_layout.open.len()<2 { return }
+    let target=s.rail_layout.heights.clone()
+    for i in s.rail_layout.open {
+        // Drawing, history and the TeX indexes own their viewports.
+        if i>=8 || i>=6 && s.tex.data.ticket!=0 { continue }
+        // Use the full list so typing a query cannot make the field move.
+        let rows=s.rail[i].items.len()
+        let extra=0.0f32
+        if i==1 {
+            if !s.file_marks.repository { continue }
+            extra=composer
+        } else if s.focus==.ShelfQuery(i) || !s.rail[i].filter.value().is_empty() {
+            extra=26.0*s.scale
+        }
+        target[i]=extra+rail_pitch(s.scale)*rows.to_f32()+s.rail_layout.gap(i)
+    }
+    s.rail_layout.fit_lists(target)
+}
 fn RailLayout.stretch(l:RailLayout,upper:u64,dy:f32,prior:Vec<f32>) -> Vec<f32> {
     let .Some(pos)=l.open.find_index({ id=>id==upper }) else { return prior.clone() }
     let .Ok(lower)=try l.open.get(pos+1) else { return prior.clone() }
@@ -61,6 +98,15 @@ fn Screen.rail_handle(mut s:Screen,mut sheet:Sheet,id:u64,y:f32,gap:f32,c:Swatch
     let box=rect(sheet.bounds.x+bar.x,sheet.bounds.y+bar.y,bar.w,gap)
     sheet.grip(bar,c,s.grip_state(name,box))
     s.stage.frame.hit(box,name,"","Resize section",id)
+}
+test "automatic list fitting spends only unused room, in visible order" {
+    let l=RailLayout {open:[1,0,3],heights:[160.0,120.0,0.0,200.0],minimum:46.0}
+    l.fit_lists([210.0,245.0,0.0,19.0])
+    assert l.heights==[189.0f32,245.0,0.0,46.0]
+    l.fit_lists([210.0,245.0,0.0,19.0])
+    assert l.heights==[189.0f32,245.0,0.0,46.0]
+    l.fit_lists([120.0,155.0,0.0,19.0])
+    assert l.heights==[189.0f32,245.0,0.0,46.0]
 }
 test "Explorer dividers transfer height to the next open identity, with a shared floor" {
     let order:Vec<u64>=[7u64,0,1,2,3,4,5,6,8,9]

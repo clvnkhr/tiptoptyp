@@ -82,6 +82,8 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
     let room=ui.nonneg_f32(b.h-y-head*count)
     let git_rows=if scope==.Folder { s.rail[1].items.len() } else { s.file_marks.preferred }
     s.rail_layout=rail_layout(order,s.shelves.open,room,k,s.shelves.weights,git_rows,s.commit.offer.scope.available())
+    let composer=s.prepare_commit(b.w)
+    if scope==.Document { s.fit_rail(composer) }
     if s.focus==.GitMessage { s.rail_layout.reserve_commit() }
     for i in order {
         let name=sections[i].clone()

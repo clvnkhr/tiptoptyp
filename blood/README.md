@@ -1252,7 +1252,8 @@ Expand Git in Explorer or press Command-Option-G. Setup changes only the
 selected repository’s author, origin and private exclusion file. In an
 existing repository, click the branch to see its upstream, fetch, pull
 or push. Click or right-click a changed file for review and staging.
-With a document open, Git makes room for changes. With just a folder open,
+With a document open, short lists yield spare room to clipped rows, so
+Git can show more changes and recent commits. With just a folder open,
 Git also expands to fit recent commits, using at most half the available
 height when Files is visible. Drag the divider to keep your preferred split.
 
@@ -1273,7 +1274,8 @@ Command-Option-S stages the current change, Command-Option-U unstages it and
 Command-Option-R reverts it as an undoable edit. Use the up and down arrows
 with Command-Option to move between changes.
 
-Type a commit message at the top of Git. Return adds a line. Escape
+Type a commit message at the top of Git. Return adds a line. The field
+grows to four lines and scrolls for longer messages. Escape
 returns to the editor and keeps the draft for this workspace. Check the
 file count on the button, then click it or press Command-Return. If any
 paths are staged, only those paths are committed. Otherwise the button

@@ -147,6 +147,22 @@ def commit_in_shelf(base, opts, theme):
         s.post("resize", 1220, 799)
         assert s.post("wait", "git", 12000)["git"]["staged"] == [PROOF]
         previous = git("rev-parse", "HEAD")
+        s.post("focus", "source")
+        s.post("text", "X")
+        s.trigger("git.commit")
+        s.post("text", "Park this draft")
+        s.key("cmd+enter")
+        state = s.post("state")
+        assert "Save changes" in state["chrome"]["status"] and state["pane"] == "git.message"
+        assert git("rev-parse", "HEAD") == previous
+        s.key("escape")
+        s.key("cmd+z")
+        s.trigger("git.commit")
+        composing()
+        assert "git.submit" in s.controls()
+        s.key("cmd+a")
+        s.key("backspace")
+        s.key("escape")
         hit("git.message")
         composing()
         s.key("cmd+enter")
@@ -158,12 +174,18 @@ def commit_in_shelf(base, opts, theme):
         composing()
         subject = "Prove duality by density"
         s.post("text", subject)
+        assert s.controls()["git.message"]["height"] == 24
+        assert target(s, "Recent commits"), "short Contents should yield space to Git"
+        first_line = s.post("ime")["y"]
         if opts.capture:
             s.snapshot("Inline Git commit")
         s.key("enter")
+        assert s.controls()["git.message"]["height"] == 44
+        assert s.post("ime")["y"] >= first_line + 18
         s.post("text", "discard me")
         s.key("cmd+z")
         s.post("commit", "Extend the estimates to compactly supported test functions.")
+        assert s.controls()["git.message"]["height"] == 80
         s.key("escape")
         assert s.post("state")["pane"] == "source" and "git.submit" not in s.controls()
         assert previous == git("rev-parse", "HEAD")
@@ -174,6 +196,32 @@ def commit_in_shelf(base, opts, theme):
         assert "git.submit" in s.controls()
         if opts.capture:
             s.snapshot("Multiline Git commit")
+
+        # A press on "Commit staged · 1" must not answer a changed review,
+        # even when the new button occupies exactly the same screen pixels.
+        button = s.controls()["git.submit"]
+        assert button["hint"] == "Commit staged · 1"
+        s.post("window", "down", "editor", button["x"], button["y"])
+        git("add", "notes.md")
+        s.trigger("git.refresh")
+        updated = s.post("wait", "git", 12000)["git"]
+        assert sorted(updated["staged"]) == [PROOF, "notes.md"]
+        assert s.controls()["git.submit"]["hint"] == "Commit staged · 2"
+        s.post("window", "up", "editor", button["x"], button["y"])
+        assert s.post("wait", "git", 12000)["git"]["staged"] == updated["staged"]
+        assert git("rev-parse", "HEAD") == previous
+        composing()
+        # Updating only the index between review and submit forces the
+        # Git worker to refuse the old selection and leave the message intact.
+        git("restore", "--staged", "notes.md")
+        s.key("cmd+enter")
+        refused = s.post("wait", "git", 12000)["git"]
+        assert "Repository changed" in refused["error"], refused
+        assert git("rev-parse", "HEAD") == previous
+        s.trigger("git.refresh")
+        assert s.post("wait", "git", 12000)["git"]["staged"] == [PROOF]
+        assert s.controls()["git.submit"]["hint"] == "Commit staged · 1"
+        print("PASS unsaved refusal, cancelled Git press, stale review and draft retained for retry", flush=True)
         s.post("resize", 700, 430)
         composing()
         commit = s.controls()["git.submit"]

@@ -21,25 +21,32 @@ fn RailLayout.borrow_commit(mut layout:RailLayout,target:f32,floor:f32) {
     }
 }
 fn commit_lines(height:f32,rows:u64) -> u64 {
-    let room=std.num.max(1u64,(ui.nonneg_f32(height-50.0)/18.0).to_u64())
+    let room=std.num.max(1u64,(ui.nonneg_f32(height-36.0)/18.0).to_u64())
     std.num.clamp(rows,1u64,std.num.min(room,4u64))
+}
+fn commit_box_height(lines:u64) -> f32 {
+    // The shared multiline field insets four points per side above one
+    // line. Giving it less would silently hide the subject at Return.
+    if lines<=1 { 24.0 } else { 8.0+18.0*lines.to_f32() }
+}
+fn Screen.prepare_commit(mut s:Screen,width:f32) -> f32 needs { ui.WindowHost } {
+    if !s.commit_available() { return 0.0 }
+    let font=s.stage.field_metrics(std.num.clamp(12.0*s.scale,11.0,14.0))
+    font.face=ui.FACE_USER
+    s.stage.frame.form_font=font
+    if s.focus!=.GitMessage { return 28.0 }
+    let map=s.commit.field.wrap_map(font,width-30.0)
+    let lines=std.num.clamp(map.rows.len(),1u64,4u64)
+    s.commit.field.view=.Multiline(move map)
+    28.0+commit_box_height(lines)
 }
 fn Screen.commit_row(mut s:Screen,mut sh:Sheet,p:Swatches) -> f32 needs { ui.WindowHost } {
     let b=sh.bounds
     let scope=s.commit.offer.scope
     if !scope.available() || b.h<18.0 { return 0.0 }
     let active=s.focus==.GitMessage
-    let font=s.stage.field_metrics(std.num.clamp(12.0*s.scale,11.0,14.0))
-    font.face=ui.FACE_USER
-    s.stage.frame.form_font=font
-    let width=b.w-14.0
-    let lines=1u64
-    if active {
-        let map=s.commit.field.wrap_map(font,width-16.0)
-        lines=commit_lines(b.h,map.rows.len())
-        s.commit.field.view=.Multiline(move map)
-    }
-    let box=rect(7.0,2.0,width,std.num.min(b.h-2.0,6.0+18.0*lines.to_f32()))
+    let lines=if active && s.commit.field.view is .Multiline(map) { commit_lines(b.h,map.rows.len()) } else { 1u64 }
+    let box=rect(7.0,2.0,b.w-14.0,std.num.min(b.h-2.0,commit_box_height(lines)))
     s.commit.field.paint(mut sh,mut s.stage.frame,box,p,if active { .Focused } else { .Summary },
         "Commit message",if active { .Multiline } else { .Single })
     s.stage.frame.hit(ui_box(b,box),"git.message","","Commit message",1)
@@ -82,5 +89,8 @@ test "a focused Git field caps wrapping and borrows only spare height" {
     let small=RailLayout { open:[0,1,2],heights:[36.0,36.0,36.0],minimum:36.0 }
     small.reserve_commit()
     assert small.heights==[12.0f32,60.0,36.0] && small.heights[1]-small.gap(1)>=52.0
+    for n in 1..5 {
+        assert commit_lines(28.0+commit_box_height(n),10)==n
+    }
     assert commit_lines(20.0,10)==1 && commit_lines(122.0,20)==4 && commit_lines(145.0,2)==2
 }
