@@ -20,7 +20,6 @@ fn Workspace.user_interface(mut w: Workspace, e: Event) needs { Native } {
             w.title_controls(e.token,width,hint.full,hint.anchor)
         },
         3 => w.panel_controls(e.token,width),
-        4 => w.landing_controls(e.token),
         5 => w.comparison_controls(e.token,width),
         _ => return,
     }

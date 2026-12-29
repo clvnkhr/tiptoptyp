@@ -182,7 +182,7 @@ fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,for
     let err = w.launch_build(mut build,i,doc)
     if !err.is_empty() { tell("release", dir); w.build_problem(err,attempt); return }
     let name = if doc.path.is_empty() { w.tabs[i].name() } else { basename(doc.path) }
-    w.compiling(build.engine,name)
+    w.compiling(build.engine,name,build.source)
     if destination.is_empty() { w.builds.live = .Some(move build) }
     else { w.builds.export = .Some(move build) }
     w.chrome()
@@ -269,7 +269,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         w.published(b.source,b.inputs,b.destination)
         let _ = w.exports.insert(b.destination.clone())
         w.message("Saved ${basename(b.destination)}")
-    } else { w.message("${b.engine} · Preview up to date") }
+    }
     if !live && (w.preview_index()!=w.index(b.source.owner) || w.interactive_source(w.index(b.source.owner) ?? w.tabs.len())) {
         tell("release", b.temp)
         return true
@@ -279,6 +279,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         tell("release", b.temp)
         return !live
     }
+    if live { w.preview_ready(b.engine,b.source) }
     if w.builds.retained is .Some(old) { tell("release", old.temp) }
     w.builds.retained = .Some(Artifact {
         inputs:move b.inputs,entry:move b.job.entry,

@@ -214,7 +214,9 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
             let node=root.child(c.key)
             let .Some(r)=scene.rect_of(node) else { continue }
             if r.w<=0.0 || r.h<=0.0 { continue }
-            f.hits.push(Hot { box:r,name:c.action.clone(),value:if c.owner==0 { "" } else { "${c.owner}" },
+            let value=if c.action=="workspace.main" && bar.model.kind is .Landing(l) { l.source.clone() ?? "" }
+                else if c.owner!=0 { "${c.owner}" } else { "" }
+            f.hits.push(Hot { box:r,name:c.action.clone(),value:move value,
                 hint:c.hint.clone(),owner:c.owner,target:bar.target,node })
         }
     }

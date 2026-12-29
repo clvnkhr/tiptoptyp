@@ -59,7 +59,7 @@ struct Workspace {
     maximized: bool = false
     explorer: str = "Files"
     status: str = ""
-    compiling_notice:bool=false
+    notice:NoticeOrigin=.General
     activity: Vec<str> = []
     services:Vec<PanelItem>=[]
     paused: bool = false
@@ -153,19 +153,48 @@ fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
     let _ = w.tabs.try_remove(i)
     if w.active > 0 && (i < w.active || w.active == w.tabs.len()) { w.active -= 1 }
     w.repair_preview()
+    if w.tabs.is_empty() && !w.leaf.active() { w.workspace_notice() }
     true
 }
 fn Workspace.cycle(mut w: Workspace, next: bool) {
     let n = w.tabs.len()
     if n > 1 { w.active = (w.active + if next { 1u64 } else { n - 1 }) % n }
 }
-fn Workspace.compiling(mut w:Workspace,engine:str,name:str) {
-    w.message("$engine · Compiling $name…")
-    w.compiling_notice=true
+@derive(Copy,Eq)
+enum NoticeOrigin { General,Problem,Folder,Building(Key),Rendered(Key) }
+fn Workspace.workspace_notice(mut w:Workspace) {
+    w.message(if w.root.is_empty() { "Ready" } else { "Workspace · ${basename(w.root)}" },.Folder)
 }
-fn Workspace.message(mut w: Workspace, s: str) {
+fn Workspace.compiling(mut w:Workspace,engine:str,name:str,source:Key) {
+    w.message("$engine · Compiling $name…",.Building(source))
+}
+fn Workspace.preview_ready(mut w:Workspace,engine:str,source:Key) {
+    if w.preview_index() is .Some(i) && w.tabs[i].key()==source {
+        w.message("$engine · Preview up to date",.Rendered(source))
+    }
+}
+// Keep the original message in history. Only summarize a receipt for the
+// edition still shown. Folder names and network messages are plain text.
+fn Workspace.status_caption(w:Workspace) -> str {
+    match w.notice {
+        .Rendered(key)=>{
+            if w.preview_index() is .Some(i) && w.tabs[i].owner==key.owner {
+                if w.tabs[i].key()==key { return "Preview ready" }
+                return if w.paused { "Preview paused" } else { "Preview out of date" }
+            }
+        },
+        .Building(key) if !w.owns(key)=>{},
+        _=>return w.status.clone(),
+    }
+    if w.active<w.tabs.len() { w.tabs[w.active].name() } else { "Ready" }
+}
+fn Workspace.message(mut w: Workspace, s: str, origin:NoticeOrigin=.General) {
     if s.is_empty() { return }
-    w.compiling_notice=false
+    w.notice=origin
+    if origin==.General {
+        let lower=s.ascii_lower_str()
+        if lower.contains("fail") || lower.contains("error") { w.notice=.Problem }
+    }
     if w.status == s { return }
     if w.activity.len() >= 256 { w.activity.drop_front(1) }
     w.activity.push(s.clone())
@@ -177,6 +206,7 @@ struct TabInfo { owner: u64, name: str, path: str, dirty: bool, pinned: bool }
 @derive(std.Json)
 struct Chrome {
     compiling:bool=false
+    caption:str=""
     pdf:PdfReport=PdfReport {}
     failed:bool=false
     linked:bool=false
@@ -209,9 +239,9 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
     } }
     let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
     post("chrome", Chrome {
-        pdf:w.output_status(),compiling:w.compiling_notice,
+        pdf:w.output_status(),compiling:w.notice is .Building(key) && w.owns(key),caption:w.status_caption(),
         linked:w.leaf.active(),project:w.leaf.state.name.clone(),connection:w.leaf.state.phase.clone(),
-        failed:!w.git.snapshot.error.is_empty() && w.status.starts_with("Git · "),
+        failed:w.notice==.Problem || !w.git.snapshot.error.is_empty() && w.status.starts_with("Git · "),
         rejection:w.leaf_warning(),locked:!w.leaf_lock(w.active).is_empty(),
         root: w.root.clone(), tabs: move tabs, active: w.active, layout: w.visible_layout().name(), sidebar: w.sidebar,
         panel: w.panel.clone(), maximized: w.maximized, status: w.status.clone(), info: move info,

@@ -13,7 +13,7 @@ fn terminal_example(scene:str) -> str {
 fn Screen.wait_for_ink(mut s:Screen) -> bool needs { Platform,ui.WindowHost } {
     if s.drawing.points!=0 { return s.drawing.working }
     if s.owner==0 || !s.chrome.sidebar { return false }
-    if s.expanded.len()!=1 || s.expanded[0]!="Draw symbol" { s.maximize_shelf("Draw symbol") }
+    if s.shelves.open.len()!=1 || s.shelves.open[0]!="Draw symbol" { s.maximize_shelf("Draw symbol") }
     s.draw()
     let .Some(i)=s.stage.frame.hits.find_index({ h=>h.name=="ink.surface" }) else { return false }
     let r=s.stage.frame.hits[i].box

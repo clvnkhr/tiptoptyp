@@ -1,0 +1,43 @@
+namespace tiptoptyp
+
+// With no open document, the workspace can still show its file tree,
+// tracked changes and history. Switching that view must not move the
+// dividers or collapse the outline of a document opened afterwards.
+@derive(Copy,Eq)
+enum ShelfScope { Document, Folder }
+fn Chrome.shelf_scope(c:Chrome) -> ShelfScope {
+    if c.tabs.is_empty() && !c.root.is_empty() && !c.linked { .Folder } else { .Document }
+}
+struct ShelfLayout {
+    open:Vec<str>=["Files","Git","Contents"]
+    previous:Option<Vec<str>>=.None
+    weights:Vec<f32>=[]
+    scroll:Map<str,u64>=Map.new<str,u64>()
+}
+fn ShelfLayout.order(l:ShelfLayout,scope:ShelfScope,order:Vec<u64>,names:Vec<str>) -> Vec<u64> {
+    if scope==.Document { return order.clone() }
+    // Explicit palette commands may ask for a particular shelf.
+    order.filter { id=>id<2 || l.open.contains(names[id]) }
+}
+fn Screen.switch_shelves(mut s:Screen) {
+    s.cancel_rail()
+    s.close_ref_filter(false)
+    if s.focus.shelf().is_some() || s.focus==.History { s.set_focus(.Source) }
+    s.stage.down=.None
+    s.alternate=std.mem.replace(mut s.shelves,move s.alternate)
+}
+test "folder layout keeps a custom sidebar order and only offers the relevant sections" {
+    let layout=ShelfLayout { open:["Files","Git"] }
+    let names=shelf_names()
+    let order:Vec<u64>=[4,2,1,9,0,3,5,6,7,8]
+    assert layout.order(.Folder,order,names)==[1,0]
+    assert layout.order(.Document,order,names)==order
+    layout.open=["Symbols"]
+    assert layout.order(.Folder,order,names)==[4,1,0]
+    let c=empty_chrome()
+    assert c.shelf_scope()==.Document
+    c.root="/draft"
+    assert c.shelf_scope()==.Folder
+    c.linked=true
+    assert c.shelf_scope()==.Document
+}

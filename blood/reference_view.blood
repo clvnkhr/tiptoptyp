@@ -67,7 +67,7 @@ fn Screen.tex_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,she
     let extra=if !labels && !s.tex.query.is_empty() { pitch } else { 0.0f32 }
     let max_rows=(ui.nonneg_f32(bottom-top-extra)/pitch).to_u64()
     s.rail[shelf].page=std.num.max(1u64,max_rows)
-    let skip=std.num.min(s.shelf_scroll.get(name) ?? 0u64,n-std.num.min(n,s.rail[shelf].page))
+    let skip=std.num.min(s.shelves.scroll.get(name) ?? 0u64,n-std.num.min(n,s.rail[shelf].page))
     if n==0 && s.rail[shelf].searching() && y<bottom && s.tex.query.is_empty() {
         sheet.text(rect(13.0,y,b.w-22.0,pitch),"No matches",p.muted,11.5*k)
     }
@@ -122,13 +122,13 @@ fn Screen.tex_activate(mut s:Screen,h:Hot) {
             s.close_ref_filter(true)
         } else {
             if s.tex.restore.is_none() {
-                s.tex.restore=.Some(ShelfReturn { open:s.expanded.clone(),maximized:s.previous_shelves.clone(),
-                    query:s.tex.query.clone(),hidden: !s.chrome.sidebar,offset:s.shelf_scroll.get("References") ?? 0u64 })
+                s.tex.restore=.Some(ShelfReturn { open:s.shelves.open.clone(),maximized:s.shelves.previous.clone(),
+                    query:s.tex.query.clone(),hidden: !s.chrome.sidebar,offset:s.shelves.scroll.get("References") ?? 0u64 })
             }
-            s.previous_shelves=.Some(s.expanded.clone())
-            s.expanded=["References"]
+            s.shelves.previous=.Some(s.shelves.open.clone())
+            s.shelves.open=["References"]
             s.tex.query="=$key"
-            s.shelf_scroll.insert("References",0)
+            s.shelves.scroll.insert("References",0)
             if !s.chrome.sidebar { s.emit("view.explorer") }
         }
     } else if h.name.starts_with("tex.reference.") {
@@ -153,15 +153,15 @@ fn Screen.tex_report(s:Screen) -> str {
         let h:view EditorHint=s.code.hints[i]
         shown.push(HintResult { end:h.at,kind:h.role.clone(),text:h.text.clone(),x:hit.box.x,y:hit.box.y,width:hit.box.w,height:hit.box.h })
     }
-    "{\"provisional\":${s.tex.provisional},\"ticket\":${s.tex.data.ticket},\"labels\":${std.json.encode(s.tex.data.labels)},\"hints\":${std.json.encode(shown)},\"query\":${quote(s.tex.query)},\"sections\":${std.json.encode(s.expanded)}}"
+    "{\"provisional\":${s.tex.provisional},\"ticket\":${s.tex.data.ticket},\"labels\":${std.json.encode(s.tex.data.labels)},\"hints\":${std.json.encode(shown)},\"query\":${quote(s.tex.query)},\"sections\":${std.json.encode(s.shelves.open)}}"
 }
 
 fn Screen.close_ref_filter(mut s:Screen,visibility:bool) {
     let .Some(prior)=std.mem.replace(mut s.tex.restore,.None) else { return }
-    s.expanded=move prior.open
-    s.previous_shelves=move prior.maximized
+    s.shelves.open=move prior.open
+    s.shelves.previous=move prior.maximized
     s.tex.query=move prior.query
-    s.shelf_scroll.insert("References",prior.offset)
+    s.shelves.scroll.insert("References",prior.offset)
     if visibility && prior.hidden && s.chrome.sidebar { s.emit("view.explorer") }
     s.refresh_refs()
 }

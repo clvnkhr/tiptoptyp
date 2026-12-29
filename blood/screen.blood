@@ -16,7 +16,6 @@ struct Screen {
     suggestions:Option<Suggestions>=.None
     drawing:Drawing=Drawing {}
     spelling:Vec<str>=[]
-    previous_shelves:Option<Vec<str>>=.None
     context_menu:Option<EditorMenu>=.None
     blurred:bool=false
     parking:Parking=Parking {}
@@ -43,6 +42,7 @@ struct Screen {
     owner:u64 = 0
     focus:Responder = .Source
     tree_choice:str=""
+    main_file:Option<str>=.None
     file_marks:FileMarks=FileMarks {}
     badge_path:str=""
     git_opening:Option<GitClick>=.None
@@ -62,7 +62,6 @@ struct Screen {
     query:FieldEdit = FieldEdit {}
     replacement:FieldEdit = FieldEdit {}
     rail_layout:RailLayout=RailLayout {}
-    rail_weights:Vec<f32>=[]
     inventory_serial:u64=0
     inventory:SearchInventory=.Closed
     rail:Vec<RailPane>=rail_panes()
@@ -72,8 +71,8 @@ struct Screen {
     files:FileDrag=FileDrag {}
     rail_press:Option<RailPress>=.None
     strip:TabStrip=TabStrip {}
-    expanded:Vec<str> = ["Files","Git","Contents"]
-    shelf_scroll:Map<str,u64> = Map.new<str,u64>()
+    shelves:ShelfLayout=ShelfLayout {}
+    alternate:ShelfLayout=ShelfLayout { open:["Files","Git"] }
     lists:Vec<PanelList> = [PanelList {},PanelList { activity:true,grouped:true }]
     terminal:u64 = 0
     terminal_off:bool=false
@@ -241,11 +240,14 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     if s.context_menu is .Some(m) && !m.facet.is_empty() { s.context_menu=.None }
                 }
                 if s.chrome.root!=c.root || s.chrome.sidebar!=c.sidebar || s.chrome.layout!=c.layout { let _=s.cancel_tip() }
+                if c.shelf_scope()!=s.chrome.shelf_scope() { s.switch_shelves() }
                 if s.chrome.root!=c.root {
                     s.tree_choice=""
+                    s.main_file=.None
                     s.stage.dismiss_menu()
                     s.inventory_clear()
-                    s.shelf_scroll.clear()
+                    s.shelves.scroll.clear()
+                    s.alternate.scroll.clear()
                     s.context_menu=.None
                     s.rail=rail_panes()
                     s.file_marks=FileMarks {}
@@ -256,8 +258,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if c.paused!=s.chrome.paused || c.layout!=s.chrome.layout { s.preview_dirty() }
                 let rail_changed=s.chrome.sidebar!=c.sidebar
                 if c.status!=s.chrome.status {
-                    let lower=c.status.ascii_lower_str()
-                    s.notices.record(c.status,c.failed || !c.compiling && (lower.contains("fail") || lower.contains("error")),Platform.nanos()/1000000,platform("statusTime","",""))
+                    s.notices.record(c.status,c.failed,Platform.nanos()/1000000,platform("statusTime","",""))
                 }
                 if c.root!=s.chrome.root || c.linked!=s.chrome.linked || c.sidebar!=s.chrome.sidebar { s.cancel_rail() }
                 s.validate_strip(c)
@@ -266,7 +267,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 s.reflow()
             }
         },
-        "ink.open"=>{ if s.expanded.len()!=1 || !s.expanded.contains("Draw symbol") { s.maximize_shelf("Draw symbol") } },
+        "ink.open"=>{ if s.shelves.open.len()!=1 || !s.shelves.open.contains("Draw symbol") { s.maximize_shelf("Draw symbol") } },
         "ink.reply"=>s.ink_response(json),
         "source"=>{ if (try std.json.decode<Surface>(json)) is .Ok(model) { s.take_source(move model,body) } },
         "empty"=>s.take_source(Surface { owner:0,selection:Span {},scroll:0,lang:"",path:"",reveal:false },""),
@@ -284,6 +285,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "menus"=>{
             s.commands=std.json.decode<Vec<Command>>(json) ?? []
+            s.install_landing()
             s.bind_capture()
         },
         "project.bindings"=>{
@@ -513,13 +515,13 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "undoReset"=>s.graph=UndoGraph {},
         "undoStatus"=>s.archives=std.json.decode<ArchiveState>(json) ?? ArchiveState {},
         "undoNeeded"=>{
-            if s.expanded.contains("Undo History") && (s.graph.tree.parents.is_empty() ||
+            if s.shelves.open.contains("Undo History") && (s.graph.tree.parents.is_empty() ||
                 (std.json.decode<Key>(json) ?? s.graph.tree.key)!=s.graph.tree.key) { return "yes" }
             return ""
         },
         "undoNotes"=>{
             let .Ok(batch)=try std.json.decode<UndoBatch>(json) else { return "" }
-            if batch.page.key.owner!=s.owner || !s.expanded.contains("Undo History") || !s.graph.accept(move batch) { return "" }
+            if batch.page.key.owner!=s.owner || !s.shelves.open.contains("Undo History") || !s.graph.accept(move batch) { return "" }
             s.parking.invalidate()
         },
         "undoGraph"=>{
@@ -544,7 +546,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "rail.catalog"=>if (try std.json.decode<CatalogReply>(json)) is .Ok(reply) { s.inventory_reply(move reply) },
         "rail.refresh"=>{ s.inventory_clear();if s.rail[0].searching() { s.update_filter(0) } },
         "searchExplorer"=>s.find_shelf(0),
-        "resetSearch"=>{ s.tree_choice="";s.inventory_clear();s.rail=rail_panes();s.file_marks=FileMarks {};s.set_focus(.Source) },
+        "resetSearch"=>{ s.tree_choice="";s.main_file=.None;s.inventory_clear();s.rail=rail_panes();s.file_marks=FileMarks {};s.set_focus(.Source) },
         "section"=>s.open_shelf(body),
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}

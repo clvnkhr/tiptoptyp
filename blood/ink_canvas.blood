@@ -80,7 +80,7 @@ fn Screen.ink_refresh(mut s:Screen,run:bool) {
     s.drawing.error=""
     s.drawing.choices.clear()
     s.drawing.tex=s.ink_tex()
-    s.drawing.working=run && s.chrome.sidebar && s.drawing.points>0 && s.expanded.contains("Draw symbol") && s.owner!=0
+    s.drawing.working=run && s.chrome.sidebar && s.drawing.points>0 && s.shelves.open.contains("Draw symbol") && s.owner!=0
     let value=if s.drawing.working { std.json.encode(s.drawing.ink) } else { "" }
     s.pending.retain { m=>m.event.action!="ink.draw" }
     s.emit("ink.draw",value,0,0,s.drawing.generation)

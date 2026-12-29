@@ -245,7 +245,7 @@ fn Workspace.capture_scene(mut w:Workspace,scene:str,label:str,root:bool) -> str
     if scene=="preview-compiling" {
         let .Some(i)=w.preview_index() else { return "" }
         if !w.tabs[i].lang.compiles() { return "" }
-        w.compiling(w.tabs[i].lang.name(),w.tabs[i].name())
+        w.compiling(w.tabs[i].lang.name(),w.tabs[i].name(),w.tabs[i].key())
         w.chrome()
     } else if scene=="status-log" {
         w.message("Preview ready")

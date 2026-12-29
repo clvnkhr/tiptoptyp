@@ -8,6 +8,7 @@ import tempfile
 
 from document import configure, opened, wait_for
 from explorer import target
+from shelves import drag
 
 MAIN = """#set page(width: 16cm, height: 21cm, margin: 1.6cm)
 #set text(size: 12pt)
@@ -167,6 +168,67 @@ def check(s, opts, git):
     print("PASS cancelled second press and direct double-click comparison", flush=True)
 
 
+def folder(s, opts, git):
+    s.post("resize", 1260, 790)
+    state = s.post("wait", "git", 12000)["git"]
+    assert state["branch"] == "main" and state["upstream"] == "origin/main"
+    assert not any(state[k] for k in ["staged", "working", "ahead", "behind", "error"]), state
+    assert not s.post("state")["chrome"]["tabs"]
+    assert target(s, "Working tree clean") and target(s, "Recent commits")
+    assert not target(s, ".git") and "shelf.2" not in s.controls()
+    assert s.controls()["workspace.main"]["hint"] == "Open main.typ"
+    for name, child in [("chapters", "initial.typ"), ("proofs", "duality.typ"), ("figures", "kernel.svg")]:
+        click(s, name)
+        wait_for(child, lambda: target(s, child))
+    assert not badge(s, "chapters") and not badge(s, "duality.typ")
+    if opts.capture:
+        s.snapshot("Clean repository folder")
+    start = s.controls()["rail.resize.0"]
+    drag(s, start, dict(start, y=start["y"] - 70))
+    shifted = s.controls()["rail.resize.0"]["y"]
+    assert abs(shifted - start["y"] + 70) <= 1
+    for _ in range(2):
+        s.button("workspace.main")
+        wait_for("main document", lambda: s.focused("main.typ"))
+        assert s.source() == MAIN and "shelf.2" in s.controls()
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        assert abs(s.controls()["rail.resize.0"]["y"] - shifted) > 10
+        s.trigger("file.close_tab")
+        wait_for("return to project", lambda: "workspace.main" in s.controls())
+        assert "shelf.2" not in s.controls() and abs(s.controls()["rail.resize.0"]["y"] - shifted) <= 1
+        chrome = s.post("state")["chrome"]
+        assert chrome["caption"] == "Workspace · Heat equation" and not chrome["compiling"]
+    assert not git("status", "--porcelain")
+    print("PASS clean tracked folder, nested Files, Git history and independent document dividers", flush=True)
+
+    s.post("resize", 640, 400)
+    actions = [s.controls()[k] for k in ("workspace.main", "file.open", "file.new", "file.new_tex", "file.new_from_template", "file.recent")]
+    assert all(31 <= h["y"] - h["height"]/2 and h["y"] + h["height"]/2 <= 377 for h in actions)
+    assert all(a["y"] + a["height"]/2 < b["y"] - b["height"]/2 for a, b in zip(actions, actions[1:]))
+    if opts.capture:
+        s.snapshot("Compact folder")
+    # A release over a replacement row must not open either path.
+    h = actions[0]
+    s.post("pointer", "down", h["x"], h["y"])
+    src = s.path / "main.typ"
+    other = s.path / "main.tex"
+    src.rename(other)
+    s.trigger("workspace.refresh")
+    wait_for("new target", lambda: s.controls().get("workspace.main", {}).get("hint") == "Open main.tex")
+    s.post("pointer", "up", h["x"], h["y"])
+    assert not s.post("state")["chrome"]["tabs"]
+    src.write_text(MAIN)
+    s.trigger("workspace.refresh")
+    wait_for("ambiguous main", lambda: "workspace.main" not in s.controls())
+    assert {"file.open", "file.new", "file.new_tex", "file.new_from_template", "file.recent"} <= s.controls().keys()
+    assert not s.post("state")["chrome"]["tabs"]
+    other.unlink()
+    s.trigger("workspace.refresh")
+    wait_for("main restored", lambda: s.controls().get("workspace.main", {}).get("hint") == "Open main.typ")
+    assert not git("status", "--porcelain")
+    print("PASS compact project actions, stale press, ambiguous main and recovery", flush=True)
+
+
 def main():
     opts = configure(argparse.ArgumentParser())
     with tempfile.TemporaryDirectory(prefix="ttt repository ") as temp:
@@ -181,6 +243,15 @@ def main():
         theme = "ocean-light" if opts.interactive else "forest-dark"
         with opened(root / "main.typ", opts, base, extra=("--ui-theme", theme), env=env) as s:
             check(s, opts, git)
+        git("add", "--all")
+        git("commit", "-m", "Check duality")
+        git("push")
+        # New profile to exercise opening a folder without a restored last document.
+        clean = base / "clean"
+        (clean / "prefs").mkdir(parents=True)
+        (clean / "prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(PROFILE)}))
+        with opened(root, opts, clean, extra=("--ui-theme", theme), env=env) as s:
+            folder(s, opts, git)
 
 
 if __name__ == "__main__":

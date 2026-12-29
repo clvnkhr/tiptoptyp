@@ -47,13 +47,13 @@ fn Theme.ink(t: Theme, key: str) -> ui.Color {
 fn Theme.swatches(t: Theme) -> Swatches {
     Swatches { ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }
 }
+enum StripKind { Bar,Title,Landing(Landing) }
 struct Controls {
     items: Vec<Control> = []
     revision: u64
     colors: Swatches
     scale: f32
-    vertical: bool = false
-    titlebar: bool = false
+    kind: StripKind = .Bar
     projection: Vec<u64> = []
     drag_owner:u64=0
 }
@@ -72,8 +72,8 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
     let c: view Control = b.items[i]
     let scale = b.scale
     let w = std.f32.round(c.width*scale)
-    let h = if b.titlebar { std.num.min(28.0,2.0*std.f32.round(13.0*scale)) }
-        else { std.f32.round(if b.vertical { 29.0*scale } else { 26.0*scale }) }
+    let h = if b.kind is .Title { std.num.min(28.0,2.0*std.f32.round(13.0*scale)) }
+        else { std.f32.round(26.0*scale) }
     if c.look == .Flexible { v.spacer(c.key,.Fill,.Fixed(1.0)); return }
     if c.look == .Space { v.spacer(c.key,.Fixed(w),.Fixed(1.0)); return }
     let p = b.colors
@@ -105,7 +105,7 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
     let backdrop = v.style(ui.Style {
         // Let the window host take the tab gesture before system title-bar
         // tracking. The gaps remain normal window drag regions.
-        overlay:b.titlebar && c.owner!=0 && c.action.starts_with("tabs."),
+        overlay:b.kind is .Title && c.owner!=0 && c.action.starts_with("tabs."),
         radius,radii,bg:.Some(fill),hover_bg:.Some(if b.drag_owner!=0 { fill } else { p.muted.with_alpha(0.19) }),
         pressed_bg:.Some(p.accent.with_alpha(0.25)),clip_children:true,
     })
@@ -132,16 +132,10 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
     }
 }
 fn paint_controls(b: Controls,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
-    let layout = ui.Box { h:.Fill,align:.Center,justify:if b.vertical { .Center } else { .Start },gap:if b.vertical { 7.0*b.scale } else { 0.0 },snap:true }
-    if b.vertical {
-        v.col("controls",layout) { mut v =>
-            for i in 0..b.items.len() { paint_cell(mut v,b,i,faces) }
-        }
-    } else {
-        v.row("controls",layout) { mut v =>
-            if b.projection.is_empty() { for i in 0..b.items.len() { paint_cell(mut v,b,i,faces) } }
-            else { for i in b.projection { paint_cell(mut v,b,i,faces) } }
-        }
+    if b.kind is .Landing(l) { paint_landing(mut v,b,l,faces);return }
+    v.row("controls",ui.Box { h:.Fill,align:.Center,snap:true }) { mut v =>
+        if b.projection.is_empty() { for i in 0..b.items.len() { paint_cell(mut v,b,i,faces) } }
+        else { for i in b.projection { paint_cell(mut v,b,i,faces) } }
     }
 }
 fn tab_width(d: Document, uniform: bool) -> f32 {
@@ -271,7 +265,7 @@ fn Workspace.title_actions(w:Workspace,style:ToolbarStyle,density:TitleDensity) 
 }
 fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool,anchor:u64=0) -> Controls {
     let b=w.controls(rev)
-    b.titlebar=true
+    b.kind=.Title
     b.scale=std.num.clamp(b.scale,0.875,1.25)
     let reserved=if fullscreen { 9.0f32 } else { 86.0f32 }
     let available=(width.to_f32()-reserved)/b.scale
@@ -373,17 +367,6 @@ fn Workspace.panel_controls(w: Workspace, rev: u64, width: u64) -> Controls {
     move b
 }
 
-fn Workspace.landing_controls(w: Workspace, rev: u64) -> Controls {
-    let b = w.controls(rev)
-    b.vertical = true
-    b.add(Control { key:"welcome",label:"tiptoptyp",width:250.0,size:24.0,look:.Text })
-    b.add(control("file.new","New Typst document","doc",224.0,"New Typst document"))
-    b.add(control("file.new_tex","New LaTeX document","function",224.0,"New LaTeX document"))
-    b.add(control("file.open","Open file or folder…","folder",224.0,"Open file or folder…"))
-    b.add(control("file.new_from_template","Start from template…","doc.on.doc",224.0,"Start from template…"))
-    b.add(control("file.recent","Recent workspaces…","clock",224.0,"Recent workspaces…"))
-    move b
-}
 fn Workspace.comparison_controls(w: Workspace, rev: u64, width: u64) -> Controls {
     let b = w.controls(rev)
     b.scale = std.num.min(b.scale,width.to_f32()/205.0)

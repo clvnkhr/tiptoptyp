@@ -67,7 +67,7 @@ fn Workspace.ready_change(mut w:Workspace,scene:str) -> bool needs { Native } {
 fn Screen.capture_change(mut s:Screen,scene:str) -> bool needs { Platform,ui.WindowHost } {
     if scene=="git-panel" {
         if s.rail.len()<2 || !s.file_marks.repository { return false }
-        if s.expanded.len()!=1 || s.expanded[0]!="Git" { s.maximize_shelf("Git") }
+        if s.shelves.open.len()!=1 || s.shelves.open[0]!="Git" { s.maximize_shelf("Git") }
         s.draw()
         return s.stage.frame.hits.any({ h=>h.name=="git.push" })
     }

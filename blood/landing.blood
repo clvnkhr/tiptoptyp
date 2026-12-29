@@ -1,0 +1,124 @@
+namespace tiptoptyp
+
+// Use the same snapshot as Files. Don't read a directory on paint or infer
+// a main file from a search result, a subdirectory or a truncated tree.
+fn landing_source(root:str,rows:Vec<Choice>) -> Option<str> {
+    if root.is_empty() || rows.len()>=tree_limit() { return .None }
+    let first:Option<str>=.None
+    let main:Option<str>=.None
+    let multiple=false
+    for row in rows {
+        if !row.group.is_empty() || !row.value.starts_with("open:") { continue }
+        if !(extension(row.label) is "typ"|"tex") || !safe_name(row.label) { continue }
+        let path=std.path.join(root,row.label)
+        if row.value!="open:$path" { continue }
+        if row.label.ascii_lower_str() is "main.typ"|"main.tex" {
+            if main.is_some() { return .None }
+            main=.Some(move path)
+        } else if first.is_some() { multiple=true }
+        else { first=.Some(move path) }
+    }
+    if main.is_some() || multiple { move main } else { move first }
+}
+
+struct Landing {
+    source:Option<str>
+    shortcuts:Vec<str>=[]
+    height:f32
+    gap:f32
+}
+fn Screen.install_landing(mut s:Screen) {
+    let bounds=s.layout.landing
+    if bounds.w<=0.0 || bounds.h<=0.0 { return }
+    let folder=s.chrome.shelf_scope()==.Folder
+    let title=if folder { basename(s.chrome.root) } else { "tiptoptyp" }
+    let main:Option<str>=if folder { s.main_file.clone() } else { .None }
+    let controls=landing_controls(title,main,bounds,s.scale,s.commands,s.theme.swatches(),s.generation)
+    s.install_strip(4,move controls)
+}
+fn landing_controls(title:str,main:Option<str>,bounds:ui.Rect,scale:f32,commands:Vec<Command>,colors:Swatches,revision:u64) -> Controls {
+    let n=if main.is_some() { 6.0f32 } else { 5.0f32 }
+    let k=std.num.max(0.75,std.num.min(scale,std.num.min((bounds.w-24.0)/274.0,bounds.h/(n*32.0+48.0))))
+    let b=Controls { colors,revision,scale:k }
+    let width=std.num.min(304.0,bounds.w/k-16.0)
+    let area=bounds.h/k
+    let heading=area>=4.0*32.0+48.0
+    let head=if heading { 46.0f32 } else { 0.0f32 }
+    let step=std.num.clamp((area-head-7.0)/n,31.0,43.0)
+    let gap=if step<37.0 { 3.0f32 } else { 6.0f32 }
+    let count=std.num.min(n,((area-head)/step)).to_u64()
+    let l=Landing { source:main.clone(),height:std.f32.round((step-gap)*k),gap:std.f32.round(gap*k) }
+    if heading {
+        b.add(Control { key:"welcome",label:tab_display(title,width*0.56,false),width,size:23.0,look:.Text })
+    }
+    if main is .Some(path) {
+        let name=basename(path)
+        let label=tab_display(name,width-113.0,false)
+        b.add(control("workspace.main","Open $label","doc.text",width,"Open $name").styled(.Accent))
+    }
+    b.add(control("file.open","Open file or folder…","folder",width,"Open file or folder…"))
+    b.add(control("file.new","New Typst document","doc.badge.plus",width,"New Typst document"))
+    b.add(control("file.new_tex","New LaTeX document","function",width,"New LaTeX document"))
+    b.add(control("file.new_from_template","Start from template…","doc.on.doc",width,"Start from template…"))
+    b.add(control("file.recent","Recent workspaces…","clock",width,"Recent workspaces…"))
+    b.items.truncate(count+if heading { 1u64 } else { 0u64 })
+    for c in b.items {
+        let key=if c.action.is_empty() || c.look==.Accent { "" } else { menu_shortcut(assigned_key(commands,c.action)) }
+        l.shortcuts.push(if key.char_count()<=5 { move key } else { "" })
+    }
+    b.kind=.Landing(move l)
+    move b
+}
+fn paint_landing(mut v:ui.View<ViewEvent>,b:Controls,l:Landing,faces:InterfaceFaces) {
+    let k=b.scale
+    let p=b.colors
+    let icon=v.style(ui.Style { color:.Some(p.accent) })
+    let keys=v.style(ui.Style { color:.Some(p.muted),font:ui.Font { face:faces.normal,explicit_face:true,size_pt:13.0*k } })
+    v.col("controls",ui.Box { h:.Fill,align:.Center,justify:.Center,gap:l.gap,snap:true }) { mut v =>
+        for i in 0..b.items.len() {
+            let c:view Control=b.items[i]
+            let primary=c.look==.Accent
+            if c.look==.Text {
+                let title=v.style(ui.Style { color:.Some(p.ink),font:ui.Font { face:faces.semibold,explicit_face:true,size_pt:c.size*k } })
+                v.row(c.key,ui.Box { w:.Fixed(c.width*k),h:.Fixed(46.0*k-l.gap),align:.Center,justify:.Center,snap:true }) { mut v =>
+                    v.text("name",c.label,title)
+                }
+                continue
+            }
+            let backdrop=v.style(ui.Style {
+                bg:.Some(if primary { p.accent.with_alpha(0.17) } else { p.surface.with_alpha(0.68) }),
+                hover_bg:.Some(p.accent.with_alpha(if primary { 0.25 } else { 0.11 })),
+                pressed_bg:.Some(p.accent.with_alpha(0.31)),radius:9.0*k,clip_children:true,
+            })
+            let text=v.style(ui.Style { color:.Some(p.ink),font:ui.Font {
+                face:if primary { faces.semibold } else { faces.normal },explicit_face:true,size_pt:13.0*k,
+            } })
+            let side=20.0*k
+            let pad=ui.Insets { left:13.0*k,right:14.0*k }
+            v.row(c.key,ui.Box { style:backdrop,w:.Fixed(c.width*k),h:.Fixed(l.height),align:.Center,pad,snap:true }) { mut v =>
+                v.on_click(.Press(i))
+                v.icon_styled("icon",c.symbol,ui.Size { w:side,h:side },ui.IconSpec { pt_size:15.0*k,weight:1u8 },icon)
+                v.spacer("pad",.Fixed(10.0*k),.Fixed(1.0))
+                v.text("label",c.label,text)
+                if !l.shortcuts[i].is_empty() {
+                    v.spacer("gap",.Fill,.Fixed(1.0))
+                    v.text("shortcut",l.shortcuts[i],keys)
+                }
+            }
+        }
+    }
+}
+
+test "landing identifies only one local root manuscript" {
+    let rows:Vec<Choice>=[item("ch","dir:/book/ch"),item("notes.md","open:/book/notes.md"),item("main.typ","open:/book/ch/main.typ")]
+    assert landing_source("/book",rows).is_none()
+    rows.push(item("Draft.TeX","open:/book/Draft.TeX"))
+    assert landing_source("/book",rows)==.Some("/book/Draft.TeX")
+    rows.push(item("test.typ","open:/book/test.typ"))
+    assert landing_source("/book",rows).is_none()
+    rows.push(item("Main.typ","open:/book/Main.typ"))
+    assert landing_source("/book",rows)==.Some("/book/Main.typ")
+    rows.push(item("MAIN.tex","open:/book/MAIN.tex"))
+    assert landing_source("/book",rows).is_none()
+    assert landing_source("/other",rows).is_none()
+}

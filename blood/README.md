@@ -688,6 +688,12 @@ Cloud frontend need separate verification.
 
 ## Projects
 
+Opening a folder without a restored document shows Files and Git together.
+If the project has a single top-level `main.typ` or `main.tex`, click its
+name in the middle of the window to start editing. A lone Typst or TeX
+file also works. When the choice is ambiguous, pick a file in Explorer.
+Closing the last tab returns to the folder's own divider positions.
+
 Control-click or right-click a file or folder in Explorer to open its file menu. Use the Files header for actions at the workspace root.
 Copy names or full and relative paths. Open local items in a new window.
 Drag a local item onto a folder or the Files header to move it. Escape

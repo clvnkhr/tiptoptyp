@@ -89,7 +89,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
         return
     }
     if s.wheel_tabs(x,y,dx,dy) { return }
-    if covers(s.graph.bounds,x,y) && s.layout.sidebar.w>0.0 && s.expanded.contains("Undo History") {
+    if covers(s.graph.bounds,x,y) && s.layout.sidebar.w>0.0 && s.shelves.open.contains("Undo History") {
         s.graph.scroll(dx,dy,s.scale)
         s.stage.dirty=true
         return
@@ -129,12 +129,12 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
             let shelf=s.stage.frame.hits[i].owner
             if shelf>=names.len() { return }
             let name=names[shelf].clone()
-            let current=s.shelf_scroll.get(name) ?? 0u64
+            let current=s.shelves.scroll.get(name) ?? 0u64
             let length=if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") { s.tex.count(name) } else { s.rail[shelf].visible().len() }
             let delta=std.num.max(1u64,(dy.abs()/20.0).to_u64())
             let last=length-std.num.min(length,s.rail[shelf].page)
             let pos=if dy>0.0 { std.num.min(current+delta,last) } else { current-std.num.min(current,delta) }
-            s.shelf_scroll.insert(move name,pos)
+            s.shelves.scroll.insert(move name,pos)
         }
     }
     s.stage.dirty=true
@@ -351,6 +351,12 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         s.focus_rail(h.owner)
         return
     }
+    if h.name=="workspace.main" {
+        if s.chrome.shelf_scope()==.Folder && s.main_file is .Some(path) && h.value==path && dirname(path)==s.chrome.root {
+            s.emit("open",path)
+        }
+        return
+    }
     if h.name=="explore" && !h.value.starts_with("peer:") {
         s.focus_rail(h.owner)
         if h.owner==0 { s.tree_choice=h.tree_target(s.chrome.root) }
@@ -371,12 +377,12 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if s.focus is .ShelfQuery(_) && h.name.starts_with("shelf.") { s.set_focus(.Source) }
     if h.name=="shelf.pop" { s.maximize_shelf(h.value);return }
     if h.name.starts_with("shelf.") {
-        if s.previous_shelves.is_some() { s.maximize_shelf(h.value);return }
-        if s.expanded.find_index({ n=>n==h.value }) is .Some(i) { let _=s.expanded.try_remove(i) }
-        else { s.expanded.push(h.value.clone()) }
-        if s.expanded.contains(h.value) { s.focus_rail(h.owner) }
+        if s.shelves.previous.is_some() { s.maximize_shelf(h.value);return }
+        if s.shelves.open.find_index({ n=>n==h.value }) is .Some(i) { let _=s.shelves.open.try_remove(i) }
+        else { s.shelves.open.push(h.value.clone()) }
+        if s.shelves.open.contains(h.value) { s.focus_rail(h.owner) }
         else if s.focus==.Shelf(h.owner) { s.set_focus(.Source) }
-        if h.value=="Undo History" && s.expanded.contains(h.value) { s.emit("undo.refresh") }
+        if h.value=="Undo History" && s.shelves.open.contains(h.value) { s.emit("undo.refresh") }
         else if s.focus==.History { s.set_focus(.Source) }
         if h.value=="Draw symbol" && s.drawing.points>0 { s.ink_refresh(true) }
         s.stage.dirty=true

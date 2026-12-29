@@ -87,14 +87,15 @@ fn FileMarks.git_row(mut marks:FileMarks,mut sh:Sheet,row:Choice,y:f32,pitch:f32
             "git:branch"=>"arrow.triangle.branch","git:setup"=>"gearshape",
             "git:commit"=>"checkmark.circle","git:revert"=>"arrow.uturn.backward",
             "git:refresh" if row.label=="Refresh"=>"arrow.clockwise",
-            "git:refresh" if row.label=="No saved changes"=>"checkmark",
+            "git:refresh" if row.label=="Working tree clean"=>"checkmark.circle",
             "git:log"=>"clock",_=>"",
         }
     }
     let left=if symbol.is_empty() { 13.0*k } else { 33.0*k }
     let end=full.right()-4.0*k
     if !symbol.is_empty() {
-        let tint=if branch || row.value=="git:commit" { p.accent } else { p.muted }
+        let tint=if row.value=="git:refresh" && symbol=="checkmark.circle" { FileChange.Added.ink(t) }
+            else if branch || row.value=="git:commit" { p.accent } else { p.muted }
         sh.symbol(rect(10.0*k,y,19.0*k,pitch),symbol,tint,13.0*k)
     }
     if file {

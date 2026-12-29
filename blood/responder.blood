@@ -119,7 +119,7 @@ fn Screen.restore_focus(mut s:Screen,name:str) {
         .Preview(part)=>(s.layout.paper.w>0.0 || s.layout.asset.w>0.0) &&
             (part is .Canvas || if s.reading_asset() { s.asset.bar.open } else { s.paper.bar.open }),
         .Shelf(_)=>s.chrome.sidebar,
-        .ShelfQuery(i)=>s.chrome.sidebar && s.expanded.contains(shelf_names()[i]),
+        .ShelfQuery(i)=>s.chrome.sidebar && s.shelves.open.contains(shelf_names()[i]),
         .History=>s.graph.order.len()>1,
         .Comparison=>s.diff.open(),
         .Versions=>s.versions.is_some(),

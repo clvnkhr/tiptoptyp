@@ -138,6 +138,7 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     for target in 2..6 {
         let b=p.region(target)
         if b.w<=0.0 || b.h<=0.0 { continue }
+        if target==4 { s.install_landing();continue }
         let mode=if target==2 { s.tab_viewport() } else { "" }
         s.emit("ui.draw.$target",mode,b.w.to_u64(),b.h.to_u64(),s.generation)
     }

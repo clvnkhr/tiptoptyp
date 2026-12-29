@@ -46,8 +46,8 @@ fn Workspace.prepare_asset_tab(mut w:Workspace,scene:str,sample:bool) -> bool ne
 fn Screen.explorer_sample(mut s:Screen,scene:str) -> bool needs { Platform,ui.WindowHost } {
     if !s.chrome.sidebar || s.chrome.root.is_empty() { return false }
     if scene=="explorer-maximized" {
-        if s.previous_shelves.is_none() { s.maximize_shelf("Files") }
-        return s.expanded==["Files"] && s.previous_shelves.is_some()
+        if s.shelves.previous.is_none() { s.maximize_shelf("Files") }
+        return s.shelves.open==["Files"] && s.shelves.previous.is_some()
     }
     if scene=="explorer-drop" {
         let .Some(i)=s.files.zones.find_index({ z=>z.folder==s.chrome.root && z.top>s.layout.title.bottom() && z.bottom-z.top>55.0 }) else { return false }

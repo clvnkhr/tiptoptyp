@@ -156,10 +156,12 @@ fn Screen.capture_status(mut s:Screen) -> bool {
 }
 test "a compilation notice ends when new status arrives, including repeated or ambiguous filenames" {
     let w=Workspace { id:1,prefs:Preferences {} }
-    w.compiling("Typst","Error recovery.typ")
-    assert w.compiling_notice
-    w.compiling("Typst","Error recovery.typ")
-    assert w.activity.len()==1 && w.compiling_notice
+    w.add("",.Typst,"")
+    let key=w.tabs[0].key()
+    w.compiling("Typst","Error recovery.typ",key)
+    assert w.notice==.Building(key)
+    w.compiling("Typst","Error recovery.typ",key)
+    assert w.activity.len()==1 && w.notice==.Building(key)
     w.message("Preview ready")
-    assert !w.compiling_notice && w.activity.len()==2
+    assert w.notice==.General && w.activity.len()==2
 }

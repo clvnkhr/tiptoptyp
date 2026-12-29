@@ -28,7 +28,7 @@ fn palette_focus() -> PaletteScene needs { Native } {
     std.json.decode<PaletteScene>(send("paletteFocus","")) ?? PaletteScene {}
 }
 fn Screen.palette_shelf(mut s:Screen,name:str) {
-    if s.expanded.len()!=1 || s.expanded[0]!=name || s.previous_shelves.is_none() || s.tex.restore.is_some() {
+    if s.shelves.open.len()!=1 || s.shelves.open[0]!=name || s.shelves.previous.is_none() || s.tex.restore.is_some() {
         s.maximize_shelf(name)
     }
     s.stage.dirty=true

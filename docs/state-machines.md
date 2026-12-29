@@ -791,6 +791,14 @@ Quit menu.
 
 ### Status history selection
 
+The workspace retains the status origin alongside the full history message.
+Compiling and rendered notices carry the document key. Only an accepted
+page set or PDF for the current preview can supply a ready caption.
+A new revision changes that caption even when the client keeps older pages
+on screen. Connecting a server does not publish a render. Closing the last
+local tab returns to the workspace notice. The CLI reports both the history
+text in `chrome.status` and the condensed caption in `chrome.caption`.
+
 The floating overlay has a bounded line count and independent hold and fade
 times. `NoticePhase` is quiet, timed with an exact wake ticket, or holding
 the visible stack. Hover freezes just those rows at the configured opacity
@@ -2491,6 +2499,20 @@ workspace and use the existing move path, including destination conflicts
 and open document rebinding. Linked projects keep their explicit move flow.
 
 ### Blood Explorer filtering and layout
+
+An empty local folder and a document each retain a ShelfLayout with
+expanded sections, the section to restore after maximizing, dividers and
+scroll offsets. Entering either view cancels outstanding presses and
+returns focus from hidden shelves. The folder initially exposes Files
+and Git. A palette request can reveal an additional section. The saved
+section order belongs to the profile. Changing roots clears both scroll
+positions and discards the folder's proposed manuscript.
+
+The Open shortcut on the folder view uses the accepted Files tree. An
+incomplete tree or competing main files suppress the action. A top-level
+main.typ or main.tex takes precedence over other source names. Otherwise
+there must be one Typst or TeX file at that level. Refresh replaces the
+proposal, and a click must still own the same direct child at release.
 
 An accepted Git review supplies both the changed-file rows and a separate
 index for Files. A changed status replaces the index, including removals.

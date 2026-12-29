@@ -36,6 +36,10 @@ fn RailPane.refilter(mut p:RailPane,id:u64,path:str) {
 fn Screen.load_rows(mut s:Screen,id:u64,move rows:Vec<Choice>) {
     if s.rail[id].items==rows && !s.rail[id].searching() { return }
     s.rail[id].cursor=.None
+    if id==0 {
+        let main=landing_source(s.chrome.root,rows)
+        if s.main_file!=main { s.main_file=move main;s.install_landing() }
+    }
     s.rail[id].items=move rows
     if id!=0 && s.rail[id].searching() { s.update_filter(id) }
 }
@@ -65,7 +69,7 @@ fn Screen.inventory_message(s:Screen) -> str {
 fn Screen.update_filter(mut s:Screen,id:u64) {
     let names=shelf_names()
     s.rail[id].cursor=.None
-    s.shelf_scroll.insert(names[id].clone(),0)
+    s.shelves.scroll.insert(names[id].clone(),0)
     s.stage.dirty=true
     if id==0 {
         let query=s.rail[0].filter.value().trim()
@@ -201,7 +205,7 @@ fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
         let name=shelf_names()[id].clone()
         let count=if s.tex.data.ticket!=0 && (id==6 || id==7) { s.tex.count(name) } else { s.rail[id].visible().len() }
         if count==0 { return true }
-        let scroll=s.shelf_scroll.get(name) ?? 0u64
+        let scroll=s.shelves.scroll.get(name) ?? 0u64
         let page=s.rail[id].page
         let index=if code==63232 { std.num.min(count-1,scroll+page-1) } else { std.num.min(count-1,scroll) }
         if s.rail[id].cursor is .Some(old) {
@@ -210,8 +214,8 @@ fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
         } else if s.rail[id].first is .Some(first) && scroll==0 { index=std.num.min(first,count-1) }
         s.rail[id].cursor=.Some(index)
         if id==0 { s.choose_tree(s.rail[id].visible()[index].value.clone()) }
-        if index<scroll { s.shelf_scroll.insert(name.clone(),index) }
-        else if index>=scroll+page { s.shelf_scroll.insert(name.clone(),index-page+1) }
+        if index<scroll { s.shelves.scroll.insert(name.clone(),index) }
+        else if index>=scroll+page { s.shelves.scroll.insert(name.clone(),index-page+1) }
         s.stage.dirty=true
         return true
     }

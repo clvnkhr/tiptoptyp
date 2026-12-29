@@ -31,7 +31,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `editing` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `editor_preferences` | Syntax, guides, local uses and literal highlights | Port | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) |
 | `effects_pacing` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
-| `empty` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
+| `empty` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py), [repository](../blood/tests/repository.py) |
 | `explorer_files` | File and folder operations | Port | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py), [chooser](../blood/tests/chooser.py) |
 | `explorer_scroll` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
 | `explorer_toggle` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
@@ -82,7 +82,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `settings_links` | Settings links and foreground browser activation | Native | [settings_links](../blood/tests/settings_links.py), [settings_search](../blood/tests/settings_search.py), [services](../blood/tests/services.py), [guide](../blood/tests/guide.py) |
 | `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings_fields](../blood/tests/settings_fields.py), [settings_hint](../blood/tests/settings_hint.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py), [form_fields](../blood/tests/form_fields.py) |
 | `snippets` | New documents, templates, snippets and demo files | Port | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) |
-| `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
+| `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py), [repository](../blood/tests/repository.py) |
 | `status_notifications` | Floating feedback and history | Port | [status](../blood/tests/status.py) |
 | `tab_drag` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
 | `tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py), [form_fields](../blood/tests/form_fields.py) |
@@ -106,7 +106,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `undo_history` | Undo, redo branches and history recovery | Port | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) |
 | `vim_mode` | Vim motions, operators and remapping | Port | [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [save_io](../blood/tests/save_io.py) |
 | `window_restore` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
-| `workspace_switch` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
+| `workspace_switch` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py), [repository](../blood/tests/repository.py) |
 
 ## Shortcuts
 

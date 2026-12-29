@@ -113,7 +113,7 @@ fn Workspace.pages_reply(mut w:Workspace,i:u64,b:PageBatch,result:std.json.Value
         if invoke("previewPages",std.json.encode(files),w.servers[i].pages.folder)=="ok" {
             w.servers[i].pages.retained=.Some(b.edition)
             w.servers[i].pages.failed=.None
-            if replace { w.message("Tinymist · Preview up to date");w.chrome() }
+            if replace { w.preview_ready("Tinymist",b.edition.key);w.chrome() }
             return
         }
         tell("trace","tinymist.invalid_pages")

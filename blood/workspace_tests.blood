@@ -73,3 +73,28 @@ test "standalone bibliographies use the editor width while pinned previews retai
     w.active=0
     assert w.visible_layout()==.Split
 }
+test "only an accepted render for this preview edition can report ready" {
+    let w=Workspace { id:1,prefs:Preferences {},root:"/projects/Connected error analysis" }
+    w.workspace_notice()
+    assert w.notice==.Folder && w.status_caption()=="Workspace · Connected error analysis"
+    w.add("/projects/Connected error analysis/main.typ",.Typst,"first")
+    let key=w.tabs[0].key()
+    w.message("Tinymist · Connected")
+    assert w.status_caption()=="Tinymist · Connected"
+    w.message("Git · Local branch up to date")
+    assert w.status_caption()=="Git · Local branch up to date"
+    w.preview_ready("Tinymist",key)
+    assert w.status_caption()=="Preview ready" && w.status=="Tinymist · Preview up to date"
+    assert w.tabs[0].update("second",Span {})
+    assert w.status_caption()=="Preview out of date"
+    w.paused=true
+    assert w.status_caption()=="Preview paused"
+    w.preview_ready("Tinymist",key)
+    assert w.status_caption()=="Preview paused"
+    let latest=w.tabs[0].key()
+    w.preview_ready("Tinymist",latest)
+    assert w.status_caption()=="Preview ready"
+    assert w.retire(latest)
+    w.preview_ready("Tinymist",latest)
+    assert w.status_caption()=="Workspace · Connected error analysis"
+}

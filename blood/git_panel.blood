@@ -16,8 +16,9 @@ fn Repository.rows(g: Repository) -> Vec<Choice> {
     let tracking = if r.upstream.is_empty() { "Local" } else { "↑${r.ahead} ↓${r.behind}" }
     rows.push(Choice { label:r.branch.clone(),value:"git:branch",detail:move tracking,group:r.upstream.clone() })
     if r.metadata { rows.push(item("Unstage app metadata in Git","git:refresh")) }
-    if r.changes.is_empty() { rows.push(item("No saved changes","git:refresh")) }
-    else {
+    if r.changes.is_empty() {
+        if !r.metadata && g.snapshot.error.is_empty() { rows.push(item("Working tree clean","git:refresh")) }
+    } else {
         for area in [GitArea.Index,GitArea.Worktree] {
             let start=rows.len()
             let count=0u64

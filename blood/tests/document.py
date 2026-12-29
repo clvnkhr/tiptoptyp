@@ -107,6 +107,8 @@ def opened(file, opts, root, extra=(), session=Document, env=None, *, initial_me
             s = session(app, file)
             if initial_menu:
                 wait_for("Blood UI import menu", lambda: s.menu_open(initial_menu))
+            elif file.is_dir():
+                wait_for("Blood UI workspace", lambda: s.focused("tiptoptyp") and Path(s.post("state")["chrome"]["root"]).resolve() == file.resolve())
             else:
                 wait_for("Blood UI source window", lambda: s.focused(file.name))
             yield s

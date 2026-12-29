@@ -28,8 +28,8 @@ fn Workspace.tree_drop(mut w:Workspace,value:str) needs { Native } {
 }
 fn Screen.begin_rail(mut s:Screen,h:Hot,x:f32,y:f32) {
     if h.name.starts_with("rail.resize.") {
-        s.rail_press=.Some(RailPress { x,y,source:.Resize { section:h.owner,layout:s.rail_layout.clone(),prior:s.rail_weights.clone() } })
-    } else if s.previous_shelves.is_none() && h.name=="shelf.${h.owner}" && s.shelf_order.contains(h.owner) {
+        s.rail_press=.Some(RailPress { x,y,source:.Resize { section:h.owner,layout:s.rail_layout.clone(),prior:s.shelves.weights.clone() } })
+    } else if s.shelves.previous.is_none() && h.name=="shelf.${h.owner}" && s.shelf_order.contains(h.owner) {
         s.rail_press=.Some(RailPress { x,y,source:.Header { section:h.owner,order:s.shelf_order.clone() } })
     } else if h.name=="explore" && h.owner==0 && !s.chrome.linked {
         let path=h.tree_target(s.chrome.root)
@@ -40,13 +40,13 @@ fn Screen.begin_rail(mut s:Screen,h:Hot,x:f32,y:f32) {
 }
 fn Screen.cancel_rail(mut s:Screen) {
     let .Some(press)=std.mem.replace(mut s.rail_press,.None) else { return }
-    if move press.source is .Resize { prior,.. } { s.rail_weights=move prior }
+    if move press.source is .Resize { prior,.. } { s.shelves.weights=move prior }
     s.stage.down=.None
     s.stage.input(.Cancel)
     s.stage.dirty=true
 }
 fn Screen.rail_header(s:Screen,x:f32,y:f32) -> Option<Hot> {
-    if !covers(s.layout.sidebar,x,y) || s.previous_shelves.is_some() { return .None }
+    if !covers(s.layout.sidebar,x,y) || s.shelves.previous.is_some() { return .None }
     let target:Option<Hot>=.None
     for h in s.stage.frame.hits {
         if h.name.starts_with("shelf.") && h.name!="shelf.pop" && y>=h.box.y { target=.Some(h.clone()) }
@@ -73,10 +73,11 @@ fn Screen.rail_feedback(s:Screen,mut sheet:Sheet,p:Swatches) {
             if target.owner==section || order!=s.shelf_order { return }
             let from=order.find_index({ id=>id==section }) ?? 0
             let to=order.find_index({ id=>id==target.owner }) ?? 0
-            let line=if from>to { target.box.y } else if to+1==order.len() { b.bottom() } else {
-                let next=order[to+1]
-                let at=s.stage.frame.hits.find_index({ h=>h.name=="shelf.$next" }) ?? 0
-                s.stage.frame.hits[at].box.y
+            let line=if from>to { target.box.y } else { b.bottom() }
+            if from<to {
+                for h in s.stage.frame.hits {
+                    if h.name.starts_with("shelf.") && h.name!="shelf.pop" && h.box.y>target.box.y { line=h.box.y;break }
+                }
             }
             sheet.fill(rect(7.0,line-b.y-2.0,b.w-14.0,2.5),p.accent,1.0)
             sheet.fill(rect(5.0,line-b.y-4.5,7.5,7.5),p.accent,3.75)
@@ -96,7 +97,7 @@ fn Screen.rail_pointer(mut s:Screen,kind:str,x:f32,y:f32) -> bool {
     if s.stage.down.is_none() || kind=="down" { return false }
     if (x-press.x).abs()>=5.0 || (y-press.y).abs()>=5.0 { press.dragging=true }
     if press.dragging && press.source is .Resize { section,layout,prior } {
-        s.rail_weights=layout.stretch(section,y-press.y,prior)
+        s.shelves.weights=layout.stretch(section,y-press.y,prior)
     }
     if kind=="move" {
         if press.dragging { s.stage.dirty=true }
