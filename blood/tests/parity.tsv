@@ -68,7 +68,7 @@ Port	Split layout, independent dividers and panel maximization	app/layout_picker
 Port	Parking inactive panes	app/parked_panes	parking screen	parking	parked_panes	Private focus transitions, retained pane rendering and active preview and shell while inactive.
 Port	Problems and Activity	app/activity_panel	panels panel_input panel_view activity	panels	problems_focus activity	Filtering, scroll, selection, copy, focus and provider and job state.
 Port	Terminal	app/terminal_panel	terminal terminal_events terminal_input metal	terminal terminal_icons desktop	panels terminal_find terminal_load terminal_theme	Blood terminal, PTY sessions, pane controls, search, links, theme, resize and lifecycle. The four Hack styles have independent symbol fallback when a Nerd Font is installed.
-Port	Floating feedback and history	app/status_history	status status_view status_history footer	status	status_notifications	Measured footer, transparent status text and shadow, toolbar clearance, history, copy, timing and selection.
+Port	Floating feedback and history	app/status_history	status status_view status_history footer	status	status_notifications	Aligned footer and floating text, one stack dismiss target, glyph shadow, sidebar fade and toolbar clearance, history, copy, timing and selection.
 
 # Settings and tools
 Port	Theme choice, light and dark, imported and per-window themes	theme	themes theme_transform scheme_colors scheme_palette scheme_scopes grammar_scheme	appearance theme_gallery window_themes imported_themes	background	System appearance, light and dark choices, theme transforms, window overrides and page colors. Sublime and TextMate selectors, style inheritance and readable UI colors, including same-brightness changes.

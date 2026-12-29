@@ -792,16 +792,24 @@ Quit menu.
 ### Status history selection
 
 The floating overlay has a bounded line count and independent hold and fade
-times. Hover restarts the timer at the configured opacity cap. Dismiss clears
-all floating timestamps, including overflow, while preserving the current
-notice and the history log. No frames are scheduled after expiry.
+times. `NoticePhase` is quiet, timed with an exact wake ticket, or holding
+the visible stack. Hover freezes just those rows at the configured opacity
+cap. The whole stack, including the gaps and the path to its first line,
+shares one stationary dismiss target. Leaving restarts the visible rows.
+New messages, a change in available space and focus loss release the hold.
+Dismiss retires even offscreen floating timestamps while preserving the
+current notice and the history log. Late ticks cannot revive a held or
+dismissed stack. No frames are scheduled after expiry.
 
 Blood reserves space for the measured document readout, retaining position
 and selection ahead of totals on narrow windows. The last measurement is
 keyed by the displayed string, host, face, size and font generation.
-Floating history fits the bottom third of the document, clear of Find,
-the bottom panel and a moved preview toolbar. Changing the available area
-releases any hover. A short pane hides older notices and cancels their
+Floating history starts at the same text origin as the footer at every
+scale, including in Vim mode. It fits in the bottom third of the document,
+clear of Find, the bottom panel and a moved preview toolbar. Measured label
+widths bound hover. Sidebar ink underneath fades only at paint time, so a
+parked frame retains its full colors and the window keeps its transparency.
+A short pane hides older notices and cancels their
 wake-up without deleting history. Restoring space checks the original
 timestamps.
 

@@ -76,6 +76,7 @@ struct Toolbar {
 }
 struct Frame {
     input:InputLocation=InputLocation {}
+    notice_fade:Option<NoticeFade>=.None
     faces:InterfaceFaces=InterfaceFaces {}
     collaborators:Vec<PaintedPeer>=[]
     color:ui.Color = ui.Color.clear()
@@ -129,7 +130,7 @@ fn sprite_placement(r:ui.Rect) -> SpritePlacement {
     SpritePlacement { frame:rect(r.x+left,r.y+top,w,h),scale,
         x:if w>0.0 { left/(r.w-w) } else { 0.0 },y:if h>0.0 { top/(r.h-h) } else { 0.0 } }
 }
-fn paint_sheet(s:Sheet,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
+fn paint_sheet(s:Sheet,faces:InterfaceFaces,fade:Option<NoticeFade>,mut v:ui.View<ViewEvent>) {
     let style=ui.Style { clip_children:true,overlay:s.overlay }
     if s.ramp is .Some(g) {
         style.gradient=.Some(g)
@@ -138,9 +139,14 @@ fn paint_sheet(s:Sheet,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
     }
     let clip=v.style(style)
     v.stack("pane",ui.Box { w:.Fixed(s.bounds.w),h:.Fixed(s.bounds.h),style:clip }) { mut v =>
-        for mark in s.fills { let _=v.paint_rect(mark) }
+        for mark in s.fills {
+            if fade is .Some(zone) && mark.at.h<=zone.bounds.h+12.0 && zone.behind(mark.at) {
+                let _=v.paint_rect(ui.PaintRect { fill:mark.fill.scale_alpha(zone.factor),border_color:mark.border_color.scale_alpha(zone.factor),..mark })
+            } else { let _=v.paint_rect(mark) }
+        }
         for run in s.words {
             let text=run.style
+            if fade is .Some(zone) && zone.behind(text.at) { text.color=text.color.scale_alpha(zone.factor) }
             if run.interface { text.font.face=faces.resolve(text.font.face) }
             let _=v.paint_text(run.value,text)
         }
@@ -153,10 +159,11 @@ fn paint_sheet(s:Sheet,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
             v.stack("symbols",ui.Box { w:.Fill,h:.Fill }) { mut v =>
                 for i in 0..s.symbols.len() {
                     let icon:view SymbolMark=s.symbols[i]
+                    let ink_color=if fade is .Some(zone) && zone.behind(icon.bounds) { icon.ink.scale_alpha(zone.factor) } else { icon.ink }
                     let place=sprite_placement(icon.bounds)
                     let r=place.frame
                     v.stack_ix(i,anchored(r)) { mut v =>
-                        let ink=v.style(ui.Style { color:.Some(icon.ink),scale:place.scale,anchor_x:place.x,anchor_y:place.y,transition:.Snap })
+                        let ink=v.style(ui.Style { color:.Some(ink_color),scale:place.scale,anchor_x:place.x,anchor_y:place.y,transition:.Snap })
                         v.icon_styled("glyph",icon.name,ui.Size { w:r.w,h:r.h },
                             ui.IconSpec { pt_size:icon.size,weight:icon.weight,overlay:s.overlay },ink)
                     }
@@ -181,7 +188,8 @@ fn paint_frame(f:Frame,mut v:ui.View<ViewEvent>) {
         for i in 0..f.sheets.len() {
             let s:view Sheet=f.sheets[i]
             if s.bounds.w > 0.0 && s.bounds.h > 0.0 {
-                v.stack_ix(i,anchored(s.bounds)) { mut v => paint_sheet(s,f.faces,mut v) }
+                let fade:Option<NoticeFade>=if f.notice_fade is .Some(zone) && !s.overlay { zone.local(s.bounds) } else { .None }
+                v.stack_ix(i,anchored(s.bounds)) { mut v => paint_sheet(s,f.faces,fade,mut v) }
             }
         }
         for bar in f.bars {

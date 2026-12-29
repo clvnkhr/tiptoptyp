@@ -176,7 +176,7 @@ def shadow(opts):
             x, y, width, h = row["bounds"]
             window_width = s.post("state")["window"]["size"][0]
             assert row["text"] == "Hid Explorer" and width == min(report["lane"][2], window_width-x-6)
-            assert x > s.controls()["split.sidebar"]["x"] + 20
+            assert x == report["lane"][0] < s.controls()["split.sidebar"]["x"]
             s.post("hover", x+4, y+h/2)
             before = s.post("snapshot")
             s.button("status.dismiss")
@@ -194,6 +194,47 @@ def shadow(opts):
             if opts.capture:
                 print("Capture", mode, "floating text", before["path"], flush=True)
         print("PASS", mode, "floating glyphs, clear gaps, shadow and hover target", flush=True)
+
+
+def stack(opts):
+    engine = "Tinymist" if opts.interactive else "PDFium"
+    for pct, style in [(75, "Light"), (100, "Dark"), (150, "Dark")]:
+        prefs = {"interface_theme": style, "ui_scale_percent": pct, "auto_save": False,
+                 "ltex": {"enabled": False}, "floating_status": {"hold_seconds": 60}}
+        with workspace("Stack.typ", "= Activity\n", opts, profile=prefs) as s:
+            s.renderer(engine)
+            s.post("resize", 1056, 680)
+            for _ in range(4):
+                s.key("cmd+1")
+            report = status(s)
+            rows = report["floating"]
+            assert len(rows) >= 3
+            top = min(row["bounds"][1] for row in rows)
+            lane = report["lane"]
+            assert all(r["bounds"][0] == lane[0] for r in rows)
+            assert abs(lane[0] - 28*pct/100) < .1
+            buttons = []
+            for row in rows:
+                x, y, w, h = row["bounds"]
+                s.post("hover", x+5, y+h/2)
+                dismiss = [c for c in s.post("controls")["controls"] if c["name"] == "status.dismiss"]
+                assert len(dismiss) == 1 and abs(dismiss[0]["y"] - top - h/2) < .1, dismiss
+                buttons.extend(dismiss)
+                assert not status(s)["timer"]
+            assert all(b == buttons[0] for b in buttons)
+            close = buttons[0]
+            for row in rows:
+                s.post("hover", close["x"], row["bounds"][1])
+                assert s.controls()["status.dismiss"] == close
+            s.post("hover", close["x"], close["y"])
+            if opts.capture:
+                s.snapshot(f"Aligned stack {pct}%")
+            s.post("click", close["x"], close["y"])
+            after = status(s)
+            assert not after["floating"] and not after["timer"] and "status.dismiss" not in s.controls()
+            assert after["count"] == report["count"] and "split.sidebar" in s.controls()
+            assert s.post("state")["chrome"]["status"] == "Showed Explorer"
+            print("PASS", engine, pct, "percent, one stationary close target, all rows dismissed, current status retained")
 
 
 def timing(opts):
@@ -240,6 +281,7 @@ def timing(opts):
 
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
+    stack(options)
     notifications(options)
     timing(options)
     shadow(options)

@@ -22,7 +22,7 @@ fn FooterMetrics.measure(font:FieldMetrics,info:str) -> FooterMetrics needs { ui
     FooterMetrics { font,info:info.clone(),position:move position,width:font.label_width(info) }
 }
 fn FooterLayout.fit(foot:ui.Rect,k:f32,lead:f32,measured:f32) -> FooterLayout {
-    let x=foot.x+lead+22.0*k
+    let x=foot.x+lead+28.0*k
     let last=foot.right()-8.0*k
     let available=ui.nonneg_f32(last-14.0*k-x)
     let limit=std.num.max(available*0.5,available-125.0*k)

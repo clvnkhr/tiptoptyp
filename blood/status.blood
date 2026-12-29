@@ -2,12 +2,15 @@ namespace tiptoptyp
 
 // Messages live for the window's lifetime. The overlay can expire or be
 // dismissed independently, and opening history takes an immutable snapshot.
+@derive(Copy)
+struct NoticeMetrics { font:FieldMetrics,inputs:bool,width:f32 }
 struct Notice {
     text:str
     input:str=""
     time:str=""
     error:bool=false
     since:Option<u64>=.None
+    metrics:Option<NoticeMetrics>=.None
 }
 @derive(Copy)
 struct FloatOptions {
@@ -26,25 +29,26 @@ fn Preferences.float_options(p:Preferences) -> FloatOptions {
 struct NoticeRow { index:u64,bounds:ui.Rect,alpha:f32,span:f32 }
 @derive(Copy)
 struct NoticeAlarm { ticket:u64,at:u64 }
+@derive(Copy)
+struct NoticeStack { bounds:ui.Rect,close:ui.Rect }
+enum NoticePhase { Quiet,Timed(NoticeAlarm),Hover(NoticeStack) }
 struct StatusLog {
     items:Vec<Notice>=[]
     style:FloatOptions=FloatOptions {}
     shown:Vec<NoticeRow>=[]
     lane:ui.Rect=blank()
     floating:ui.Rect=blank()
-    held:Option<u64>=.None
+    phase:NoticePhase=.Quiet
     trigger:str=""
     input_at:u64=0
     serial:u64=0
-    alarm:Option<NoticeAlarm>=.None
 }
 fn StatusLog.configure(mut log:StatusLog,style:FloatOptions) {
     log.style=style
     if !style.enabled {
         for n in mut log.items { n.since=.None }
         log.shown.clear()
-        log.held=.None
-        log.alarm=.None
+        log.phase=.Quiet
     }
     if !style.inputs { log.trigger="" }
 }
@@ -63,15 +67,14 @@ fn StatusLog.record(mut log:StatusLog,message:str,failed:bool,now:u64,time:str) 
     if log.style.enabled { item.since=.Some(now) }
     log.items.push(move item)
     log.shown.clear()
-    log.held=.None
+    log.phase=.Quiet
 }
 fn StatusLog.dismiss(mut log:StatusLog) {
     for i in 0..log.items.len() {
         if i+1<log.items.len() { log.items[i].since=.None }
     }
     log.shown.clear()
-    log.held=.None
-    log.alarm=.None
+    log.phase=.Quiet
 }
 fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,available:Option<ui.Rect>=.None) -> Option<NoticeAlarm> {
     let lane=available ?? rect(log.lane.x,0.0,log.lane.w,log.lane.y)
@@ -79,10 +82,14 @@ fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,available:Option<ui.Rect>=.
     let wait=91000u64
     let h=16.0*k
     let bottom=lane.bottom()-4.0*k
-    if log.held.is_some() && !log.shown.is_empty() {
+    if log.phase is .Hover(_) {
         let b=log.floating
-        if b.x!=lane.x || b.y!=lane.y || b.w!=lane.w || b.h!=lane.h ||
-            log.shown[0].bounds.h!=h || log.shown.len()>style.lines { log.held=.None }
+        if b.x==lane.x && b.y==lane.y && b.w==lane.w && b.h==lane.h && !log.shown.is_empty() &&
+            log.shown[0].bounds.h==h && log.shown.len()<=style.lines {
+            for row in mut log.shown { row.alpha=style.opacity }
+            return .None
+        }
+        log.resume(now)
     }
     log.floating=lane
     log.shown.clear()
@@ -91,39 +98,64 @@ fn StatusLog.arrange(mut log:StatusLog,now:u64,k:f32,available:Option<ui.Rect>=.
         i-=1
         let item:view Notice=log.items[i-1]
         let .Some(since)=item.since else { continue }
-        let age=if now<since || log.held.is_some() { 0u64 } else { now-since }
+        let age=if now<since { 0u64 } else { now-since }
         if age>=style.hold+style.fade { continue }
         let elapsed=age-std.num.min(age,style.hold)
         let fade=elapsed.to_f32()/style.fade.to_f32()
         let y=bottom-h-style.rise*fade
         if y<lane.y { break }
-        let extent=std.num.min(lane.w,(item.text.len()+item.input.len()+4).to_f32()*6.8*k)
+        let extent=if item.metrics is .Some(m) { std.num.min(lane.w,m.width) } else { lane.w }
         log.shown.push(NoticeRow { index:i-1,bounds:rect(lane.x,y,lane.w,h),alpha:style.opacity*(1.0-fade),span:extent })
-        if log.held.is_none() { wait=std.num.min(wait,if age<style.hold { style.hold-age } else { std.num.min(32u64,style.fade-elapsed) }) }
+        wait=std.num.min(wait,if age<style.hold { style.hold-age } else { std.num.min(32u64,style.fade-elapsed) })
         bottom-=h+4.0*k
     }
-    if log.shown.is_empty() { log.held=.None }
-    if wait>90000 { log.alarm=.None;return .None }
-    if log.alarm is .Some(job) { if job.at<=now+wait { return .None } }
+    if wait>90000 { log.phase=.Quiet;return .None }
+    if log.phase is .Timed(job) && job.at<=now+wait { return .None }
     log.serial+=1
-    log.alarm=.Some(NoticeAlarm { ticket:log.serial,at:now+wait })
-    log.alarm
+    let next=NoticeAlarm { ticket:log.serial,at:now+wait }
+    log.phase=.Timed(next)
+    .Some(next)
 }
 fn StatusLog.tick(mut log:StatusLog,ticket:u64) -> bool {
-    if log.alarm is .Some(job) && job.ticket==ticket { log.alarm=.None;return true }
+    if log.phase is .Timed(job) && job.ticket==ticket { log.phase=.Quiet;return true }
     false
 }
-fn StatusLog.hover(mut log:StatusLog,x:f32,y:f32,now:u64) -> bool {
-    let held:Option<u64>=.None
-    for row in log.shown {
-        let box=row.bounds
-        if y>=box.y-2.0 && y<=box.bottom()+2.0 && x<=box.x+row.span &&
-            (x>=box.x || log.held==.Some(row.index) && x>=box.x-22.0) { held=.Some(row.index);break }
-    }
-    if log.held==held { return false }
+// Hover holds exactly the visible stack. Keep the spaces between short and
+// long rows traversable all the way to one stationary close button.
+fn StatusLog.stack(log:StatusLog) -> Option<NoticeStack> {
+    if log.shown.is_empty() { return .None }
+    let top=log.shown[log.shown.len()-1].bounds
+    let bottom=log.shown[0].bounds.bottom()
+    let k=top.h/16.0
+    let left=ui.nonneg_f32(top.x-24.0*k)
+    let right=top.x
+    for row in log.shown { right=std.num.max(right,row.bounds.x+row.span) }
+    let close=rect(left,top.y-2.0*k,top.x-left,top.h+4.0*k)
+    .Some(NoticeStack { close,bounds:rect(left,close.y,right-left,bottom+2.0*k-close.y) })
+}
+fn StatusLog.resume(mut log:StatusLog,now:u64) {
+    if !(log.phase is .Hover(_)) { return }
     for row in log.shown { log.items[row.index].since=.Some(now) }
-    log.held=held
+    log.phase=.Quiet
+}
+fn StatusLog.release_hover(mut log:StatusLog) -> bool {
+    if !(log.phase is .Hover(_)) { return false }
+    log.phase=.Quiet
     true
+}
+fn StatusLog.hover(mut log:StatusLog,x:f32,y:f32,now:u64) -> bool {
+    if log.phase is .Hover(stack) {
+        if covers(stack.bounds,x,y) { return false }
+        log.resume(now)
+        return true
+    }
+    for row in log.shown {
+        let b=row.bounds
+        if covers(rect(b.x,b.y,row.span,b.h),x,y) {
+            if log.stack() is .Some(stack) { log.phase=.Hover(stack);return true }
+        }
+    }
+    false
 }
 fn StatusLog.error(log:StatusLog) -> bool {
     !log.items.is_empty() && log.items[log.items.len()-1].error
@@ -137,5 +169,5 @@ fn Screen.status_report(s:Screen) -> str {
         let b=row.bounds
         rows.push("{\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"alpha\":${row.alpha},\"text\":${quote(log.items[row.index].text)}}")
     }
-    "{\"status\":{\"count\":${log.items.len()},\"enabled\":${log.style.enabled},\"error\":${log.error()},\"lane\":[${lane.x},${lane.y},${lane.w},${lane.h}],\"floating\":[${std.text.join(rows,",")}],\"timer\":${log.alarm.is_some()}}}"
+    "{\"status\":{\"count\":${log.items.len()},\"enabled\":${log.style.enabled},\"error\":${log.error()},\"lane\":[${lane.x},${lane.y},${lane.w},${lane.h}],\"floating\":[${std.text.join(rows,",")}],\"timer\":${log.phase is .Timed(_)}}}"
 }

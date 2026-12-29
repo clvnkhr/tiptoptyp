@@ -230,7 +230,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     let color=s.theme.ink(if failed { "error" } else if compiling { "accent" } else { "success" })
     let symbol=if failed { "exclamationmark.triangle" } else if compiling { "hammer" } else { "checkmark.circle" }
     sheet.symbol(rect(lead+6.0*k,foot.y,18.0*k,foot.h),symbol,color,12.0*k)
-    sheet.text(rect(s.notices.lane.x+6.0*k,foot.y,s.notices.lane.w-6.0*k,foot.h),status,color,11.5*k)
+    sheet.text(s.notices.lane,status,color,11.5*k)
     if place.sidebar.w>0.0 {
         let rail=place.sidebar
         s.split_handle(mut sheet,rect(rail.w,rail.y,5.0,rail.h),"split.sidebar",p)

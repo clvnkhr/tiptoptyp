@@ -12,6 +12,7 @@ struct NoticeReader {
     press:str=""
 }
 fn Screen.recent_status(mut s:Screen,output:str="") {
+    let _=s.notices.release_hover()
     if s.blurred { return }
     s.stage.dismiss_menu()
     s.context_menu=.None

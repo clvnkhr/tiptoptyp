@@ -175,7 +175,7 @@ fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
 }
 fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) needs { Platform,ui.WindowHost } {
     if kind=="down" && s.blurred { s.window_focus(true) }
-    if kind=="move" && !s.blurred && s.notices.hover(x,y,Platform.nanos()/1000000) { s.stage.dirty=true }
+    if kind=="move" && !s.blurred && s.stage.menu.is_none() && s.context_menu.is_none() && s.notices.hover(x,y,Platform.nanos()/1000000) { s.stage.dirty=true }
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y

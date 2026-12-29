@@ -20,8 +20,8 @@ fn Sheet.floating_text(mut sheet:Sheet,box:ui.Rect,text:str,ink:ui.Color,shade:u
 }
 // Reserve the working area for the document. Older messages can use the
 // bottom third, without covering Find, panel headings or a moved toolbar.
-fn Placement.notice_area(p:Placement,lane:ui.Rect,gutter:f32,k:f32) -> ui.Rect {
-    let x=if p.sidebar.w>0.0 { std.num.max(lane.x,p.sidebar.right()+5.0+std.num.max(gutter,24.0*k)) } else { lane.x }
+fn Placement.notice_area(p:Placement,lane:ui.Rect,k:f32) -> ui.Rect {
+    let x=lane.x
     let bottom=if p.panel.h>0.0 { p.panel.y-5.0 } else { lane.y }
     let top=std.num.max(p.title.bottom(),std.num.max(p.search.bottom(),p.compare.bottom()))
     let width=std.num.min(lane.w,p.footer.right()-x-6.0*k)
@@ -34,16 +34,56 @@ fn Paper.avoid_toolbar(p:Paper,available:ui.Rect,area:ui.Rect,k:f32) -> ui.Rect 
         r.y>=available.bottom() || r.bottom()<=available.y || r.right()<=available.x-22.0*k || r.x>=available.right() { return available }
     rect(available.x,available.y,r.x-available.x-6.0*k,available.h)
 }
-fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform } {
+fn StatusLog.measure(mut log:StatusLog,font:FieldMetrics) needs { ui.WindowHost } {
+    let inputs=log.style.inputs
+    for row in mut log.shown {
+        let n=row.index
+        let width=if log.items[n].metrics is .Some(m) && m.font==font && m.inputs==inputs { m.width } else {
+            let label=log.items[n].label(inputs)
+            let advance=font.label_width(label)+2.0
+            log.items[n].metrics=.Some(NoticeMetrics { font,inputs,width:advance })
+            advance
+        }
+        row.span=std.num.min(row.bounds.w,width)
+    }
+}
+// Reduce the ink already in the sidebar, never the window's transparency.
+// Apply this during paint so retaining a parked pane cannot bake in a fade.
+@derive(Copy)
+struct NoticeFade { bounds:ui.Rect,factor:f32 }
+fn NoticeFade.behind(f:NoticeFade,r:ui.Rect) -> bool {
+    let b=f.bounds
+    r.x<b.right() && r.right()>b.x && r.y<b.bottom() && r.bottom()>b.y
+}
+fn NoticeFade.local(f:NoticeFade,box:ui.Rect) -> Option<NoticeFade> {
+    if !f.behind(box) { return .None }
+    let b=f.bounds
+    .Some(NoticeFade { bounds:rect(b.x-box.x,b.y-box.y,b.w,b.h),factor:f.factor })
+}
+fn StatusLog.sidebar_fade(log:StatusLog,sidebar:ui.Rect,k:f32) -> Option<NoticeFade> {
+    if sidebar.w<=0.0 || log.shown.is_empty() { return .None }
+    let stack=log.stack()?
+    let b=stack.bounds
+    let right=std.num.min(sidebar.right(),b.right()+5.0*k)
+    if right<=b.x { return .None }
+    let remainder=1.0-std.num.min(0.90,log.shown[0].alpha)
+    .Some(NoticeFade { bounds:rect(b.x,b.y,right-b.x,b.h),factor:remainder*remainder })
+}
+fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform,ui.WindowHost } {
+    s.stage.frame.notice_fade=.None
     let now=Platform.nanos()/1000000
     let k=s.scale
-    let lane=s.layout.notice_area(s.notices.lane,s.code.gutter,k)
+    let lane=s.layout.notice_area(s.notices.lane,k)
     lane=s.asset.avoid_toolbar(lane,s.layout.asset,k)
     if s.popout.is_none() { lane=s.paper.avoid_toolbar(lane,s.layout.paper,k) }
     if s.notices.arrange(now,k,.Some(lane)) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
     if s.notices.shown.is_empty() || s.stage.menu is .Some(d) && d.reader.is_some() { return }
-    let left=ui.nonneg_f32(lane.x-21.0*k)
-    let top=ui.nonneg_f32(lane.bottom()-(s.notices.shown.len().to_f32()*20.0+5.0)*k-s.notices.style.rise)
+    let font=s.stage.field_metrics(11.5*k)
+    font.face=s.stage.frame.faces.medium
+    s.notices.measure(font)
+    s.stage.frame.notice_fade=s.notices.sidebar_fade(s.layout.sidebar,k)
+    let left=ui.nonneg_f32(lane.x-24.0*k)
+    let top=ui.nonneg_f32(s.notices.shown[s.notices.shown.len()-1].bounds.y-3.0*k)
     let sheet=Sheet { bounds:rect(left,top,lane.right()-left,lane.bottom()-top),overlay:true }
     for row in s.notices.shown {
         let item:view Notice=s.notices.items[row.index]
@@ -54,11 +94,11 @@ fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform } {
         let dy=b.y-top
         let width=std.num.min(b.w,row.span)
         sheet.floating_text(rect(dx,dy,width,b.h),label,ink,p.bg,11.5*k,row.alpha,k)
-        if s.notices.held==.Some(row.index) {
-            let button=rect(4.0*k,dy,dx,b.h)
-            sheet.floating_text(button,"×",p.ink,p.bg,13.0*k,1.0,k)
-            s.stage.frame.hit(rect(left,b.y,dx,b.h),"status.dismiss","","Dismiss all floating messages")
-        }
+    }
+    if s.notices.phase is .Hover(stack) {
+        let button=stack.close
+        sheet.floating_text(rect(button.x-left+6.0*k,button.y-top,button.w-6.0*k,button.h),"×",p.ink,p.bg,13.0*k,1.0,k)
+        s.stage.frame.hit(button,"status.dismiss","","Dismiss all floating messages")
     }
     s.stage.frame.sheets.push(move sheet)
 }
@@ -97,21 +137,46 @@ test "floating status casts a fading glyph shadow with no opaque background" {
     assert sheet.words[12].style.color==ink.with_alpha(0.5)
     assert sheet.words[0].style.color==shade.with_alpha(0.21)
 }
-test "floating messages clear the sidebar and keep their width and hover geometry" {
+test "floating messages share the footer text edge with or without a sidebar" {
     let p=Placement { sidebar:rect(0.0,32.0,230.0,605.0),footer:rect(0.0,637.0,820.0,23.0) }
     let lane=rect(22.0,637.0,448.0,23.0)
     let log=StatusLog { lane }
-    let area=p.notice_area(lane,45.0,1.0)
+    let area=p.notice_area(lane,1.0)
     log.record("Hid explorer",false,10,"")
     log.record("Showed explorer",false,20,"")
     let _=log.arrange(30,1.0,.Some(area))
     let b=log.shown[0].bounds
-    assert b.x==280.0 && b.w==lane.w && b.right()<p.footer.right()
-    assert !log.hover(lane.x+12.0,b.y+6.0,31) && log.hover(b.x+12.0,b.y+6.0,31)
+    assert b.x==lane.x && b.w==lane.w && b.right()<p.footer.right()
+    assert !log.hover(lane.x-12.0,b.y+6.0,31) && log.hover(b.x+12.0,b.y+6.0,31)
     let _=log.arrange(31,1.0,.Some(rect(area.x,32.0,area.w,405.0)))
     assert log.shown[0].bounds.bottom()<=437.0
     let _=log.arrange(32,1.0,.Some(blank()))
-    assert log.shown.is_empty() && log.held.is_none() && log.alarm.is_none()
+    assert log.shown.is_empty() && log.phase is .Quiet
     p.sidebar=blank()
-    assert p.notice_area(lane,45.0,1.0).x==lane.x
+    assert p.notice_area(lane,1.0).x==lane.x
+}
+test "one top close target holds the whole stack without resurrecting expired rows" {
+    let log=StatusLog { lane:rect(28.0,300.0,400.0,20.0) }
+    log.record("expired",false,1,"")
+    log.record("a",false,6998,"")
+    log.record("a much wider message",false,6999,"")
+    log.record("current",false,7000,"")
+    let .Some(alarm)=log.arrange(7010,1.0) else { assert false;return }
+    assert log.shown.len()==2
+    let first=log.shown[1].bounds
+    let last=log.shown[0].bounds
+    assert log.hover(last.x+74.0,last.y+8.0,7020)
+    let .Hover(stack)=log.phase else { assert false;return }
+    assert stack.close.y+stack.close.h/2.0==first.y+first.h/2.0
+    assert stack.close.right()==first.x && !log.tick(alarm.ticket)
+    assert !log.hover(last.x-8.0,last.y-2.0,8000)
+    assert !log.hover(stack.close.x+6.0,first.y+8.0,11000)
+    assert log.arrange(16000,1.0).is_none() && log.shown.len()==2
+    let .Some(fade)=log.sidebar_fade(rect(0.0,30.0,210.0,270.0),1.0) else { assert false;return }
+    assert fade.factor<0.2 && fade.local(rect(0.0,first.y,180.0,18.0)).is_some()
+    assert fade.local(rect(220.0,first.y,190.0,18.0)).is_none()
+    assert log.hover(300.0,45.0,16500)
+    assert log.arrange(16510,1.0).is_some() && log.shown.len()==2
+    log.dismiss()
+    assert log.phase is .Quiet && log.items.len()==4 && !log.release_hover()
 }
