@@ -48,7 +48,7 @@ fn ToolEditor.chrome(d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,b:ui.Re
     let end=if w<675.0 { w-pad } else { w-pad-165.0 }
     sh.symbol(rect(x,top,18.0,29.0),icon,if error { c.accent } else { c.muted },14.0)
     sh.text(line_box(rect(x+23.0,top,end-x-23.0,29.0),12.0),d.message(),if error { c.ink } else { c.muted },12.0)
-    frame.sheets.push(move sh)
+    frame.finish_form(move sh)
 }
 fn ToolEditor.source_row(d:ToolEditor,mut sh:Sheet,mut frame:Frame,c:Swatches,r:ui.Rect) {
     let b=sh.bounds
@@ -71,7 +71,7 @@ fn ToolEditor.source_row(d:ToolEditor,mut sh:Sheet,mut frame:Frame,c:Swatches,r:
         sh.text(line_box(r,12.0),tool_path_label(d.automatic,r.w),if d.automatic.is_empty() { c.ink } else { c.muted },12.0,ui.FACE_USER)
     }
 }
-fn ToolEditor.draw(mut d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool) {
+fn ToolEditor.draw(mut d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool) needs { ui.WindowHost } {
     let b=rect(0.0,40.0,w,h-if w<675.0 { 128.0 } else { 98.0 })
     d.chrome(mut frame,w,h,c,b)
     let sh=Sheet { bounds:b }
@@ -112,10 +112,10 @@ fn ToolEditor.draw(mut d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,focus
                 else { "Check quotes" }
             sh.text(rect(r.right()-110.0,r.y-28.0,110.0,21.0),detail,c.muted,11.5,ui.FACE_MEDIUM,.Right)
         }
-        d.fields[i].paint(mut sh,r,c,d.active==i && focus,hint,tool_area(i))
+        d.fields[i].paint(mut sh,mut frame,r,c,field_presentation(d.active==i && focus),hint,if tool_area(i) { .Multiline } else { .Single })
         frame.setting_hit(b,r,tool_field(i),"",name,i)
     }
     sh.paragraph(d.spec.guidance(),rect(x,y+206.0,width,20.0+extra),c.muted,11.5)
     sh.syntax_scrollbar(total,d.scroll,c)
-    frame.sheets.push(move sh)
+    frame.finish_form(move sh)
 }

@@ -4,7 +4,7 @@ namespace tiptoptyp
 struct CellReport { row:u64,column:u64,locked:bool,width:u64,height:u64,value:str }
 @derive(std.Json)
 struct TableReport {
-    kind:str,rows:u64,columns:u64,math:bool,valid:bool,error:str,position:u64,
+    kind:str,rows:u64,columns:u64,math:bool,valid:bool,changed:bool,range:str,error:str,position:u64,
     scroll:f32,pan:f32,max_scroll:f32,max_pan:f32,cells:Vec<CellReport>
 }
 fn TablePane.report(p:TablePane) -> str {
@@ -16,11 +16,20 @@ fn TablePane.report(p:TablePane) -> str {
             locked:cell.locked,value:if cell.locked { cell.sample.clone() } else { cell.text.clone() } })
     }
     let table=TableReport { kind:p.grid.kind.clone(),rows:p.grid.rows,columns:p.grid.columns,math:p.grid.math,
-        valid:p.grid.invalid().is_none(),position:p.slot,error:p.error.clone(),scroll:p.scroll,pan:p.pan,
+        valid:p.grid.invalid().is_none(),changed:p.grid.changed(),range:p.cell_range(),position:p.slot,error:p.error.clone(),scroll:p.scroll,pan:p.pan,
         max_scroll:p.max_scroll,max_pan:p.max_pan,cells:move cells }
     "{\"table\":${std.json.encode(table)}}"
 }
 fn TablePane.wheel(mut p:TablePane,dx:f32,dy:f32) {
+    if p.stage.menu_wheel(dy,p.stage.x,p.stage.y) { return }
+    p.interrupt_pointer()
+    if p.input==.Markdown {
+        for hit in p.stage.frame.hits {
+            if hit.name=="table.markdown" { let _=p.editor.wheel(hit.box,dy);break }
+        }
+        p.stage.dirty=true
+        return
+    }
     p.scroll=std.num.clamp(p.scroll+dy,0.0,p.max_scroll)
     p.pan=std.num.clamp(p.pan+dx,0.0,p.max_pan)
     p.stage.dirty=true
@@ -30,17 +39,43 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
     let third=arg(args,2)
     match cmd {
         "table"=>return p.report(),
+        "ime"=>return p.stage.ime_report(),
+        "menu"=>return p.stage.menu_report(),
+        "preedit" if args.len()>=2=>p.mark(value,integer(third,value.len())),
+        "pointer" if args.len()==4 && matches_name(value,"down move up")=>{
+            p.point_input(value,(parse(third).as_f64() ?? 0.0).to_f32(),(parse(args[3]).as_f64() ?? 0.0).to_f32())
+        },
+        "drag" if args.len()==5=>{
+            let x=(parse(value).as_f64() ?? -1.0).to_f32()
+            let y=(parse(third).as_f64() ?? -1.0).to_f32()
+            p.point_input("down",x,y)
+            p.point_input("move",(parse(args[3]).as_f64() ?? -1.0).to_f32(),(parse(args[4]).as_f64() ?? -1.0).to_f32())
+            p.point_input("up",p.stage.x,p.stage.y)
+        },
         "frame"|"snapshot"=>return p.stage.inspect(cmd),
         "controls"=>return "{\"controls\":${std.json.encode(p.stage.frame.report())}}",
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
-        "button"|"click"=>{
+        "button"=>{
             let .Some(h)=p.stage.control_at(args) else { return rejected("No matching table control") }
-            p.pick(h,arg(args,3)=="shift")
+            if p.stage.menu.is_some() {
+                let x=h.box.x+h.box.w*0.5
+                let y=h.box.y+h.box.h*0.5
+                p.point_input("down",x,y)
+                p.point_input("up",x,y)
+            } else { p.pick(h,arg(args,3)=="shift") }
+        },
+        "click"=>{
+            let x=(parse(value).as_f64() ?? -1.0).to_f32()
+            let y=(parse(third).as_f64() ?? -1.0).to_f32()
+            let mods=if arg(args,3)=="shift" { 2u64 } else { 0u64 }
+            p.point_input("down",x,y,mods)
+            p.point_input("up",x,y,mods)
         },
         "cell" if args.len()>=3=>{
             let y=integer(value,p.grid.rows)
             let x=integer(third,p.grid.columns)
             if y>=p.grid.rows || x>=p.grid.columns { return rejected("Cell outside the table") }
+            p.stage.dismiss_menu()
             p.select(y*p.grid.columns+x,arg(args,3)=="shift")
         },
         "wheel"=>p.wheel((parse(value).as_f64() ?? 0.0).to_f32(),(parse(third).as_f64() ?? 0.0).to_f32()),
@@ -49,7 +84,7 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
             if p.stage.capture_key==.Some(k.normal()) { let _=p.stage.capture() }
             else { p.key(k,mut clipboard) }
         },
-        "paste"|"text"|"type" if args.len()==2=>{
+        "paste"|"text"|"type"|"commit" if args.len()==2=>{
             if cmd=="paste" { clipboard=value.clone() }
             p.text(value)
         },
@@ -57,7 +92,7 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
             let width=integer(value,0)
             let height=integer(third,0)
             if width<620 || height<420 || width>4096 || height>4096 { return rejected("Table size out of range") }
-            p.stage.resize(width,height)
+            p.resize(width,height)
         },
         _=>return rejected("Apply or cancel the table first"),
     }
@@ -66,11 +101,11 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
 }
 fn TablePane.live(mut p:TablePane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if p.stage.window_event(e) { return }
-    if secondary_event(e) { p.stage.down=.None;return }
+    if secondary_event(e) { p.interrupt_pointer();p.stage.dismiss_menu();return }
     p.stage.dirty=true
-    if e.kind==10u32 { p.action="table.cancel";return }
+    if e.kind==10u32 { p.result=.Some(.Cancel);return }
     if e.kind==13u32 { p.focus=true;return }
-    if e.kind==12u32 { p.stage.down=.None;return }
+    if e.kind==12u32 { p.resign();return }
     if e.kind==7u32 {
         let k=Chord { code:e.a,mods:e.mods.to_u64()&15u64 }
         if p.stage.capture_key==.Some(k.normal()) { let _=p.stage.capture() }
@@ -81,20 +116,22 @@ fn TablePane.live(mut p:TablePane,e:ui.engine.HostEvent,mut clipboard:str) needs
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { p.stage.dirty=false;return }
     match evt {
         .Commit { text,.. }=>p.text(text),
-        .Preedit { text,cursor_start,.. }=>if p.input.is_empty() { p.field.preedit(text,cursor_start.to_u64()) } else { p.editor.preedit(text,cursor_start.to_u64()) },
-        .Resize { width,height }=>p.stage.resize(width.to_u64(),height.to_u64()),
-        .Move { x,y }=>{ p.stage.x=x;p.stage.y=y;p.stage.dirty=false },
-        .Down { x,y }=>{ let _=p.stage.press(x,y,true) },
-        .Up { x,y }=>if p.stage.press(x,y,false) is .Some(h) { p.pick(h,e.mods&2u32!=0) },
+        .Preedit { text,cursor_start,.. }=>p.mark(text,cursor_start.to_u64()),
+        .Resize { width,height }=>p.resize(width.to_u64(),height.to_u64()),
+        .Move { x,y }=>{ p.stage.dirty=false;p.point_input("move",x,y) },
+        .Down { x,y }=>p.point_input("down",x,y,e.mods.to_u64()),
+        .Up { x,y }=>p.point_input("up",x,y,e.mods.to_u64()),
         .Wheel { dx,dy,.. }=>p.wheel(dx,dy),
         _=>p.stage.dirty=false,
     }
 }
 fn Screen.return_table(mut s:Screen,move p:TablePane) needs { ui.WindowHost } {
-    if !p.action.is_empty() {
-        s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:move p.action,value:"",start:0,length:0,token:p.token },payload:move p.payload })
-        p.action=""
-        p.payload=""
+    if std.mem.replace(mut p.result,.None) is .Some(result) {
+        let (action,payload)=match move result {
+            .Apply(text)=>("table.apply",move text),
+            .Cancel=>("table.cancel",""),
+        }
+        s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:move action,value:"",start:0,length:0,token:p.token },payload:move payload })
     } else if p.stage.dirty { p.draw(s.theme) }
     s.table=.Some(move p)
 }

@@ -21,19 +21,19 @@ fn SyntaxEditor.highlight_header(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f
     sh.text(rect(check.x+34.0,check.y+5.0,72.0,21.0),if on { "Enabled" } else { "Disabled" },ink,12.5,ui.FACE_MEDIUM)
     frame.setting_hit(sh.bounds,check,"highlight.enabled","","Enable highlight",e.selected)
 }
-fn SyntaxEditor.match_controls(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,d:StyleDraft,y:f32,c:Swatches) {
+fn SyntaxEditor.match_controls(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,mut d:StyleDraft,y:f32,c:Swatches,style:FieldPresentation) needs { ui.WindowHost } {
     let w=sh.bounds.w
     let valid=d.parsed().is_some()
     sh.text(rect(3.0,y,w-6.0,22.0),"Text to match",c.ink,13.0,ui.FACE_MEDIUM)
     let input=rect(3.0,y+29.0,w-7.0,33.0)
-    d.field.paint(mut sh,input,c,true,"Enter a word or phrase")
+    d.field.paint(mut sh,mut frame,input,c,style,"Enter a word or phrase")
     frame.setting_hit(sh.bounds,input,"syntax.input",d.key,"Text to match",e.selected)
     let hint=if valid { "Matches exact text, including case and spaces." } else { "Enter 1–256 characters on one line." }
     sh.text(rect(3.0,y+67.0,w-7.0,23.0),hint,if valid { c.muted } else { c.ink },12.0)
     sh.syntax_button(mut frame,rect(w-173.0,y+102.0,80.0,31.0),"syntax.cancel","Cancel",c)
     sh.syntax_button(mut frame,rect(w-85.0,y+102.0,81.0,31.0),"syntax.apply",if d.key=="add" { "Add" } else { "Apply" },c,true,valid)
 }
-fn SyntaxEditor.draw_highlight(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f32,c:Swatches) {
+fn SyntaxEditor.draw_highlight(mut e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f32,c:Swatches,style:FieldPresentation) needs { ui.WindowHost } {
     let width=sh.bounds.w
     if e.empty() && e.phase is .Inspect {
         sh.symbol(rect(0.0,y+16.0,width,52.0),"highlighter",c.muted,34.0)
@@ -50,10 +50,7 @@ fn SyntaxEditor.draw_highlight(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f32
             sh.syntax_button(mut frame,rect(3.0,y+421.0,107.0,30.0),"syntax.reset","Reset style",c,false,e.style().len()>0)
             sh.syntax_button(mut frame,rect(width-139.0,y+421.0,135.0,30.0),"highlight.remove","Remove highlight",c)
         },
-        .Edit(d)=>{
-            if d.literal() { e.match_controls(mut sh,mut frame,d,y+151.0,c) }
-            else { e.edit_controls(mut sh,mut frame,d,y+151.0,c) }
-        },
+        .Edit(_)=>e.draw_draft(mut sh,mut frame,y+151.0,c,style),
         .Remove|.Reset(_)=>{
             let remove=e.phase is .Remove
             let title=if remove { "Remove this highlight?" } else { "Restore default highlights?" }

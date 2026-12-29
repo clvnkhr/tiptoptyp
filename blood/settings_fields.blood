@@ -1,75 +1,109 @@
 namespace tiptoptyp
 
-// The two form queries share a control, but keep independent documents.
-// A press in one must never extend a selection in the other.
+// A gesture belongs to the draft that received the press. A Settings
+// window has multiple pages and some of them share the filter widget.
 @derive(Copy,Eq)
-enum SettingsQuery { Preferences,Help,Json,Packages }
+enum SettingsField { Preferences,Help,JsonFind,JsonEditor,Packages,Markdown,Marker(u64),Tool(u64),Syntax(u64) }
 
-fn SettingsPane.query_owner(p:SettingsPane) -> Option<SettingsQuery> {
+fn SettingsPane.input_owner(p:SettingsPane) -> Option<SettingsField> {
     if !p.focus || p.stage.menu.is_some() || p.recording.is_some() || p.reference.is_some() ||
-        p.downloads.is_some() || p.services.is_some() || p.tool.is_some() || p.syntax.is_some() { return .None }
+        p.downloads.is_some() || p.services.is_some() { return .None }
+    if p.tool is .Some(d) { return .Some(.Tool(d.active)) }
     if p.packages is .Some(page) {
         return if page.search && page.confirm.is_none() { .Some(.Packages) } else { .None }
     }
+    if p.syntax is .Some(e) { return if e.phase is .Edit(_) { .Some(.Syntax(e.selected)) } else { .None } }
     match p.json.page {
-        .Find=>.Some(.Json),
-        .Text=>.None,
-        .Form if p.search.focus is .Search && !p.markdown.editing && p.batch.cursor.is_none()=>
-            if p.group=="Help & Tips" { .Some(.Help) } else { .Some(.Preferences) },
-        _=>.None,
+        .Find=>.Some(.JsonFind),
+        .Text=>.Some(.JsonEditor),
+        .Form if p.markdown.editing=>.Some(.Markdown),
+        .Form=>match p.search.focus {
+            .Marker(i)=>.Some(.Marker(i)),
+            .Search if p.batch.cursor.is_none()=>if p.group=="Help & Tips" { .Some(.Help) } else { .Some(.Preferences) },
+            _=>.None,
+        },
     }
 }
-fn SettingsPane.sync_query(mut p:SettingsPane) {
-    let owner=p.query_owner()
-    if p.query_capture.held is .Some(hold) && owner!=.Some(hold.key) { p.query_capture.clear() }
+fn SettingsPane.sync_field(mut p:SettingsPane) {
+    let owner=p.input_owner()
+    if p.capture.held is .Some(hold) && owner!=.Some(hold.key) { p.capture.clear() }
     if !(owner is .Some(.Preferences) | .Some(.Help)) { p.filter.leave() }
-    if !(owner is .Some(.Json)) { p.json.find.leave() }
-    if !p.focus || !(p.json.page is .Text) { p.json.editor.leave() }
+    if !(owner is .Some(.JsonFind)) { p.json.find.leave() }
+    if !(owner is .Some(.JsonEditor)) { p.json.editor.leave() }
+    if !(owner is .Some(.Markdown)) { p.markdown.field.leave() }
+    for i in 0..p.comments.fields.len() {
+        if owner!=.Some(.Marker(i)) { p.comments.fields[i].leave() }
+    }
+    if !(owner is .Some(.Syntax(_))) && std.mem.replace(mut p.syntax,.None) is .Some(e) {
+        if e.phase is .Edit(_) && std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
+            d.field.leave()
+            e.phase=.Edit(move d)
+        }
+        p.syntax=.Some(move e)
+    }
 }
-fn SettingsPane.press_query(mut p:SettingsPane,name:str,x:f32,y:f32,mods:u64,now:u64) {
-    p.stage.down=.None
-    match name {
-        "settings.search"=>{
-            let key=if p.group=="Help & Tips" { SettingsQuery.Help } else { SettingsQuery.Preferences }
-            if p.query_owner()!=.Some(key) { p.query_capture.clear();p.begin_filter() }
-            p.query_capture.press(key,mut p.filter,x,y,mods,now)
-        },
-        "settings.json.find"=>{
-            if !(p.json.page is .Find) { p.query_capture.clear();p.json.page=.Find }
-            p.query_capture.press(.Json,mut p.json.find,x,y,mods,now)
-        },
+fn SettingsPane.press_field(mut p:SettingsPane,hit:Hot,x:f32,y:f32,mods:u64,now:u64) -> bool {
+    let prior=p.input_owner()
+    match hit.name {
+        "settings.search"=>if !(prior is .Some(.Preferences) | .Some(.Help)) { p.begin_filter() },
+        "settings.json.find"=>p.json.page=.Find,
+        "settings.json.editor"=>p.json.page=.Text,
+        "settings.markdown.preamble" if y>=p.settings_box().y=>p.markdown.editing=true,
         "packages.search"=>if std.mem.replace(mut p.packages,.None) is .Some(page) {
-            if !page.search { p.query_capture.clear();page.search=true }
-            p.query_capture.press(.Packages,mut page.query,x,y,mods,now)
+            page.search=true
             p.packages=.Some(move page)
         },
-        _=>return,
+        "syntax.input"=>{},
+        _ if hit.owner<p.comments.fields.len() && hit.name==marker_hit(hit.owner) && y>=p.settings_box().y=>p.marker_focus(hit.owner),
+        _ if tool_input(hit)=>if std.mem.replace(mut p.tool,.None) is .Some(d) {
+            d.select(hit.owner)
+            d.reveal=false
+            p.tool=.Some(move d)
+        },
+        _=>return false,
     }
-    p.stage.dirty=true
-}
-fn SettingsPane.move_query(mut p:SettingsPane,kind:str,x:f32) -> bool {
-    if p.query_capture.held.is_none() { return false }
-    if kind=="down" { p.query_capture.held=.None;return false }
-    if p.query_owner() is .Some(key) {
-        match key {
-            .Preferences | .Help=>{ let _=p.query_capture.motion(key,mut p.filter,kind,x) },
-            .Json=>{ let _=p.query_capture.motion(key,mut p.json.find,kind,x) },
-            .Packages=>if std.mem.replace(mut p.packages,.None) is .Some(page) {
-                let _=p.query_capture.motion(key,mut page.query,kind,x)
-                p.packages=.Some(move page)
-            },
-        }
-    } else { p.query_capture.clear() }
+    p.stage.down=.None
+    let owner=p.input_owner()
+    if owner!=prior { p.capture.clear() }
+    if owner is .Some(key) { p.field_event(key,"down",x,y,mods,now) }
     p.stage.dirty=true
     true
 }
+fn settings_gesture(mut pointer:FieldPointer<SettingsField>,key:SettingsField,mut field:FieldEdit,kind:str,x:f32,y:f32,mods:u64,now:u64) {
+    if kind=="down" { pointer.press(key,mut field,x,y,mods,now) }
+    else { let _=pointer.motion(key,mut field,kind,x,y) }
+}
+fn SettingsPane.field_event(mut p:SettingsPane,key:SettingsField,kind:str,x:f32,y:f32,mods:u64=0,now:u64=0) {
+    match key {
+        .Preferences | .Help=>settings_gesture(mut p.capture,key,mut p.filter,kind,x,y,mods,now),
+        .JsonFind=>settings_gesture(mut p.capture,key,mut p.json.find,kind,x,y,mods,now),
+        .JsonEditor=>settings_gesture(mut p.capture,key,mut p.json.editor,kind,x,y,mods,now),
+        .Markdown=>settings_gesture(mut p.capture,key,mut p.markdown.field,kind,x,y,mods,now),
+        .Marker(i)=>settings_gesture(mut p.capture,key,mut p.comments.fields[i],kind,x,y,mods,now),
+        .Tool(i)=>if std.mem.replace(mut p.tool,.None) is .Some(d) {
+            settings_gesture(mut p.capture,key,mut d.fields[i],kind,x,y,mods,now)
+            p.tool=.Some(move d)
+        },
+        .Syntax(_)=>if std.mem.replace(mut p.syntax,.None) is .Some(e) {
+            if e.phase is .Edit(_) && std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
+                settings_gesture(mut p.capture,key,mut d.field,kind,x,y,mods,now)
+                e.phase=.Edit(move d)
+            }
+            p.syntax=.Some(move e)
+        },
+        .Packages=>if std.mem.replace(mut p.packages,.None) is .Some(page) {
+            settings_gesture(mut p.capture,key,mut page.query,kind,x,y,mods,now)
+            p.packages=.Some(move page)
+        },
+    }
+}
 fn SettingsPane.mark(mut p:SettingsPane,text:str,clause:u64) {
-    p.query_capture.clear()
+    p.capture.clear()
     if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() || p.recording.is_some() { return }
     if p.stage.menu_text(text,true,clause) { return }
-    if p.tool.is_some() { p.tool_text(text,true) }
+    if p.tool.is_some() { p.tool_text(text,.Some(clause)) }
     else if p.packages.is_some() { p.package_text(text,.Some(clause)) }
-    else if p.syntax.is_some() { p.syntax_text(text,true) }
+    else if p.syntax.is_some() { p.syntax_text(text,.Some(clause)) }
     else if p.json.page is .Find { p.json.find.preedit(text,clause) }
     else if p.json.page is .Text { p.json.editor.preedit(text,clause) }
     else if p.search.focus is .Marker(i) { p.comments.fields[i].preedit(text,clause) }

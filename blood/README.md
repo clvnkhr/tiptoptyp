@@ -456,6 +456,8 @@ python3 tests/tab_strip.py --capture
 python3 tests/explorer.py --capture
 python3 tests/chooser.py --capture
 python3 tests/chooser.py --interactive --capture
+python3 tests/form_fields.py --capture
+python3 tests/form_fields.py --interactive --capture
 python3 tests/repository.py --capture
 python3 tests/repository.py --interactive --capture
 python3 tests/shelves.py --capture
@@ -1271,6 +1273,10 @@ Locked cells use the configured compiler in a private project mirror.
 Click the row or column heading to select it. Shift extends the rectangle.
 Option-arrow moves between cells. Tab moves between Typst and math cells.
 In ordinary TeX tables Tab inserts indentation. The format menu edits Typst
-styles and spans. Import Markdown accepts one table and escapes Typst markup.
+styles and spans. Use the Background menu to preview swatches, then choose
+a color for the selected cells or the whole table. The footer identifies
+the selected range, including selections made in reverse order. Press
+Command-Return to apply the draft. Import Markdown accepts one table
+and escapes Typst markup.
 TeX layouts keep their original wrappers during cell edits. Required packages
 are added at Apply. A fragment without a preamble reports missing imports.

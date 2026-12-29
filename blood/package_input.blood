@@ -112,14 +112,6 @@ fn SettingsPane.package_pick(mut p:SettingsPane,hit:Hot) {
     let action=page.activate(hit.name,hit.value,hit.owner,p.package_h())
     p.store_page(move page,move action)
 }
-fn SettingsPane.package_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
-    if kind=="down" {
-        let _=p.stage.press(x,y,true)
-    } else if kind=="up" {
-        if p.stage.press(x,y,false) is .Some(hit) && hit.name!="packages.search" { p.package_pick(hit) }
-    } else { return false }
-    true
-}
 test "package search, expansion and confirmation stay tied to the selected installation" {
     let page=PackagePage { epoch:5 }
     let rows:Vec<PackageEntry>=[]

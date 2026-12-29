@@ -10,8 +10,8 @@ fn grid_fill(value:str) -> Option<ui.Color> {
     let n=parsed?
     .Some(ui.Color.srgb((n>>16u64).to_u8(),((n>>8u64)&255u64).to_u8(),(n&255u64).to_u8(),1.0))
 }
-fn TablePane.box(mut p:TablePane,mut sh:Sheet,b:ui.Rect,name:str,caption:str,colors:Swatches) {
-    if p.input==name { p.editor.paint(mut sh,b,colors,true,"") }
+fn TablePane.box(mut p:TablePane,mut sh:Sheet,b:ui.Rect,name:str,caption:str,colors:Swatches) needs { ui.WindowHost } {
+    if p.input.control()==name { p.editor.paint(mut sh,mut p.stage.frame,b,colors,field_presentation(p.focus),"") }
     else {
         sh.fill(b,colors.surface,3.0)
         sh.stroke(b,colors.line,3.0)
@@ -19,7 +19,7 @@ fn TablePane.box(mut p:TablePane,mut sh:Sheet,b:ui.Rect,name:str,caption:str,col
     }
     p.stage.frame.hit(b,name,"",caption)
 }
-fn TablePane.bar(mut p:TablePane,mut sh:Sheet,c:Swatches) -> f32 {
+fn TablePane.bar(mut p:TablePane,mut sh:Sheet,c:Swatches) -> f32 needs { ui.WindowHost } {
     let w=sh.bounds.w
     let kind=p.grid.kind.clone()
     let language=if p.grid.tex { "TeX" } else { "Typst" }
@@ -27,7 +27,7 @@ fn TablePane.bar(mut p:TablePane,mut sh:Sheet,c:Swatches) -> f32 {
     let y:f32=38.0
     let x:f32=8.0
     sh.heading(if p.grid.math { "Math grid" } else { "Table workbench" },c)
-    sh.text(title_slot(w-186.0,172.0,24.0),"Unsaved draft",c.muted,12.0,ui.FACE_REGULAR,.Right)
+    if p.grid.changed() { sh.text(title_slot(w-186.0,172.0,24.0),"Unapplied changes",c.muted,12.0,ui.FACE_REGULAR,.Right) }
     sh.fill(rect(0.0,title_height()-0.5,w,0.5),c.muted.with_alpha(0.32))
     if p.grid.math {
         sh.text(rect(x,y,40.0,h),language,c.ink,12.5)
@@ -50,10 +50,10 @@ fn TablePane.bar(mut p:TablePane,mut sh:Sheet,c:Swatches) -> f32 {
         sh.fill(rect(x-5.0,y+1.0,1.0,h-2.0),c.line)
         sh.button(mut p.stage.frame,rect(x,y,54.0,h),"table.add_row","+ Row",c)
         sh.button(mut p.stage.frame,rect(x+59.0,y,74.0,h),"table.add_column","+ Column",c)
-        sh.button(mut p.stage.frame,rect(x+138.0,y,64.0,h),"table.remove","Remove",c,p.remove)
+        sh.button(mut p.stage.frame,rect(x+138.0,y,64.0,h),"table.remove","Remove",c,p.tools==.Remove)
         x+=208.0
         if !p.grid.tex {
-            sh.button(mut p.stage.frame,rect(x,y,59.0,h),"table.format","Format",c,p.format)
+            sh.button(mut p.stage.frame,rect(x,y,59.0,h),"table.format","Format",c,p.tools==.Format)
             sh.button(mut p.stage.frame,rect(x+65.0,y,121.0,h),"table.markdown","Import Markdown",c)
         }
     }
@@ -62,23 +62,22 @@ fn TablePane.bar(mut p:TablePane,mut sh:Sheet,c:Swatches) -> f32 {
         sh.text(rect(x,y,58.0,h),"Columns",c.muted,12.0)
         p.box(mut sh,rect(x+57.0,y,std.num.min(290.0,w-x-66.0),h),"table.spec",std.text.join(p.grid.tracks,""),c)
     }
-    if p.remove {
+    if p.tools==.Remove {
         y+=28.0
         sh.button(mut p.stage.frame,rect(9.0,y,135.0,h),"table.remove_row","Remove selected row",c)
         sh.button(mut p.stage.frame,rect(150.0,y,139.0,h),"table.remove_column","Remove last column",c)
     }
-    if p.format {
+    if p.tools==.Format {
         y+=29.0
-        sh.button(mut p.stage.frame,rect(8.0,y,89.0,h),"table.whole","Whole table",c,p.whole)
-        sh.button(mut p.stage.frame,rect(101.0,y,96.0,h),"table.selected","Selected cells",c,!p.whole)
+        sh.button(mut p.stage.frame,rect(8.0,y,89.0,h),"table.whole","Whole table",c,p.scope==.Whole)
+        sh.button(mut p.stage.frame,rect(101.0,y,96.0,h),"table.selected","Selected cells",c,p.scope==.Selection)
         x=203.0
-        let names=["stroke","fill","align","inset"]
-        let labels=["Border","Background","Alignment","Padding"]
-        for i in 0..names.len() {
-            sh.button(mut p.stage.frame,rect(x,y,92.0,h),"table.menu.${names[i]}","${labels[i]} ▾",c,false,names[i])
+        for control in [TableFormat.Border,TableFormat.Background,TableFormat.Alignment,TableFormat.Padding] {
+            let key=control.setting()
+            sh.button(mut p.stage.frame,rect(x,y,92.0,h),"table.menu.$key","${control.title()} ▾",c,false,key)
             x+=97.0
         }
-        if !p.whole && p.slot==p.anchor {
+        if p.scope==.Selection && p.slot==p.anchor {
             y+=28.0
             sh.text(rect(8.0,y,83.0,h),"Row span",c.ink,12.0)
             p.box(mut sh,rect(78.0,y,48.0,h),"table.rowspan","${p.grid.cells[p.slot].height}",c)
@@ -112,7 +111,7 @@ fn cell_text(mut sh:Sheet,b:ui.Rect,value:str,theme:Theme,lang:Language,normal:u
     }
     if at<text.len() { sh.text(rect(x,line.y,line.right()-x,line.h),text[at..text.len()].clone(),normal,14.0,ui.FACE_USER) }
 }
-fn TablePane.draw_grid(mut p:TablePane,mut head:Sheet,top:f32,theme:Theme) {
+fn TablePane.draw_grid(mut p:TablePane,mut head:Sheet,top:f32,theme:Theme) needs { ui.WindowHost } {
     let colors=theme.swatches()
     let w=head.bounds.w
     let h=head.bounds.h
@@ -166,14 +165,14 @@ fn TablePane.draw_grid(mut p:TablePane,mut head:Sheet,top:f32,theme:Theme) {
             sheet.fill(b,tint)
             if p.selected(i) { sheet.fill(b,colors.accent.with_alpha(0.18)) }
             sheet.stroke(b,if p.slot==i { colors.accent } else if !p.grid.valid_cell(i) { theme.ink("error") } else { colors.line })
-            if i==p.slot && !c.locked && p.input.is_empty() {
+            if i==p.slot && !c.locked && p.input==.Cell {
                 let palette=colors
                 if fill.is_some() || base.is_some() {
                     palette.bg=tint
                     palette.ink=ui.Color.srgb(30u8,37u8,49u8,1.0)
                     palette.accent=ui.Color.srgb(38u8,95u8,174u8,1.0)
                 }
-                p.field.paint(mut sheet,rect(b.x+1.0,b.y+1.0,b.w-2.0,b.h-2.0),palette,p.focus,"",true)
+                p.field.paint(mut sheet,mut p.stage.frame,rect(b.x+1.0,b.y+1.0,b.w-2.0,b.h-2.0),palette,field_presentation(p.focus),"",.Multiline)
             } else if c.locked {
                 sheet.fill(b,colors.surface.with_alpha(0.55))
                 sheet.stroke(rect(b.x+6.0,b.y+12.0,9.0,8.0),colors.muted,1.5)
@@ -191,7 +190,7 @@ fn TablePane.draw_grid(mut p:TablePane,mut head:Sheet,top:f32,theme:Theme) {
             p.stage.frame.hit(r,"table.$id.$y.$x","$i")
         }
     }
-    p.stage.frame.sheets.push(move sheet)
+    p.stage.frame.finish_form(move sheet)
     if p.max_scroll>0.0 {
         let length=std.num.max(16.0,box.h*box.h/(p.max_scroll+box.h))
         head.fill(rect(box.right()+4.0,box.y+p.scroll*(box.h-length)/p.max_scroll,4.0,length),colors.muted,2.0)
@@ -201,43 +200,51 @@ fn TablePane.draw_grid(mut p:TablePane,mut head:Sheet,top:f32,theme:Theme) {
         head.fill(rect(box.x+p.pan*(box.w-length)/p.max_pan,box.bottom()+4.0,length,4.0),colors.muted,2.0)
     }
 }
+fn TablePane.cell_range(p:TablePane) -> str {
+    let cols=p.grid.columns
+    let left=std.num.min(p.slot%cols,p.anchor%cols)
+    let right=std.num.max(p.slot%cols,p.anchor%cols)
+    let top=std.num.min(p.slot/cols,p.anchor/cols)
+    let bottom=std.num.max(p.slot/cols,p.anchor/cols)
+    let start="${column_title(left)}${top+1}"
+    if p.slot==p.anchor { start } else { "$start:${column_title(right)}${bottom+1}" }
+}
+fn TablePane.edit_hint(p:TablePane) -> str {
+    match p.input {
+        .Markdown=>"⌘↩ Import table     Esc Back",
+        .Cell if p.grid.cells[p.slot].locked=>"Computed cell · Edit the expression in the source",
+        .Cell if p.slot!=p.anchor=>"⇧⌥ + arrows to extend selection     ⌘↩ Apply",
+        .Cell=>"⌥ + arrows to move between cells     ⌘↩ Apply",
+        _=>"Return to confirm     Esc to cancel",
+    }
+}
 fn TablePane.draw(mut p:TablePane,t:Theme) needs { ui.WindowHost } {
     let w=p.stage.width.to_f32()
     let h=p.stage.height.to_f32()
     let c=t.swatches()
-    p.stage.frame.clear_sheets()
-    p.stage.frame.hits.clear()
+    p.stage.begin_form()
     let head=Sheet { bounds:rect(0.0,0.0,w,h) }
     let top=p.bar(mut head,c)
-    if p.input=="table.markdown" {
+    if p.input==.Markdown {
         p.stage.frame.hits.clear()
-        p.editor.paint(mut head,rect(10.0,top+13.0,w-20.0,h-top-72.0),c,true,"Paste a Markdown table",true)
+        p.editor.paint(mut head,mut p.stage.frame,rect(10.0,top+13.0,w-20.0,h-top-72.0),c,field_presentation(p.focus),"Paste a Markdown table",.Multiline)
+        p.stage.frame.hit(rect(10.0,top+13.0,w-20.0,h-top-72.0),"table.markdown")
         head.button(mut p.stage.frame,rect(w-163.0,h-38.0,72.0,25.0),"table.dismiss","Back",c)
         head.button(mut p.stage.frame,rect(w-84.0,h-38.0,72.0,25.0),"table.import","Import",c,true)
     } else {
         p.draw_grid(mut head,top,t)
         let valid=p.grid.invalid().is_none()
         if !valid && p.error.is_empty() { p.error="Repair the highlighted cell" }
-        let cell="${column_title(p.slot%p.grid.columns)}${p.slot/p.grid.columns+1}"
-        head.text(rect(w-225.0,h-39.0,60.0,26.0),cell,c.muted,13.0,ui.FACE_USER,.Right)
+        head.text(line_box(rect(w-279.0,h-38.0,114.0,25.0),13.0),p.cell_range(),c.muted,13.0,ui.FACE_USER,.Right)
         head.button(mut p.stage.frame,rect(w-150.0,h-38.0,66.0,25.0),"table.cancel","Cancel",c)
         if valid { head.button(mut p.stage.frame,rect(w-78.0,h-38.0,66.0,25.0),"table.apply","Apply",c,true) }
         else { head.text(rect(w-78.0,h-38.0,66.0,25.0),"Apply",c.muted,12.5,ui.FACE_REGULAR,.Center) }
     }
-    head.text(rect(12.0,h-43.0,w-246.0,32.0),p.error,t.ink("error"),12.5)
+    let status=rect(12.0,h-38.0,w-293.0,25.0)
+    if p.error.is_empty() { head.text(line_box(status,12.0),p.edit_hint(),c.muted,12.0) }
+    else { head.text(line_box(status,12.5),p.error,t.ink("error"),12.5) }
     head.fill(rect(8.0,h-49.0,w-16.0,1.0),c.line)
-    p.stage.frame.sheets.push(move head)
-    if !p.menu.is_empty() {
-        let menu=p.presets()
-        let lines=std.num.max(1u64,std.num.min(menu.len(),(ui.nonneg_f32(h-110.0)/26.0).to_u64()))
-        let groups=(menu.len()+lines-1)/lines
-        let layer=Sheet { bounds:rect(60.0,72.0,groups.to_f32()*162.0+8.0,lines.to_f32()*26.0+8.0),overlay:true }
-        layer.fill(rect(0.0,0.0,layer.bounds.w,layer.bounds.h),c.bg,5.0)
-        for i in 0..menu.len() {
-            let box=rect(5.0+(i/lines).to_f32()*162.0,5.0+(i%lines).to_f32()*26.0,157.0,23.0)
-            layer.button(mut p.stage.frame,box,"table.option",menu[i],c,false,menu[i])
-        }
-        p.stage.frame.sheets.push(move layer)
-    }
+    p.stage.frame.finish_form(move head)
+    p.stage.draw_menu(c)
     p.stage.present(false)
 }

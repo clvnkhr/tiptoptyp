@@ -1,0 +1,98 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum TableFormat { Kind, Delimiter, Border, Background, Alignment, Padding }
+fn table_format(action:str) -> Option<TableFormat> {
+    match action {
+        "table.menu.kind"=>.Some(.Kind),"table.menu.delim"=>.Some(.Delimiter),
+        "table.menu.stroke"=>.Some(.Border),"table.menu.fill"=>.Some(.Background),
+        "table.menu.align"=>.Some(.Alignment),"table.menu.inset"=>.Some(.Padding),
+        _=>.None,
+    }
+}
+fn TableFormat.setting(t:TableFormat) -> str {
+    match t {
+        .Kind=>"kind",.Delimiter=>"delim",.Border=>"stroke",
+        .Background=>"fill",.Alignment=>"align",.Padding=>"inset",
+    }
+}
+fn TableFormat.title(t:TableFormat) -> str {
+    match t {
+        .Kind=>"Environment",.Delimiter=>"Delimiter",.Border=>"Border",
+        .Background=>"Background",.Alignment=>"Alignment",.Padding=>"Padding",
+    }
+}
+fn TableFormat.presets(t:TableFormat) -> Vec<str> {
+    match t {
+        .Border=>["Default","none","0.5pt","1pt","1.5pt + blue"],
+        .Background=>["Default","none","rgb(\"#dbeafe\")","rgb(\"#dcfce7\")","rgb(\"#fef3c7\")","rgb(\"#fce7f3\")"],
+        .Padding=>["Default","0pt","3pt","5pt","8pt","12pt"],
+        .Alignment=>["Default","left","center","right","horizon","center + horizon"],
+        .Delimiter=>["Default","\"(\"","\"[\"","\"{\"","\"|\"","\"||\"","#none"],
+        .Kind=>["array","matrix","pmatrix","bmatrix","Bmatrix","vmatrix","Vmatrix","smallmatrix","cases","dcases","rcases","drcases","aligned","gathered","matrix*","pmatrix*","bmatrix*","Bmatrix*","vmatrix*","Vmatrix*"],
+    }
+}
+fn TableFormat.row(t:TableFormat,value:str) -> Choice {
+    if t==.Background && grid_fill(value).is_some() {
+        let name=match value {
+            "rgb(\"#dbeafe\")"=>"Sky","rgb(\"#dcfce7\")"=>"Mint",
+            "rgb(\"#fef3c7\")"=>"Honey","rgb(\"#fce7f3\")"=>"Rose",_=>"Custom",
+        }
+        let row=choice(name,value,value[5..12].clone())
+        row.sample=[std.num.parse_u64_radix(value[6..12],16) ?? 0u64]
+        return move row
+    }
+    let label=if t==.Delimiter {
+        match value {
+            "\"(\""=>"Parentheses  ( )","\"[\""=>"Brackets  [ ]","\"{\""=>"Braces  { }",
+            "\"|\""=>"Single bars  | |","\"||\""=>"Double bars  ‖ ‖","#none"=>"None",_=>value.clone(),
+        }
+    } else if t==.Alignment {
+        match value {
+            "left"=>"Left","right"=>"Right","center"=>"Center","horizon"=>"Middle",
+            "center + horizon"=>"Center and middle",_=>value.clone(),
+        }
+    } else if value=="none" { "None" } else { value.clone() }
+    item(label,value)
+}
+fn TablePane.current_format(p:TablePane,t:TableFormat) -> str {
+    if t==.Kind { return p.grid.kind.clone() }
+    let key=t.setting()
+    if p.scope==.Whole || t==.Delimiter {
+        let v=grid_option(p.grid.options,key)
+        return if v.is_empty() { "Default" } else { v.clone() }
+    }
+    let current=grid_option(p.grid.cells[p.slot].options,key)
+    for i in 0..p.grid.cells.len() {
+        if i==p.slot || !p.selected(i) || p.grid.cells[i].locked || p.grid.cells[i].cover.is_some() { continue }
+        if grid_option(p.grid.cells[i].options,key)!=current { return "" }
+    }
+    if current.is_empty() { "Default" } else { current.clone() }
+}
+fn TablePane.open_format(mut p:TablePane,hit:Hot) {
+    let .Some(t)=table_format(hit.name) else { return }
+    let entries:Vec<Choice>=[]
+    for value in t.presets() { entries.push(t.row(value)) }
+    let model=MenuRequest { title:t.title(),action:hit.name.clone(),items:move entries,checked:p.current_format(t) }
+    p.interrupt_pointer()
+    p.field.leave()
+    p.stage.show_menu(move model,p.token,hit.box)
+}
+fn TablePane.format_result(mut p:TablePane,move answer:MenuInput) {
+    let .Commit(m)=move answer else { return }
+    let .Some(t)=table_format(m.action) else { return }
+    if m.owner!=p.token || p.input!=.Cell || !t.presets().contains(m.value) { return }
+    if p.current_format(t)!=m.value { p.preset(t,m.value) }
+}
+test "table presentation uses the original source literals as stable keys" {
+    for t in [TableFormat.Kind,TableFormat.Delimiter,TableFormat.Border,TableFormat.Background,TableFormat.Alignment,TableFormat.Padding] {
+        assert table_format("table.menu.${t.setting()}")==.Some(t)
+        for value in t.presets() {
+            let row=t.row(value)
+            assert row.value==value && !row.label.is_empty()
+            if t==.Background && value.starts_with("rgb") {
+                assert row.sample.len()==1 && row.detail.len()==7
+            }
+        }
+    }
+}

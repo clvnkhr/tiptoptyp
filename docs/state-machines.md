@@ -1112,6 +1112,16 @@ token, temporary project, log and target cells. The opening ticket and
 revision must still match before its result updates locked cells. Apply,
 Cancel and owner departure retire the job. A late or repeated result
 cannot populate another window. Failed samples leave expressions locked.
+
+`TableTools` lets the workbench show either the format controls or the
+removal controls. Closing them retains the formatting scope. Each open
+dropdown carries the draft ticket and one `TableFormat`. Only a matching
+ticket, a cell target and a listed preset can change the grid. Dismissal,
+resize and blur clear any held menu row. Selection belongs to a
+`TableEditKey` with the draft target and cell slot. A field press never
+activates the cell again on release. Only the Apply variant of
+`TableResolution` carries a source replacement.
+
 ### Blood source input and decoration
 
 The document owns canonical UTF-8 text, the revision and the folded ranges.
@@ -2319,14 +2329,25 @@ selection unit and last pointer position. An editor uses its document
 and responder, while a dropdown uses its menu ticket. A new owner or an
 interrupted gesture cannot consume the old release.
 
-Settings distinguishes the preferences filter, parked Help query, JSON
-Find and package search with `SettingsQuery`. Pressing in an existing
-query moves its selection without recreating its document. A parked
+Settings identifies the preferences filter, parked Help query, JSON
+editor and Find, package search, comment markers, Markdown preamble,
+syntax drafts and tool fields with `SettingsField`. Pressing in an existing
+field moves its selection without recreating its document. A parked
 summary can show the start of the text with a measured ellipsis while
 retaining its selection and history. Resizing, losing focus, changing
 the destination or typing cancels a pending drag. The window that
 received the field key owns both clipboard phases. Drive windows keep
 their clipboard private throughout.
+
+Multiline fields retain a wrap map keyed by the document revision, font
+and column count. Only visible rows keep shaped glyph positions. Text
+changes retire the old map. Marked text invalidates the projected lines
+without entering undo history. A selection spans source byte offsets
+even when it crosses a wrap, a line ending or a multibyte grapheme.
+Vertical motion retains the desired horizontal position through short
+rows. The last pointer event supplies both coordinates, including a
+release with no intervening move. The host receives UTF-16 ranges and
+a caret clipped to the same visible area as the text.
 
 ### Blood directional text and source composition
 

@@ -40,9 +40,9 @@ fn SettingsPane.tool_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { u
     }
     p.tool=.Some(move d)
 }
-fn SettingsPane.tool_text(mut p:SettingsPane,s:str,marked:bool=false) {
+fn SettingsPane.tool_text(mut p:SettingsPane,s:str,clause:Option<u64>=.None) {
     let .Some(d)=std.mem.replace(mut p.tool,.None) else { return }
-    if marked { d.fields[d.active].preedit(s) }
+    if clause is .Some(at) { d.fields[d.active].preedit(s,at) }
     else { d.fields[d.active].replace(s);d.changed() }
     d.reveal=true
     p.stage.down=.None
@@ -50,48 +50,28 @@ fn SettingsPane.tool_text(mut p:SettingsPane,s:str,marked:bool=false) {
     p.tool=.Some(move d)
 }
 fn tool_input(hit:Hot) -> bool { hit.owner<4 && hit.name==tool_field(hit.owner) }
-fn SettingsPane.tool_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32,drag:bool=false) {
+fn SettingsPane.tool_pick(mut p:SettingsPane,hit:Hot) {
     let .Some(d)=std.mem.replace(mut p.tool,.None) else { return }
     p.stage.dirty=true
-    if tool_input(hit) {
-        let i=hit.owner
-        // A partially scrolled field has a clipped hit target. Its text
-        // coordinates still begin at the original, unclipped rectangle.
-        let at=d.fields[i].point(d.boxes[i],x,y,tool_area(i))
-        d.select(i)
-        d.reveal=false
-        d.fields[i].select(at,drag)
-    } else {
-        match hit.name {
-            "tool.back"=>return,
-            "tool.reference"=>{
-                let index=guide_index()
-                if index.find_index({ item=>item.setting==d.spec.key }) is .Some(i) { p.read_reference(index[i].id) }
-            },
-            "tool.revert"=>p.action=.Some(.Edit("settings.${d.spec.key}")),
-            "tool.reset"=>d.reset_command(),
-            "tool.apply"=>d.submit(),
-            "tool.mode"=>{
-                d.custom=hit.value=="custom"
-                d.select(if d.custom { 0u64 } else { 1u64 })
-                d.scroll=0.0
-                d.reveal=false
-                d.changed()
-            },
-            _=>{},
-        }
+    match hit.name {
+        "tool.back"=>return,
+        "tool.reference"=>{
+            let index=guide_index()
+            if index.find_index({ item=>item.setting==d.spec.key }) is .Some(i) { p.read_reference(index[i].id) }
+        },
+        "tool.revert"=>p.action=.Some(.Edit("settings.${d.spec.key}")),
+        "tool.reset"=>d.reset_command(),
+        "tool.apply"=>d.submit(),
+        "tool.mode"=>{
+            d.custom=hit.value=="custom"
+            d.select(if d.custom { 0u64 } else { 1u64 })
+            d.scroll=0.0
+            d.reveal=false
+            d.changed()
+        },
+        _=>{},
     }
     p.tool=.Some(move d)
-}
-fn SettingsPane.tool_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
-    if kind=="down" {
-        let _=p.stage.press(x,y,true)
-        if p.stage.down is .Some(hit) && tool_input(hit) { p.tool_pick(hit.clone(),x,y) }
-    } else if kind=="up" {
-        if p.stage.press(x,y,false) is .Some(hit) && !tool_input(hit) { p.tool_pick(hit,x,y) }
-    } else if kind=="move" && p.stage.down is .Some(hit) && tool_input(hit) { p.tool_pick(hit.clone(),x,y,true) }
-    else { return false }
-    true
 }
 fn SettingsPane.tool_wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
     let .Some(d)=std.mem.replace(mut p.tool,.None) else { return }

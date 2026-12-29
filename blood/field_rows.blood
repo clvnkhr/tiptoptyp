@@ -1,0 +1,221 @@
+namespace tiptoptyp
+
+// Retain the wrap map for the current revision, but shape only rows in
+// the viewport. Positions stay in document bytes through wrapping,
+// script direction changes and temporary marked text.
+struct FieldRows {
+    rev:u64
+    font:FieldMetrics
+    advance:f32
+    columns:u64
+    rows:Vec<ScreenRow>
+    first:u64=0
+    visible:u64=1
+    lines:Vec<FieldLine>=[]
+    cursor:ui.ImeCursor=ui.ImeCursor.inactive()
+}
+fn FieldRows.row(rows:FieldRows,byte:u64) -> u64 {
+    // The common boundary of two soft-wrapped lines belongs to the next.
+    let lo=0u64
+    let hi=rows.rows.len()
+    while lo+1<hi {
+        let middle=(lo+hi)/2
+        if rows.rows[middle].span.start<=byte { lo=middle } else { hi=middle }
+    }
+    lo
+}
+fn FieldRows.units_at(rows:FieldRows,text:str,byte:u64) -> u32 {
+    let row=rows.rows[rows.row(byte)]
+    (row.offset+units(text[row.span.start..byte])).to_u32()
+}
+fn FieldRows.hit(rows:FieldRows,x:f32,y:f32) -> Option<u64> {
+    if rows.lines.is_empty() { return .None }
+    let offset=ui.nonneg_f32(y-rows.lines[0].viewport.y)
+    let at=std.num.min((offset/18.0).to_u64(),rows.lines.len()-1)
+    .Some(rows.lines[at].hit(x))
+}
+fn FieldLine.append_row(mut line:FieldLine,text:str,span:Span) {
+    let at=span.start
+    let col=0u64
+    while at<span.end {
+        let end=cell_end(text,at)
+        let n=cell_count(text,at,col,2)
+        if text.byte(at)==9 { line.push(if n==2 { "  " } else { " " },end) }
+        else { line.push(text[at..end],end) }
+        col+=n
+        at=end
+    }
+}
+fn FieldLine.project_row(mut line:FieldLine,f:FieldEdit,span:Span,current:bool) {
+    let r=f.range()
+    if f.composition is .Marked { text,clause } {
+        let start=std.num.clamp(r.start,span.start,span.end)
+        let end=std.num.clamp(r.end,span.start,span.end)
+        line.source.push(span.start)
+        line.append_row(f.value(),Span { start:span.start,end:start })
+        if current {
+            line.append_mark(text,clause,r.start,r.end)
+        }
+        line.append_row(f.value(),Span { start:end,end:span.end })
+    } else {
+        line.source.push(span.start)
+        line.append_row(f.value(),span)
+    }
+}
+fn FieldRows.top(map:FieldRows,current:u64,manual:Option<u64>) -> u64 {
+    // A wheel scroll can leave the caret offscreen. Keyboard motion only
+    // scrolls when the caret crosses the first or last fully visible row.
+    let earliest=if current>=map.visible { current+1-map.visible } else { 0u64 }
+    let first=manual ?? std.num.clamp(map.first,earliest,current)
+    std.num.min(first,std.num.max(map.rows.len(),map.visible)-map.visible)
+}
+fn FieldRows.shapes(mut map:FieldRows,f:FieldEdit,b:ui.Rect,current:u64) needs { ui.WindowHost } {
+    let target=map.top(current,f.scroll)
+    let partial=if map.visible.to_f32()*18.0<b.h { 1u64 } else { 0u64 }
+    let count=std.num.min(map.visible+partial,map.rows.len()-target)
+    if map.first!=target || map.lines.len()!=count {
+        map.lines.clear()
+        map.first=target
+        for i in target..(target+count) {
+            let line=FieldLine { font:map.font,rev:map.rev }
+            line.project_row(f,map.rows[i].span,i==current)
+            line.measure()
+            map.lines.push(move line)
+        }
+    }
+    map.cursor=ui.ImeCursor.inactive()
+    for i in 0..map.lines.len() {
+        let viewport=rect(b.x,b.y+i.to_f32()*18.0,b.w,std.num.min(18.0,b.h))
+        if target+i==current {
+            map.lines[i].reveal(viewport,f.caret())
+            let x=std.num.clamp(map.lines[i].caret_x(f.caret()),0.0,b.w)
+            let r=f.range()
+            let a=map.units_at(f.value(),r.start)
+            let z=if r.empty() { a } else { map.units_at(f.value(),r.end) }
+            map.cursor=ui.ImeCursor.at(rect(b.x+x,viewport.y,1.5,viewport.h),a,z)
+        } else {
+            map.lines[i].scroll=0.0
+            map.lines[i].viewport=viewport
+        }
+    }
+}
+fn FieldEdit.draw_rows(mut f:FieldEdit,mut sh:Sheet,font:FieldMetrics,b:ui.Rect,p:Swatches,style:FieldPresentation,hint:str) needs { ui.WindowHost } {
+    let stored=std.mem.replace(mut f.view,.Empty)
+    let advance=if stored is .Multiline(old) && old.font==font { old.advance }
+        else { std.num.max(1.0f32,font.label_width("00000000")/8.0) }
+    let columns=std.num.max(1u64,(ui.nonneg_f32(b.w-1.5)/advance).to_u64())
+    let first=if stored is .Multiline(old) { old.first } else { 0u64 }
+    let map=if stored is .Multiline(old) && old.rev==f.doc.rev() && old.columns==columns && old.font==font { move old }
+        else { FieldRows { font,advance,rev:f.doc.rev(),columns,first,rows:visual_rows(f.value(),columns,2) } }
+    map.visible=std.num.max(1u64,(b.h/18.0).to_u64())
+    let current=map.row(if f.composition.active() { f.range().start } else { f.caret() })
+    map.shapes(f,b,current)
+    let placeholder=if f.value().is_empty() && !f.composition.active() { hint.clone() } else { "" }
+    for i in 0..map.lines.len() {
+        let row_style=if map.first+i==current { style }
+            else if f.composition.active() { FieldPresentation.Inactive }
+            else if style.editing() { FieldPresentation.Selection } else { style }
+        map.lines[i].draw(mut sh,p,f.selection,row_style,placeholder)
+    }
+    f.view=.Multiline(move map)
+}
+fn FieldEdit.wheel(mut f:FieldEdit,r:ui.Rect,dy:f32) -> bool {
+    if dy==0.0 || r.h<=0.0 { return false }
+    let .Multiline(map)=f.view else { return false }
+    if map.rev!=f.doc.rev() || map.rows.len()<=map.visible { return false }
+    let step=std.num.max(1u64,std.f32.round(dy.abs()/18.0).to_u64())
+    let next=scroll_rows(dy,step).index(map.first,map.rows.len()-map.visible)
+    f.scroll=.Some(next)
+    next!=map.first
+}
+fn FieldEdit.measured(f:FieldEdit) -> bool {
+    match f.view {
+        .Single(line)=>line.rev==f.doc.rev(),
+        .Multiline(map)=>map.rev==f.doc.rev() && !map.lines.is_empty(),
+        .Empty=>false,
+    }
+}
+fn FieldEdit.point(f:FieldEdit,x:f32,y:f32) -> u64 {
+    match f.view {
+        .Multiline(map) if map.rev==f.doc.rev()=>map.hit(x,y) ?? f.caret(),
+        .Single(line) if line.rev==f.doc.rev()=>line.hit(x),
+        _=>f.caret(),
+    }
+}
+fn field_column(text:str,r:Span,x:f32) -> u64 {
+    let pos=r.start
+    let col=0u64
+    while pos<r.end {
+        let cells=cell_count(text,pos,col,2)
+        if x<col.to_f32()+cells.to_f32()*0.5 { break }
+        pos=cell_end(text,pos)
+        col+=cells
+    }
+    pos
+}
+fn FieldRows.vertical(map:FieldRows,text:str,at:u64,m:ListMove,desired:Option<f32>) -> (u64,f32) {
+    let current=map.row(at)
+    let next=m.index(current,map.rows.len()-1,map.visible)
+    let x=if desired is .Some(point) { point } else if current>=map.first && current-map.first<map.lines.len() {
+        let line:view FieldLine=map.lines[current-map.first]
+        line.caret_x(at)+line.scroll
+    } else { display_width(text[map.rows[current].span.start..at],2).to_f32()*map.advance }
+    let r=map.rows[next].span
+    let pos=if current==next {
+        if m==.PageUp || m==.Previous { 0u64 } else { text.len() }
+    } else if next>=map.first && next-map.first<map.lines.len() {
+        let line:view FieldLine=map.lines[next-map.first]
+        line.hit(line.viewport.x+x-line.scroll)
+    } else { field_column(text,r,x/map.advance) }
+    // At a wrap the next row owns the shared caret stop. Clamp a move
+    // toward the right edge to the last stop in the requested row.
+    if pos==r.end && pos>r.start && next+1<map.rows.len() && map.rows[next+1].span.start==pos {
+        pos=text.prev_grapheme(pos)
+    }
+    (pos,x)
+}
+fn FieldEdit.vertical(mut f:FieldEdit,m:ListMove,extend:bool) {
+    let at=f.caret()
+    if f.view is .Multiline(map) && map.rev==f.doc.rev() && !f.composition.active() {
+        let (pos,x)=map.vertical(f.value(),at,m,f.desired_x)
+        f.select(pos,extend)
+        f.desired_x=.Some(x)
+        return
+    }
+    // Input can arrive before the first frame or while dismissing a mark.
+    // Match grapheme columns even when no measured map is available yet.
+    let text=f.value()
+    let start=line_start(text,at)
+    let end=line_end(text,at)
+    let up=m==.Previous || m==.PageUp
+    let next=if up && start>0 { line_start(text,start-1) }
+        else if !up && end<text.len() { end+1 } else { start }
+    let pos=field_column(text,Span { start:next,end:line_end(text,next) },display_width(text[start..at],2).to_f32())
+    f.select(pos,extend)
+}
+test "moving inside a multiline field keeps the top row until the caret leaves the viewport" {
+    let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:0 }
+    let rows=FieldRows { rev:1,font,columns:10,advance:8.0,rows:visual_rows("line\n".repeat(10),10,2),first:4,visible:3 }
+    assert rows.top(6,.None)==4 && rows.top(5,.None)==4 && rows.top(4,.None)==4
+    assert rows.top(3,.None)==3 && rows.top(7,.None)==5
+    assert rows.top(9,.Some(0u64))==0 && rows.top(0,.Some(100u64))==8
+    rows.visible=15
+    assert rows.top(9,.None)==0 && rows.top(0,.Some(99u64))==0
+}
+test "multiline field offsets follow graphemes, tabs, soft wraps and CRLF" {
+    let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:0 }
+    let text="ab🌊\r\nxyz\n汉字aa"
+    let rows=FieldRows { rev:1,font,columns:4,advance:8.0,rows:visual_rows(text,4,2) }
+    assert rows.rows.len()==4
+    assert rows.row(6)==0 && rows.row(8)==1 && rows.units_at(text,8)==6u32
+    assert rows.row(18)==3 && rows.units_at(text,18)==12u32
+    assert rows.vertical(text,2,.Next,.None).0==10
+    assert rows.vertical(text,10,.Next,.None).0==15
+    assert rows.vertical(text,18,.Previous,.Some(40.0f32)).0==15
+    assert field_column("a\t🌊",Span { start:0,end:6 },2.0)==2
+    let f=FieldEdit {}
+    f.reset(text,.End)
+    f.select(10,false)
+    f.vertical(.Next,true)
+    assert f.range()==(Span { start:10,end:15 })
+}

@@ -1,5 +1,22 @@
 namespace tiptoptyp
 
+@derive(Copy,Eq)
+enum TableTarget { Cell, Rows, Columns, Tracks, RowSpan, ColumnSpan, Markdown }
+fn TableTarget.control(target:TableTarget) -> str {
+    match target {
+        .Cell=>"",.Rows=>"table.rows",.Columns=>"table.columns",.Tracks=>"table.spec",
+        .RowSpan=>"table.rowspan",.ColumnSpan=>"table.colspan",.Markdown=>"table.markdown",
+    }
+}
+@derive(Copy,Eq)
+struct TableEditKey { target:TableTarget,slot:u64 }
+
+@derive(Copy,Eq)
+enum TableTools { Closed, Format, Remove }
+@derive(Copy,Eq)
+enum TableScope { Selection, Whole }
+enum TableResolution { Apply(str), Cancel }
+
 struct TablePane {
     stage:Stage
     token:u64
@@ -7,12 +24,11 @@ struct TablePane {
     slot:u64 = 0
     anchor:u64 = 0
     field:FieldEdit = FieldEdit {}
-    input:str = ""
+    input:TableTarget=.Cell
     editor:FieldEdit = FieldEdit {}
-    format:bool = false
-    whole:bool = false
-    remove:bool = false
-    menu:str = ""
+    tools:TableTools=.Closed
+    scope:TableScope=.Selection
+    pointer:FieldPointer<TableEditKey>=FieldPointer.new<TableEditKey>()
     error:str = ""
     scroll:f32 = 0.0
     pan:f32 = 0.0
@@ -20,17 +36,18 @@ struct TablePane {
     max_pan:f32 = 0.0
     reveal:bool = true
     focus:bool = true
-    action:str = ""
-    payload:str = ""
+    result:Option<TableResolution>=.None
 }
 fn TablePane.details(p:TablePane) -> WindowReport {
-    p.stage.details("Table workbench",p.focus,if p.input.is_empty() { "table.cell.${p.slot/p.grid.columns}.${p.slot%p.grid.columns}" } else { p.input.clone() })
+    p.stage.details("Table workbench",p.focus,if p.stage.menu.is_some() { "menu" } else if p.input==.Cell { "table.cell.${p.slot/p.grid.columns}.${p.slot%p.grid.columns}" } else { p.input.control() })
 }
 fn TablePane.select(mut p:TablePane,slot:u64,extend:bool) {
     if slot>=p.grid.cells.len() { return }
+    p.pointer.clear()
+    p.editor.leave()
     p.slot=p.grid.origin(slot)
     if !extend { p.anchor=p.slot }
-    p.input=""
+    p.input=.Cell
     p.error=""
     p.field.reset(p.grid.cells[p.slot].text)
     p.reveal=true
@@ -52,7 +69,9 @@ fn TablePane.changed(mut p:TablePane) {
     p.error=""
 }
 fn TablePane.text(mut p:TablePane,s:str) {
-    if !p.input.is_empty() {
+    p.interrupt_pointer()
+    if p.stage.menu_text(s) { return }
+    if p.input!=.Cell {
         if p.editor.value().len()+s.len()<=8388608 { p.editor.replace(s);p.error="" }
     } else if !p.grid.cells[p.slot].locked { p.field.replace(s);p.changed() }
 }
@@ -66,67 +85,55 @@ fn TablePane.resize_grid(mut p:TablePane,rows:u64,columns:u64,removed:Option<u64
         return
     }
     p.select(std.num.min(y,rows-1)*columns+std.num.min(x,columns-1),false)
-    p.remove=false
+    if p.tools==.Remove { p.tools=.Closed }
 }
 fn TablePane.commit_input(mut p:TablePane) -> bool {
     let value=p.editor.value().trim()
     let n=integer(value,0)
     p.error=""
     match p.input {
-        ""=>return true,
-        "table.rows"=>p.resize_grid(n,p.grid.columns,.None),
-        "table.columns"=>p.resize_grid(p.grid.rows,n,.None),
-        "table.spec"=>{
+        .Cell=>return true,
+        .Rows=>p.resize_grid(n,p.grid.columns,.None),
+        .Columns=>p.resize_grid(p.grid.rows,n,.None),
+        .Tracks=>{
             let .Some(tracks)=tex_tracks(value) else { p.error="Invalid column specification";return false }
             if tracks.len()!=p.grid.columns { p.error="Match the current column count";return false }
             if value!=std.text.join(p.grid.tracks,"") { p.grid.tracks=move tracks;p.grid.formatted=true }
         },
-        "table.rowspan"|"table.colspan"=>{
-            let h=if p.input=="table.rowspan" { n } else { p.grid.cells[p.slot].height }
-            let w=if p.input=="table.colspan" { n } else { p.grid.cells[p.slot].width }
+        .RowSpan|.ColumnSpan=>{
+            let h=if p.input==.RowSpan { n } else { p.grid.cells[p.slot].height }
+            let w=if p.input==.ColumnSpan { n } else { p.grid.cells[p.slot].width }
             if p.grid.locked() || !p.grid.cover(p.slot,w,h) { p.error="A span can cover only empty, unstyled cells";return false }
             p.grid.geometry=true
         },
-        "table.markdown"=>{
+        .Markdown=>{
             let .Some(new)=p.grid.markdown(value) else { p.error="Paste one rectangular Markdown table with a header divider";return false }
             p.grid=move new
             p.select(0,false)
         },
-        _=>return false,
     }
     if !p.error.is_empty() { return false }
-    p.input=""
+    p.input=.Cell
     true
 }
-fn TablePane.input_field(mut p:TablePane,field:str,value:str) {
-    p.input=field.clone()
+fn TablePane.input_field(mut p:TablePane,field:TableTarget,value:str) {
+    p.pointer.clear()
+    p.field.leave()
+    p.input=field
     p.editor.reset(value)
-    p.menu=""
+    p.stage.dismiss_menu()
     p.error=""
 }
 fn TablePane.apply(mut p:TablePane) {
     if !p.commit_input() { return }
     if p.grid.invalid() is .Some(i) { p.select(i,false);p.error="Repair this cell before applying";return }
     let .Some(text)=p.grid.render() else { p.error="Cannot safely apply this draft";return }
-    p.payload=move text
-    p.action="table.apply"
+    p.result=.Some(.Apply(move text))
 }
-fn TablePane.presets(p:TablePane) -> Vec<str> {
-    match p.menu {
-        "stroke"=>["Default","none","0.5pt","1pt","1.5pt + blue"],
-        "fill"=>["Default","none","rgb(\"#dbeafe\")","rgb(\"#dcfce7\")","rgb(\"#fef3c7\")","rgb(\"#fce7f3\")"],
-        "inset"=>["Default","0pt","3pt","5pt","8pt","12pt"],
-        "align"=>["Default","left","center","right","horizon","center + horizon"],
-        "delim"=>["Default","\"(\"","\"[\"","\"{\"","\"|\"","\"||\"","#none"],
-        "kind"=>["array","matrix","pmatrix","bmatrix","Bmatrix","vmatrix","Vmatrix","smallmatrix","cases","dcases","rcases","drcases","aligned","gathered","matrix*","pmatrix*","bmatrix*","Bmatrix*","vmatrix*","Vmatrix*"],
-        _=>[],
-    }
-}
-fn TablePane.preset(mut p:TablePane,value:str) {
-    let name=move p.menu
-    p.menu=""
-    let g=p.grid.kind.clone()
-    if name=="kind" {
+fn TablePane.preset(mut p:TablePane,target:TableFormat,value:str) {
+    let name=target.setting()
+    if target==.Kind {
+        let g=p.grid.kind.clone()
         p.grid.kind=value.clone()
         if p.grid.complex || p.grid.locked() || !p.grid.shape(p.grid.rows,p.grid.columns) {
             p.grid.kind=move g
@@ -141,7 +148,7 @@ fn TablePane.preset(mut p:TablePane,value:str) {
         return
     }
     let v=if value=="Default" { "" } else { value.clone() }
-    if p.whole || name=="delim" { set_grid_option(mut p.grid.options,name,v) }
+    if p.scope==.Whole || target==.Delimiter { set_grid_option(mut p.grid.options,name,v) }
     else {
         for i in 0..p.grid.cells.len() {
             if p.selected(i) && p.grid.cells[i].cover.is_none() && !p.grid.cells[i].locked { set_grid_option(mut p.grid.cells[i].options,name,v) }
@@ -151,13 +158,11 @@ fn TablePane.preset(mut p:TablePane,value:str) {
 }
 fn TablePane.pick(mut p:TablePane,h:Hot,extend:bool) {
     let name=h.name.clone()
-    if name=="table.cancel" { p.action="table.cancel";return }
-    if name=="table.dismiss" { p.input="";p.error="";p.menu="";return }
+    if name=="table.cancel" { p.result=.Some(.Cancel);return }
+    if name=="table.dismiss" { p.cancel_input();return }
     if name=="table.apply" { p.apply();return }
     if name=="table.import" { let _=p.commit_input();return }
-    if p.input=="table.markdown" || name==p.input || !p.commit_input() { return }
-    if name=="table.option" { p.preset(h.value);return }
-    if !p.menu.is_empty() { p.menu="";return }
+    if p.input==.Markdown || name==p.input.control() || !p.commit_input() { return }
     p.error=""
     let rows=p.grid.rows
     let cols=p.grid.columns
@@ -165,19 +170,19 @@ fn TablePane.pick(mut p:TablePane,h:Hot,extend:bool) {
     match name {
         "table.add_row"=>p.resize_grid(rows+1,cols,.None),
         "table.add_column"=>p.resize_grid(rows,cols+1,.None),
-        "table.remove"=>{ p.remove=!p.remove;p.format=false },
+        "table.remove"=>p.tools=if p.tools==.Remove { .Closed } else { .Remove },
         "table.remove_row"=>p.resize_grid(rows-1,cols,.Some(p.slot/cols)),
         "table.remove_column"=>p.resize_grid(rows,cols-1,.None),
-        "table.format"=>{ p.format=!p.format;p.remove=false },
-        "table.whole"=>p.whole=true,
-        "table.selected"=>p.whole=false,
-        "table.rows"=>p.input_field(name,"$rows"),
-        "table.columns"=>p.input_field(name,"$cols"),
-        "table.spec"=>p.input_field(name,std.text.join(p.grid.tracks,"")),
-        "table.rowspan"=>p.input_field(name,"${p.grid.cells[p.slot].height}"),
-        "table.colspan"=>p.input_field(name,"${p.grid.cells[p.slot].width}"),
-        "table.markdown"=>if p.grid.locked() { p.error="Computed cells cannot be replaced" } else { p.input_field(name,"") },
-        _ if name.starts_with("table.menu.")=>p.menu=h.value.clone(),
+        "table.format"=>p.tools=if p.tools==.Format { .Closed } else { .Format },
+        "table.whole"=>p.scope=.Whole,
+        "table.selected"=>p.scope=.Selection,
+        "table.rows"=>p.input_field(.Rows,"$rows"),
+        "table.columns"=>p.input_field(.Columns,"$cols"),
+        "table.spec"=>p.input_field(.Tracks,std.text.join(p.grid.tracks,"")),
+        "table.rowspan"=>p.input_field(.RowSpan,"${p.grid.cells[p.slot].height}"),
+        "table.colspan"=>p.input_field(.ColumnSpan,"${p.grid.cells[p.slot].width}"),
+        "table.markdown"=>if p.grid.locked() { p.error="Computed cells cannot be replaced" } else { p.input_field(.Markdown,"") },
+        _ if name.starts_with("table.menu.")=>p.open_format(h),
         _ if name.starts_with("table.row.")=>{ p.select(i*cols,false);p.anchor=i*cols+cols-1 },
         _ if name.starts_with("table.column.")=>{ p.select(i,false);p.anchor=(rows-1)*cols+i },
         _ if name.starts_with("table.cell.") || name.starts_with("table.locked.")=>p.select(i,extend),
@@ -185,21 +190,27 @@ fn TablePane.pick(mut p:TablePane,h:Hot,extend:bool) {
     }
 }
 fn TablePane.key(mut p:TablePane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    p.interrupt_pointer()
+    if p.stage.menu.is_some() {
+        let answer=p.stage.menu_key(k,mut clipboard)
+        p.format_result(move answer)
+        return
+    }
     let cmd=k.mods&1u64!=0
     let shift=k.mods&2u64!=0
     let alt=k.mods&4u64!=0
     let code=k.code
     if code==27 || code==119 && cmd {
-        if !p.menu.is_empty() || !p.input.is_empty() { p.menu="";p.input="";p.error="" }
-        else if p.format || p.remove { p.format=false;p.remove=false }
-        else { p.action="table.cancel" }
+        if p.input!=.Cell { p.cancel_input() }
+        else if p.tools!=.Closed { p.tools=.Closed }
+        else { p.result=.Some(.Cancel) }
         return
     }
-    if code==13 && (!p.input.is_empty() && p.input!="table.markdown" || cmd) {
-        if p.input.is_empty() { p.apply() } else { let _=p.commit_input() }
+    if code==13 && (p.input!=.Cell && p.input!=.Markdown || cmd) {
+        if p.input==.Cell { p.apply() } else { let _=p.commit_input() }
         return
     }
-    if p.input.is_empty() {
+    if p.input==.Cell {
         if code==9 {
             if p.grid.tex && !p.grid.math { p.text("  ") } else { p.step(if shift { .Left } else { .Right },false) }
             return
@@ -214,8 +225,8 @@ fn TablePane.key(mut p:TablePane,k:Chord,mut clipboard:str) needs { ui.WindowHos
         if p.grid.cells[p.slot].locked { return }
     }
     p.stage.field_clipboard(k,mut clipboard,.Before)
-    if p.input.is_empty() { if p.field.key(k,mut clipboard,true) { p.changed() } }
-    else { let _=p.editor.key(k,mut clipboard,p.input=="table.markdown") }
+    if p.input==.Cell { if p.field.key(k,mut clipboard,true) { p.changed() } }
+    else { let _=p.editor.key(k,mut clipboard,p.input==.Markdown) }
     p.stage.field_clipboard(k,mut clipboard,.After)
 }
 fn Screen.open_table(mut s:Screen,token:u64,move grid:Grid) -> bool needs { Platform,ui.WindowHost } {

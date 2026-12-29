@@ -11,7 +11,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | Rust journey | Area | State | Closest Blood checks |
 |---|---|---|---|
 | `activity` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
-| `arxiv_tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
+| `arxiv_tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py), [form_fields](../blood/tests/form_fields.py) |
 | `background` | Theme choice, light and dark, imported and per-window themes | Port | [appearance](../blood/tests/appearance.py), [theme_gallery](../blood/tests/theme_gallery.py), [window_themes](../blood/tests/window_themes.py), [imported_themes](../blood/tests/imported_themes.py) |
 | `background_fades` | Alpha, glass, soft blur and gradients | Native | [appearance](../blood/tests/appearance.py), [window_alignment](../blood/tests/window_alignment.py) |
 | `citation_import` | Citation import, search and destination | Port | [citation](../blood/tests/citation.py), [providers](../blood/tests/providers.py) |
@@ -37,7 +37,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `explorer_toggle` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
 | `file_versions` | macOS version history and restoration | Native | [versions](../blood/tests/versions.py) |
 | `find` | Find and replace | Port | [find](../blood/tests/find.py), [desktop](../blood/tests/desktop.py), [settings_search](../blood/tests/settings_search.py) |
-| `focus` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py), [shelves](../blood/tests/shelves.py), [panels](../blood/tests/panels.py), [find](../blood/tests/find.py), [filters](../blood/tests/filters.py), [previews](../blood/tests/previews.py), [preview_fields](../blood/tests/preview_fields.py), [directional](../blood/tests/directional.py), [settings_fields](../blood/tests/settings_fields.py), [chooser](../blood/tests/chooser.py) |
+| `focus` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py), [shelves](../blood/tests/shelves.py), [panels](../blood/tests/panels.py), [find](../blood/tests/find.py), [filters](../blood/tests/filters.py), [previews](../blood/tests/previews.py), [preview_fields](../blood/tests/preview_fields.py), [directional](../blood/tests/directional.py), [settings_fields](../blood/tests/settings_fields.py), [chooser](../blood/tests/chooser.py), [form_fields](../blood/tests/form_fields.py) |
 | `folding` | Folding, sticky context, wrap and gutter | Port | [sticky](../blood/tests/sticky.py), [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `git_github` | GitHub setup and sign-in | Native | [github](../blood/tests/github.py), [github_fixture](../blood/tests/github_fixture.py) |
 | `git_hunks` | Git diff editor, hunks and undo comparisons | Port | [git_ui](../blood/tests/git_ui.py), [git_diff_ui](../blood/tests/git_diff_ui.py), [undo](../blood/tests/undo.py), [versions](../blood/tests/versions.py) |
@@ -45,7 +45,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `harper_math_prose` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
 | `harper_settings` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
 | `images` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |
-| `ime` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py), [shelves](../blood/tests/shelves.py), [panels](../blood/tests/panels.py), [find](../blood/tests/find.py), [filters](../blood/tests/filters.py), [previews](../blood/tests/previews.py), [preview_fields](../blood/tests/preview_fields.py), [directional](../blood/tests/directional.py), [settings_fields](../blood/tests/settings_fields.py), [chooser](../blood/tests/chooser.py) |
+| `ime` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py), [shelves](../blood/tests/shelves.py), [panels](../blood/tests/panels.py), [find](../blood/tests/find.py), [filters](../blood/tests/filters.py), [previews](../blood/tests/previews.py), [preview_fields](../blood/tests/preview_fields.py), [directional](../blood/tests/directional.py), [settings_fields](../blood/tests/settings_fields.py), [chooser](../blood/tests/chooser.py), [form_fields](../blood/tests/form_fields.py) |
 | `inactive_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `indentation` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `latexdiff` | LaTeXdiff | Port | [latexdiff](../blood/tests/latexdiff.py) |
@@ -54,7 +54,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `liquid_streaming` | Liquid selection checks and suggested repairs | Deferred | — |
 | `ltex` | LTeX+ and corrections | Port | [ltex](../blood/tests/ltex.py), [writing](../blood/tests/writing.py) |
 | `markdown_preview` | Markdown preview and preamble | Port | [markdown](../blood/tests/markdown.py) |
-| `math_grids` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
+| `math_grids` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py), [form_fields](../blood/tests/form_fields.py) |
 | `overleaf` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
 | `overleaf_link` | Overleaf two-way linking and removal | Port | [overleaf_link_ui](../blood/tests/overleaf_link_ui.py), [overleaf_link](../blood/tests/overleaf_link.py), [overleaf_detach](../blood/tests/overleaf_detach.py) |
 | `overleaf_local_files` | Overleaf file sync, conflicts, offline work and peers | Port | [overleaf_files](../blood/tests/overleaf_files.py), [overleaf_remote](../blood/tests/overleaf_remote.py), [overleaf_sync](../blood/tests/overleaf_sync.py), [overleaf_queue](../blood/tests/overleaf_queue.py), [presence](../blood/tests/presence.py) |
@@ -80,12 +80,12 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
 | `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `settings_links` | Settings links and foreground browser activation | Native | [settings_links](../blood/tests/settings_links.py), [settings_search](../blood/tests/settings_search.py), [services](../blood/tests/services.py), [guide](../blood/tests/guide.py) |
-| `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings_fields](../blood/tests/settings_fields.py), [settings_hint](../blood/tests/settings_hint.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py) |
+| `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings_fields](../blood/tests/settings_fields.py), [settings_hint](../blood/tests/settings_hint.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py), [form_fields](../blood/tests/form_fields.py) |
 | `snippets` | New documents, templates, snippets and demo files | Port | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) |
 | `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
 | `status_notifications` | Floating feedback and history | Port | [status](../blood/tests/status.py) |
 | `tab_drag` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
-| `tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
+| `tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py), [form_fields](../blood/tests/form_fields.py) |
 | `tabs` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
 | `terminal_find` | Terminal | Port | [terminal](../blood/tests/terminal.py), [terminal_icons](../blood/tests/terminal_icons.py), [desktop](../blood/tests/desktop.py) |
 | `terminal_load` | Terminal | Port | [terminal](../blood/tests/terminal.py), [terminal_icons](../blood/tests/terminal_icons.py), [desktop](../blood/tests/desktop.py) |

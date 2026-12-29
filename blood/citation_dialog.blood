@@ -103,7 +103,7 @@ fn Dialog.check_box(d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.
     sh.button(mut frame,b,d.inputs[i].key,if on { "✓   $title" } else { title.clone() },p,on)
     if i==d.active { sh.stroke(b,p.accent,4.0) }
 }
-fn Dialog.cite_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+fn Dialog.cite_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) needs { ui.WindowHost } {
     if d.kind is .CiteDone { key,added } {
         sh.text(rect(20.0,51.0,w-40.0,22.0),if added { "Added $key" } else { "Using existing entry   ·   $key" },p.accent,14.0,ui.FACE_SEMIBOLD)
         sh.paragraph(d.hint,rect(20.0,82.0,w-40.0,h-128.0),p.ink,13.0)

@@ -95,7 +95,7 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) needs { ui.W
             y+=pitch
         }
     }
-    p.stage.frame.sheets.push(move sh)
+    p.stage.frame.finish_form(move sh)
     let font=p.stage.field_metrics(13.0)
     p.filter.paint_line(mut p.stage.frame,font,field_inset(area,.Search),c,style,hint)
 }
@@ -161,9 +161,9 @@ test "Settings keeps search and sidebar clear of the title area with room for a 
     }
 }
 fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHost } {
-    p.sync_query()
-    p.stage.frame.hits.clear()
-    p.stage.frame.clear_sheets()
+    p.sync_field()
+    let owner=p.input_owner()
+    p.stage.begin_form()
     if p.recording is .Some(r) {
         r.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
         p.stage.present(false)
@@ -204,7 +204,7 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         return
     }
     if std.mem.replace(mut p.syntax,.None) is .Some(e) {
-        e.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
+        e.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c,field_presentation(owner is .Some(.Syntax(_))))
         p.syntax=.Some(move e)
         p.stage.draw_menu(c)
         p.stage.present(false)
@@ -282,9 +282,9 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
                     if !(p.search.highlight is .Idle) { sh.fill(area,c.accent.with_alpha(0.15),7.0) }
                     sh.stroke(area,c.accent.with_alpha(0.7),7.0)
                 }
-                if f.kind=="markers" && p.markers() { p.comments.draw(mut sh,mut p.stage.frame,p.search.focus,y,c) }
+                if f.kind=="markers" && p.markers() { p.comments.draw(mut sh,mut p.stage.frame,owner,y,c) }
                 else if f.kind=="effects" { p.fx.draw(mut sh,mut p.stage.frame,y,c) }
-                else if f.kind=="preamble" { p.markdown.draw(mut sh,mut p.stage.frame,index,y,c) }
+                else if f.kind=="preamble" { p.markdown.draw(mut sh,mut p.stage.frame,index,y,c,field_presentation(owner is .Some(.Markdown))) }
                 else { sh.setting_control(mut p.stage.frame,f,index,y,c,edge,page) }
             }
             first=false
@@ -297,7 +297,7 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
             sh.fill(rect(b.w-3.0,p.offset/p.max_offset*(b.h-thumb),3.0,thumb),c.muted.with_alpha(0.45),1.5)
         }
     }
-    p.stage.frame.sheets.push(move sh)
+    p.stage.frame.finish_form(move sh)
     p.paint_help(c)
     p.stage.preview_font()
     p.stage.draw_menu(c)

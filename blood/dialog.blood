@@ -22,7 +22,6 @@ struct Dialog {
     kind:DialogType
     dropdown:Option<u64>=.None
     projects:Vec<Choice>=[]
-    lines:Vec<DialogLine>=[]
     pointer:FieldPointer<u64>=FieldPointer.new<u64>()
     hint:str = ""
     buttons:Vec<str> = []

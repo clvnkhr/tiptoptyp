@@ -31,7 +31,7 @@ fn Dialog.leaf_change(mut d:Dialog) {
     q.note=""
     d.kind=.Leaf(move q)
 }
-fn Dialog.leaf_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+fn Dialog.leaf_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) needs { ui.WindowHost } {
     let .Leaf(q)=d.kind else { return }
     let state:view LeafStatus=q.state
     let bound=!state.url.is_empty()

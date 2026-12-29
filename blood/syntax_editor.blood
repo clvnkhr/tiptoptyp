@@ -176,10 +176,10 @@ fn SyntaxEditor.preview(e:SyntaxEditor) -> Brush {
 fn SyntaxEditor.choose(mut e:SyntaxEditor,key:str,height:f32) {
     if e.roles.find_index({ role=>role.key==key }) is .Some(i) { e.step(i,height) }
 }
-fn SettingsPane.syntax_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
+fn SettingsPane.syntax_pick(mut p:SettingsPane,hit:Hot,x:f32) {
     let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return }
     p.stage.dirty=true
-    p.stage.down=.None
+    if !hit.name.starts_with("syntax.channel.") { p.stage.down=.None }
     match hit.name {
         "syntax.back"=>return,
         "syntax.light"|"syntax.dark"=>e.select_side(hit.name=="syntax.dark"),
@@ -200,7 +200,6 @@ fn SettingsPane.syntax_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
         "syntax.default"=>p.action=e.commit(true),
         "syntax.cancel"=>{ e.phase=.Inspect;e.scroll=0.0 },
         "syntax.foreground"|"syntax.background"|"syntax.weight"=>e.edit(hit.value),
-        "syntax.input"=>e.input_point(hit,x,y,false),
         _=>{
             if hit.name.starts_with("syntax.role.") { e.choose(hit.value,p.stage.height.to_f32()) }
             else if hit.name.starts_with("syntax.preset.") { e.preset(hit.value) }
@@ -213,13 +212,6 @@ fn SettingsPane.syntax_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
         },
     }
     p.syntax=.Some(move e)
-}
-fn SyntaxEditor.input_point(mut e:SyntaxEditor,hit:Hot,x:f32,y:f32,extend:bool) {
-    if std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
-        let at=d.field.point(hit.box,x,y,false)
-        d.field.select(at,extend)
-        e.phase=.Edit(move d)
-    }
 }
 fn SyntaxEditor.preset(mut e:SyntaxEditor,value:str) {
     if std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
@@ -235,22 +227,6 @@ fn SyntaxEditor.drag(mut e:SyntaxEditor,hit:Hot,x:f32) {
         d.field.reset(style_hex(parse(color.json())))
         e.phase=.Edit(move d)
     }
-}
-fn SettingsPane.syntax_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
-    if kind=="up" {
-        if p.stage.press(x,y,false) is .Some(hit) && hit.name!="syntax.input" && !hit.name.starts_with("syntax.channel.") {
-            p.syntax_pick(hit,x,y)
-        }
-    } else {
-        if kind=="down" { let _=p.stage.press(x,y,true) }
-        let .Some(hit)=p.stage.down else { return false }
-        let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return false }
-        if hit.name=="syntax.input" { e.input_point(hit,x,y,kind=="move") }
-        else if hit.name.starts_with("syntax.channel.") { e.drag(hit,x) }
-        p.syntax=.Some(move e)
-    }
-    p.stage.dirty=true
-    true
 }
 fn SettingsPane.syntax_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
     let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return }
@@ -281,12 +257,12 @@ fn SettingsPane.syntax_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs {
     }
     p.syntax=.Some(move e)
 }
-fn SettingsPane.syntax_text(mut p:SettingsPane,value:str,marked:bool=false) {
+fn SettingsPane.syntax_text(mut p:SettingsPane,value:str,clause:Option<u64>=.None) {
     let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return }
     if e.phase is .Edit(_) && std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
-        if marked { d.field.preedit(value) } else { d.field.replace(value) }
+        if clause is .Some(at) { d.field.preedit(value,at) } else { d.field.replace(value) }
         e.phase=.Edit(move d)
-    } else if e.phase is .Inspect && !marked && !value.is_empty() {
+    } else if e.phase is .Inspect && clause.is_none() && !value.is_empty() {
         let query=value.ascii_lower_str()
         if e.roles.find_index({ r=>r.label.ascii_lower_str().starts_with(query) }) is .Some(i) {
             e.step(i,p.stage.height.to_f32())

@@ -72,7 +72,7 @@ fn SyntaxEditor.navigation(e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,b:SyntaxLa
         if !e.empty() { frame.hit(r,"syntax.roles","",title) }
     }
     sh.syntax_sides(mut frame,b.body.right()-162.0,e.dark,c)
-    frame.sheets.push(move sh)
+    frame.finish_form(move sh)
     if b.rail.w<=0.0 || e.empty() { return }
     let list=Sheet { bounds:b.rail }
     let styles=if e.options is .Syntax(o) { typst_styles(o,e.dark) } else { std.json.Value.Null }
@@ -233,14 +233,14 @@ fn Sheet.channels(mut sh:Sheet,mut frame:Frame,value:std.json.Value,y:f32,c:Swat
         i+=1
     }
 }
-fn SyntaxEditor.edit_controls(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,d:StyleDraft,y:f32,c:Swatches) {
+fn SyntaxEditor.edit_controls(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,mut d:StyleDraft,y:f32,c:Swatches,style:FieldPresentation) needs { ui.WindowHost } {
     let w=sh.bounds.w
     let weight=d.key=="weight"
     let value=d.parsed()
     let field_width=std.num.min(w-129.0,219.0)
     let input=rect(w-field_width-4.0,y,field_width,31.0)
     sh.text(rect(3.0,y+4.0,input.x-8.0,23.0),syntax_label(d.key),c.ink,13.0,ui.FACE_SEMIBOLD)
-    d.field.paint(mut sh,input,c,true,if weight { "1–1000" } else { "#RRGGBB" })
+    d.field.paint(mut sh,mut frame,input,c,style,if weight { "1–1000" } else { "#RRGGBB" })
     frame.setting_hit(sh.bounds,input,"syntax.input",d.key,syntax_label(d.key),e.selected)
     if value.is_none() {
         let note=if weight { "Use a weight from 1 to 1000." } else { "Use 3, 4, 6 or 8 hex digits." }
@@ -278,7 +278,7 @@ fn SyntaxEditor.edit_controls(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,d:Styl
     sh.syntax_button(mut frame,rect(w-168.0,bottom,78.0,31.0),"syntax.cancel","Cancel",c)
     sh.syntax_button(mut frame,rect(w-82.0,bottom,78.0,31.0),"syntax.apply","Apply",c,true,value.is_some())
 }
-fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches) {
+fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,style:FieldPresentation) needs { ui.WindowHost } {
     let b=syntax_layout(w,h)
     e.top=std.num.clamp(e.top,0.0,ui.nonneg_f32(e.roles.len().to_f32()*32.0-b.rail.h))
     e.scroll=std.num.clamp(e.scroll,0.0,ui.nonneg_f32(e.extent()-b.body.h))
@@ -287,9 +287,9 @@ fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches) 
     let width=b.body.w
     let y= -e.scroll
     if e.highlights() {
-        e.draw_highlight(mut sh,mut frame,y,c)
+        e.draw_highlight(mut sh,mut frame,y,c,style)
         sh.syntax_scrollbar(e.extent(),e.scroll,c)
-        frame.sheets.push(move sh)
+        frame.finish_form(move sh)
         return
     }
     let title=e.roles[e.selected].label.clone()
@@ -300,7 +300,7 @@ fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches) 
     e.sample(mut sh,y+41.0,c)
     match e.phase {
         .Inspect=>e.properties(mut sh,mut frame,y+151.0,c),
-        .Edit(d)=>e.edit_controls(mut sh,mut frame,d,y+151.0,c),
+        .Edit(_)=>e.draw_draft(mut sh,mut frame,y+151.0,c,style),
         .Remove=>return,
         .Reset(_)=>{
             let side=style_mode(e.dark)
@@ -311,5 +311,11 @@ fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches) 
         },
     }
     sh.syntax_scrollbar(e.extent(),e.scroll,c)
-    frame.sheets.push(move sh)
+    frame.finish_form(move sh)
+}
+fn SyntaxEditor.draw_draft(mut e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f32,c:Swatches,style:FieldPresentation) needs { ui.WindowHost } {
+    let .Edit(d)=std.mem.replace(mut e.phase,.Inspect) else { return }
+    if d.literal() { e.match_controls(mut sh,mut frame,mut d,y,c,style) }
+    else { e.edit_controls(mut sh,mut frame,mut d,y,c,style) }
+    e.phase=.Edit(move d)
 }

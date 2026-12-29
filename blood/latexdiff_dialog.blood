@@ -51,7 +51,7 @@ fn Dialog.diff_pick(mut d:Dialog,tag:str) needs { Platform } {
     let action=if tag=="accept" { "latexdiff.generate" } else { tag.clone() }
     d.answer=.Some(std.json.encode(DiffAnswer { action:move action,form:d.diff_form() }))
 }
-fn Dialog.diff_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+fn Dialog.diff_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) needs { ui.WindowHost } {
     let .Diff(state)=d.kind else { return }
     let advanced=state.advanced
     let include=!state.current.is_empty() && d.fields[1].value()==state.current

@@ -163,14 +163,7 @@ fn SettingsJson.text(mut d:SettingsJson,value:str) {
     if d.page is .Find { d.find.replace(value);d.scan() }
     else { d.editor.replace(value);d.changed() }
 }
-fn SettingsJson.pointer(mut d:SettingsJson,hit:Hot,x:f32,y:f32,extend:bool) {
-    if hit.name=="settings.json.editor" {
-        d.page=.Text
-        let n=d.editor.point(hit.box,x,y,true)
-        d.editor.select(n,extend)
-    } else if hit.name=="settings.json.find" { d.find_mode() }
-}
-fn SettingsPane.json_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
+fn SettingsPane.json_pick(mut p:SettingsPane,hit:Hot) {
     match hit.name {
         "settings.json"=>p.json.page=.Form,
         "settings.help"=>{ p.json.page=.Form;p.action=.Some(.Edit("settings.help")) },
@@ -178,7 +171,8 @@ fn SettingsPane.json_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
         "settings.json.save"=>p.json.submit(),
         "settings.json.prev"=>p.json.next(true),
         "settings.json.next"=>p.json.next(false),
-        _=>p.json.pointer(hit,x,y,false),
+        "settings.json.find"=>p.json.find_mode(),
+        _=>{},
     }
     p.stage.dirty=true
 }
@@ -236,7 +230,9 @@ fn SettingsJson.draw(mut d:SettingsJson,mut frame:Frame,w:f32,h:f32,c:Swatches,f
     sh.tool(mut frame,rect(bar.right()+5.0,81.0,34.0,29.0),"settings.json.prev","Previous match","chevron.up",c)
     sh.tool(mut frame,rect(bar.right()+43.0,81.0,34.0,29.0),"settings.json.next","Next match","chevron.down",c)
     let editor=rect(pad,120.0,w-2.0*pad,h-162.0)
-    d.editor.paint(mut sh,editor,c,d.page is .Text || !d.editor.selection.is_empty(),"Enter a JSON object",true)
+    let style:FieldPresentation=if focus && d.page is .Text { .Focused }
+        else if !d.editor.selection.is_empty() { .Selection } else { .Inactive }
+    d.editor.paint(mut sh,mut frame,editor,c,style,"Enter a JSON object",.Multiline)
     frame.hit(editor,"settings.json.editor","","Settings JSON")
     let ok=d.problem.is_empty() && !d.stale
     let color=if ok { c.muted } else { c.accent }
@@ -244,6 +240,6 @@ fn SettingsJson.draw(mut d:SettingsJson,mut frame:Frame,w:f32,h:f32,c:Swatches,f
     sh.symbol(rect(pad,h-36.0,20.0,24.0),icon,color,13.0)
     let space=if d.find.value().is_empty() { 0.0f32 } else { 104.0f32 }
     sh.text(rect(pad+23.0,h-36.0,w-2.0*pad-space-23.0,24.0),d.message(),color,12.0)
-    frame.sheets.push(move sh)
+    frame.finish_form(move sh)
     d.find.paint_line(mut frame,font,field_inset(bar,.Search),c,field_presentation(searching),"Find in JSON")
 }

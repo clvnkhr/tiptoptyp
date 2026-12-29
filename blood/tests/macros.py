@@ -89,10 +89,13 @@ def extract(opts):
         ]):
             offset = before.index(token) + 1
             if i == 0:
-                field = s.controls()["field"]
-                x = field["x"] - field["width"] / 2 + 8 + offset * 7.83
-                y = field["y"] - field["height"] / 2 + 12
-                s.post("drag", x, y, x + 7.83, y)
+                points = []
+                for end in (offset, offset + 1):
+                    s.post("select", end, 0)
+                    cursor = s.post("ime")
+                    assert cursor["enabled"] and cursor["selection"] == [end, end]
+                    points.extend([cursor["x"], cursor["y"] + cursor["height"]/2])
+                s.post("drag", *points)
             else:
                 s.post("select", offset + 1, 0)
                 s.key("shift+left")

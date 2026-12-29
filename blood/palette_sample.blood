@@ -36,6 +36,11 @@ fn Sheet.choice_row(mut sh:Sheet,item:Choice,box:ui.Rect,selected:bool,p:Swatche
     if sample {
         sh.miniature(item.sample,x,box.y+5.0)
         x+=42.0
+    } else if item.sample.len()==1 {
+        let swatch=rect(x,box.y+(box.h-16.0)*0.5,16.0,16.0)
+        sh.fill(swatch,sample_ink(item.sample[0]),4.5)
+        sh.stroke(swatch,p.muted.with_alpha(0.36),4.5)
+        x+=24.0
     } else if item.sample.len()==4 {
         sh.color_sequence(item.sample,x,box.y+11.0)
         x+=58.0

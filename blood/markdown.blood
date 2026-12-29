@@ -81,7 +81,7 @@ fn MarkdownEditor.change(mut d:MarkdownEditor) -> Option<PreferenceAction> {
     if !d.error.is_empty() { return .None }
     .Some(.Change { name:"markdown_preamble",value:d.field.value().to_owned() })
 }
-fn MarkdownEditor.draw(d:MarkdownEditor,mut sheet:Sheet,mut frame:Frame,index:u64,y:f32,c:Swatches) {
+fn MarkdownEditor.draw(mut d:MarkdownEditor,mut sheet:Sheet,mut frame:Frame,index:u64,y:f32,c:Swatches,style:FieldPresentation) needs { ui.WindowHost } {
     let b=sheet.bounds
     let w=b.w-22.0
     let title=if d.expanded { "▾  Markdown preamble" } else { "▸  Markdown preamble" }
@@ -94,7 +94,7 @@ fn MarkdownEditor.draw(d:MarkdownEditor,mut sheet:Sheet,mut frame:Frame,index:u6
     sheet.text(rect(20.0,y+45.0,w-12.0,21.0),message,if d.error.is_empty() { c.muted } else { c.accent },12.0)
     let area=rect(20.0,y+68.0,w-12.0,188.0)
     if area.bottom()>0.0 && area.y<b.h {
-        d.field.paint(mut sheet,area,c,d.editing,"Typst source",true)
+        d.field.paint(mut sheet,mut frame,area,c,style,"Typst source",.Multiline)
         frame.hit(rect(b.x+area.x,b.y+area.y,area.w,area.h),"settings.markdown.preamble","","Typst source")
     }
 }

@@ -6,7 +6,7 @@ namespace tiptoptyp
 enum FieldOrigin { Point(u64),Word(Span),All }
 @derive(Copy,Eq)
 struct FocusKey { document:u64,focus:Responder }
-struct FieldHold<Key> { key:Key,revision:u64,origin:FieldOrigin,last_x:f32 }
+struct FieldHold<Key> { key:Key,revision:u64,origin:FieldOrigin,last_x:f32,last_y:f32 }
 struct FieldPointer<Key> {
     tracker:ui.terminal.ClickTracker=ui.terminal.ClickTracker.new()
     held:Option<FieldHold<Key>>=.None
@@ -33,9 +33,8 @@ fn FieldOrigin.selection(o:FieldOrigin,text:str,at:u64) -> ui.doc.Selection {
 }
 fn FieldPointer.press<Key>(mut pointer:FieldPointer<Key>,move key:Key,mut f:FieldEdit,x:f32,y:f32,mods:u64,now:u64) {
     pointer.held=.None
-    let .Some(line)=f.line else { return }
-    if f.doc.rev()!=line.rev { return }
-    let at=line.hit(x)
+    if !f.measured() { return }
+    let at=f.point(x,y)
     let origin=if mods&2u64!=0 {
         pointer.clear()
         FieldOrigin.Point(f.selection.anchor)
@@ -48,17 +47,16 @@ fn FieldPointer.press<Key>(mut pointer:FieldPointer<Key>,move key:Key,mut f:Fiel
     }
     let selection=origin.selection(f.value(),at)
     f.place(selection)
-    pointer.held=.Some(FieldHold<Key> { key:move key,revision:f.doc.rev(),origin,last_x:x })
+    pointer.held=.Some(FieldHold<Key> { key:move key,revision:f.doc.rev(),origin,last_x:x,last_y:y })
 }
-fn FieldPointer.motion<Key:std.Eq + std.Storable>(mut pointer:FieldPointer<Key>,key:Key,mut f:FieldEdit,kind:str,x:f32) -> bool {
+fn FieldPointer.motion<Key:std.Eq + std.Storable>(mut pointer:FieldPointer<Key>,key:Key,mut f:FieldEdit,kind:str,x:f32,y:f32=0.0) -> bool {
     let .Some(hold)=std.mem.replace(mut pointer.held,.None) else { return false }
     if kind=="down" { return false }
-    if hold.key!=key || hold.revision!=f.doc.rev() || kind=="up" && hold.last_x==x { return true }
-    let .Some(line)=f.line else { return true }
-    if line.rev!=hold.revision { return true }
-    let selection=hold.origin.selection(f.value(),line.hit(x))
+    if hold.key!=key || hold.revision!=f.doc.rev() || !f.measured() { return true }
+    if kind=="up" && hold.last_x==x && (f.view is .Single(_) || hold.last_y==y) { return true }
+    let selection=hold.origin.selection(f.value(),f.point(x,y))
     f.place(selection)
-    if kind=="move" { hold.last_x=x;pointer.held=.Some(move hold) }
+    if kind=="move" { hold.last_x=x;hold.last_y=y;pointer.held=.Some(move hold) }
     true
 }
 fn preview_field(name:str) -> Option<PreviewFocus> {
@@ -150,7 +148,7 @@ test "gesture keys, draft revisions and canceled pointers reject late releases" 
     f.reset("abc",.End)
     let p=FieldPointer.new<u64>()
     let font=FieldMetrics { host:0,face:0u8,pt:13.0,fonts:1 }
-    f.line=.Some(FieldLine { rev:f.doc.rev(),font,source:[0u64,1,2,3],x:[0.0f32,6.0,11.0,18.0] })
+    f.view=.Single(FieldLine { rev:f.doc.rev(),font,source:[0u64,1,2,3],x:[0.0f32,6.0,11.0,18.0] })
     p.press(7u64,mut f,0.0,2.0,0,1)
     assert p.motion(8u64,mut f,"move",18.0)
     assert f.selection.is_empty() && !p.motion(7u64,mut f,"up",18.0)
@@ -160,7 +158,7 @@ test "gesture keys, draft revisions and canceled pointers reject late releases" 
     assert f.value()=="abxc" && f.caret()==3 && f.selection.is_empty()
     p.press(8u64,mut f,0.0,2.0,0,3)
     assert p.held.is_none()
-    f.line=.Some(FieldLine { rev:f.doc.rev(),font,source:[0u64,1,2,3,4],x:[0.0f32,6.0,11.0,18.0,24.0] })
+    f.view=.Single(FieldLine { rev:f.doc.rev(),font,source:[0u64,1,2,3,4],x:[0.0f32,6.0,11.0,18.0,24.0] })
     p.press(8u64,mut f,0.0,2.0,0,4)
     assert p.motion(8u64,mut f,"move",24.0) && f.caret()==4
     p.clear()

@@ -98,7 +98,7 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
     score+4+penalty
 }
 fn SettingsPane.category(mut p:SettingsPane,group:str) {
-    p.query_capture.clear()
+    p.capture.clear()
     p.filter.leave()
     if (group=="Help & Tips")!=(p.group=="Help & Tips") {
         let parked=std.mem.replace(mut p.search.parked,FieldEdit {})
@@ -113,7 +113,7 @@ fn SettingsPane.category(mut p:SettingsPane,group:str) {
     p.refresh()
 }
 fn SettingsPane.focus_filter(mut p:SettingsPane) {
-    p.query_capture.clear()
+    p.capture.clear()
     p.filter.select_all()
     p.begin_filter()
 }

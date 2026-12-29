@@ -10,13 +10,15 @@ struct FieldStep {
     after:ui.doc.Selection
     joined:bool
 }
+enum FieldView { Empty, Single(FieldLine), Multiline(FieldRows) }
 struct FieldEdit {
     doc:ui.doc.Document=ui.doc.Document.new("",ui.doc.HistoryLimit {})
     steps:Vec<FieldStep>=[]
     typed_at:u64=0
+    desired_x:Option<f32>=.None
     selection:ui.doc.Selection=ui.doc.Selection {}
     composition:FieldComposition=.Idle
-    line:Option<FieldLine>=.None
+    view:FieldView=.Empty
     scroll:Option<u64>=.None
 }
 fn FieldEdit.value(f:FieldEdit) -> view str from { f } { f.doc.text() }
@@ -32,15 +34,27 @@ fn FieldEdit.select_range(mut f:FieldEdit,r:Span) {
 fn FieldEdit.select_all(mut f:FieldEdit) {
     f.place(ui.doc.Selection { anchor:0,caret:f.doc.len() })
 }
+fn FieldEdit.invalidate_mark(mut f:FieldEdit) {
+    // A temporary mark changes the glyphs in the visible rows, but
+    // the committed line breaks still belong to this revision.
+    if std.mem.replace(mut f.view,.Empty) is .Multiline(map) {
+        map.lines.clear()
+        map.cursor=ui.ImeCursor.inactive()
+        f.view=.Multiline(move map)
+    }
+}
 fn FieldEdit.leave(mut f:FieldEdit) {
-    if f.composition.active() { f.line=.None }
+    if f.composition.active() { f.invalidate_mark() }
+    f.desired_x=.None
     f.composition=.Idle
     f.typed_at=0
 }
 fn FieldEdit.preedit(mut f:FieldEdit,text:str,clause:u64=0) {
     let active=f.composition.active()
     if text.is_empty() && !active { return }
-    f.line=.None
+    f.invalidate_mark()
+    f.scroll=.None
+    f.desired_x=.None
     f.typed_at=0
     f.composition=if text.is_empty() { FieldComposition.Ended } else {
         FieldComposition.Marked { text:text.clone(),clause:ui.doc.boundary(text,std.num.min(text.len(),clause),.Before) }
@@ -56,7 +70,7 @@ fn FieldEdit.reset(mut f:FieldEdit,s:str,start:FieldStart=.Selected,history:Fiel
     let limit=if history is .Local { ui.doc.HistoryLimit {} } else { ui.doc.HistoryLimit { edits:0,bytes:0 } }
     f.doc=ui.doc.Document.new(s.clone(),limit)
     f.steps=[]
-    f.line=.None
+    f.view=.Empty
     f.scroll=.None
     f.place(ui.doc.Selection { anchor:if start is .Selected { 0u64 } else { s.len() },caret:s.len() })
 }
@@ -144,14 +158,9 @@ fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool 
         },
         .Pass=>match code {
             13 if !cmd && area=>f.replace("\n"),
-            63232|63233 if area=>{
-                let start=line_start(f.value(),at)
-                let end=line_end(f.value(),at)
-                let next=if code==63232 && start>0 { line_start(f.value(),start-1) }
-                    else if code==63233 && end<f.value().len() { end+1 } else { start }
-                let pos=if cmd { if code==63232 { 0u64 } else { f.value().len() } }
-                    else { std.num.min(line_end(f.value(),next),next+at-start) }
-                f.select(pos,shift)
+            63232|63233|63276|63277 if area=>{
+                if cmd { f.select(if code==63232 || code==63276 { 0u64 } else { f.doc.len() },shift) }
+                else if list_move(code) is .Some(m) { f.vertical(m,shift) }
             },
             _ if key.mods&13u64==0 && !key_text(code,key.mods).is_empty()=>f.replace(key_text(code,key.mods)),
             _=>return false,

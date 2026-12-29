@@ -101,7 +101,7 @@ fn Dialog.disk_key(mut d:Dialog,k:Chord,mut clipboard:str) {
     }
     d.kind=.Disk(move v)
 }
-fn Dialog.disk_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+fn Dialog.disk_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) needs { ui.WindowHost } {
     let .Disk(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
     let editing=d.active==0
     let narrow=w<760.0

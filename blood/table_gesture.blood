@@ -1,0 +1,66 @@
+namespace tiptoptyp
+
+fn TablePane.interrupt_pointer(mut p:TablePane) {
+    p.stage.down=.None
+    p.pointer.clear()
+}
+fn TablePane.cancel_input(mut p:TablePane) {
+    p.interrupt_pointer()
+    p.stage.dismiss_menu()
+    p.editor.leave()
+    p.input=.Cell
+    p.error=""
+}
+fn TablePane.resign(mut p:TablePane) {
+    p.interrupt_pointer()
+    p.stage.dismiss_menu()
+    p.focus=false
+    p.editor.leave()
+    p.field.leave()
+    p.stage.dirty=true
+}
+fn TablePane.edit_key(p:TablePane) -> TableEditKey {
+    TableEditKey { target:p.input,slot:p.slot }
+}
+fn TablePane.mark(mut p:TablePane,text:str,clause:u64) {
+    p.interrupt_pointer()
+    if p.stage.menu_text(text,true,clause) { return }
+    if p.input!=.Cell { p.editor.preedit(text,clause) }
+    else if !p.grid.cells[p.slot].locked { p.field.preedit(text,clause) }
+}
+fn TablePane.editable(p:TablePane,hit:Hot) -> bool {
+    if p.input!=.Cell { return hit.name==p.input.control() }
+    hit.name.starts_with("table.cell.") && hit.value=="${p.slot}" && p.slot==p.anchor
+}
+fn TablePane.point_input(mut p:TablePane,kind:str,x:f32,y:f32,mods:u64=0) needs { Platform } {
+    p.stage.x=x
+    p.stage.y=y
+    if p.stage.menu.is_some() {
+        let answer=p.stage.menu_pointer(kind,x,y,mods)
+        p.format_result(move answer)
+        return
+    }
+    let key=p.edit_key()
+    if kind=="down" {
+        let _=p.stage.press(x,y,true)
+        if p.stage.down is .Some(hit) && p.editable(hit) {
+            let now=Platform.nanos()
+            if p.input==.Cell { p.pointer.press(key,mut p.field,x,y,mods,now) }
+            else { p.pointer.press(key,mut p.editor,x,y,mods,now) }
+            // A selection release must never reactivate the cell and
+            // replace the selection, including on an out-and-back drag.
+            p.stage.down=.None
+        } else { p.pointer.clear() }
+    } else {
+        let handled=if p.input==.Cell { p.pointer.motion(key,mut p.field,kind,x,y) }
+            else { p.pointer.motion(key,mut p.editor,kind,x,y) }
+        if !handled && kind=="up" {
+            if p.stage.press(x,y,false) is .Some(hit) { p.pick(hit,mods&2u64!=0) }
+        } else if !handled { return }
+    }
+    p.stage.dirty=true
+}
+fn TablePane.resize(mut p:TablePane,width:u64,height:u64) needs { ui.WindowHost } {
+    p.interrupt_pointer()
+    p.stage.resize(width,height)
+}

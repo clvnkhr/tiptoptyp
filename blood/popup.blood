@@ -38,9 +38,7 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     let w=stage.width.to_f32()
     let h=stage.height.to_f32()
     let sheet=Sheet { bounds:rect(0.0,0.0,w,h) }
-    stage.frame.hits.clear()
-    stage.frame.clear_sheets()
-    d.lines.clear()
+    stage.begin_form()
     sheet.heading(d.title,p)
     let cite=d.kind is .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }
     if !d.hint.is_empty() && !cite && !(d.kind is .Diff(_) | .Files(_)) {
@@ -83,8 +81,7 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
         sheet.button(mut stage.frame,rect(x,h-45.0,width,28.0),title,title,p,i==0)
         x-=8.0
     }
-    stage.frame.sheets.push(move sheet)
-    d.paint_lines(mut stage,p)
+    stage.frame.finish_form(move sheet)
     if std.mem.replace(mut d.dropdown,.None) is .Some(index) { d.open_menu(mut stage,index) }
     stage.draw_menu(p)
     stage.present(false)

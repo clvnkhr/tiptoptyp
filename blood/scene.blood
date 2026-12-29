@@ -18,6 +18,7 @@ struct Sheet {
     bounds:ui.Rect
     fills:Vec<ui.PaintRect> = []
     words:Vec<Glyph> = []
+    fields:Vec<FieldInk> = []
     images:Vec<Sprite> = []
     symbols:Vec<SymbolMark> = []
     overlay:bool = false
@@ -76,6 +77,7 @@ struct Toolbar {
 }
 struct Frame {
     input:InputLocation=InputLocation {}
+    form_font:FieldMetrics=FieldMetrics { host:0,face:ui.FACE_REGULAR,pt:13.0,fonts:0 }
     notice_fade:Option<NoticeFade>=.None
     faces:InterfaceFaces=InterfaceFaces {}
     collaborators:Vec<PaintedPeer>=[]

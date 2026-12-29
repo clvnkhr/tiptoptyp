@@ -48,18 +48,10 @@ fn SettingsPane.marker_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs {
     p.stage.field_clipboard(k,mut clipboard,.After)
     p.stage.dirty=true
 }
-fn SettingsPane.marker_drag(mut p:SettingsPane,hit:Hot,x:f32,y:f32,extend:bool) {
-    let i=hit.owner
-    if i>=p.comments.fields.len() || y<p.settings_box().y && !extend { return }
-    if !extend { p.marker_focus(i) }
-    let at=p.comments.fields[i].point(hit.box,x,y,false)
-    p.comments.fields[i].select(at,extend)
-    p.stage.dirty=true
-}
 fn SettingsPane.markers(p:SettingsPane) -> bool {
     p.group=="Comment controls" && !p.searching() && p.comments.fields.len()==6
 }
-fn MarkerDraft.draw(d:MarkerDraft,mut sh:Sheet,mut frame:Frame,focus:FormFocus,y:f32,c:Swatches) {
+fn MarkerDraft.draw(mut d:MarkerDraft,mut sh:Sheet,mut frame:Frame,owner:Option<SettingsField>,y:f32,c:Swatches) needs { ui.WindowHost } {
     let b=sh.bounds
     let w=b.w-18.0
     sh.text(rect(10.0,y,w,20.0),"Use // in Typst or % in TeX on a separate line.",c.muted,12.0)
@@ -77,9 +69,9 @@ fn MarkerDraft.draw(d:MarkerDraft,mut sh:Sheet,mut frame:Frame,focus:FormFocus,y
             let width=(w-14.0)*0.5
             let x=16.0+k.to_f32()*width
             let r=rect(x+29.0,top+28.0,width-37.0,29.0)
-            let active=focus is .Marker(n) && n==i
+            let active=owner==.Some(.Marker(i))
             sh.text(rect(x,top+29.0,27.0,27.0),if k==0 { "Off" } else { "On" },c.muted,12.0,ui.FACE_MEDIUM)
-            d.fields[i].paint(mut sh,r,c,active,"Marker")
+            d.fields[i].paint(mut sh,mut frame,r,c,field_presentation(active),"Marker")
             if r.y>=0.0 && r.bottom()<=b.h { frame.setting_hit(b,r,marker_hit(i),"",marker_hit(i),i) }
         }
     }

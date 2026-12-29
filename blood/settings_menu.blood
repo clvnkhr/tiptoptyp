@@ -47,10 +47,9 @@ fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     true
 }
 fn SettingsPane.resign(mut p:SettingsPane) {
-    p.query_capture.clear()
-    p.filter.leave()
-    p.json.find.leave()
-    p.json.editor.leave()
+    p.capture.clear()
+    p.focus=false
+    p.sync_field()
     p.stage.dirty=true
     p.hide_help()
     p.recording=.None
@@ -72,5 +71,4 @@ fn SettingsPane.resign(mut p:SettingsPane) {
     }
     p.stage.dismiss_menu()
     p.stage.down=.None
-    p.focus=false
 }
