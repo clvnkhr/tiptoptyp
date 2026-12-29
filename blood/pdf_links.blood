@@ -3,6 +3,7 @@ namespace tiptoptyp
 @derive(std.Json)
 struct PdfLink {
     page:u64,y:f32,anchor:str,url:str,left:f32,top:f32,width:f32,height:f32,target_w:f32=0.0,target_h:f32=0.0
+    target_x:f32=0.0,positioned:bool=false
 }
 fn citation_anchor(name:str) -> str {
     let .Ok(id)=try name.strip_prefix("cite.") else { return "" }

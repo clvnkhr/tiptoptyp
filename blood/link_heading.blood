@@ -1,32 +1,57 @@
 namespace tiptoptyp
 
-// Source locations belong to the live project directory. An annotation
-// only contributes an anchor. Printed numbers are never used as keys.
+// Match a named destination first. For an unnamed one, accept exactly
+// one location from this edition. Printed numbers are never lookup keys.
 @derive(Copy,Eq)
 struct LinkLabel { ticket:u64,slot:u64 }
-enum CardHeading { Destination,Citation(str),Label { target:LinkLabel,title:str } }
-fn ReferenceView.link_label(v:ReferenceView,key:Key,anchor:str) -> Option<LinkLabel> {
+@derive(Copy,Eq)
+struct CardIndex { ticket:u64,positions:bool,source:SourceMapping }
+enum CardHeading { Destination,Source(PaperPoint),Citation(str),Label { target:LinkLabel,title:str } }
+const TYPST_LINK_MARGIN:f32=10.0
+fn PdfLink.source_point(link:PdfLink,source:SourceMapping=.None) -> PaperPoint {
+    PaperPoint { page_no:link.page,x:if link.positioned { link.target_x } else { link.target_w*0.5 },
+        y:if !link.positioned { std.num.min(36.0,link.target_h) }
+          else if source==.Tinymist { std.num.min(link.target_h,link.y+TYPST_LINK_MARGIN) } else { link.y } }
+}
+fn PaperPoint.destination_matches(point:PaperPoint,target:PaperPoint) -> bool {
+    // Typst's XYZ destination gives referenced content 10pt of space
+    // above the element, clipped at the page edge. PDFium reads floats.
+    point.page_no==target.page_no && (point.x-target.x).abs()<=0.015 &&
+        (std.num.max(0.0,point.y-TYPST_LINK_MARGIN)-target.y).abs()<=0.015
+}
+fn ReferenceView.link_label(v:ReferenceView,key:Key,anchor:str,at:Option<PaperPoint>=.None) -> Option<LinkLabel> {
     let d:view ProjectDirectory=v.data
-    if anchor.is_empty() || v.provisional || d.ticket==0 || d.entry!=.Some(key) { return .None }
+    if v.provisional || d.ticket==0 || d.entry!=.Some(key) { return .None }
+    if anchor.is_empty() && (!d.typst || at.is_none()) { return .None }
     let found:Option<LinkLabel>=.None
     for i in 0..d.labels.len() {
         let item:view ProjectLabel=d.labels[i]
         if item.definition.is_none() || item.duplicate { continue }
-        let candidate:view str=if d.typst { item.name } else { item.anchor }
-        if candidate!=anchor { continue }
+        if anchor.is_empty() {
+            if !(at is .Some(target) && item.point is .Some(p) && p.destination_matches(target)) { continue }
+        } else {
+            let candidate:view str=if d.typst { item.name } else { item.anchor }
+            if candidate!=anchor { continue }
+        }
         if found.is_some() { return .None }
         found=.Some(LinkLabel {ticket:d.ticket,slot:i})
     }
     found
 }
-fn LinkCard.describe(mut c:LinkCard,key:Key,refs:ReferenceView) {
+fn LinkCard.describe(mut c:LinkCard,p:Paper,refs:ReferenceView,source:SourceMapping) {
     let ticket=if refs.provisional { 0u64 } else { refs.data.ticket }
-    if c.directory==.Some(ticket) { return }
-    c.directory=.Some(ticket)
-    c.heading=.Destination
+    let positions=c.target.positioned && refs.data.output is .Some(out) && out.matches(p)
+    let index=CardIndex {ticket,positions,source}
+    if c.directory==.Some(index) { return }
+    c.directory=.Some(index)
+    // The action beneath a held finger may have changed while indexing.
+    if c.pressed==.Heading { c.pressed=.None }
+    c.heading=if source==.None { CardHeading.Destination } else { CardHeading.Source(c.target.source_point(source)) }
     let cite=if refs.data.typst { "" } else { citation_anchor(c.target.anchor) }
     if !cite.is_empty() { c.heading=.Citation(move cite);return }
-    let .Some(target)=refs.link_label(key,c.target.anchor) else { return }
+    let key=Key {owner:p.owner,revision:p.revision}
+    let at:Option<PaperPoint>=if positions { .Some(c.target.source_point()) } else { .None }
+    let .Some(target)=refs.link_label(key,c.target.anchor,at) else { return }
     let item:view ProjectLabel=refs.data.labels[target.slot]
     let n=item.refs.len()
     let suffix=if n==1 { "ref" } else { "refs" }
@@ -36,6 +61,7 @@ fn LinkCard.caption(c:LinkCard) -> str {
     match c.heading {
         .Label {title,..}=>title.clone(),
         .Citation(key)=>"$key  ·  Bibliography",
+        .Source(_)=>"Reveal in Source",
         .Destination=>if c.target.anchor.is_empty() { "Go to page ${c.target.page}" } else { c.target.anchor.clone() },
     }
 }
@@ -46,14 +72,14 @@ fn LinkCard.page_button(c:LinkCard) -> ui.Rect {
 fn LinkCard.paint_title(c:LinkCard,mut rim:Sheet,mut frame:Frame,sw:Swatches,prefix:str) {
     let b=c.outer
     let page=c.page_button()
-    let symbol=match c.heading { .Citation(_)=>"book",.Label {..}=>"tag",.Destination=>"doc.text" }
+    let symbol=match c.heading { .Citation(_)=>"book",.Label {..}=>"tag",.Source(_)=>"arrow.up.right",.Destination=>"doc.text" }
     let caption=c.caption()
     let label=rect(b.x+5.0,b.y+3.0,page.x-b.x-9.0,30.0)
     if label.w>=32.0 {
         rim.symbol(rect(11.0,3.0,19.0,30.0),symbol,sw.accent,13.0)
         let text=short_caption(caption,label.w-19.0)
         rim.text(line_box(rect(36.0,3.0,label.w-31.0,30.0),13.0),text,sw.ink,13.0,ui.FACE_SEMIBOLD)
-        let key=match c.heading { .Label {..}=>"label",.Citation(_)=>"bibliography",.Destination=>"jump" }
+        let key=match c.heading { .Label {..}=>"label",.Citation(_)=>"bibliography",.Source(_)=>"source",.Destination=>"jump" }
         frame.hit(label,"$prefix.$key","",caption)
     }
     let tab=rect(page.x-b.x,page.y-b.y,page.w,page.h)
@@ -84,4 +110,42 @@ test "a PDF destination requires one unambiguous anchor from the same published 
     v.provisional=false
     v.data.labels[0].duplicate=true
     assert v.link_label(key,"sec:a").is_none()
+}
+
+test "a position needs an unambiguous target and the current render, even during a click" {
+    let key=Key {owner:3,revision:2}
+    let p=Paper {owner:3,revision:2,token:5,generation:13}
+    let site=SourceSite {file:0,line:3,range:Span {}}
+    let a=PaperPoint {page_no:2,x:38.0,y:78.125}
+    let v=ReferenceView {data:ProjectDirectory {ticket:1,entry:.Some(key),typst:true,labels:[
+        ProjectLabel {name:"eq",definition:.Some(site),point:.Some(a.clone())}]}}
+    let target=PdfLink {page:2,y:68.124,anchor:"",url:"",left:20.0,top:10.0,width:16.0,height:9.0,target_x:38.0,positioned:true}
+    let page=PageSize {w:628.0,h:810.0}
+    let .Some(c)=link_card(LinkId {token:5,slot:0},target,rect(0.0,0.0,820.0,710.0),rect(100.0,40.0,16.0,12.0),page) else { assert false;return }
+    c.describe(p,v,.Tinymist)
+    assert c.heading is .Source(_)
+    v.data.output=.Some(CounterOutput.Tinymist(IndexOwner {server:5,generation:12}))
+    c.describe(p,v,.Tinymist)
+    assert c.heading is .Source(_)
+    c.pressed=.Heading
+    v.data.output=.Some(CounterOutput.Tinymist(IndexOwner {server:5,generation:13}))
+    c.describe(p,v,.Tinymist)
+    assert c.pressed==.None && c.heading is .Label {target:h,..} && h.slot==0 && h.ticket==1
+    v.data.labels.push(ProjectLabel {name:"fig",definition:.Some(site),point:.Some(a.clone())})
+    v.data.ticket=2
+    c.describe(p,v,.Tinymist)
+    assert c.heading is .Source(_)
+    p.token=0
+    p.path="/work/12.pdf"
+    v.data.labels.truncate(1)
+    v.data.output=.Some(CounterOutput.Pdf("/work/11.pdf"))
+    c.describe(p,v,.None)
+    assert c.heading is .Destination
+    v.data.output=.Some(CounterOutput.Pdf("/work/12.pdf"))
+    c.describe(p,v,.None)
+    assert c.heading is .Label {..}
+    assert !a.destination_matches(PaperPoint {page_no:1,x:38.0,y:68.125})
+    assert !a.destination_matches(PaperPoint {page_no:2,x:37.5,y:68.125})
+    assert !a.destination_matches(PaperPoint {page_no:2,x:38.0,y:69.125})
+    assert PaperPoint {page_no:1,x:2.0,y:4.5}.destination_matches(PaperPoint {page_no:1,x:2.0,y:0.0})
 }

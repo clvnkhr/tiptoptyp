@@ -1762,7 +1762,12 @@ after dismissal.
 A destination opens a zoomable page card. A unique Typst destination or
 TeX auxiliary anchor can resolve a label against the current project
 ticket and preview key. A label press navigates source and a separate
-page control navigates the preview. A web address opens only a literal
+page control navigates the preview. The Typst counter worker includes the
+page and coordinates of each labelled heading, equation and figure. A PDF
+without an anchor can match a unique position from that exact archive or
+Tinymist generation. A new counter result cannot redirect a held press.
+An unmatched destination can reveal the source with SyncTeX or Tinymist
+when the renderer supports it. A web address opens only a literal
 text card. One in-flight popup raster per paper has a four-megapixel
 limit and its own hover ticket. A stale reply cannot replace another
 card’s texture. The main page and the last ready resolution stay visible

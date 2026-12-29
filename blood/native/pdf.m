@@ -588,7 +588,8 @@ static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
         if (!dest && action) dest = pdf.actionDest(a.doc,action);
         NSString *anchor = @"", *url = @"";
         int target = -1;
-        double y = 0;
+        double y = 0, pointX = 0;
+        BOOL positioned = NO;
         if (dest) {
             target = pdf.target(a.doc,dest);
             if (target < 0 || (NSUInteger)target >= a.pages.count) continue;
@@ -596,14 +597,18 @@ static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
             int hx = 0, hy = 0, hz = 0;
             float x = 0, base = 0, z = 0;
             double h = [a.pages[target][@"h"] doubleValue];
-            if (pdf.location(dest,&hx,&hy,&hz,&x,&base,&z) && hy && isfinite(base)) y = MAX(0, MIN(h,h-base));
+            if (pdf.location(dest,&hx,&hy,&hz,&x,&base,&z) && hy && isfinite(base)) {
+                y = MAX(0, MIN(h,h-base));
+                positioned = hx && isfinite(x) && x >= 0 && x <= [a.pages[target][@"w"] doubleValue] && base >= 0 && base <= h;
+                if (positioned) pointX = x;
+            }
         } else {
             url = linkURL(a,action,YES);
             if (!url.length || url.length>2048) continue;
         }
         TTDict size = target >= 0 ? a.pages[target] : nil;
         [rows addObject:@{@"page":@(target+1),@"y":@(y),@"anchor":anchor,@"url":url,
-            @"target_w":size[@"w"] ?: @0,@"target_h":size[@"h"] ?: @0,
+            @"target_x":@(pointX),@"positioned":@(positioned),@"target_w":size[@"w"] ?: @0,@"target_h":size[@"h"] ?: @0,
             @"left":@(left),@"top":@(top),@"width":@(right-left),@"height":@(bottom-top)}];
     }
     pdf.releasePage(page);

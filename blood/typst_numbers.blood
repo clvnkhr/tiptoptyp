@@ -3,13 +3,13 @@ namespace tiptoptyp
 // The source worker can finish before or after the first page. Query
 // counters only when both exist, once per rendered set of inputs.
 @derive(Eq)
-struct CounterEdition { render:RenderReceipt, inputs:BuildInputs }
+struct CounterEdition { entry:Key, output:CounterOutput, inputs:BuildInputs }
 struct CounterRequest { token:u64, edition:CounterEdition }
 enum CounterPhase {
     Idle,
     Waiting(CounterRequest),
     Reading { request:CounterRequest, scratch:str },
-    Settled { edition:CounterEdition, values:Map<str,str> },
+    Settled { edition:CounterEdition, values:Map<str,CounterValue> },
 }
 fn CounterPhase.matches(p:CounterPhase,edition:CounterEdition) -> bool {
     match p {
@@ -26,17 +26,34 @@ fn CounterPhase.stop(mut p:CounterPhase) needs { Native } {
     }
     p=.Idle
 }
-fn counter_values(raw:str) -> Map<str,str> {
-    let values=Map.new<str,str>()
+// The counter pass already lays out the complete document. Record its
+// positions alongside the displayed numbers so unnamed PDF destinations
+// do not require another subprocess or a guess from the printed text.
+@derive(std.Json)
+struct CounterRow { name:str,number:str,point:PaperPoint }
+enum CounterValue { Rejected, Measured { number:str,point:PaperPoint } }
+@derive(std.Json,Eq)
+enum CounterOutput { Pdf(str),Tinymist(IndexOwner) }
+fn CounterOutput.matches(o:CounterOutput,p:Paper) -> bool {
+    match o {
+        .Pdf(path)=>p.token==0 && !path.is_empty() && p.path==path,
+        .Tinymist(id)=>p.token!=0 && p.token==id.server && p.generation==id.generation,
+    }
+}
+fn counter_values(raw:str) -> Map<str,CounterValue> {
+    let values=Map.new<str,CounterValue>()
     if raw.len()>1048576 { return move values }
-    let .Ok(rows)=try std.json.decode<Vec<Vec<str>>>(raw) else { return move values }
+    let .Ok(rows)=try std.json.decode<Vec<CounterRow>>(raw) else { return move values }
+    if rows.len()>4096 { return move values }
     for row in rows {
-        if row.len()!=2 || row[0].is_empty() || row[0].len()>512 { continue }
-        let name=row[0].clone()
-        let number=row[1].trim()
-        if values.contains(name) || number.len()>64 || number.contains("\n") || number.contains("\r") || number.contains("\u{0}") {
-            values.insert(move name,"")
-        } else { values.insert(move name,move number) }
+        if row.name.is_empty() || row.name.len()>512 { continue }
+        let name=row.name.clone()
+        let number=row.number.trim()
+        let p:view PaperPoint=row.point
+        if values.contains(name) || number.len()>64 || number.contains("\n") || number.contains("\r") || number.contains("\u{0}") ||
+            p.page_no==0 || p.page_no>100000 || !p.x.is_finite() || !p.y.is_finite() || p.x.abs()>1000000.0 || p.y.abs()>1000000.0 {
+            values.insert(move name,.Rejected)
+        } else { values.insert(move name,.Measured {number:move number,point:p.to_owned()}) }
     }
     move values
 }
@@ -50,7 +67,7 @@ fn Process.counter_query(mut job:Process) -> bool {
     job.args[n-1]=move source
     // A fixed expression under the same root and inputs as the page.
     // Document bytes and label names never enter the argument list.
-    job.args.push("{let items=query(selector(heading).or(math.equation,figure)).filter(it=>it.has(\"label\") and type(it.at(\"numbering\",default:none))==str);items.slice(0,calc.min(items.len(),4096)).map(it=>(str(it.label),numbering(it.numbering,..it.at(\"counter\",default:counter(it.func())).at(it.location()))))}")
+    job.args.push("{let items=query(selector(heading).or(math.equation,figure)).filter(it=>it.has(\"label\"));items.slice(0,calc.min(items.len(),4096)).map(it=>{let pos=it.location().position();let fmt=it.at(\"numbering\",default:none);let n=if type(fmt)==str {numbering(fmt,..it.at(\"counter\",default:counter(it.func())).at(it.location()))} else {\"\"};(name:str(it.label),number:n,point:(page_no:pos.page,x:pos.x.pt(),y:pos.y.pt()))})}")
     job.seconds=10
     true
 }
@@ -60,13 +77,27 @@ fn Workspace.counter_edition(w:Workspace) -> Option<CounterEdition> {
     let .Some(e)=w.directory_jobs.retained else { return .None }
     if e.active.owner!=d.owner || w.directory_identity()!=.Some(e.clone()) { return .None }
     let .Paint(render)=w.preview_read(e.entry) else { return .None }
-    .Some(CounterEdition { render,inputs:e.inputs.clone() })
+    let output:CounterOutput=match render {
+        .Pdf(key)=>{
+            let .Some(r)=w.builds.retained else { return .None }
+            if r.source!=key || r.inputs!=e.inputs { return .None }
+            .Pdf(r.pdf.clone())
+        },
+        .Tinymist(server,edition)=>.Tinymist(IndexOwner {server,generation:edition.generation}),
+    }
+    .Some(CounterEdition { entry:e.entry,output:move output,inputs:e.inputs.clone() })
 }
 fn Workspace.apply_counters(mut w:Workspace) {
-    let .Settled {values,..}=w.directory_jobs.counters else { return }
+    let .Settled {edition,values}=w.directory_jobs.counters else { return }
+    w.directory_jobs.data.output=.Some(edition.output.clone())
     for item in mut w.directory_jobs.data.labels {
+        item.point=.None
+        item.number=""
         if item.definition.is_none() || item.duplicate { continue }
-        item.number=values.get(item.name) ?? ""
+        if (try values.get(item.name)) is .Ok(.Measured {number,point}) {
+            item.number=number.clone()
+            item.point=.Some(point.clone())
+        }
     }
     w.directory_jobs.data.compiled=true
 }
@@ -86,12 +117,12 @@ fn Workspace.read_counters(mut w:Workspace,token:u64) needs { Native } {
     if !(w.directory_jobs.counters is .Waiting(r) && r.token==token) { return }
     let .Waiting(request)=std.mem.replace(mut w.directory_jobs.counters,.Idle) else { return }
     if w.counter_edition()!=.Some(request.edition.clone()) { w.prepare_counters();return }
-    let .Some(i)=w.index(request.edition.render.source().owner) else { return }
+    let .Some(i)=w.index(request.edition.entry.owner) else { return }
     let scratch=send("scratch","")
     if scratch.is_empty() { return }
     let doc=w.resolve_root(i)
     let plan=w.plan_project(i,doc,scratch,token,"",false)
-    if request.edition.render is .Tinymist(_,_) { plan.job.preview_inputs(w.prefs.get("tinymist_configuration")) }
+    if request.edition.output is .Tinymist(_) { plan.job.preview_inputs(w.prefs.get("tinymist_configuration")) }
     if !plan.job.counter_query() || !w.launch_build(mut plan,i,doc).is_empty() {
         tell("release",scratch)
         return
@@ -117,26 +148,34 @@ test "Typst counter requests use the staged source and preserve exactly the proj
     job.tool="custom-builder"
     job.args[0]="compile"
     assert !job.counter_query()
-    let values=counter_values("[[\"a\",\"(1)\"],[\"heading\",\"2.3\"],[\"a\",\"(2)\"],[\"b\",\"bad\\nvalue\"]]")
-    assert (values.get("a") ?? "bad")=="" && (values.get("heading") ?? "")=="2.3" && (values.get("b") ?? "bad")==""
+    let p=PaperPoint {page_no:4,x:47.25,y:153.0}
+    let rows:Vec<CounterRow>=[CounterRow {name:"a",number:"(1)",point:p.clone()},CounterRow {name:"heading",number:"2.3",point:p.clone()},
+        CounterRow {name:"a",number:"(2)",point:p.clone()},CounterRow {name:"b",number:"bad\nvalue",point:p.clone()},
+        CounterRow {name:"c",number:"",point:PaperPoint {page_no:0,x:0.0,y:1.0}}]
+    let values=counter_values(std.json.encode(rows))
+    assert (try values.get("heading")) is .Ok(.Measured {number,point}) && number=="2.3" && point.page_no==4 && point.x==47.25
+    for name in ["a","b","c"] { assert (try values.get(name)) is .Ok(.Rejected) }
     assert counter_values("broken").is_empty()
 }
 test "formatted counters follow the renderer, source revision, server and dependencies" {
     let k=Key {owner:3,revision:5}
-    let a=CounterEdition {render:.Tinymist(31,Edition {key:k,generation:2}),inputs:BuildInputs {files:9}}
+    let a=CounterEdition {entry:k,output:.Tinymist(IndexOwner {server:31,generation:2}),inputs:BuildInputs {files:9}}
     let pending:CounterPhase=.Reading {request:CounterRequest {token:16,edition:a.clone()},scratch:"test"}
-    let done:CounterPhase=.Settled {edition:a.clone(),values:Map.new<str,str>()}
+    let done:CounterPhase=.Settled {edition:a.clone(),values:Map.new<str,CounterValue>()}
     assert pending.matches(a) && done.matches(a)
     a.inputs.files+=1
     assert !pending.matches(a) && !done.matches(a)
     a.inputs.files-=1
-    a.render=.Tinymist(32,Edition {key:k,generation:2})
+    a.output=.Tinymist(IndexOwner {server:32,generation:2})
     assert !pending.matches(a)
-    a.render=.Tinymist(31,Edition {key:k,generation:3})
+    a.output=.Tinymist(IndexOwner {server:31,generation:3})
     assert !done.matches(a)
-    a.render=.Pdf(k)
+    a.output=.Pdf("edition-a.pdf")
     assert !pending.matches(a) && !done.matches(a)
     let pdf:CounterPhase=.Waiting(CounterRequest {token:19,edition:a.clone()})
-    a.render=.Pdf(Key {owner:3,revision:6})
+    a.output=.Pdf("edition-b.pdf")
+    assert !pdf.matches(a)
+    a.output=.Pdf("edition-a.pdf")
+    a.entry=Key {owner:3,revision:6}
     assert !pdf.matches(a)
 }

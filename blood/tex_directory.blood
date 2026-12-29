@@ -17,6 +17,7 @@ struct ProjectLabel {
     excerpt:str=""
     number:str=""
     anchor:str=""
+    point:Option<PaperPoint>=.None
 }
 @derive(std.Json)
 struct LabelCall { range:Span,label:u64,definition:bool=false,number:bool=true }
@@ -26,6 +27,7 @@ struct HintDetail { range:Span,kind:str,text:str,file:u64=0 }
 struct ProjectDirectory {
     owner:u64=0,ticket:u64=0,compiled:bool=false,build:str="",active:u64=0,typst:bool=false
     entry:Option<Key>=.None
+    output:Option<CounterOutput>=.None
     files:Vec<str>=[]
     headings:Vec<ProjectHeading>=[]
     labels:Vec<ProjectLabel>=[]

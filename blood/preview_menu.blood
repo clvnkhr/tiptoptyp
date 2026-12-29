@@ -9,16 +9,25 @@ fn MenuLocation.current(at:MenuLocation,p:Paper) -> bool {
     at.owner==p.owner && at.server==p.token && at.revision==p.revision && at.generation==p.generation &&
         at.pdf==p.path && p.visible.any({ v=>v.page==at.point.page_no })
 }
+@derive(Copy,Eq)
+enum SourceMapping { None,Tinymist,SyncTeX }
+fn Screen.source_mapping(s:Screen) -> SourceMapping {
+    let p:view Paper=s.paper
+    if p.owner==0 || s.chrome.paused { return .None }
+    if p.token!=0 { return .Tinymist }
+    if !p.path.is_empty() && s.chrome.tabs.any({ t=>t.owner==p.owner && language(t.name)==.TeX }) &&
+        (s.prefs.read("tex.synctex").as_bool() ?? true) { return .SyncTeX }
+    .None
+}
 fn Screen.page_menu(s:Screen,b:ui.Rect,x:f32,y:f32) -> Option<EditorMenu> {
     let p:view Paper=s.paper
-    if p.owner==0 || !p.painted || s.chrome.paused { return .None }
-    if p.token==0 && !s.chrome.tabs.any({ t=>t.owner==p.owner && language(t.name)==.TeX }) { return .None }
+    if !p.painted || s.source_mapping()==.None { return .None }
     let point=p.point(x-b.x,y-b.y)?
     let target=MenuLocation { owner:p.owner,server:p.token,revision:p.revision,generation:p.generation,pdf:p.path.clone(),point:move point }
     .Some(EditorMenu { x,y,rows:[item("Reveal in Source","preview.reveal_source")],location:.Some(move target) })
 }
 fn Screen.page_choose(mut s:Screen,target:MenuLocation) {
-    if target.current(s.paper) && !s.chrome.paused { s.inverse(target.point) }
+    if target.current(s.paper) && s.source_mapping()!=.None { s.inverse(target.point) }
 }
 fn Screen.inverse(mut s:Screen,point:PaperPoint) {
     if s.paper.token!=0 {

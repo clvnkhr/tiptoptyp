@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 @derive(Copy,Eq)
 enum LinkPart { None,Body,Viewer,Heading,Page,Close }
-enum LinkInput { Pass,Closed,Handled,Wait(u64),Page(u64),Citation(str),Label(LinkLabel),File(u64) }
+enum LinkInput { Pass,Closed,Handled,Wait(u64),Page(u64),Source(PaperPoint),Citation(str),Label(LinkLabel),File(u64) }
 fn LinkCard.part(c:LinkCard,x:f32,y:f32) -> LinkPart {
     if !covers(c.outer,x,y) { return .None }
     if covers(c.viewer,x,y) { return .Viewer }
@@ -44,6 +44,7 @@ fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut s
                     return match view.heading {
                         .Label {target,..}=>.Label(target),
                         .Citation(key)=>.Citation(key.clone()),
+                        .Source(point)=>.Source(point.clone()),
                         .Destination=>.Page(view.target.page),
                     }
                 }
@@ -107,6 +108,7 @@ fn Screen.link_input(mut s:Screen,asset:bool,kind:str,x:f32,y:f32,allowed:bool) 
                 s.emit("pdf.link.follow",std.json.encode(file),0,0,ticket)
             }
         },
+        .Source(point)=>if !asset && s.source_mapping()!=.None { s.inverse(point) },
         .Citation(key)=>s.emit("pdf.link.citation",key,s.paper.owner,s.paper.revision),
         .Label(l)=>if !s.refs.provisional && s.refs.data.ticket==l.ticket &&
             s.refs.data.entry==.Some(Key {owner:s.paper.owner,revision:s.paper.revision}) {

@@ -86,6 +86,26 @@ def exercise(opts):
             assert 0 < send("links")["viewport"]["width"] < 1 and position() == original
             send("key", "escape")
             assert not send("links")["visible"] and position() == original
+            # Typst uses only XYZ coordinates for the equation, even
+            # though both the section and the equation have labels.
+            eq = next(c for c in controls() if c["name"] == "preview.link.page" and not c["hint"])
+            move(eq)
+            wait_for("compiled equation label", lambda: send("links")["ready"] and
+                     (c := control("label")) and c["hint"].startswith("eq ") and "1 ref" in c["hint"])
+            assert send("links")["anchor"] == "" and send("links")["page"] == 2
+            shot("equation")
+            if detached:
+                page_button = control("destination")
+                send("click", page_button["x"], page_button["y"])
+                settled(s, 2, True)
+                s.trigger("preview.back")
+                settled(s, 1, True)
+                wait_for("links restored on page one", lambda: control("url"))
+            else:
+                header = control("label")
+                send("click", header["x"], header["y"])
+                wait_for("exact equation definition", lambda: s.selection() == [SOURCE.index("<eq>"), 0])
+                assert position() == original
             move(control("url"))
             wait_for("literal address", lambda: send("links")["ready"] and control("address"))
             assert control("address")["hint"] == "https://example.org/heat?x=2#notes"
@@ -119,7 +139,7 @@ def exercise(opts):
             else:
                 send("key", "escape")
             assert not s.path.with_suffix(".pdf").exists() and s.path.read_text() == s.source() == SOURCE
-            print("PASS", renderer, surface, "label, refs, hover cancellation, URL, local excerpt, isolated zoom and unchanged source", flush=True)
+            print("PASS", renderer, surface, "label, refs, unnamed equation, hover cancellation, URL, local excerpt, isolated zoom and unchanged source", flush=True)
 
         # Docking closes the old surface. A stale card cannot open replacement
         # bytes or inherit an earlier mouse-down, even on a matching path.

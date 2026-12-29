@@ -345,7 +345,7 @@ fn PageCoverage.consider(mut pick:PageCoverage,page:u64,top:f32,bottom:f32,heigh
         pick.painted=painted
     }
 }
-fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,mut sequence:u64,refs:ReferenceView,focused:bool,hold:bool=false) needs { Platform,ui.WindowHost } {
+fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,mut sequence:u64,refs:ReferenceView,focused:bool,hold:bool=false,source:SourceMapping=.None) needs { Platform,ui.WindowHost } {
     p.presented=false
     p.sources.wanted=.None
     if box.w<5.0 || box.h<5.0 { p.painted=false;return }
@@ -422,7 +422,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     frame.sheets.push(move overlay)
     p.index_links(box,mut frame,mut sequence)
     frame.hit(box,if p.asset { "asset" } else { "preview" })
-    p.draw_link(mut frame,theme,bg,fg,mut host,refs)
+    p.draw_link(mut frame,theme,bg,fg,mut host,refs,source)
 }
 fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
     for v in p.visible {

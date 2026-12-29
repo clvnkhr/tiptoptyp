@@ -93,6 +93,50 @@ def interaction(s, detached, opts, destination=None):
     print("PASS", "detached" if detached else "docked", "same number, different anchors, cancel, zoom, drag, reset and exact page stability", flush=True)
 
 
+def reveal_unlabelled(opts):
+    """A target with no directory mapping still has a source location."""
+    tex = r"""\documentclass{article}
+\usepackage[margin=0.7in]{geometry}
+\usepackage[colorlinks]{hyperref}
+\begin{document}
+A reference with \hyperlink{proof-start}{no label}.
+\newpage
+\hypertarget{proof-start}{Start of proof.} The energy estimate.
+\end{document}
+"""
+    typ = """#set page(width: 360pt,height: 480pt,margin: 32pt)
+A reference with #link((page:2,x:37pt,y:37pt))[no label].
+#pagebreak()
+Start of proof. The energy estimate.
+"""
+    name = "SeekTarget.typ" if opts.interactive else "SeekTarget.tex"
+    source = typ if opts.interactive else tex
+    renderer = "Tinymist" if opts.interactive else "PDFium"
+    profile = {**PROFILE, "hover_delay_ms": 110}
+    with workspace(name, source, opts, profile=profile, extra=("--ui-theme", "blood-dark")) as s:
+        s.post("resize", 1386, 780)
+        s.renderer(renderer)
+        s.select(0)
+        settled(s, 1)
+        paper = s.controls()["preview"]
+        s.post("hover", paper["x"]+200, paper["y"]+100)
+        wait_for("unlabelled annotation", lambda: "preview.link.page" in s.controls())
+        hit = s.controls()["preview.link.page"]
+        s.post("hover", hit["x"], hit["y"])
+        wait_for("source heading", lambda: s.post("links")["ready"] and "preview.link.source" in s.controls())
+        assert s.post("links")["page"] == 2 and "preview.link.label" not in s.controls()
+        if opts.capture:
+            s.snapshot("unlabelled-reference")
+        button = s.controls()["preview.link.source"]
+        s.post("click", button["x"], button["y"])
+        target = source.index("Start of proof")
+        low = target if opts.interactive else source.index(r"\hypertarget")
+        wait_for("reveal second-page source", lambda: low <= s.selection()[0] <= target+2)
+        assert s.post("state")["pane"] == "source" and s.post("geometry")["page"] == 1
+        assert not s.post("links")["visible"] and s.path.read_text() == s.source() == source
+        print("PASS", renderer, "unlabelled destination maps back to source and keeps the reading position", flush=True)
+
+
 def check(opts):
     with tempfile.TemporaryDirectory() as path:
         f = prepare_link_preview(Path(path))
@@ -123,4 +167,5 @@ def check(opts):
 if __name__ == "__main__":
     opts = configure(argparse.ArgumentParser())
     preview_typst_links.exercise(opts)
+    reveal_unlabelled(opts)
     check(opts)
