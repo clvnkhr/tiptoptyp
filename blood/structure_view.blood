@@ -100,7 +100,7 @@ fn Decorations.structure(mut style:Decorations,detail:Structure,options:Preferen
 }
 fn TextArea.matching(a:TextArea) -> Option<DelimiterPair> {
     if !a.selection.empty() || a.lines.is_empty() { return .None }
-    let row=a.lines[a.row(a.caret())]
+    let row=a.lines[a.caret_row()]
     if row.span.start>a.caret() { return .None }
     nearest_pair(a.styles.syntax.pairs,row.offset+units(a.value[row.span.start..a.caret()]))
 }

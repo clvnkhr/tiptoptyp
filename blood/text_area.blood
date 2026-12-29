@@ -19,6 +19,9 @@ struct TextArea {
     value:str = ""
     selection:Span = Span {}
     anchor:u64 = 0
+    side:WrapSide=.Leading
+    desired_x:Option<f32>=.None
+    killed:str=""
     folds:Vec<FoldMark> = []
     islands:Vec<Span>=[]
     styles:Decorations=Decorations {}
@@ -67,6 +70,8 @@ fn TextArea.set(mut a:TextArea,text:str) {
     a.reveal_row=.None
     a.selection=Span {}
     a.anchor=0
+    a.side=.Leading
+    a.desired_x=.None
     a.styles=Decorations {}
     a.sticky=move sticky
     a.seen=.None
@@ -77,15 +82,21 @@ fn TextArea.set(mut a:TextArea,text:str) {
 fn TextArea.select(mut a:TextArea,r:Span,reveal:bool) {
     if r.end<r.start { return }
     let .Some(range)=native_span(a.value,r.start,r.end-r.start) else { return }
-    if a.selection!=range { a.marked=.None }
-    a.selection=range
-    a.anchor=range.start
+    if a.selection!=range {
+        a.marked=.None
+        a.selection=range
+        a.anchor=range.start
+        a.side=.Leading
+        a.desired_x=.None
+    }
     a.reveal=a.reveal || reveal
 }
 fn TextArea.caret(a:TextArea) -> u64 { if a.selection.start==a.anchor { a.selection.end } else { a.selection.start } }
 fn TextArea.highlight(mut a:TextArea,at:u64,extend:bool) {
     if at>a.value.len() || !a.value.is_char_boundary(at) { return }
     a.marked=.None
+    a.side=.Leading
+    a.desired_x=.None
     if !extend { a.anchor=at }
     a.selection=Span { start:std.num.min(at,a.anchor),end:std.num.max(at,a.anchor) }
     a.reveal=true
@@ -232,7 +243,7 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
     a.reveal_row=.None
     if a.reveal || a.seek.is_some() {
         let pos=a.seek ?? a.caret()
-        let row=a.row(pos)
+        let row=if a.seek.is_some() { a.row(pos) } else { a.caret_row() }
         a.reveal_row=.Some(row)
         let y=row.to_f32()*a.height
         if a.seek.is_some() && (y<a.scroll+2.0*a.height || y+a.height>a.scroll+r.h) {
@@ -278,7 +289,7 @@ fn TextArea.point(a:TextArea,x:f32,y:f32) -> u64 {
     if unordered { nearest } else { at }
 }
 fn TextArea.page(mut a:TextArea,op:str,h:f32) -> str {
-    let y=a.row(a.caret()).to_f32()*a.height
+    let y=a.caret_row().to_f32()*a.height
     if op.starts_with("vim.z") {
         let margin=if op.ends_with("t") { 0.0 } else if op.ends_with("b") { 1.0 } else { 0.5 }
         a.scroll=y-(h-a.height)*margin

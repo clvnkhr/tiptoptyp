@@ -64,6 +64,11 @@ def actions(opts):
         assert len(rows) == 3, rows
         single, = [i for i, row in rows if "indefinite" in row["label"]]
         spell, = [i for i, row in rows if "sentnce" in row["label"]]
+        s.post("focus", "source")
+        s.select(0)
+        for _ in range(2):
+            s.key("cmd+semicolon")
+            assert s.selection() == [text.index("sentnce") + 1, 7]
         s.button(f"problem.{spell}")
         assert s.selection() == [text.index("sentnce") + 1, 7]
         if opts.capture:

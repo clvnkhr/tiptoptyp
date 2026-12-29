@@ -50,7 +50,7 @@ fn History.amend(mut h:History,node:u64,source:str) {
 }
 fn Document.stroke(mut d:Document,op:str,text:str,p:Preferences,now:u64) -> bool {
     let prev=std.mem.replace(mut d.typing,.None)
-    let typing=op!="paste" && d.history.group==0 && d.session.is_none() && !p.enabled("vim_mode",false)
+    let typing=op!="paste" && !op.starts_with("editor.") && d.history.group==0 && d.session.is_none() && !p.enabled("vim_mode",false)
     let continues=typing && prev is .Some(run) && run.continues(d,now)
     let node=d.history.cursor
     let changed=d.input(op,text,p)

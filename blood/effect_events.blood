@@ -4,7 +4,7 @@ namespace tiptoptyp
 struct EditorImpulse { owner:u64,action:EffectAction,bytes:u64 }
 fn action_effect(action:str) -> Option<EffectAction> {
     match action {
-        "typed"=>.Some(.Typing),"paste"=>.Some(.Paste),"backspace"=>.Some(.Delete),"newline"=>.Some(.Newline),
+        "typed"|"editor.transpose"=>.Some(.Typing),"paste"=>.Some(.Paste),"backspace"=>.Some(.Delete),"newline"|"editor.open_line"=>.Some(.Newline),
         "indent"|"outdent"=>.Some(.Indent),"fold.cut"=>.Some(.Cut),"edit.toggle_comment"=>.Some(.Comment),
         "edit.undo"=>.Some(.Undo),"edit.redo"|"edit.redo_alternate"=>.Some(.Redo),_=>.None,
     }
@@ -37,7 +37,7 @@ fn CursorSample.delta(sample:CursorSample,prior:CursorSample) -> Option<FxPoint>
 fn TextArea.sample(a:TextArea,b:ui.Rect) -> Option<CursorSample> {
     if a.lines.is_empty() || b.w<=0.0 || b.h<=0.0 { return .None }
     let caret=a.caret()
-    let row=a.row(caret)
+    let row=a.caret_row()
     let line=a.lines[row].span
     let x=a.gutter+a.offset_x(line.start,std.num.min(line.end,caret))-a.pan
     let y=(row.to_f32()+0.5)*a.height-a.scroll

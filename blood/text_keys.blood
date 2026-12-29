@@ -1,0 +1,170 @@
+namespace tiptoptyp
+
+// A soft break has two insertion points for the same byte. Only an
+// explicit move to the trailing edge uses the previous row.
+@derive(Eq,Copy)
+enum WrapSide { Leading, Trailing }
+fn at_wrap(rows:Vec<ScreenRow>,index:u64,at:u64,side:WrapSide) -> u64 {
+    if side==.Trailing && index>0 && index<rows.len() && !rows[index].first &&
+            rows[index].span.start==at && rows[index-1].span.end==at && !rows[index-1].spacer { index-1 } else { index }
+}
+fn TextArea.caret_row(a:TextArea) -> u64 {
+    let at=a.caret()
+    at_wrap(a.lines,a.row(at),at,a.side)
+}
+
+// Let Blood UI decode common shortcuts in both documents and controls.
+// These additional intents need a wrap map or app-owned editing state.
+@derive(Copy,Eq)
+enum TextKey {
+    Row(ListMove), Paragraph(bool), Document(bool),
+    Center, Transpose, OpenLine, Yank, None
+}
+fn Chord.text_key(k:Chord) -> TextKey {
+    let flags=k.mods&13u64
+    let right=k.code==63233 || k.code==63277
+    if flags==8 {
+        return match k.code {
+            112=>.Row(.Previous),110=>.Row(.Next),118=>.Row(.PageDown),
+            108=>.Center,116=>.Transpose,111=>.OpenLine,121=>.Yank,_=>.None,
+        }
+    }
+    if k.code==63232 || k.code==63233 || k.code==63276 || k.code==63277 {
+        if flags==1 { return .Document(right) }
+        if flags==4 && k.code<=63233 { return .Paragraph(right) }
+        if (flags==0 || flags==4) && list_move(k.code) is .Some(m) { return .Row(m) }
+    }
+    .None
+}
+fn Chord.plain_paste(k:Chord) -> bool { k.code==118 && (k.mods==7 || k.mods==3) }
+fn Chord.text_binding(k:Chord) -> ui.EditKey {
+    if k.plain_paste() { return .Paste }
+    ui.edit_key(ui.engine.mac_key(k.code),ui.engine.mac_mods(k.mods.to_u32()))
+}
+fn Chord.edits_text(k:Chord) -> bool {
+    !(k.text_binding() is .Pass) || k.text_key()!=.None
+}
+fn Chord.kill(k:Chord) -> bool { k.mods&13u64==8 && (k.code==107 || k.code==117) }
+fn line_limit(text:str,at:u64) -> u64 {
+    let end=line_end(text,at)
+    if end>0 && text.byte(end-1)==13 { end-1 } else { end }
+}
+fn paragraph_step(text:str,at:u64,right:bool) -> u64 {
+    let edge=if right { line_limit(text,at) } else { line_start(text,at) }
+    if at!=edge { return edge }
+    if right && at<text.len() { return line_limit(text,text.next_grapheme(at)) }
+    if !right && at>0 { return line_start(text,text.prev_grapheme(at)) }
+    at
+}
+fn text_step(text:str,at:u64,right:bool,unit:ui.CaretUnit) -> u64 {
+    if unit is .Grapheme {
+        if right { return if at<text.len() { text.next_grapheme(at) } else { at } }
+        return if at>0 { text.prev_grapheme(at) } else { at }
+    }
+    let edge=if right { line_limit(text,at) } else { line_start(text,at) }
+    if unit is .Line { return edge }
+    // Do not erase the next paragraph's first word when crossing a newline.
+    if at==edge { return text_step(text,at,right,.Grapheme) }
+    let start=std.num.min(at,edge)
+    start+ui.edit_step(text,start,std.num.max(at,edge)-start,at-start,right,.Word)
+}
+fn text_transposition(text:str,at:u64) -> Option<(Span,str)> {
+    let start=line_start(text,at)
+    if at<=start { return .None }
+    let mid=if at==line_limit(text,at) { text.prev_grapheme(at) } else { at }
+    if mid<=start { return .None }
+    let first=text.prev_grapheme(mid)
+    let end=text.next_grapheme(mid)
+    .Some((Span { start:first,end },"${text[mid..end]}${text[first..mid]}"))
+}
+fn TextArea.step(a:TextArea,k:Chord,right:bool,unit:ui.CaretUnit) -> u64 {
+    if unit is .Line && k.mods&1u64!=0 && !a.lines.is_empty() {
+        let r=a.lines[a.caret_row()].span
+        return if right { r.end } else { r.start }
+    }
+    text_step(a.value,a.caret(),right,unit)
+}
+fn TextArea.vertical(mut a:TextArea,m:ListMove,extend:bool,h:f32) {
+    if a.lines.is_empty() { return }
+    let current=a.caret_row()
+    let row=a.lines[current]
+    let x=a.desired_x ?? a.offset_x(row.span.start,std.num.min(a.caret(),row.span.end))
+    let page=std.num.max(1u64,(ui.nonneg_f32(h-a.height)/a.height).to_u64())
+    let j=m.index(current,a.lines.len()-1,page)
+    let up=m==.Previous || m==.PageUp
+    while a.lines[j].spacer && j>0 && j+1<a.lines.len() {
+        if up { j-=1 } else { j+=1 }
+    }
+    let edge=current==j || a.lines[j].spacer
+    let pos=if edge { if up { 0u64 } else { a.value.len() } }
+        else { a.point(a.gutter+x-a.pan,(j.to_f32()+0.5)*a.height-a.scroll) }
+    a.highlight(pos,extend)
+    if !edge && pos==a.lines[j].span.end { a.side=.Trailing }
+    a.desired_x=.Some(x)
+}
+fn TextArea.move_key(mut a:TextArea,code:i32,mods:u64,h:f32=0.0) -> bool {
+    let k=Chord { code,mods }
+    let shift=mods&2u64!=0
+    match k.text_key() {
+        .Document(right)=>a.highlight(if right { a.value.len() } else { 0u64 },shift),
+        .Paragraph(right)=>a.highlight(paragraph_step(a.value,a.caret(),right),shift),
+        .Row(m)=>a.vertical(m,shift,h),
+        _=>{
+            let .Move { unit,right,extend }=k.text_binding() else { return false }
+            let to=if code==63273 { 0u64 } else if code==63275 { a.value.len() }
+                else if !extend && unit is .Grapheme && !a.selection.empty() {
+                    if right { a.selection.end } else { a.selection.start }
+                } else { a.step(k,right,unit) }
+            a.highlight(to,extend)
+            if right && unit is .Line && code==63235 { a.side=.Trailing }
+        },
+    }
+    true
+}
+fn TextArea.scroll_key(mut a:TextArea,k:Chord,h:f32) -> bool {
+    if k.text_key()==.Center || k.mods==1 && k.code==106 { a.scroll=(a.caret_row().to_f32()+0.5)*a.height-h*0.5 }
+    else if k.mods==0 {
+        let step=std.num.max(a.height,h-a.height)
+        match k.code {
+            63273=>a.scroll=0.0,63275=>a.scroll=a.lines.len().to_f32()*a.height,
+            63276=>a.scroll-=step,63277=>a.scroll+=step,_=>return false,
+        }
+    } else { return false }
+    a.reveal=false
+    a.seek=.None
+    a.limit(h)
+    true
+}
+fn Screen.text_edit(mut s:Screen,k:Chord) -> bool {
+    if s.code.scroll_key(k,s.layout.code.h) {
+        if !s.code.carets.is_empty() { s.emit("peer.scroll") }
+        s.stage.dirty=true
+        return true
+    }
+    if k.mods==1 && k.code==101 { s.emit("edit.find_selection");return true }
+    if k.code==59 && (k.mods==1 || k.mods==3) {
+        s.emit(if k.mods==1 { "writing.next" } else { "view.problems" })
+        return true
+    }
+    if s.code.move_key(k.code,k.mods,s.layout.code.h) { s.selected("selection");return true }
+    match k.text_key() {
+        .OpenLine=>s.selected("editor.open_line"),
+        .Transpose=>s.selected("editor.transpose"),
+        .Yank=>if !s.code.killed.is_empty() { let text=s.code.killed.clone();s.selected("paste",text) },
+        _=>{
+            let .Delete { unit,right }=k.text_binding() else { return false }
+            if s.code.selection.empty() {
+                // Keep paired-delimiter deletion on the normal document path.
+                if !right && unit is .Grapheme { s.selected("backspace");return true }
+                let at=s.code.caret()
+                let to=s.code.step(k,right,unit)
+                if k.kill() && to==at { to=text_step(s.code.value,at,right,.Grapheme) }
+                if to==at { return true }
+                s.code.highlight(to,true)
+            }
+            if k.kill() { s.code.killed=s.code.selection.text(s.code.value) }
+            s.selected("backspace")
+        },
+    }
+    true
+}

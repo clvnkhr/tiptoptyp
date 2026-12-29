@@ -23,14 +23,14 @@ fn Screen.diff_key(mut s:Screen,code:i32,mods:u64,mut clipboard:str) -> bool nee
     if code==9 { s.set_focus(.Source);s.stage.dirty=true;return true }
     if mods==1 && code==97 { return s.diff_command("edit.select_all",mut clipboard) }
     if mods==1 && code==99 { return s.diff_command("edit.copy",mut clipboard) }
-    if s.before.move_key(code,mods) { s.stage.dirty=true;return true }
+    if s.before.move_key(code,mods,s.layout.code.h) { s.stage.dirty=true;return true }
     if code==63276 || code==63277 {
         s.code.scroll+=s.layout.code.h*(if code==63276 { -0.9f32 } else { 0.9f32 })
         s.code.limit(s.layout.code.h)
         s.stage.dirty=true
         return true
     }
-    mods&9u64==0
+    mods&9u64==0 || Chord { code,mods }.edits_text()
 }
 
 fn DiffBand.track(b:DiffBand,count:u64,height:f32) -> ui.Rect {

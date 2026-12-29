@@ -3,6 +3,7 @@ import argparse
 import subprocess
 from document import ROOT, configure, workspace, wait_for
 from settings_search import prefs
+from text_keys import shortcuts
 from menus import menu, closed
 
 
@@ -71,3 +72,4 @@ if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
     subprocess.run([ROOT / "blood/out/window-input"], check=True, timeout=12)
     interaction(options)
+    shortcuts(options)

@@ -218,6 +218,21 @@ fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Nat
         if action.starts_with("edit.find") { tell("previewFind",action) }
         return
     }
+    if action=="edit.find_selection" {
+        let r=w.tabs[i].selection
+        if r.empty() { return }
+        w.find.panel.query=r.text(w.tabs[i].source)
+        w.find.panel.regex=false
+        w.find.invalidate()
+        w.find.scan(w.tabs[i])
+        if w.find.state is .Ready(_) && std.mem.replace(mut w.find.state,.Empty) is .Ready(set) {
+            let at=set.lower(r.start)
+            if at<set.matches.len() && set.matches[at].span==r { set.selected=.Some(at) }
+            w.find.state=.Ready(move set)
+        }
+        w.find.paint(false)
+        return
+    }
     if !w.tabs[i].folds.is_empty() { let _ = w.tabs[i].fold("editor.expand_all"); w.show(false) }
     let replacing = action == "edit.replace_one" || action == "edit.replace_all"
     let opening = action == "edit.find" || action == "edit.find_replace" ||

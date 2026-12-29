@@ -34,7 +34,7 @@ fn chord(key:str,flags:str="") -> Option<Chord> {
     let count=if physical { parts.len() } else { parts.len()-1 }
     for i in 0..count {
         let n=match parts[i] {
-            "primary"|"cmd"|"command"=>1u64,"shift"=>2u64,"alt"|"option"=>4u64,
+            "primary"|"cmd"|"command"=>1u64,"shift"=>2u64,"alt"|"option"|"opt"=>4u64,
             "ctrl"|"control"=>8u64,"none"=>0u64,_=>return .None,
         }
         mods=mods|n
@@ -53,37 +53,6 @@ fn vim_stroke(code:i32,mods:u64) -> str {
         27=>"<esc>",13=>"<cr>",127=>"<bs>",63272=>"<delete>",9=>if mods&2u64!=0 { "<s-tab>" } else { "<tab>" },
         63234=>"<left>",63235=>"<right>",63232=>"<up>",63233=>"<down>",63273=>"<home>",63275=>"<end>",_=>"",
     }
-}
-fn TextArea.move_key(mut a:TextArea,code:i32,mods:u64) -> bool {
-    let at=a.caret()
-    let shift=mods&2u64!=0
-    let cmd=mods&1u64!=0
-    let alt=mods&4u64!=0
-    let v:view str=a.value
-    let n=match code {
-        63232 if cmd=>0u64,63233 if cmd=>v.len(),
-        63273=>0u64,63275=>v.len(),
-        63234 if cmd=>line_start(v,at),63235 if cmd=>line_end(v,at),
-        63234 if !shift && !a.selection.empty()=>a.selection.start,
-        63235 if !shift && !a.selection.empty()=>a.selection.end,
-        63234 if at>0=>if alt { word_range(v,v.prev_grapheme(at)).start } else { v.prev_grapheme(at) },
-        63235 if at<v.len()=>if alt { std.num.max(v.next_grapheme(at),word_range(v,at).end) } else { v.next_grapheme(at) },
-        63232|63233 if !a.lines.is_empty()=>{
-            let i=a.row(at)
-            let run=a.lines[i]
-            let x=a.offset_x(run.span.start,std.num.min(at,run.span.end))
-            if code==63232 && i==0 { 0u64 } else {
-                let j=if code==63232 { i-1 } else { i+1 }
-                while j<a.lines.len() && a.lines[j].spacer {
-                    if code==63232 { if j==0 { break };j-=1 } else { j+=1 }
-                }
-                a.point(a.gutter+x-a.pan,(j.to_f32()+0.5)*a.height-a.scroll)
-            }
-        },
-        _=>return false,
-    }
-    a.highlight(n,shift)
-    true
 }
 fn field_shortcut(name:str) -> Option<Chord> {
     let code=match name {
@@ -186,7 +155,8 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     }
     if s.focus.shelf().is_some() && s.rail_key(code,mods) { return true }
     if s.field_active() && s.field_key(Chord { code,mods },mut clipboard) { return true }
-    if vim && mods&1u64==0 && s.focus==.Source && !stroke.is_empty() {
+    let insert_motion=s.chrome.vim=="INSERT" && mods&8u64==0 && (code>=63232 || mods&4u64!=0)
+    if vim && !insert_motion && mods&1u64==0 && s.focus==.Source && !stroke.is_empty() {
         s.selected("vim.key",stroke)
         return true
     }
@@ -199,6 +169,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
             return true
         }
     }
+    if (Chord { code,mods }).plain_paste() { s.command("edit.paste","",mut clipboard);return true }
     if s.panel_active() { s.panel_input(code);return true }
     if s.terminal_active() {
         s.emit("terminal.key",key_text(code,mods),code.to_u64(),mods,s.terminal)
@@ -217,15 +188,10 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
         return true
     }
     if s.field_active() { return true }
-    if s.code.move_key(code,mods) { s.selected("selection");return true }
+    if s.focus==.Source && s.text_edit(Chord { code,mods }) { return true }
     match code {
         13=>s.selected("newline"),
         9=>s.selected(if mods&2u64!=0 { "outdent" } else { "indent" }),
-        127=>s.selected("backspace"),
-        63272=>{
-            if s.code.selection.empty() && s.code.caret()<s.code.value.len() { s.code.highlight(s.code.value.next_grapheme(s.code.caret()),true) }
-            if !s.code.selection.empty() { s.selected("backspace") }
-        },
         _ if mods&9u64==0=>s.insert_text(key_text(code,mods)),
         _=>return false,
     }

@@ -84,6 +84,59 @@ static bool hidden(uint64_t host) {
     return s && s->window && !s->window.visible && !s->window.keyWindow;
 }
 
+// Exercise the native NSEvent -> Blood key path independently from CLI
+// chord parsing. Real arrow events also carry NumericPad and Function.
+static bool editing_keys(uint64_t host) {
+    BORROW_SHELL(s,host);
+    if (!s || !hidden(host)) return false;
+    UiImeCursor cursor={.w=1,.h=15,.active=1};
+    if (!blood_ui_set_ime_cursor(host,&cursor,1)) return false;
+    HostEvent buffer[32];
+    for (int i=0;i<8 && blood_ui_poll(host,0,buffer,32);i++) {}
+    const NSEventModifierFlags nav=NSEventModifierFlagNumericPad|NSEventModifierFlagFunction;
+    const struct { unsigned short key; NSEventModifierFlags flags; unichar c; uint32_t mods; } steps[]={
+        {123,nav|NSEventModifierFlagCommand,NSLeftArrowFunctionKey,1},
+        {124,nav|NSEventModifierFlagCommand|NSEventModifierFlagShift,NSRightArrowFunctionKey,3},
+        {126,nav|NSEventModifierFlagCommand,NSUpArrowFunctionKey,1},
+        {125,nav|NSEventModifierFlagCommand,NSDownArrowFunctionKey,1},
+        {123,nav|NSEventModifierFlagOption,NSLeftArrowFunctionKey,4},
+        {51,NSEventModifierFlagCommand,127,1},
+        {117,NSEventModifierFlagOption|NSEventModifierFlagFunction,NSDeleteFunctionKey,4},
+        {0,NSEventModifierFlagControl,'a',8},
+        {14,NSEventModifierFlagControl|NSEventModifierFlagShift,'e',10},
+    };
+    for (size_t step=0;step<sizeof(steps)/sizeof(steps[0]);step++) {
+        unichar c=steps[step].c;
+        NSString *base=[NSString stringWithCharacters:&c length:1];
+        unichar code=steps[step].mods&8 ? (c & 31) : c;
+        NSEvent *key=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+            modifierFlags:steps[step].flags timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:s->window.windowNumber context:nil characters:[NSString stringWithCharacters:&code length:1]
+            charactersIgnoringModifiers:base isARepeat:NO keyCode:steps[step].key];
+        if (!key || key.window!=s->window) return false;
+        [NSApp postEvent:key atStart:NO];
+        int got=0;
+        for (int attempt=0;attempt<8;attempt++) {
+            uint64_t n=blood_ui_poll(host,0,buffer,32);
+            for (uint64_t i=0;i<n;i++) {
+                HostEvent e=buffer[i];
+                if (e.kind==8u || e.kind==UI_EV_COMMIT) return false;
+                if (e.kind==7u) {
+                    if (e.mods!=steps[step].mods || e.a!=c || e.b!=steps[step].key) {
+                        fprintf(stderr,"mac key %zu translated as %d + %u (%d)\n",step,e.a,e.mods,e.b);
+                        return false;
+                    }
+                    got++;
+                }
+            }
+            if (got && !n) break;
+        }
+        if (got!=1) { fprintf(stderr,"mac key %zu received %d times\n",step,got);return false; }
+    }
+    cursor.active=0;
+    return blood_ui_set_ime_cursor(host,&cursor,1) && hidden(host);
+}
+
 // Exercise the actual text client on a never-ordered Blood window. No input
 // source, application activation, keyboard event or system pasteboard needed.
 static bool input_check(bool ok, const char *step) {
@@ -272,11 +325,12 @@ int main(int argc, const char **argv) { @autoreleasepool {
         uint64_t host=blood_ui_open(800,590,NULL,0,flags);
         if (!host) return 2;
         ClipRect tab={ .rect=(blood_f32x4){240,3,125,26} };
-        bool ok=marked_input(host) && right_click(host) && file_drag(host,i!=0) &&
+        bool ok=marked_input(host) && editing_keys(host) && right_click(host) && file_drag(host,i!=0) &&
                 title_drag(host,&tab,1,420,501,false) && title_drag(host,&tab,1,301,501,true);
         blood_ui_close(host);
         if (!ok) return 3;
     }
+    puts("PASS macOS text shortcuts at the native Blood UI inbox, modifiers and physical keys");
     puts("PASS native marked text, UTF-16 and UTF-8, candidate anchor, replacement, commit, cancellation and focus handoff");
     puts("PASS title drag stays in Blood through release over content and empty chrome keeps native routing");
     puts("PASS Open With and file drag callbacks on hidden Blood UI windows, coordinate conversion, copy mask, no clipboard");

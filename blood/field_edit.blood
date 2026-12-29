@@ -16,6 +16,8 @@ struct FieldEdit {
     steps:Vec<FieldStep>=[]
     typed_at:u64=0
     desired_x:Option<f32>=.None
+    side:WrapSide=.Leading
+    killed:str=""
     selection:ui.doc.Selection=ui.doc.Selection {}
     composition:FieldComposition=.Idle
     view:FieldView=.Empty
@@ -46,6 +48,7 @@ fn FieldEdit.invalidate_mark(mut f:FieldEdit) {
 fn FieldEdit.leave(mut f:FieldEdit) {
     if f.composition.active() { f.invalidate_mark() }
     f.desired_x=.None
+    f.side=.Leading
     f.composition=.Idle
     f.typed_at=0
 }
@@ -55,6 +58,7 @@ fn FieldEdit.preedit(mut f:FieldEdit,text:str,clause:u64=0) {
     f.invalidate_mark()
     f.scroll=.None
     f.desired_x=.None
+    f.side=.Leading
     f.typed_at=0
     f.composition=if text.is_empty() { FieldComposition.Ended } else {
         FieldComposition.Marked { text:text.clone(),clause:ui.doc.boundary(text,std.num.min(text.len(),clause),.Before) }
@@ -69,6 +73,7 @@ enum FieldHistory { Local,External }
 fn FieldEdit.reset(mut f:FieldEdit,s:str,start:FieldStart=.Selected,history:FieldHistory=.Local) {
     let limit=if history is .Local { ui.doc.HistoryLimit {} } else { ui.doc.HistoryLimit { edits:0,bytes:0 } }
     f.doc=ui.doc.Document.new(s.clone(),limit)
+    f.killed=""
     f.steps=[]
     f.view=.Empty
     f.scroll=.None
@@ -120,22 +125,49 @@ fn FieldEdit.history(mut f:FieldEdit,redo:bool) {
         } else if !step.joined { break }
     }
 }
-fn field_binding(k:Chord) -> ui.EditKey {
-    ui.edit_key(ui.engine.mac_key(k.code),ui.engine.mac_mods(k.mods.to_u32()))
+fn FieldEdit.step(f:FieldEdit,key:Chord,right:bool,unit:ui.CaretUnit) -> u64 {
+    if unit is .Line && key.mods&1u64!=0 && f.view is .Multiline(map) && map.rev==f.doc.rev() {
+        let r=map.rows[map.row(f.caret(),f.side)].span
+        return if right { r.end } else { r.start }
+    }
+    text_step(f.value(),f.caret(),right,unit)
 }
-fn FieldEdit.step(f:FieldEdit,right:bool,unit:ui.CaretUnit) -> u64 {
-    let text=f.value()
-    let pos=f.caret()
-    if unit is .Line { return if right { line_end(text,pos) } else { line_start(text,pos) } }
-    ui.edit_step(text,0,text.len(),pos,right,unit)
+fn FieldEdit.extra_key(mut f:FieldEdit,key:Chord,area:bool) -> bool {
+    let extend=key.mods&2u64!=0
+    let at=f.caret()
+    match key.text_key() {
+        .None=>return false,
+        .Document(right)=>f.select(if right { f.doc.len() } else { 0u64 },extend),
+        .Paragraph(right)=>f.select(paragraph_step(f.value(),at,right),extend),
+        .Row(m)=>{
+            if area { f.vertical(m,extend) }
+            else if key.mods==0 || key.mods==2 { return false }
+            else { f.select(if m==.Previous || m==.PageUp { 0u64 } else { f.doc.len() },extend) }
+        },
+        .Center=>if f.view is .Multiline(map) && map.rev==f.doc.rev() {
+            let i=map.row(at,f.side)
+            f.scroll=.Some(i-std.num.min(i,map.visible/2))
+        },
+        .OpenLine=>if area {
+            let start=f.range().start
+            f.replace("\n")
+            f.select(start,false)
+            if !f.steps.is_empty() { f.steps[f.steps.len()-1].after=f.selection }
+        },
+        .Transpose=>if f.selection.is_empty() && text_transposition(f.value(),at) is .Some((r,swapped)) {
+            f.change(ui.doc.Selection { anchor:r.start,caret:r.end },swapped,0)
+        },
+        .Yank=>if !f.killed.is_empty() { let value=f.killed.clone();f.replace(value) },
+    }
+    true
 }
 fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool {
     f.scroll=.None
     let code=key.code
     let cmd=key.mods&1u64!=0
-    let shift=key.mods&2u64!=0
+    if f.extra_key(key,area) { return true }
     let at=f.caret()
-    match field_binding(key) {
+    match key.text_binding() {
         .Undo=>f.history(false),
         .Redo=>f.history(true),
         .SelectAll=>f.select_all(),
@@ -149,19 +181,20 @@ fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool 
         .Move { unit,right,extend }=>{
             let dest=if code==63273 { 0u64 } else if code==63275 { f.value().len() }
                 else if !extend && unit is .Grapheme && !f.selection.is_empty() { if right { f.range().end } else { f.range().start } }
-                else { f.step(right,unit) }
+                else { f.step(key,right,unit) }
             f.select(dest,extend)
+            if right && unit is .Line && code==63235 { f.side=.Trailing }
         },
         .Delete { unit,right }=>{
-            let span=if !f.selection.is_empty() { f.selection } else { ui.doc.Selection { anchor:at,caret:f.step(right,unit) } }
-            f.change(span,"",0)
+            let span=if !f.selection.is_empty() { f.selection } else { ui.doc.Selection { anchor:at,caret:f.step(key,right,unit) } }
+            if key.kill() {
+                if span.is_empty() { span.caret=text_step(f.value(),at,right,.Grapheme) }
+                if !span.is_empty() { f.killed=f.value()[span.start()..span.end()].clone() }
+            }
+            if !span.is_empty() { f.change(span,"",0) }
         },
         .Pass=>match code {
             13 if !cmd && area=>f.replace("\n"),
-            63232|63233|63276|63277 if area=>{
-                if cmd { f.select(if code==63232 || code==63276 { 0u64 } else { f.doc.len() },shift) }
-                else if list_move(code) is .Some(m) { f.vertical(m,shift) }
-            },
             _ if key.mods&13u64==0 && !key_text(code,key.mods).is_empty()=>f.replace(key_text(code,key.mods)),
             _=>return false,
         },

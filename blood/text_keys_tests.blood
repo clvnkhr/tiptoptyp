@@ -1,0 +1,67 @@
+namespace tiptoptyp
+
+test "editor command moves keep wrap affinity while paragraph moves ignore soft breaks" {
+    let a=TextArea { value:"one two three\nfour" }
+    a.lines=visual_rows(a.value,5,2)
+    a.highlight(6,false)
+    assert a.move_key(63235,1) && a.caret()==8 && a.caret_row()==1
+    assert a.move_key(63234,1) && a.caret()==4 && a.caret_row()==1
+    assert a.move_key(63232,4) && a.caret()==0
+    assert a.move_key(63233,6) && a.caret()==13 && a.anchor==0
+    assert a.move_key(63233,6) && a.caret()==18 && a.anchor==0
+    assert a.move_key(63232,6) && a.caret()==14
+    assert a.move_key(63232,6) && a.caret()==0
+    a.highlight(8,false)
+    assert a.caret_row()==2 && a.move_key(63234,3) && a.selection.empty()
+}
+test "source selection echoes preserve direction and consecutive vertical moves retain the horizontal goal" {
+    let a=TextArea { value:"abcdef\nx\nabcdef" }
+    a.lines=visual_rows(a.value,20,2)
+    a.highlight(5,false)
+    assert a.move_key(63233,0) && a.caret()==8
+    let echo=a.selection
+    a.select(echo,false)
+    assert a.move_key(63233,0) && a.caret()==14
+    assert a.move_key(63232,2) && a.caret()==8 && a.anchor==14
+    echo=a.selection
+    a.select(echo,false)
+    assert a.move_key(63232,2) && a.caret()==5 && a.anchor==14
+    assert a.move_key(63232,2) && a.caret()==0
+    assert a.move_key(63233,2) && a.caret()==8 && a.anchor==14
+    assert a.move_key(63234,0) && a.caret()==8 && a.selection.empty()
+    assert a.move_key(63233,0) && a.caret()==10
+}
+test "word movement and deletion respect punctuation, apostrophes, compound emoji and CRLF" {
+    let text="don't,   déjà\r\n🧑‍🌾\nend"
+    let e="don't,   déjà".len()
+    assert text_step(text,0,true,.Word)==5
+    assert text_step(text,5,true,.Word)==e
+    assert text_step(text,e,true,.Word)==e+2
+    assert text_step(text,e+2,false,.Word)==e
+    assert text_step(text,e,false,.Word)==9
+    assert text_step(text,9,false,.Word)==0
+    assert text_step(text,e+2,true,.Grapheme)==text.len()-4
+    assert paragraph_step(text,2,true)==e
+    assert paragraph_step(text,e,true)==text.len()-4
+    assert paragraph_step(text,e+2,false)==0
+    assert text_transposition(text,e+2).is_none()
+}
+test "field control edits are local and undoable, including opening a line before the caret" {
+    let f=FieldEdit {}
+    let clipboard="unchanged"
+    f.reset("a🧑‍🌾b\nz",.End)
+    f.select(1,false)
+    assert f.key(Chord { code:116,mods:8 },mut clipboard,true)
+    assert f.value()=="🧑‍🌾ab\nz" && f.caret()=="🧑‍🌾a".len()
+    assert f.key(Chord { code:107,mods:8 },mut clipboard,true)
+    assert f.value()=="🧑‍🌾a\nz" && clipboard=="unchanged"
+    assert f.key(Chord { code:111,mods:8 },mut clipboard,true)
+    assert f.value()=="🧑‍🌾a\n\nz" && f.caret()=="🧑‍🌾a".len()
+    f.history(false)
+    f.history(true)
+    assert f.caret()=="🧑‍🌾a".len()
+    assert f.key(Chord { code:121,mods:8 },mut clipboard,true)
+    assert f.value()=="🧑‍🌾ab\n\nz" && clipboard=="unchanged"
+    f.reset("owner",.End)
+    assert f.key(Chord { code:121,mods:8 },mut clipboard,false) && f.value()=="owner"
+}

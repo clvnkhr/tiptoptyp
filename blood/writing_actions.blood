@@ -1,6 +1,19 @@
 namespace tiptoptyp
 
 fn Diagnostic.writing(f:Diagnostic) -> bool { f.provider=="Harper" || f.provider=="LTeX+" }
+fn Workspace.next_spelling(mut w:Workspace,key:Key) needs { Native } {
+    let at=w.tabs[w.active].selection.end
+    let first:Option<Span>=.None
+    let next:Option<Span>=.None
+    for d in w.issues {
+        if !d.writing() || !d.spelling || d.key!=key || d.span.empty() { continue }
+        if first.is_none() || first is .Some(r) && d.span.start<r.start { first=.Some(d.span) }
+        if d.span.start>=at && (next.is_none() || next is .Some(r) && d.span.start<r.start) { next=.Some(d.span) }
+    }
+    if next is .Some(r) { w.select(r) }
+    else if first is .Some(r) { w.select(r) }
+    else { w.message("No spelling issues in the current results") }
+}
 fn Diagnostic.tools(f:Diagnostic) -> str {
     let buttons=if f.suggestions.len()==1 { if f.alternative { "fix" } else { "fix all" } } else if f.suggestions.len()>1 { "choose" } else { "" }
     if f.spelling { buttons.push(" add") }

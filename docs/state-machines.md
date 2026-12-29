@@ -2350,6 +2350,15 @@ during a temporary handoff. A departed pane cannot receive edits on
 restoration. Blur, modal entry or a transfer to another responder ends
 marked text, a typing group and a pending Vim pane chord.
 
+The editor and fields use Blood UI's editing keys. Command moves between
+visible row edges, whereas Option with Up or Down crosses logical
+paragraphs. A trailing caret at a soft wrap shares a byte offset with the
+next row's leading caret. Its side and desired horizontal position belong
+to the live text view. A matching selection echo preserves direction.
+A different selection or revision resets the vertical goal. Control-K and
+Control-Y share a private cut buffer in that view. Switching documents or
+resetting a field discards that buffer without using the system clipboard.
+
 The focused field owns its selection, committed text and undo history.
 Keyboard chords and Edit commands go to the open menu, then the active
 field, before the source can receive them. An unavailable Undo or Redo

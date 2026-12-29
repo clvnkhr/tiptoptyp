@@ -376,7 +376,8 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if w.table.is_some() && !table_permits(a) { w.message("Read-only · Apply or cancel the table first",.Caution);w.chrome();return }
     if a == "vim.panel" { if w.prefs.enabled("vim_mode",false) { w.panel_key(e.value) }; return }
     if a == "vim.key" || a == "vim.text" || a == "vim.flush" { w.vim_input(e); return }
-    if a == "selection" || a == "typed" || a == "paste" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
+    if a == "selection" || a == "typed" || a == "paste" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" ||
+            a=="editor.open_line" || a=="editor.transpose" {
         if current.is_none() || w.tabs[i].owner != e.owner { return }
         if a == "changed" {
             let projection = !w.tabs[i].folds.is_empty() || w.tabs[i].session.is_some() || w.tabs[i].mitex.is_some()
@@ -523,6 +524,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         "files.drop" => w.external_drop(e),
         "tree.drop" => w.tree_drop(e.value),
         _ if a.starts_with("tree.") => w.tree_action(a, e.value),
+        "writing.next"=>if current is .Some(k) && e.owner==k.owner { w.next_spelling(k) },
         "writing.fix"|"writing.choose"|"writing.all"|"writing.add"=>w.correct_issue(a,e.value),
         "event" if e.value.starts_with("issue:") => w.open_issue(e.value),
         "editor.complete"=>w.suggest(true),

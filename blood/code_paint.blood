@@ -194,7 +194,7 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,mode:C
     let focused=mode.focused()
     let comparing=!(mode is .Source(_))
     let p=theme.swatches()
-    let active=a.row(a.caret())
+    let active=a.caret_row()
     let paired:Option<DelimiterPair>=if old { .None } else { a.matching() }
     let selection=a.selection.utf16(a.value)
     frame.hit(b,if old { "comparison" } else { "source" })

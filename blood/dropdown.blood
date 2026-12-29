@@ -204,7 +204,7 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,stage:Stage,mut clipboard:str) -> MenuInp
             _=>if list_move(k.code) is .Some(m) { d.step(m);return .Keep },
         }
     }
-    if k.mods&9u64!=0 && field_binding(k) is .Pass { return .Pass }
+    if k.mods&9u64!=0 && !k.edits_text() { return .Pass }
     stage.field_clipboard(k,mut clipboard,.Before)
     let old=d.filter.doc.rev()
     let _=d.filter.key(k,mut clipboard,false)

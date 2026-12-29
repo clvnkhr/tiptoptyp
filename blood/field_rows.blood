@@ -14,7 +14,7 @@ struct FieldRows {
     lines:Vec<FieldLine>=[]
     cursor:ui.ImeCursor=ui.ImeCursor.inactive()
 }
-fn FieldRows.row(rows:FieldRows,byte:u64) -> u64 {
+fn FieldRows.row(rows:FieldRows,byte:u64,side:WrapSide=.Leading) -> u64 {
     // The common boundary of two soft-wrapped lines belongs to the next.
     let lo=0u64
     let hi=rows.rows.len()
@@ -22,7 +22,7 @@ fn FieldRows.row(rows:FieldRows,byte:u64) -> u64 {
         let middle=(lo+hi)/2
         if rows.rows[middle].span.start<=byte { lo=middle } else { hi=middle }
     }
-    lo
+    at_wrap(rows.rows,lo,byte,side)
 }
 fn FieldRows.units_at(rows:FieldRows,text:str,byte:u64) -> u32 {
     let row=rows.rows[rows.row(byte)]
@@ -112,7 +112,7 @@ fn FieldEdit.wrap_map(mut f:FieldEdit,font:FieldMetrics,width:f32) -> FieldRows 
 fn FieldEdit.draw_rows(mut f:FieldEdit,mut sh:Sheet,font:FieldMetrics,b:ui.Rect,p:Swatches,style:FieldPresentation,hint:str) needs { ui.WindowHost } {
     let map=f.wrap_map(font,b.w)
     map.visible=std.num.max(1u64,(b.h/18.0).to_u64())
-    let current=map.row(if f.composition.active() { f.range().start } else { f.caret() })
+    let current=map.row(if f.composition.active() { f.range().start } else { f.caret() },f.side)
     map.shapes(f,b,current)
     let placeholder=if f.value().is_empty() && !f.composition.active() { hint.clone() } else { "" }
     for i in 0..map.lines.len() {
@@ -157,8 +157,8 @@ fn field_column(text:str,r:Span,x:f32) -> u64 {
     }
     pos
 }
-fn FieldRows.vertical(map:FieldRows,text:str,at:u64,m:ListMove,desired:Option<f32>) -> (u64,f32) {
-    let current=map.row(at)
+fn FieldRows.vertical(map:FieldRows,text:str,at:u64,m:ListMove,desired:Option<f32>,side:WrapSide=.Leading) -> (u64,f32) {
+    let current=map.row(at,side)
     let next=m.index(current,map.rows.len()-1,map.visible)
     let x=if desired is .Some(point) { point } else if current>=map.first && current-map.first<map.lines.len() {
         let line:view FieldLine=map.lines[current-map.first]
@@ -181,7 +181,7 @@ fn FieldRows.vertical(map:FieldRows,text:str,at:u64,m:ListMove,desired:Option<f3
 fn FieldEdit.vertical(mut f:FieldEdit,m:ListMove,extend:bool) {
     let at=f.caret()
     if f.view is .Multiline(map) && map.rev==f.doc.rev() && !f.composition.active() {
-        let (pos,x)=map.vertical(f.value(),at,m,f.desired_x)
+        let (pos,x)=map.vertical(f.value(),at,m,f.desired_x,f.side)
         f.select(pos,extend)
         f.desired_x=.Some(x)
         return

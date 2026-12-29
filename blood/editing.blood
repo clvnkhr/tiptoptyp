@@ -142,6 +142,15 @@ fn Document.input(mut d: Document, op: str, value: str, prefs: Preferences) -> b
         "paste" => { let r=d.selection;d.edit(r,value,after_edit(r,value)) },
         "newline" => next_line(mut d, prefs.indent(), prefs.enabled("auto_pair_delimiters",true)),
         "backspace" => d.backspace(),
+        "editor.open_line"=>{
+            let r=d.selection
+            d.edit(r,"\n",Span.caret(r.start))
+        },
+        "editor.transpose"=>{
+            if !d.selection.empty() { return false }
+            let .Some((r,swapped))=text_transposition(d.source,d.selection.start) else { return false }
+            d.edit(r,swapped,Span.caret(r.end))
+        },
         "indent" if d.selection.empty() => {
             let unit = prefs.indent()
             let sel = d.selection; d.edit(sel, unit, after_edit(sel, unit))
