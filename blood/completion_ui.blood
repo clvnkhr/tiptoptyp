@@ -47,7 +47,7 @@ fn Screen.suggest_key(mut s:Screen,code:i32,mods:u64) -> bool {
         s.suggestions=.Some(move m)
         return true
     }
-    if mods&9u64==0 && (code==127 || code>=32 && code<0xf700) && s.focus=="source" && !s.prefs.enabled("vim_mode",false) {
+    if mods&9u64==0 && (code==127 || code>=32 && code<0xf700) && s.focus==.Source && !s.prefs.enabled("vim_mode",false) {
         // The matching typed/backspace event retires the old ticket and
         // can hand the original language response to the next revision.
         s.suggestions=.Some(move m)
@@ -93,7 +93,7 @@ fn Screen.draw_suggestions(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
     let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return }
     let k=s.scale
     let cursor=s.code.ime(s.layout.code)
-    if cursor.active==0u32 || s.focus!="source" || m.list.rows.is_empty() || s.context_menu.is_some() {
+    if cursor.active==0u32 || s.focus!=.Source || m.list.rows.is_empty() || s.context_menu.is_some() {
         s.emit("completion.hide","",0,0,m.list.token)
         return
     }

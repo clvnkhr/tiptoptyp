@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-fn Screen.terminal_active(s:Screen) -> bool { s.focus=="Terminal" || s.focus=="terminal.find.query" }
+fn Screen.terminal_active(s:Screen) -> bool { s.focus==.Terminal || s.focus==.TerminalQuery }
 fn Screen.terminal_point(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,clicks:u64=1u64,delta:i64=0i64) {
     if s.terminal==0 { return }
     let r=s.layout.bottom
@@ -24,7 +24,7 @@ fn Screen.terminal_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,hit:Option
     let dragging=s.stage.down is .Some(d) && d.name=="Terminal"
     if kind=="down" && in_grid {
         s.stage.down=hit.clone()
-        s.focus="Terminal"
+        s.set_focus(.Terminal)
         let n=match s.terminal_clicks.record(.Left,x,y,Platform.nanos()) { .Single=>1u64,.Double=>2u64,.Triple=>3u64 }
         s.terminal_point(kind,x,y,mods,n)
         s.stage.dirty=true

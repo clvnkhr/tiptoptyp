@@ -35,6 +35,16 @@ def test(opts):
             s.key("ctrl+w")
             s.key(key)
             wait_for("Vim pane " + destination, lambda: s.post("state")["pane"] == destination, 2)
+        s.post("focus", "preview")
+        s.key("ctrl+w")
+        s.post("window", "deactivate")
+        s.post("window", "activate")
+        s.post("text", "h")
+        assert s.post("state")["pane"] == "preview"
+        s.key("ctrl+w")
+        s.post("text", "h")
+        wait_for("fresh Vim pane chord", lambda: s.post("state")["pane"] == "source")
+        print("PASS Blur cancels an unfinished pane chord and a fresh chord still moves focus")
         s.trigger("editor.toggle_vim_mode")
         assert s.source() == SOURCE
         print("PASS Vim follows reordered sections in both directions and leaves section search closed", flush=True)

@@ -102,8 +102,7 @@ fn Screen.find_shelf(mut s:Screen,id:u64,clear:bool=false) {
     let names=shelf_names()
     if id==7 && s.tex.restore.is_some() { s.close_ref_filter(false) }
     s.open_shelf(names[id])
-    s.focus="rail.search"
-    s.rail_active=id
+    s.set_focus(.ShelfQuery(id))
     if clear {
         s.rail[id].filter=FieldEdit {}
         s.update_filter(id)
@@ -114,7 +113,7 @@ fn Screen.find_shelf(mut s:Screen,id:u64,clear:bool=false) {
     s.stage.dirty=true
 }
 fn Screen.rail_accept(mut s:Screen) {
-    let id=s.rail_active
+    let .Some(id)=s.focus.shelf() else { return }
     let chosen=s.rail[id].cursor
     if s.tex.data.ticket!=0 && (id==6 || id==7) {
         let at=chosen ?? 0
@@ -133,11 +132,11 @@ fn Screen.rail_accept(mut s:Screen) {
         else { s.emit("explore",value) }
     }
     s.rail[id].filter=FieldEdit {}
-    s.focus="source"
+    s.set_focus(.Source)
     s.update_filter(id)
 }
 fn Screen.rail_field(mut s:Screen,mut sheet:Sheet,id:u64,name:str,y:f32,bottom:f32,c:Swatches) -> f32 {
-    let focused=s.rail_active==id && s.focus=="rail.search"
+    let focused=s.focus==.ShelfQuery(id)
     if !searchable(id) || id==7 && s.tex.restore.is_some() || !focused && s.rail[id].filter.value().is_empty() { return y }
     let b=sheet.bounds
     let h=std.num.min(30.0*s.scale,bottom-y)
@@ -186,19 +185,18 @@ test "Rail filters preserve source ordering and independent state" {
 
 fn Screen.focus_rail(mut s:Screen,id:u64) {
     if !searchable(id) { return }
-    s.rail_active=id
-    s.focus="rail.$id"
+    s.set_focus(.Shelf(id))
     s.stage.dirty=true
 }
 fn Screen.rail_selection(s:Screen,mut sheet:Sheet,id:u64,index:u64,y:f32,pitch:f32,p:Swatches) {
-    if s.rail_active==id && s.focus.starts_with("rail.") && s.rail[id].cursor==.Some(index) {
+    if s.focus.shelf()==.Some(id) && s.rail[id].cursor==.Some(index) {
         sheet.fill(rect(7.0,y,sheet.bounds.w-14.0,pitch),p.accent.with_alpha(0.16),5.0)
     }
 }
 fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
-    let id=s.rail_active
+    let .Some(id)=s.focus.shelf() else { return false }
     if !searchable(id) || !s.chrome.sidebar { return false }
-    let editing=s.focus=="rail.search"
+    let editing=s.focus is .ShelfQuery(_)
     if mods==0 && (code==63232 || code==63233) {
         let name=shelf_names()[id].clone()
         let count=if s.tex.data.ticket!=0 && (id==6 || id==7) { s.tex.count(name) } else { s.rail[id].visible().len() }
@@ -218,7 +216,7 @@ fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
         return true
     }
     if editing || mods!=0 { return false }
-    if code==27 { s.focus="source";s.stage.dirty=true }
+    if code==27 { s.set_focus(.Source);s.stage.dirty=true }
     else if code==13 { s.rail_accept() }
     else if !key_text(code,0).is_empty() { s.find_shelf(id);s.edit_field(key_text(code,0)) }
     true

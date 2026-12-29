@@ -12,7 +12,7 @@ fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
     ui.ImeCursor.at(rect(b.x+left,b.y+top,1.5,a.height),sel.start.to_u32(),sel.end.to_u32())
 }
 fn Screen.ime(mut s:Screen) needs { ui.WindowHost } {
-    let cursor=if s.focus=="source" && s.versions.is_none() && s.owner>0 && s.context_menu.is_none() && s.stage.menu.is_none() && !s.blurred { s.code.ime(s.layout.code) }
+    let cursor=if s.focus==.Source && s.versions.is_none() && s.owner>0 && s.context_menu.is_none() && s.stage.menu.is_none() && !s.blurred { s.code.ime(s.layout.code) }
         else { ui.ImeCursor.inactive() }
     if cursor!=s.ime_cursor {
         if s.stage.host.set_ime_cursor(cursor) || s.stage.headless { s.ime_cursor=cursor }
@@ -20,10 +20,10 @@ fn Screen.ime(mut s:Screen) needs { ui.WindowHost } {
 }
 fn Screen.compose(mut s:Screen,text:str,clause:u64) {
     if s.stage.menu_text(text,true) { return }
-    if s.focus=="rail.search" { s.rail[s.rail_active].filter.marked=text.clone();s.stage.dirty=true;return }
-    if preview_field(s.focus) { s.viewer_text(s.reading_asset(),s.focus.clone(),text,true);return }
+    if s.focus is .ShelfQuery(id) { s.rail[id].filter.marked=text.clone();s.stage.dirty=true;return }
+    if s.focus is .Preview(part) { s.viewer_text(s.reading_asset(),part,text,true);return }
     if s.terminal_active() { s.emit("terminal.ime",text,clause,0,s.terminal);return }
-    if s.versions.is_some() || s.focus!="source" || s.blurred || s.context_menu.is_some() { return }
+    if s.versions.is_some() || s.focus!=.Source || s.blurred || s.context_menu.is_some() { return }
     s.code.preedit=text.clone()
     s.code.clause=text.floor_char_boundary(std.num.min(text.len(),clause))
     s.stage.dirty=true

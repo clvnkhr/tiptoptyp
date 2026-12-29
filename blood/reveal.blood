@@ -83,7 +83,7 @@ fn RevealCue.draw(mut c:RevealCue,mut sh:Sheet,x:f32,y:f32,ink:ui.Color) needs {
 }
 fn Screen.source_destination(mut s:Screen) needs { ui.WindowHost } {
     s.page_clicks=JumpGesture {}
-    s.focus="source"
+    s.set_focus(.Source)
     if std.mem.replace(mut s.popout,.None) is .Some(win) {
         if !s.stage.headless && win.focus { s.stage.host.set_visible(true) }
         win.focus=false
@@ -98,7 +98,7 @@ fn Screen.caret_cue(mut s:Screen) needs { Platform } {
     if s.source_cue.phase==.Idle { return }
     let b=s.layout.code
     let a:view TextArea=s.code
-    if s.focus!="source" || s.target_caret!=a.caret() || a.lines.is_empty() || b.w<1.0 { s.source_cue.stop();return }
+    if s.focus!=.Source || s.target_caret!=a.caret() || a.lines.is_empty() || b.w<1.0 { s.source_cue.stop();return }
     let i=a.row(a.caret())
     let row=a.lines[i].span
     let x=a.gutter+a.offset_x(row.start,std.num.min(row.end,a.caret()))-a.pan

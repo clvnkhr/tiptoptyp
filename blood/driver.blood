@@ -24,12 +24,12 @@ fn Screen.details(s:Screen,focused:bool) -> WindowReport {
     let title=if s.chrome.active<s.chrome.tabs.len() { "${s.chrome.tabs[s.chrome.active].name}   —   tiptoptyp" } else { "tiptoptyp" }
     let menu=if s.context_menu is .Some(m) { m.title() } else { s.stage.menu_title() }
     let visible=!menu.is_empty()
-    WindowReport { menu:move menu,title:move title,focused,size:[s.stage.width,s.stage.height],responder:if visible { "menu" } else { s.focus.clone() },hidden:s.stage.headless }
+    WindowReport { menu:move menu,title:move title,focused,size:[s.stage.width,s.stage.height],responder:if visible { "menu" } else { s.focus.id() },hidden:s.stage.headless }
 }
 fn Screen.state(s:Screen,window:WindowReport,modal:bool) -> str needs { Platform } {
     let sel=s.code.selection.utf16(s.code.value)
     let jobs=integer(platform("jobs","",""),0)
-    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.shown_report()},\"documentPreview\":${s.paper.report()},\"assetPreview\":${s.asset.report()},\"detached\":${s.popout.is_some()},\"compare\":${s.diff.open()},\"pane\":${quote(s.focus)},\"pageDark\":${page_dark(s.theme,s.prefs)!=s.paper.inverted},\"modal\":$modal,\"jobs\":$jobs}"
+    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.shown_report()},\"documentPreview\":${s.paper.report()},\"assetPreview\":${s.asset.report()},\"detached\":${s.popout.is_some()},\"compare\":${s.diff.open()},\"pane\":${quote(s.focus.id())},\"pageDark\":${page_dark(s.theme,s.prefs)!=s.paper.inverted},\"modal\":$modal,\"jobs\":$jobs}"
 }
 fn reply(value:str) needs { Platform } { let _=platform("driveReply","",value) }
 fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
@@ -73,7 +73,7 @@ fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost
         let rows:Vec<WindowReport>=[]
         for s in r.windows {
             let focus=r.focused==s.id && !s.blurred
-            if s.popout is .Some(win) { rows.push(win.stage.details("Document Preview",win.focus,win.responder));if win.focus { focus=false } }
+            if s.popout is .Some(win) { rows.push(win.stage.details("Document Preview",win.focus,win.responder.id()));if win.focus { focus=false } }
             if s.table is .Some(grid) { rows.push(grid.details());if grid.focus { focus=false } }
             if s.settings is .Some(p) { rows.push(p.details());if p.focus { focus=false } }
             rows.push(s.details(focus))
@@ -123,7 +123,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "geometry"=>return if value=="asset" { s.asset.geometry() } else { s.paper.geometry() },
         "panel"=>{
             if s.chrome.panel!="Problems" && s.chrome.panel!="Activity" { return rejected("Open Problems or Activity first") }
-            return s.lists[s.panel_index()].report(s.focus)
+            return s.lists[s.panel_index()].report(s.focus is .PanelQuery(_))
         },
         "commands"=>return "{\"commands\":${std.json.encode(s.commands)}}",
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
@@ -187,7 +187,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let start=integer(value,s.code.value.len()+1)
             let length=integer(third,s.code.value.len()+1)
             let .Some(range)=native_span(s.code.value,start,length) else { return rejected("Invalid UTF-16 range or split character") }
-            s.focus="source"
+            s.set_focus(.Source)
             s.code.anchor=range.start;s.code.selection=range;s.code.reveal=true
             s.selected("selection")
         },
@@ -238,10 +238,17 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "focus" if !value.is_empty()=>{
             s.stage.dismiss_menu()
             s.dismiss_context()
-            if !s.stage.frame.hits.any({ h=>h.name==value }) { return rejected("No matching focusable control") }
-            if value=="preview" || value=="asset" { s.set_preview_focus(value=="asset","preview") }
-            else if value.starts_with("undo.") { s.focus="undo";s.graph.keyboard=integer(value.strip_prefix("undo.") ?? "",s.graph.tree.current) }
-            else { s.focus=value.clone() }
+            let .Some(i)=s.stage.frame.hits.find_index({ h=>h.name==value }) else { return rejected("No matching focusable control") }
+            if value=="preview" || value=="asset" { s.set_preview_focus(value=="asset",.Canvas) }
+            else if value.starts_with("undo.") { s.set_focus(.History);s.graph.keyboard=integer(value.strip_prefix("undo.") ?? "",s.graph.tree.current) }
+            else if value=="rail.search" {
+                let id=s.stage.frame.hits[i].owner
+                if id>=s.rail.len() || !searchable(id) { return rejected("Invalid sidebar search") }
+                s.set_focus(.ShelfQuery(id))
+            } else if value=="panel.search" && list_panel(s.chrome.panel) is .Some(p) {
+                s.set_focus(.PanelQuery(p))
+            } else if responder(value) is .Some(to) { s.set_focus(to) }
+            else { return rejected("Control cannot take keyboard focus") }
             s.stage.dirty=true
         },
         "key"=>{

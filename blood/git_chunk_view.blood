@@ -23,7 +23,7 @@ fn Screen.open_chunk(mut s:Screen,move data:HunkPreview) {
     let diff=compare_lines(body.original,body.proposal)
     s.chunk=.Some(HunkPanel {owner:data.owner,count:data.count,kind:move data.kind,origin:data.origin,
         review:ReviewView { text:move body,diff:move diff }})
-    s.focus="source"
+    s.set_focus(.Source)
     s.stage.dirty=true
 }
 fn Screen.chunk_action(mut s:Screen,name:str) {

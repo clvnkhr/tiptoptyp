@@ -2,26 +2,26 @@ namespace tiptoptyp
 
 fn Screen.panel_index(s:Screen) -> u64 { if s.chrome.panel=="Activity" { 1 } else { 0 } }
 fn Screen.panel_active(s:Screen) -> bool {
-    (s.chrome.panel=="Problems" || s.chrome.panel=="Activity") && (s.focus==s.chrome.panel || s.focus=="panel.search")
+    let .Some(panel)=list_panel(s.chrome.panel) else { return false }
+    s.focus==.Panel(panel) || s.focus==.PanelQuery(panel)
 }
 fn Screen.panel_focus(mut s:Screen) {
-    s.focus=if s.chrome.panel.is_empty() {
-        if s.layout.paper.w>0.0 && s.layout.code.w==0.0 { "preview" } else { "source" }
-    } else { s.chrome.panel.clone() }
-    s.code.preedit=""
-    s.prefix=""
-    s.stage.dirty=true
+    if list_panel(s.chrome.panel) is .Some(panel) { s.set_focus(.Panel(panel)) }
+    else if s.chrome.panel=="Terminal" { s.set_focus(.Terminal) }
+    else if s.layout.paper.w>0.0 && s.layout.code.w==0.0 { s.set_focus(.Preview(.Canvas)) }
+    else { s.set_focus(.Source) }
 }
 fn Screen.panel_search(mut s:Screen) {
-    let i=s.panel_index()
-    s.focus="panel.search"
+    let .Some(panel)=list_panel(s.chrome.panel) else { return }
+    let i=panel.index()
+    s.set_focus(.PanelQuery(panel))
     s.lists[i].revealed=true
     let text=s.lists[i].query.value().to_owned()
     s.lists[i].query.reset(text)
     s.stage.dirty=true
 }
-fn Screen.panel_edit(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
-    let i=s.panel_index()
+fn Screen.panel_edit(mut s:Screen,panel:ListPanel,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    let i=panel.index()
     if k.code==27 || k.code==9 { s.panel_focus();return true }
     let old=s.lists[i].query.doc.rev()
     field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false)
@@ -86,7 +86,8 @@ fn Screen.panel_click(mut s:Screen,h:Hot) {
     s.panel_focus()
     match h.name {
         "panel.search"=>{
-            s.focus="panel.search"
+            let .Some(panel)=list_panel(s.chrome.panel) else { return }
+            s.set_focus(.PanelQuery(panel))
             let at=s.lists[i].query.point(h.box,s.stage.x,s.stage.y,false)
             s.lists[i].query.select(at,false)
         },

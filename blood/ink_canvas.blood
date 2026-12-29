@@ -113,7 +113,7 @@ fn Screen.ink_stroke(mut s:Screen,op:str,r:ui.Rect,x:f32,y:f32) {
 fn Screen.ink_action(mut s:Screen,h:Hot) {
     if h.name.starts_with("ink.result.") {
         s.emit("ink.pick","",h.owner,0,s.drawing.generation)
-        s.focus="source"
+        s.set_focus(.Source)
         return
     }
     if h.name=="ink.engine" {

@@ -40,7 +40,7 @@ struct Screen {
     generation:u64 = 0
     lang:str = ""
     owner:u64 = 0
-    focus:str = "source"
+    focus:Responder = .Source
     tree_choice:str=""
     resize_hover:str=""
     hover_status:bool=false
@@ -52,13 +52,11 @@ struct Screen {
     chunk:Option<HunkPanel>=.None
     git_generation:u64 = 0
     markers:Vec<Marker> = []
-    prefix:str = ""
-    prefix_time:u64 = 0
+    prefix:Option<PanePrefix>=.None
     query:FieldEdit = FieldEdit {}
     replacement:FieldEdit = FieldEdit {}
     rail_layout:RailLayout=RailLayout {}
     rail_weights:Vec<f32>=[]
-    rail_active:u64=0
     inventory_serial:u64=0
     inventory:SearchInventory=.Closed
     rail:Vec<RailPane>=rail_panes()
@@ -127,6 +125,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     s.code.preedit=""
     if switched {
         s.stage.dismiss_menu()
+        s.prefix=.None
         s.source_clicks=JumpGesture {}
         s.page_clicks=JumpGesture {}
         s.graph=UndoGraph {}
@@ -138,7 +137,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.markers.clear()
         s.matches.clear()
         s.before=TextArea {}
-        s.focus="source"
+        s.set_focus(.Source)
         s.document_focus=false
         s.query=FieldEdit {}
         s.replacement=FieldEdit {}
@@ -180,7 +179,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     s.code.select(model.selection,model.reveal)
     if (switched || s.drawing.tex!=s.ink_tex()) && (s.drawing.points>0 || s.drawing.working) { s.ink_refresh(true) }
     s.reflow()
-    if s.layout.code.w==0.0 && (s.layout.paper.w>0.0 || s.layout.asset.w>0.0) && s.focus=="source" { s.focus="preview" }
+    if s.layout.code.w==0.0 && (s.layout.paper.w>0.0 || s.layout.asset.w>0.0) && s.focus==.Source { s.set_focus(.Preview(.Canvas)) }
 }
 fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     match op {
@@ -226,7 +225,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
                 if !s.history_pdf() && !s.asset.path.is_empty() && !c.tabs.any({ t=>t.path==s.asset.path }) { s.clear_asset() }
                 if c.panel!=s.chrome.panel {
-                    if s.panel_active() || s.terminal_active() { s.focus="source" }
+                    if s.panel_active() || s.terminal_active() { s.set_focus(.Source) }
                     if s.context_menu is .Some(m) && !m.facet.is_empty() { s.context_menu=.None }
                 }
                 if s.chrome.root!=c.root || s.chrome.sidebar!=c.sidebar || s.chrome.layout!=c.layout { let _=s.cancel_tip() }
@@ -237,9 +236,9 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     s.shelf_scroll.clear()
                     s.context_menu=.None
                     s.rail=rail_panes()
-                    if s.focus.starts_with("rail.") { s.focus="source" }
+                    if s.focus.shelf().is_some() { s.set_focus(.Source) }
                 }
-                if !c.sidebar && s.focus.starts_with("rail.") { s.focus="source" }
+                if !c.sidebar && s.focus.shelf().is_some() { s.set_focus(.Source) }
                 if c.paused!=s.chrome.paused || c.layout!=s.chrome.layout { s.preview_dirty() }
                 let rail_changed=s.chrome.sidebar!=c.sidebar
                 if c.status!=s.chrome.status {
@@ -326,7 +325,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             }
         },
         "complete.hide"=>s.suggestions=.None,
-        "focus"=>s.focus="source",
+        "focus"=>s.set_focus(.Source),
         "sourceDestination"=>s.source_destination(),
         "parkSettle"=>{
             if s.blurred && s.parking.ready(integer(json,0)) { s.stage.dirty=true;return "ok" }
@@ -391,12 +390,11 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "motionTick"=>s.motion(integer(json,0)),
         "tab.edge"=>s.tab_edge(integer(json,0)),
         "linkOpen"=>s.link_deadline(integer(json,0)),
-        "restoreFocus"=>s.focus=body.clone(),
-        "vimPane"=>return s.focus.clone(),
+        "restoreFocus"=>s.restore_focus(body),
+        "vimPane"=>return s.focus.handoff(),
         "vimFocus"=>{
-            s.prefix=""
-            s.focus=body.clone()
-            if body.starts_with("rail.") { s.rail_active=integer(body[5..body.len()],0) }
+            s.prefix=.None
+            s.set_focus(responder(body) ?? Responder.Source)
             s.stage.dirty=true
             let _=platform("trace","","vim.focus target=$body")
         },
@@ -450,7 +448,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 s.diff=DiffSurface {}
                 s.code.unpair()
                 s.before=TextArea {}
-                if s.focus=="comparison" { s.focus="source" }
+                if s.focus==.Comparison { s.set_focus(.Source) }
                 s.code.reveal=true
                 s.reflow()
             }
@@ -469,8 +467,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 s.terminal_search=t.search
                 if !t.search { s.terminal_pill=blank() }
                 if s.chrome.panel=="Terminal" {
-                    if t.focus || s.focus=="terminal.find.query" && !t.search {
-                        s.focus=if t.query { "terminal.find.query" } else { "Terminal" }
+                    if t.focus || s.focus==.TerminalQuery && !t.search {
+                        s.set_focus(if t.query { Responder.TerminalQuery } else { Responder.Terminal })
                     }
                     let b=s.layout.panel
                     s.emit("ui.draw.3","",b.w.to_u64(),b.h.to_u64(),s.generation)
@@ -495,7 +493,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "panel.focus"=>s.panel_focus(),
         "undoFocus"=>{
-            if s.graph.order.len()>1 { s.focus="undo";s.graph.keyboard=s.graph.tree.current;s.graph.seek=.Some(s.graph.keyboard) }
+            if s.graph.order.len()>1 { s.set_focus(.History);s.graph.keyboard=s.graph.tree.current;s.graph.seek=.Some(s.graph.keyboard) }
         },
         "undoReset"=>s.graph=UndoGraph {},
         "undoStatus"=>s.archives=std.json.decode<ArchiveState>(json) ?? ArchiveState {},
@@ -519,14 +517,14 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "rail.catalog"=>if (try std.json.decode<CatalogReply>(json)) is .Ok(reply) { s.inventory_reply(move reply) },
         "rail.refresh"=>{ s.inventory_clear();if s.rail[0].searching() { s.update_filter(0) } },
         "searchExplorer"=>s.find_shelf(0),
-        "resetSearch"=>{ s.tree_choice="";s.inventory_clear();s.rail=rail_panes();s.focus="source" },
+        "resetSearch"=>{ s.tree_choice="";s.inventory_clear();s.rail=rail_panes();s.set_focus(.Source) },
         "section"=>s.open_shelf(body),
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}
             if s.find.focus || s.query.value()!=s.find.query { s.query.reset(s.find.query) }
             if s.replacement.value()!=s.find.replacement { s.replacement.reset(s.find.replacement) }
-            if s.find.focus { s.focus="find.query" }
-            if !s.find.visible && s.focus.starts_with("find.") { s.focus="source" }
+            if s.find.focus || !s.find.replace && s.focus==.Find(.Replacement) { s.set_focus(.Find(.Query)) }
+            if !s.find.visible && s.focus is .Find(_) { s.set_focus(.Source) }
             s.reflow()
         },
         "findMarks"=>s.matches=std.json.decode<Vec<Span>>(json) ?? [],

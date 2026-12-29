@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-struct PreviewWindow { stage:Stage,menu:Option<EditorMenu>=.None, focus:bool=false,responder:str="preview" }
+struct PreviewWindow { stage:Stage,menu:Option<EditorMenu>=.None, focus:bool=false,responder:PreviewFocus=.Canvas }
 fn Screen.reading_asset(s:Screen) -> bool {
     s.layout.asset.w>0.0 && (!s.document_focus || s.layout.paper.w==0.0)
 }
@@ -19,7 +19,7 @@ fn Screen.update_viewers(mut s:Screen,old:Placement,p:Placement) {
         if s.paper.bar.open { let _=s.paper.bar_control("preview.minimize","");s.queue_query(false) }
     }
     if s.in_preview() && (s.document_focus && p.paper.w<=0.0 || !s.document_focus && p.asset.w<=0.0 && old.asset.w>0.0) {
-        s.focus=if p.code.w>0.0 { "source" } else { "preview" }
+        s.set_focus(if p.code.w>0.0 { Responder.Source } else { Responder.Preview(.Canvas) })
     }
     if p.asset.w<=0.0 { s.document_focus=true }
     else if p.paper.w<=0.0 || old.asset.w<=0.0 { s.document_focus=false }
@@ -72,10 +72,10 @@ fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
     stage.inherit_captures(s.stage)
     stage.style(s.theme,s.stage.backdrop,s.prefs)
     if !stage.headless { stage.host.set_visible(true) }
-    let win=PreviewWindow { stage:move stage,responder:if !s.reading_asset() && preview_field(s.focus) { s.focus.clone() } else { "preview" } }
+    let win=PreviewWindow { stage:move stage,responder:if !s.reading_asset() { s.focus.viewer() } else { PreviewFocus.Canvas } }
     win.trace()
     s.popout=.Some(move win)
-    if !s.reading_asset() { s.focus=if s.layout.asset.w>0.0 { "preview" } else { "source" } }
+    if !s.reading_asset() { s.set_focus(if s.layout.asset.w>0.0 { Responder.Preview(.Canvas) } else { Responder.Source }) }
     s.reflow()
 }
 fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost } {
@@ -83,7 +83,7 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
     if s.layout.asset.w>0.0 {
         let painted=s.asset.painted
         let area=s.asset_area()
-        let focus=if s.reading_asset() { s.focus.clone() } else { "" }
+        let focus=if s.reading_asset() { s.focus.viewer() } else { PreviewFocus.Canvas }
         if s.lang=="Image" { s.image_controls() }
         s.asset.draw(area,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,mut s.link_serial,s.in_preview() && s.reading_asset(),hold)
         let start=s.stage.frame.hits.len()
@@ -119,7 +119,7 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         win.stage.present(false)
         s.popout=.Some(move win)
     } else if b.w>0.0 {
-        let focus=if !s.reading_asset() { s.focus.clone() } else { "" }
+        let focus=if !s.reading_asset() { s.focus.viewer() } else { PreviewFocus.Canvas }
         s.paper.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,mut s.link_serial,s.in_preview() && !s.reading_asset(),hold)
         s.paper.controls(mut s.stage.frame,b,s.theme,focus,false)
     }
@@ -140,7 +140,7 @@ fn Screen.preview_action(mut s:Screen,name:str,x:f32=0.0,y:f32=0.0,value:str="",
     }
     match name {
         "dock"=>s.dock(),
-        "preview"=>{ s.set_preview_focus(false,"preview");s.document_click(x,ui.nonneg_f32(y-title_height()),mods) },
+        "preview"=>{ s.set_preview_focus(false,.Canvas);s.document_click(x,ui.nonneg_f32(y-title_height()),mods) },
         _ if name.starts_with("preview.")=>s.viewer_button(false,name,value),
         _=>{ s.emit("preview.manual");s.paper.control(PreviewControl { action:name.clone() }) },
     }
@@ -159,7 +159,7 @@ fn Screen.detached_key(mut s:Screen,k:Chord,mut clipboard:str) needs { Platform,
         else if k.code==13 || k.code==32 { s.preview_action("context.preview.reveal_source") }
         return
     }
-    let focus=win.responder.clone()
+    let focus=win.responder
     if s.paper.links.dismiss() {
         s.preview_dirty()
         if k.code==27 { return }
@@ -191,7 +191,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
     let marked=false
     match e.kind {
         10u32=>action="dock",
-        12u32=>{ win.focus=false;win.menu=.None;win.stage.down=.None;win.stage.dirty=true;let _=s.paper.links.dismiss() },
+        12u32=>{ win.focus=false;win.menu=.None;win.stage.suspend_press();s.paper.bar.leave();win.stage.dirty=true;let _=s.paper.links.dismiss() },
         13u32=>win.focus=true,
         8u32=>if e.b>0 { input=.Some(std.text.from_scalar(e.b.to_u32())) },
         _=>{
@@ -221,10 +221,10 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
     }
     let x=win.stage.x
     let y=win.stage.y
-    let focus=win.responder.clone()
+    let focus=win.responder
     s.popout=.Some(move win)
     if input is .Some(text) {
-        if focus=="preview" && text=="t" && !marked { s.flip_preview() }
+        if focus is .Canvas && text=="t" && !marked { s.flip_preview() }
         else { s.viewer_text(false,focus,text,marked) }
     }
     else if !action.is_empty() { s.preview_action(action,x,y,value,e.mods.to_u64()) }
@@ -248,10 +248,10 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
             return "{}"
         },
         "text"|"commit"|"preedit"=>{
-            let focus=win.responder.clone()
+            let focus=win.responder
             s.popout=.Some(move win)
-            if focus=="preview" && op!="preedit" && a=="t" { s.flip_preview();return "{}" }
-            if !preview_field(focus) { return rejected("Focus a preview field") }
+            if focus is .Canvas && op!="preedit" && a=="t" { s.flip_preview();return "{}" }
+            if focus is .Canvas { return rejected("Focus a preview field") }
             s.viewer_text(false,focus,a,op=="preedit")
             return "{}"
         },
@@ -268,7 +268,7 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
         "links"=>result=s.paper.links.report(),
         "geometry"=>result=s.paper.geometry(),
         "controls"=>result="{\"controls\":${std.json.encode(win.stage.frame.report())}}",
-        "state"=>result="{\"preview\":${s.paper.report()},\"window\":${std.json.encode(win.stage.details("Document Preview",win.focus,win.responder))}}",
+        "state"=>result="{\"preview\":${s.paper.report()},\"window\":${std.json.encode(win.stage.details("Document Preview",win.focus,win.responder.id()))}}",
         "resize"=>{
             let width=integer(a,0)
             let height=integer(b,0)

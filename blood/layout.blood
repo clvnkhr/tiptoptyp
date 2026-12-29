@@ -143,7 +143,7 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     }
     if !terminal && s.terminal_visible {
         s.emit("terminal.hidden","",0,0,s.terminal)
-        if s.terminal_active() { s.focus="source" }
+        if s.terminal_active() { s.set_focus(.Source) }
     }
     s.terminal_visible=terminal
     if p.asset.x!=old.asset.x || p.asset.y!=old.asset.y || p.asset.w!=old.asset.w || p.asset.h!=old.asset.h {

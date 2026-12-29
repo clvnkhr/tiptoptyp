@@ -90,7 +90,7 @@ fn Effects.render(mut fx:Effects,mut sh:Sheet,p:Swatches,now:u64) -> FxPoint {
 }
 fn Screen.paint_effects(mut s:Screen,index:u64,p:Swatches) needs { Platform } {
     if !s.effects.options.enabled { return }
-    if s.blurred || s.versions.is_some() || s.focus!="source" || index>=s.stage.frame.sheets.len() { s.effects.stop();return }
+    if s.blurred || s.versions.is_some() || s.focus!=.Source || index>=s.stage.frame.sheets.len() { s.effects.stop();return }
     if !s.effects.live() && !s.effects.options.cursor_afterburner { return }
     let b=s.layout.code
     let .Some(current)=s.code.sample(b) else { s.effects.stop();return }

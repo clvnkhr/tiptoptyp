@@ -21,7 +21,7 @@ fn Screen.choose_tree(mut s:Screen,value:str) {
     s.tree_choice=hit.tree_target(s.chrome.root)
 }
 fn Screen.palette_scene(s:Screen) -> PaletteScene {
-    PaletteScene {focus:s.focus.clone(),selected:s.tree_choice.clone(),detached:s.popout.is_some(),
+    PaletteScene {focus:s.focus.id(),selected:s.tree_choice.clone(),detached:s.popout.is_some(),
         field:s.field_active(),filtered:s.tex.restore.is_some()}
 }
 fn palette_focus() -> PaletteScene needs { Native } {

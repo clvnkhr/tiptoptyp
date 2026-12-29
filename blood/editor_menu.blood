@@ -57,7 +57,7 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
         at=.Some(units(s.code.value[0..pos]))
         if pos<s.code.selection.start || pos>=s.code.selection.end { s.code.highlight(pos,false) }
     }
-    s.focus="source"
+    s.set_focus(.Source)
     s.code.preedit=""
     s.selected("selection")
     if s.lang=="Typst" && document_font_at(s.code.value,.Some(pos)).is_some() {

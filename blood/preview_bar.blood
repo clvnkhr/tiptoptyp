@@ -40,7 +40,7 @@ fn PreviewBar.summary(b:PreviewBar) -> str {
     }
 }
 fn ui_box(origin:ui.Rect,b:ui.Rect) -> ui.Rect { rect(origin.x+b.x,origin.y+b.y,b.w,b.h) }
-fn Paper.controls(mut p:Paper,mut frame:Frame,area:ui.Rect,t:Theme,focus:str,popout:bool) {
+fn Paper.controls(mut p:Paper,mut frame:Frame,area:ui.Rect,t:Theme,focus:PreviewFocus,popout:bool) {
     if area.w<64.0 || area.h<42.0 || p.renderer=="Image" || p.sizes.is_empty() { return }
     let c=t.swatches()
     if !p.bar.open {
@@ -79,7 +79,7 @@ fn Paper.controls(mut p:Paper,mut frame:Frame,area:ui.Rect,t:Theme,focus:str,pop
     if w>=155.0 {
         sh.button(mut frame,rect(x,33.0,21.0,22.0),"preview.previous","‹",c)
         let number=rect(x+26.0,33.0,42.0,22.0)
-        if focus=="preview.page" { p.bar.page.paint(mut sh,number,c,true,"") }
+        if focus is .Page { p.bar.page.paint(mut sh,number,c,true,"") }
         else {
             sh.fill(number,c.bg.with_alpha(0.80),3.0)
             sh.text(number,"${p.page}",c.ink,13.0,ui.FACE_REGULAR,.Center)
@@ -100,7 +100,7 @@ fn Paper.controls(mut p:Paper,mut frame:Frame,area:ui.Rect,t:Theme,focus:str,pop
     let space=if summary.is_empty() || w<246.0 { 0.0 } else { 76.0 }
     let tools=if w<204.0 { 0.0 } else { 87.0 }
     let query=rect(7.0,60.0,w-14.0-tools-space,22.0)
-    p.bar.field.paint(mut sh,query,c,focus=="preview.query","Find in preview")
+    p.bar.field.paint(mut sh,query,c,focus is .Query,"Find in preview")
     frame.hit(ui_box(origin,query),"preview.query","","Find in preview")
     x=query.right()+5.0
     if tools>0.0 {

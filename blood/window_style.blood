@@ -93,7 +93,7 @@ fn Screen.sidebar(mut s:Screen) {
         sheet.symbol(rect(b.w-31.0,y,24.0,head),if maximized { "arrow.down.right.and.arrow.up.left" } else { "arrow.up.left.and.arrow.down.right" },p.muted.with_alpha(0.83),12.0*k)
         s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-35.0-reserve,head),"shelf.$i",name,name,i)
         if searchable(i) {
-            let active=s.rail[i].searching() || s.focus=="rail.search" && s.rail_active==i
+            let active=s.rail[i].searching() || s.focus==.ShelfQuery(i)
             let x=b.w-56.0
             sheet.symbol(rect(x,y,24.0,head),"magnifyingglass",if active { p.accent } else { p.muted.with_alpha(0.85) },std.num.min(13.0*k,head*0.68))
             s.stage.frame.hit(rect(b.x+x,b.y+y,24.0,head),"rail.find.$i","","Find in $name",i)
@@ -109,7 +109,7 @@ fn Screen.sidebar(mut s:Screen) {
                 s.stage.frame.hit(rect(b.x+x,b.y+y,23.0*k,head),commands[j],"",titles[j])
             }
         }
-        if s.focus=="rail.$i" { sheet.stroke(bar,p.accent,6.0) }
+        if s.focus==.Shelf(i) { sheet.stroke(bar,p.accent,6.0) }
         y+=head
         if !expanded { continue }
         let bottom=std.num.min(b.h,y+s.rail_layout.heights[i])
@@ -241,7 +241,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.split_handle(mut sheet,rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare",p)
     }
     s.stage.frame.sheets.push(move sheet)
-    if s.focus=="undo" && (place.sidebar.w==0.0 || !s.expanded.contains("Undo History")) { s.focus="source" }
+    if s.focus==.History && (place.sidebar.w==0.0 || !s.expanded.contains("Undo History")) { s.set_focus(.Source) }
     s.sidebar()
     s.search_bar()
     if s.versions.is_some() { s.effects.stop();s.draw_versions(place.code) }
@@ -259,14 +259,14 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
         if s.diff.open() {
             s.before.scroll=s.code.scroll
             s.before.arrange(place.before)
-            if s.focus=="comparison" { s.code.scroll=s.before.scroll }
+            if s.focus==.Comparison { s.code.scroll=s.before.scroll }
             s.before.style_document(mut s.grammars,lang,place.before.h,s.prefs,s.theme.dark)
             s.before.shape_visible(s.stage.host.host_handle(),pt,place.before)
-            s.before.paint(mut s.stage.frame,place.before,s.theme,pt,s.focus=="comparison",true,[],[],true,false)
+            s.before.paint(mut s.stage.frame,place.before,s.theme,pt,s.focus==.Comparison,true,[],[],true,false)
         }
         let layer=s.stage.frame.sheets.len()
-        if s.diff.mode is .Disk { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,[],s.matches,true,s.chrome.vim=="NORMAL") }
-        else { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,s.markers,s.matches,s.diff.open(),s.chrome.vim=="NORMAL") }
+        if s.diff.mode is .Disk { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus==.Source,false,[],s.matches,true,s.chrome.vim=="NORMAL") }
+        else { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus==.Source,false,s.markers,s.matches,s.diff.open(),s.chrome.vim=="NORMAL") }
         s.paint_effects(layer,p)
         if s.diff.open() { s.paint_diff_overview(p) }
         if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }
@@ -283,14 +283,14 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
                 s.stage.frame.hit(b,"Terminal")
                 if s.terminal_search {
                     let r=s.terminal_pill
-                    if s.focus=="terminal.find.query" && r.w>0.0 { panel.stroke(r,p.accent,8.0) }
+                    if s.focus==.TerminalQuery && r.w>0.0 { panel.stroke(r,p.accent,8.0) }
                     s.stage.frame.hit(rect(b.x+r.x,b.y+r.y,r.w,r.h),"terminal.find.query")
                 }
             }
         } else {
             let i=s.panel_index()
             let first=s.stage.frame.hits.len()
-            s.lists[i].draw(mut panel,mut s.stage.frame,s.theme,p,s.focus,k)
+            s.lists[i].draw(mut panel,mut s.stage.frame,s.theme,p,s.focus is .PanelQuery(_),k)
             s.stage.frame.clip_hits(first,panel.bounds)
         }
         s.stage.frame.sheets.push(move panel)

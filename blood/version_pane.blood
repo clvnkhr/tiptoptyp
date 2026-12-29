@@ -28,7 +28,7 @@ fn Screen.version_dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs {
         let text=ReviewText { title:"Local versions",caption:"",original:body[0..at].clone(),proposal:body[at..body.len()].clone(),split:info.undo.is_none() || s.prefs.text("git_diff_style","Unified")=="SideBySide" }
         let diff=compare_lines(text.original,text.proposal)
         s.versions=.Some(VersionPane { info:move info,view:ReviewView { text:move text,diff:move diff } })
-        s.focus="versions"
+        s.set_focus(.Versions)
         s.code.preedit=""
         s.suggestions=.None
         s.context_menu=.None
@@ -38,7 +38,7 @@ fn Screen.version_dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs {
     if op=="versionClose" {
         if s.history_pdf() { s.clear_asset() }
         s.versions=.None
-        s.focus="source"
+        s.set_focus(.Source)
         s.reflow()
         return ""
     }
@@ -179,7 +179,7 @@ fn Screen.version_pick(mut s:Screen,h:Hot) {
     let side=if a.contains(".newer") { 1u64 } else { 0u64 }
     let menu=v.menu
     v.menu=.None
-    s.focus="versions"
+    s.set_focus(.Versions)
     if a=="versions.close" { s.emit("versions.close","",0,0,v.info.ticket) }
     else if a=="versions.previous" || a=="versions.next" { v.seek(a=="versions.next") }
     else if a.starts_with("versions.select.") && menu!=.Some(side) {
@@ -200,7 +200,7 @@ fn Screen.version_key(mut s:Screen,code:i32,mods:u64) -> bool {
     let cancel=s.prefs.dialog_binding("dialog.cancel","Escape",k)
     if cancel && v.menu.is_some() { s.version_pick(Hot { box:blank(),name:"versions.diff" });return true }
     if cancel || (mods==1 || mods==3) && code==119 { s.emit("versions.close","",0,0,v.info.ticket);return true }
-    if s.focus!="versions" { return false }
+    if s.focus!=.Versions { return false }
     if v.menu.is_none() && s.prefs.dialog_binding("dialog.accept","Enter",k) {
         if !(v.phase is .Building(_)) && v.info.older.restore!=v.info.newer.restore {
             s.emit("versions.restore","",if v.info.older.restore { 0u64 } else { 1u64 },0,v.info.ticket)

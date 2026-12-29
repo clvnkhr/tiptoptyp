@@ -2223,6 +2223,13 @@ Warnings leave PDF receipts and build success intact.
 
 ### Blood field editing
 
+A window's responder identifies the owning pane and the input within
+that pane. The preview window owns its own responder. Sidebar search
+carries a section and panel search carries Problems or Activity even
+during a temporary handoff. A departed pane cannot receive edits on
+restoration. Blur, modal entry or a transfer to another responder ends
+marked text, a typing group and a pending Vim pane chord.
+
 The focused field owns its selection, committed text and undo history.
 Keyboard chords and Edit commands go to the open menu, then the active
 field, before the source can receive them. An unavailable Undo or Redo

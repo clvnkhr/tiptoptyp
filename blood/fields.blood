@@ -99,7 +99,7 @@ fn filtered(items:Vec<Choice>,text:str) -> Vec<u64> {
     index.sort_by_key { row=>row.0*10000000+row.1 }
     index.map { row=>row.1 }
 }
-fn Screen.field_active(s:Screen) -> bool { preview_field(s.focus) || s.focus=="panel.search" || s.focus=="rail.search" || s.focus=="find.query" || s.focus=="find.replacement" }
+fn Screen.field_active(s:Screen) -> bool { s.focus.field() }
 fn Screen.replacement_changed(mut s:Screen) {
     if s.replacement.value()!=s.find.replacement {
         s.find.replacement=s.replacement.value().to_owned()
@@ -107,11 +107,18 @@ fn Screen.replacement_changed(mut s:Screen) {
     }
 }
 fn Screen.edit_field(mut s:Screen,text:str,stamp:u64=0) {
-    if preview_field(s.focus) { s.viewer_text(s.reading_asset(),s.focus.clone(),text);return }
-    if s.focus=="panel.search" { let i=s.panel_index();s.lists[i].query.replace(text,stamp);s.lists[i].refilter() }
-    else if s.focus=="rail.search" { let id=s.rail_active;s.rail[id].filter.replace(text,stamp);s.update_filter(id) }
-    else if s.focus=="find.query" { s.query.replace(text,stamp);s.emit("find.query",s.query.value().to_owned()) }
-    else { s.replacement.replace(text,stamp);s.replacement_changed() }
+    match s.focus {
+        .Preview(part)=>s.viewer_text(s.reading_asset(),part,text),
+        .PanelQuery(panel)=>{
+            let i=panel.index()
+            s.lists[i].query.replace(text,stamp)
+            s.lists[i].refilter()
+        },
+        .ShelfQuery(id)=>{ s.rail[id].filter.replace(text,stamp);s.update_filter(id) },
+        .Find(.Query)=>{ s.query.replace(text,stamp);s.emit("find.query",s.query.value().to_owned()) },
+        .Find(.Replacement)=>{ s.replacement.replace(text,stamp);s.replacement_changed() },
+        _=>return,
+    }
     s.stage.dirty=true
 }
 fn field_clipboard(key:Chord,host:ui.Window,hidden:bool,mut clipboard:str,after:bool) needs { ui.WindowHost } {
@@ -123,37 +130,44 @@ fn field_clipboard(key:Chord,host:ui.Window,hidden:bool,mut clipboard:str,after:
 }
 fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
     if k.mods&12u64!=0 && field_binding(k) is .Pass { return false }
-    if preview_field(s.focus) { return s.viewer_key(s.reading_asset(),s.focus.clone(),k,mut clipboard) }
-    if s.focus=="panel.search" { return s.panel_edit(k,mut clipboard) }
-    let rail=s.focus=="rail.search"
+    if s.focus is .Preview(part) { return s.viewer_key(s.reading_asset(),part,k,mut clipboard) }
+    if s.focus is .PanelQuery(panel) { return s.panel_edit(panel,k,mut clipboard) }
     s.stage.dirty=true
     if k.code==27 {
-        if rail { let id=s.rail_active;s.rail[id].filter=FieldEdit {};s.focus="source";s.update_filter(id) } else { s.emit("find.close") }
+        if s.focus is .ShelfQuery(id) {
+            s.set_focus(.Source)
+            s.rail[id].filter=FieldEdit {}
+            s.update_filter(id)
+        } else { s.emit("find.close") }
         return true
     }
     if k.code==13 && k.mods&1u64==0 {
-        if rail { s.rail_accept() } else if s.focus=="find.replacement" { s.emit("edit.replace_one") }
+        if s.focus is .ShelfQuery(_) { s.rail_accept() }
+        else if s.focus==.Find(.Replacement) { s.emit("edit.replace_one") }
         else { s.emit(if k.mods&2u64!=0 { "edit.find_previous" } else { "edit.find_next" }) }
         return true
     }
-    if k.code==9 && s.find.replace && !rail {
-        s.focus=if s.focus=="find.query" { "find.replacement" } else { "find.query" }
+    if k.code==9 && s.find.replace && s.focus is .Find(part) {
+        s.set_focus(.Find(if part is .Query { FindPart.Replacement } else { FindPart.Query }))
         return true
     }
     field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false)
     let ok=false
-    if rail {
-        let id=s.rail_active
-        let old=s.rail[id].filter.doc.rev()
-        ok=s.rail[id].filter.key(k,mut clipboard,false)
-        if old!=s.rail[id].filter.doc.rev() { s.update_filter(id) }
-    }
-    else if s.focus=="find.query" {
-        ok=s.query.key(k,mut clipboard,false)
-        if s.query.value()!=s.find.query { s.emit("find.query",s.query.value().to_owned()) }
-    } else {
-        ok=s.replacement.key(k,mut clipboard,false)
-        s.replacement_changed()
+    match s.focus {
+        .ShelfQuery(id)=>{
+            let old=s.rail[id].filter.doc.rev()
+            ok=s.rail[id].filter.key(k,mut clipboard,false)
+            if old!=s.rail[id].filter.doc.rev() { s.update_filter(id) }
+        },
+        .Find(.Query)=>{
+            ok=s.query.key(k,mut clipboard,false)
+            if s.query.value()!=s.find.query { s.emit("find.query",s.query.value().to_owned()) }
+        },
+        .Find(.Replacement)=>{
+            ok=s.replacement.key(k,mut clipboard,false)
+            s.replacement_changed()
+        },
+        _=>return false,
     }
     field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true)
     ok
@@ -169,7 +183,7 @@ fn Screen.search_bar(mut s:Screen) {
     sh.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.55))
     sh.fill(rect(0.0,b.h-1.0,b.w,1.0),p.line)
     sh.text(rect(4.0,0.0,width,h),"",p.muted,13.0)
-    s.query.paint(mut sh,rect(7.0,4.0,width,h-8.0),p,s.focus=="find.query","Find")
+    s.query.paint(mut sh,rect(7.0,4.0,width,h-8.0),p,s.focus==.Find(.Query),"Find")
     s.stage.frame.hit(rect(b.x+7.0,b.y+4.0,width,h-8.0),"find.query")
     sh.button(mut s.stage.frame,rect(x,4.0,30.0,h-8.0),"edit.find_case","Aa",p,s.find.sensitive)
     sh.button(mut s.stage.frame,rect(x+35.0,4.0,30.0,h-8.0),"edit.find_regex",".*",p,s.find.regex)
@@ -178,7 +192,7 @@ fn Screen.search_bar(mut s:Screen) {
     sh.button(mut s.stage.frame,rect(x+215.0,4.0,30.0,h-8.0),"edit.find_next","↓",p)
     sh.button(mut s.stage.frame,rect(x+251.0,4.0,30.0,h-8.0),"find.close","×",p)
     if s.find.replace {
-        s.replacement.paint(mut sh,rect(7.0,h+4.0,width,h-8.0),p,s.focus=="find.replacement","Replace with")
+        s.replacement.paint(mut sh,rect(7.0,h+4.0,width,h-8.0),p,s.focus==.Find(.Replacement),"Replace with")
         s.stage.frame.hit(rect(b.x+7.0,b.y+h+4.0,width,h-8.0),"find.replacement")
         sh.button(mut s.stage.frame,rect(x,h+4.0,93.0,h-8.0),"edit.replace_one","Replace",p)
         sh.button(mut s.stage.frame,rect(x+100.0,h+4.0,100.0,h-8.0),"edit.replace_all","Replace all",p)

@@ -107,13 +107,13 @@ fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.
     s.stage.dismiss_menu()
     s.dismiss_context()
     if s.chunk.is_some() { s.chunk_action("close") }
-    if s.focus=="comparison" && s.diff_command(name,mut clipboard) { return }
-    if s.focus.starts_with("rail.") && name=="edit.find" && searchable(s.rail_active) { s.find_shelf(s.rail_active);return }
+    if s.focus==.Comparison && s.diff_command(name,mut clipboard) { return }
+    if s.focus.shelf() is .Some(id) && name=="edit.find" && searchable(id) { s.find_shelf(id);return }
     if s.versions.is_some() && (name.starts_with("edit.") || name.starts_with("editor.")) && !s.in_preview() { return }
     if s.field_active() {
         if name.starts_with("editor.") || name.starts_with("edit.") && !name.starts_with("edit.find") && !name.starts_with("edit.replace") { return }
     }
-    if s.focus.starts_with("rail.") && (name.starts_with("edit.") || name.starts_with("editor.")) { return }
+    if s.focus.shelf().is_some() && (name.starts_with("edit.") || name.starts_with("editor.")) { return }
     if s.in_preview() {
         if name.starts_with("edit.find") { s.find_on_page(name);return }
         if (name.starts_with("edit.") && name!="edit.sync_preview") || name.starts_with("editor.") { return }
@@ -164,28 +164,27 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
         else { s.menu_key(code,mods,mut clipboard);return true }
     }
     if s.chunk.is_some() && s.chunk_key(code,mods) { return true }
-    if s.focus=="comparison" && s.diff_key(code,mods,mut clipboard) { return true }
+    if s.focus==.Comparison && s.diff_key(code,mods,mut clipboard) { return true }
     if s.versions.is_some() && s.version_key(code,mods) { return true }
-    if s.focus=="undo" && s.graph_key(code,mods) { return true }
+    if s.focus==.History && s.graph_key(code,mods) { return true }
     if s.suggestions.is_some() && s.suggest_key(code,mods) { return true }
     let closed=s.asset.links.dismiss()
     let page=s.popout.is_none() && s.paper.links.dismiss()
     if closed || page { s.stage.dirty=true;if code==27 { return true } }
-    if mods==2 && code==63245 && s.focus=="source" { s.menu_at_caret();return true }
+    if mods==2 && code==63245 && s.focus==.Source { s.menu_at_caret();return true }
     if mods==1 && code==113 && !s.commands.any({ c=>c.key=="Primary+Q" }) { s.emit("quit");return true }
     let vim=s.prefs.enabled("vim_mode",false)
     let stroke=vim_stroke(code,mods)
-    if vim && s.focus!="source" && mods&1u64==0 && !s.field_active() {
-        if s.focus==s.prefix && Platform.nanos()-s.prefix_time<3000000000 {
-            s.prefix=""
+    if vim && s.focus!=.Source && mods&1u64==0 && !s.field_active() {
+        if s.take_prefix(Platform.nanos()) {
             s.emit("vim.panel",if stroke.is_empty() { key_text(code,mods) } else { stroke.clone() })
             return true
         }
-        if stroke=="<c-w>" { s.prefix=s.focus.clone();s.prefix_time=Platform.nanos();return true }
+        if stroke=="<c-w>" { s.prefix=.Some(PanePrefix { owner:s.focus,at:Platform.nanos() });return true }
     }
-    if s.focus.starts_with("rail.") && s.rail_key(code,mods) { return true }
+    if s.focus.shelf().is_some() && s.rail_key(code,mods) { return true }
     if s.field_active() && s.field_key(Chord { code,mods },mut clipboard) { return true }
-    if vim && mods&1u64==0 && s.focus=="source" && !stroke.is_empty() {
+    if vim && mods&1u64==0 && s.focus==.Source && !stroke.is_empty() {
         s.selected("vim.key",stroke)
         return true
     }
@@ -203,9 +202,9 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
         s.emit("terminal.key",key_text(code,mods),code.to_u64(),mods,s.terminal)
         return true
     }
-    if code==27 && s.focus=="preview" && s.layout.code.w>0.0 { s.focus="source";s.stage.dirty=true;return true }
+    if code==27 && s.focus==.Preview(.Canvas) && s.layout.code.w>0.0 { s.set_focus(.Source);s.stage.dirty=true;return true }
     if code==27 { s.emit("escape");return true }
-    if s.focus=="preview" {
+    if s.focus==.Preview(.Canvas) {
         if mods==0 && code==116 && !s.reading_asset() { s.flip_preview();return true }
         let action=preview_key(code)
         if !action.is_empty() {

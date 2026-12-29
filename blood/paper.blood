@@ -120,7 +120,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
             let asset=s.reading_asset()
             if asset { let _=s.asset.open_outline() }
             else if s.paper.open_outline() { s.request_index(0) }
-            s.set_preview_focus(asset,"preview")
+            s.set_preview_focus(asset,.Canvas)
         } else { s.find_on_page(body) }
         return ""
     }
@@ -422,7 +422,7 @@ fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
     .None
 }
 fn Screen.paper_click(mut s:Screen,asset:bool,x:f32,y:f32,mods:u64) needs { Platform } {
-    s.set_preview_focus(asset,"preview")
+    s.set_preview_focus(asset,.Canvas)
     if s.reading_asset() {
         if s.asset.point(x,y) is .Some(point) { let _=s.asset.pdf_click(point);s.stage.dirty=true }
         return

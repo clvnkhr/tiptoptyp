@@ -14,13 +14,13 @@ fn Screen.diff_command(mut s:Screen,name:str,mut clipboard:str) -> bool needs { 
         }
         return true
     }
-    if name.starts_with("git.") || name.starts_with("edit.find") { s.focus="source";return false }
+    if name.starts_with("git.") || name.starts_with("edit.find") { s.set_focus(.Source);return false }
     name.starts_with("edit.") || name.starts_with("editor.")
 }
 fn Screen.diff_key(mut s:Screen,code:i32,mods:u64,mut clipboard:str) -> bool needs { ui.WindowHost } {
-    if !s.diff.open() { s.focus="source";return false }
+    if !s.diff.open() { s.set_focus(.Source);return false }
     if code==27 { s.emit("escape");return true }
-    if code==9 { s.focus="source";s.stage.dirty=true;return true }
+    if code==9 { s.set_focus(.Source);s.stage.dirty=true;return true }
     if mods==1 && code==97 { return s.diff_command("edit.select_all",mut clipboard) }
     if mods==1 && code==99 { return s.diff_command("edit.copy",mut clipboard) }
     if s.before.move_key(code,mods) { s.stage.dirty=true;return true }
@@ -79,7 +79,7 @@ fn Screen.diff_pointer(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> boo
             }
         }
         if target is .Some(at) {
-            s.focus="source"
+            s.set_focus(.Source)
             s.code.highlight(at,false)
             s.code.seek=.Some(at)
             s.selected("selection")

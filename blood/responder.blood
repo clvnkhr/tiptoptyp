@@ -1,0 +1,148 @@
+namespace tiptoptyp
+
+// Strings are the public menu, Vim and CLI vocabulary. A live responder
+// carries its owner so an edit cannot borrow another panel's search box.
+@derive(Copy,Eq)
+enum PreviewFocus { Canvas, Query, Page }
+@derive(Copy,Eq)
+enum FindPart { Query, Replacement }
+@derive(Copy,Eq)
+enum ListPanel { Problems, Activity }
+@derive(Copy,Eq)
+enum Responder {
+    Source
+    Comparison
+    History
+    Versions
+    Find(FindPart)
+    Preview(PreviewFocus)
+    Shelf(u64)
+    ShelfQuery(u64)
+    Panel(ListPanel)
+    PanelQuery(ListPanel)
+    Terminal
+    TerminalQuery
+}
+@derive(Copy,Eq)
+struct PanePrefix { owner:Responder,at:u64 }
+
+fn PreviewFocus.id(f:PreviewFocus) -> str {
+    match f { .Canvas=>"preview",.Query=>"preview.query",.Page=>"preview.page" }
+}
+fn FindPart.id(f:FindPart) -> str {
+    match f { .Query=>"find.query",.Replacement=>"find.replacement" }
+}
+fn ListPanel.index(p:ListPanel) -> u64 { match p { .Problems=>0,.Activity=>1 } }
+fn ListPanel.title(p:ListPanel) -> str { match p { .Problems=>"Problems",.Activity=>"Activity" } }
+fn list_panel(name:str) -> Option<ListPanel> {
+    match name { "Problems"=>.Some(.Problems),"Activity"=>.Some(.Activity),_=>.None }
+}
+fn Responder.id(f:Responder) -> str {
+    match f {
+        .Source=>"source",.Comparison=>"comparison",.History=>"undo",.Versions=>"versions",
+        .Find(part)=>part.id(),.Preview(part)=>part.id(),
+        .Shelf(i)=>"rail.$i",.ShelfQuery(_)=>"rail.search",
+        .Panel(p)=>p.title(),.PanelQuery(_)=>"panel.search",
+        .Terminal=>"Terminal",.TerminalQuery=>"terminal.find.query",
+    }
+}
+fn Responder.shelf(f:Responder) -> Option<u64> {
+    match f { .Shelf(i)|.ShelfQuery(i)=>.Some(i),_=>.None }
+}
+fn Responder.viewer(f:Responder) -> PreviewFocus {
+    if f is .Preview(part) { part } else { .Canvas }
+}
+fn Responder.field(f:Responder) -> bool {
+    match f {
+        .Find(_)|.Preview(.Query)|.Preview(.Page)|.PanelQuery(_)|.ShelfQuery(_)=>true,
+        .Source|.Comparison|.History|.Versions|.Shelf(_)|.Panel(_)|.Terminal|.TerminalQuery|.Preview(.Canvas)=>false,
+    }
+}
+// Round-trip the precise owner for a temporary workspace handoff. The
+// public driver continues to report the existing focus names.
+fn Responder.handoff(f:Responder) -> str {
+    match f {
+        .ShelfQuery(i)=>"rail.search.$i",
+        .PanelQuery(panel)=>"panel.search.${panel.title()}",
+        _=>f.id(),
+    }
+}
+fn responder(name:str) -> Option<Responder> {
+    match name {
+        "source"=>.Some(.Source),"comparison"=>.Some(.Comparison),"undo"=>.Some(.History),"versions"=>.Some(.Versions),
+        "find.query"=>.Some(.Find(.Query)),"find.replacement"=>.Some(.Find(.Replacement)),
+        "preview"=>.Some(.Preview(.Canvas)),"preview.query"=>.Some(.Preview(.Query)),"preview.page"=>.Some(.Preview(.Page)),
+        "Problems"=>.Some(.Panel(.Problems)),"Activity"=>.Some(.Panel(.Activity)),
+        "panel.search.Problems"=>.Some(.PanelQuery(.Problems)),"panel.search.Activity"=>.Some(.PanelQuery(.Activity)),
+        "Terminal"=>.Some(.Terminal),"terminal.find.query"=>.Some(.TerminalQuery),
+        _=>{
+            let query=name.starts_with("rail.search.")
+            let prefix=if query { "rail.search." } else { "rail." }
+            let .Ok(suffix)=try name.strip_prefix(prefix) else { return .None }
+            let parsed:Option<u64>=try std.num.parse_u64(suffix)
+            let .Some(i)=parsed else { return .None }
+            if i>=shelf_names().len() || query && !searchable(i) { return .None }
+            .Some(if query { Responder.ShelfQuery(i) } else { Responder.Shelf(i) })
+        },
+    }
+}
+
+fn Screen.leave_focus(mut s:Screen) {
+    // Transient composition and a partial Vim chord belong to this focus.
+    // Committed text and field history stay with their owning draft.
+    match s.focus {
+        .Source=>{ s.code.preedit="";s.code.clause=0 },
+        .Find(.Query)=>s.query.leave(),
+        .Find(.Replacement)=>s.replacement.leave(),
+        .PanelQuery(p)=>s.lists[p.index()].query.leave(),
+        .ShelfQuery(i)=>s.rail[i].filter.leave(),
+        .Preview(_)=>if s.reading_asset() { s.asset.bar.leave() } else { s.paper.bar.leave() },
+        .Comparison|.History|.Versions|.Shelf(_)|.Panel(_)|.Terminal|.TerminalQuery=>{},
+    }
+    s.prefix=.None
+    s.stage.dirty=true
+}
+fn Screen.set_focus(mut s:Screen,to:Responder) {
+    if s.focus==to { return }
+    s.leave_focus()
+    s.focus=to
+}
+// A followed collaborator may have switched documents or panes. Restore a
+// draft only while its editor is still presented by the receiving window.
+fn Screen.restore_focus(mut s:Screen,name:str) {
+    let to=responder(name) ?? Responder.Source
+    let valid=match to {
+        .Find(part)=>s.find.visible && (part is .Query || s.find.replace),
+        .Panel(p)|.PanelQuery(p)=>s.chrome.panel==p.title(),
+        .Terminal|.TerminalQuery=>s.chrome.panel=="Terminal" && (to==.Terminal || s.terminal_search),
+        .Preview(part)=>(s.layout.paper.w>0.0 || s.layout.asset.w>0.0) &&
+            (part is .Canvas || if s.reading_asset() { s.asset.bar.open } else { s.paper.bar.open }),
+        .Shelf(_)=>s.chrome.sidebar,
+        .ShelfQuery(i)=>s.chrome.sidebar && s.expanded.contains(shelf_names()[i]),
+        .History=>s.graph.order.len()>1,
+        .Comparison=>s.diff.open(),
+        .Versions=>s.versions.is_some(),
+        .Source=>true,
+    }
+    s.set_focus(if valid { to } else { Responder.Source })
+}
+fn FieldEdit.leave(mut f:FieldEdit) { f.marked="";f.typed_at=0 }
+fn PreviewBar.leave(mut b:PreviewBar) { b.page.leave();b.field.leave() }
+fn Screen.take_prefix(mut s:Screen,now:u64) -> bool {
+    let .Some(press)=std.mem.replace(mut s.prefix,.None) else { return false }
+    press.owner==s.focus && now>=press.at && now-press.at<3000000000
+}
+test "responder names preserve the owner across temporary focus transfers" {
+    let panes:Vec<Responder>=[.Source,.Comparison,.History,.Versions,.Find(.Query),.Find(.Replacement),
+        .Preview(.Canvas),.Preview(.Query),.Preview(.Page),.Panel(.Activity),.Panel(.Problems),
+        .PanelQuery(.Problems),.PanelQuery(.Activity),.Terminal,.TerminalQuery]
+    for id in 0..shelf_names().len() {
+        panes.push(.Shelf(id))
+        if searchable(id) { panes.push(.ShelfQuery(id)) }
+    }
+    for p in panes { assert responder(p.handoff())==.Some(p) }
+    assert responder("rail.search").is_none() && responder("rail.999").is_none()
+    assert responder("rail.search.1").is_none() && responder("panel.search.Terminal").is_none()
+    assert Responder.ShelfQuery(2).id()=="rail.search"
+    assert Responder.PanelQuery(.Problems).id()=="panel.search"
+}

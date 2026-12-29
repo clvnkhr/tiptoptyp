@@ -114,7 +114,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     } else if covers(s.layout.bottom,x,y) && s.chrome.panel!="Terminal" && dy!=0.0 {
         let step=std.num.max(1u64,(dy.abs()/(20.0*s.scale)).to_u64())
         let i=s.panel_index()
-        s.lists[i].scroll(dy>0.0,step,s.focus=="panel.search")
+        s.lists[i].scroll(dy>0.0,step,s.focus is .PanelQuery(_))
     } else if covers(s.layout.sidebar,x,y) && dy!=0.0 {
         if s.stage.frame.at(x,y) is .Some(i) {
             if s.stage.frame.hits[i].name.starts_with("ink.") {
@@ -161,14 +161,14 @@ fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
     }
     if s.stage.menu_text(text) { return }
     if s.versions.is_some() && !s.in_preview() && !s.field_active() && !s.terminal_active() { return }
-    if s.suggestions.is_some() && (s.focus!="source" || s.prefs.enabled("vim_mode",false) || s.field_active()) { s.hide_suggestions() }
+    if s.suggestions.is_some() && (s.focus!=.Source || s.prefs.enabled("vim_mode",false) || s.field_active()) { s.hide_suggestions() }
     if s.field_active() { s.edit_field(text,Platform.nanos());return }
-    if !s.prefix.is_empty() && s.focus==s.prefix && Platform.nanos()-s.prefix_time<3000000000 {
-        s.prefix="";s.emit("vim.panel",text);return
+    if s.prefix.is_some() && s.take_prefix(Platform.nanos()) {
+        s.emit("vim.panel",text);return
     }
     if s.terminal_active() { s.emit("terminal.text",text,0,0,s.terminal);return }
-    if s.focus=="preview" && text=="t" && !s.reading_asset() { s.flip_preview();return }
-    if s.focus!="source" || s.owner==0 { return }
+    if s.focus==.Preview(.Canvas) && text=="t" && !s.reading_asset() { s.flip_preview();return }
+    if s.focus!=.Source || s.owner==0 { return }
     if s.prefs.enabled("vim_mode",false) { s.selected("vim.text",text) }
     else { s.selected("typed",text) }
 }
@@ -254,14 +254,14 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                 s.stage.down=.Some(move press)
             }
             if h.name=="source" {
-                s.focus="source"
+                s.set_focus(.Source)
                 s.code.highlight(s.code.point(x-h.box.x,y-h.box.y),mods&2u64!=0)
                 s.selected("selection")
             } else if h.name=="comparison" {
-                s.focus="comparison"
+                s.set_focus(.Comparison)
                 s.before.highlight(s.before.point(x-h.box.x,y-h.box.y),mods&2u64!=0)
                 s.stage.dirty=true
-            } else if h.name=="preview" || h.name=="asset" { s.set_preview_focus(h.name=="asset","preview") }
+            } else if h.name=="preview" || h.name=="asset" { s.set_preview_focus(h.name=="asset",.Canvas) }
         }
     } else if kind=="move" {
         if s.stage.down is .Some(d) {
@@ -322,7 +322,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         s.find_shelf(h.owner,h.name.starts_with("rail.clear."));return
     }
     if h.name=="rail.search" && h.owner<s.rail.len() {
-        s.rail_active=h.owner;s.focus="rail.search"
+        s.set_focus(.ShelfQuery(h.owner))
         let at=s.rail[h.owner].filter.point(search_content(h.box),s.stage.x,s.stage.y,false)
         s.rail[h.owner].filter.select(at,false)
         s.stage.dirty=true;return
@@ -336,34 +336,34 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         if h.owner==0 { s.tree_choice=h.tree_target(s.chrome.root) }
     }
     if h.name=="find.query" || h.name=="find.replacement" {
-        s.focus=h.name.clone()
+        s.set_focus(.Find(if h.name=="find.query" { FindPart.Query } else { FindPart.Replacement }))
         s.stage.dirty=true
         return
     }
     if h.name=="comparison" { return }
-    if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.focus=h.name.clone();return }
+    if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.set_focus(responder(h.name) ?? Responder.Source);return }
     if h.name.starts_with("split.") { return }
     if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }
     if h.name.starts_with("writing.") { s.emit(h.name.strip_suffix(".${h.owner}") ?? h.name.clone(),h.value);return }
     if h.name.starts_with("ink.") { s.ink_action(h);return }
     if h.name.starts_with("undo.") { s.undo_click(h);return }
-    if s.focus=="rail.search" && h.name.starts_with("shelf.") { s.focus="source" }
+    if s.focus is .ShelfQuery(_) && h.name.starts_with("shelf.") { s.set_focus(.Source) }
     if h.name=="shelf.pop" { s.maximize_shelf(h.value);return }
     if h.name.starts_with("shelf.") {
         if s.previous_shelves.is_some() { s.maximize_shelf(h.value);return }
         if s.expanded.find_index({ n=>n==h.value }) is .Some(i) { let _=s.expanded.try_remove(i) }
         else { s.expanded.push(h.value.clone()) }
         if s.expanded.contains(h.value) { s.focus_rail(h.owner) }
-        else if s.focus=="rail.${h.owner}" { s.focus="source" }
+        else if s.focus==.Shelf(h.owner) { s.set_focus(.Source) }
         if h.value=="Undo History" && s.expanded.contains(h.value) { s.emit("undo.refresh") }
-        else if s.focus=="undo" { s.focus="source" }
+        else if s.focus==.History { s.set_focus(.Source) }
         if h.value=="Draw symbol" && s.drawing.points>0 { s.ink_refresh(true) }
         s.stage.dirty=true
         return
     }
     if h.name=="editor.sticky" || h.name.starts_with("editor.sticky.") {
         if byte_at(s.code.value,integer(h.value,0)) is .Some(pos) {
-            s.focus="source"
+            s.set_focus(.Source)
             s.code.highlight(pos,false)
             s.code.seek=.Some(pos)
             s.selected("selection")
@@ -382,7 +382,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         return
     }
     if h.name.starts_with("panel.") {
-        if h.name=="panel.terminal" && s.chrome.panel=="Terminal" { s.focus=if s.terminal_search { "terminal.find.query" } else { "Terminal" };if s.terminal_search { s.emit("terminal.find.query","",0,0,s.terminal) };return }
+        if h.name=="panel.terminal" && s.chrome.panel=="Terminal" { s.set_focus(if s.terminal_search { Responder.TerminalQuery } else { Responder.Terminal });if s.terminal_search { s.emit("terminal.find.query","",0,0,s.terminal) };return }
         s.emit("view.${h.name.strip_prefix("panel.") ?? ""}")
         return
     }

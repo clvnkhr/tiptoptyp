@@ -53,7 +53,7 @@ fn Screen.picture_command(mut s:Screen,name:str) {
     s.asset.picture.fit=name=="image.fit" && !s.asset.picture.fit
     if s.asset.picture.fit { s.asset.zoom=1.0;s.asset.pan=0.0 }
     else if name!="image.fit" { s.asset.control(PreviewControl { action:name.strip_prefix("image.") ?? "" }) }
-    s.set_preview_focus(true,"preview")
+    s.set_preview_focus(true,.Canvas)
 }
 fn Screen.image_controls(mut s:Screen) {
     let b=s.layout.asset

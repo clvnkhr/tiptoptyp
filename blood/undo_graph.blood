@@ -191,7 +191,7 @@ fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf
         let plus=pair is .Some(edits) && edits.later==n
         let accent=if minus && plus { p.accent } else if minus { side_color } else if plus { s.theme.ink("success") } else { color }
         let outer=if current || minus || plus { 7.0*k } else { 4.5*k }
-        let selected=g.hover==.Some(n) || s.focus=="undo" && g.keyboard==n
+        let selected=g.hover==.Some(n) || s.focus==.History && g.keyboard==n
         if selected || current && (minus || plus) {
             sh.stroke(rect(x-9.5*k,cy-9.5*k,19.0*k,19.0*k),p.accent,10.0*k)
         }
@@ -219,7 +219,7 @@ fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf
     }
 }
 fn Screen.graph_key(mut s:Screen,code:i32,mods:u64) -> bool {
-    if code==27 || code==9 || s.graph.keyboard>=s.graph.pos.len() { s.focus="source";s.stage.dirty=true;return true }
+    if code==27 || code==9 || s.graph.keyboard>=s.graph.pos.len() { s.set_focus(.Source);s.stage.dirty=true;return true }
     let n=s.graph.keyboard
     let point=s.graph.pos[n]
     if code==63245 && mods==2 {
