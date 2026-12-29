@@ -1,0 +1,121 @@
+namespace tiptoptyp
+
+@derive(Copy)
+struct ChooserLayout { edit:ui.Rect,tree:ui.Rect,header:f32,pitch:f32,capacity:u64 }
+fn chooser_layout(w:f32,h:f32) -> ChooserLayout {
+    let compact=h<270.0
+    let pitch=if compact { 24.0f32 } else { 28.0f32 }
+    let label=if w<420.0 { 16.0f32 } else { 76.0f32 }
+    let edit=rect(label,if compact { 35.0 } else { 43.0 },w-label-16.0,if compact { 27.0 } else { 31.0 })
+    let header=edit.bottom()+if compact { 2.0 } else { 9.0 }
+    let y=header+if compact { 28.0 } else { 34.0 }
+    let tree=rect(16.0,y,w-32.0,h-y-55.0)
+    ChooserLayout { edit,tree,header,pitch,capacity:std.num.max(1u64,((tree.h-4.0)/pitch).to_u64()) }
+}
+fn FileBrowser.report(b:FileBrowser,first:u64,visible:u64) -> str {
+    let selected=if b.cursor is .Entry(i) { quote(b.entries[i].name) } else { "null" }
+    "{\"chooser\":{\"directory\":${quote(basename(b.directory))},\"count\":${b.entries.len()},\"available\":${b.available},\"first\":$first,\"visible\":$visible,\"selected\":$selected}}"
+}
+struct FolderCrumb { path:str,label:str,width:f32 }
+fn FileBrowser.breadcrumbs(b:FileBrowser,mut sh:Sheet,mut frame:Frame,layout:ChooserLayout,p:Swatches,font:FieldMetrics) needs { ui.WindowHost } {
+    let y=layout.header
+    let up=rect(16.0,y,27.0,26.0)
+    sh.fill(up,p.surface,6.0)
+    sh.symbol(up,"arrow.up",if b.directory=="/" { p.muted.with_alpha(0.4) } else { p.ink },13.0)
+    if b.directory!="/" { frame.hit(up,"parent","","Enclosing folder  ⌘↑",b.generation) }
+    let x=up.right()+8.0
+    let room=layout.tree.right()-x-6.0
+    let crumbs:Vec<FolderCrumb>=[]
+    let path=b.directory.clone()
+    // Fit from the current folder back. Long absolute paths otherwise
+    // start with the least useful components at every window size.
+    for _ in 0..3 {
+        let label=if path=="/" { "/" } else { basename(path) }
+        let width=std.f32.ceil(font.label_width(label))+7.0
+        let span=width+if crumbs.is_empty() { 23.0 } else { 18.0 }
+        if span>room && !crumbs.is_empty() { break }
+        crumbs.push(FolderCrumb { path:path.clone(),label:move label,width:std.num.min(width,room-23.0) })
+        room-=span
+        if path=="/" || room<36.0 { break }
+        let parent=dirname(path)
+        if parent==path || parent=="." { break }
+        path=move parent
+    }
+    for offset in 0..crumbs.len() {
+        let i=crumbs.len()-offset-1
+        let crumb:view FolderCrumb=crumbs[i]
+        if i==0 {
+            sh.symbol(rect(x,y,20.0,26.0),"folder.fill",p.accent,15.0)
+            x+=23.0
+        }
+        let box=rect(x,y,crumb.width,26.0)
+        sh.text(line_box(box,font.pt),crumb.label,if i==0 { p.ink } else { p.muted },font.pt,if i==0 { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+        if i>0 {
+            frame.hit(box,"ancestor.$i",crumb.path,crumb.label,b.generation)
+            sh.symbol(rect(box.right()-1.0,y,14.0,26.0),"chevron.right",p.muted.with_alpha(0.7),9.0)
+        }
+        x=box.right()+18.0
+    }
+}
+fn FileBrowser.rows(b:FileBrowser,mut sh:Sheet,mut frame:Frame,layout:ChooserLayout,p:Swatches,first:u64,name:str) {
+    let r=layout.tree
+    sh.fill(r,p.surface.with_alpha(0.38),8.0)
+    sh.stroke(r,p.muted.with_alpha(0.21),8.0)
+    let n=b.entries.len()
+    if n==0 {
+        sh.text(line_box(r,12.5),"No items",p.muted,12.5,ui.FACE_REGULAR,.Center)
+        return
+    }
+    let end=std.num.min(first+layout.capacity,n)
+    for i in first..end {
+        let entry:view FileEntry=b.entries[i]
+        let active=b.cursor==.Entry(i)
+        let matches=b.cursor==.Path && !entry.directory && name==entry.name && i<b.available
+        let dim=i>=b.available
+        let row=rect(r.x+4.0,r.y+3.0+(i-first).to_f32()*layout.pitch,r.w-8.0,layout.pitch)
+        let ink=if dim { p.muted.with_alpha(0.54) } else { p.ink }
+        if active || matches { sh.fill(row,p.accent.with_alpha(if active { 0.19 } else { 0.10 }),6.0) }
+        let icon=if entry.directory { "folder.fill" } else { file_symbol(entry.name) }
+        sh.symbol(rect(row.x+6.0,row.y,23.0,row.h),icon,if entry.directory || active { p.accent } else if dim { ink } else { p.muted },15.0)
+        let size=if row.w>340.0 { 83.0f32 } else { 29.0f32 }
+        let label=rect(row.x+34.0,row.y,row.w-34.0-size,row.h)
+        sh.text(line_box(label,13.0),entry.name,ink,13.0,if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+        if entry.directory { sh.symbol(rect(row.right()-26.0,row.y,18.0,row.h),"chevron.right",p.muted,10.0) }
+        else if size>50.0 {
+            let col=rect(label.right(),row.y,size-13.0,row.h)
+            sh.text(line_box(col,11.5),storage_size(entry.bytes),if dim { ink } else { p.muted },11.5,ui.FACE_REGULAR,.Right)
+        }
+        if !dim { frame.hit(row,"file",entry.name,entry.name,b.generation) }
+    }
+    if n>layout.capacity {
+        let h=r.h-12.0
+        let thumb=std.num.min(h,std.num.max(15.0,h*layout.capacity.to_f32()/n.to_f32()))
+        let top=r.y+6.0+(h-thumb)*first.to_f32()/(n-layout.capacity).to_f32()
+        sh.fill(rect(r.right()-5.0,top,3.0,thumb),p.muted.with_alpha(0.45),1.5)
+    }
+}
+fn Dialog.files_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,font:FieldMetrics,w:f32,h:f32) needs { ui.WindowHost } {
+    let layout=chooser_layout(w,h)
+    let .Files(b)=d.kind else { return }
+    let n=b.entries.len()
+    if d.visible!=layout.capacity { d.first=b.reveal(d.first,layout.capacity) }
+    d.visible=layout.capacity
+    let save=b.intent==.Save
+    if layout.edit.x>16.0 { sh.text(line_box(rect(19.0,layout.edit.y,56.0,layout.edit.h),12.5),if save { "Name" } else { "Path" },p.muted,12.5,ui.FACE_MEDIUM) }
+    b.breadcrumbs(mut sh,mut frame,layout,p,font)
+    b.rows(mut sh,mut frame,layout,p,d.first,d.fields[0].value())
+    let total=if n==1 { "1 item" } else { "$n items" }
+    let note=if !d.hint.is_empty() { d.hint.clone() } else { total.clone() }
+    let x=if b.intent==.Folder { 225.0f32 } else { 205.0f32 }
+    sh.text(line_box(rect(20.0,h-45.0,w-x,28.0),11.8),note,if d.hint.is_empty() { p.muted } else { p.ink },11.8)
+    let hint=match b.intent { .Save=>"Filename",.File=>"File name or path",.Open=>"File or folder path",.Folder=>"Current folder" }
+    d.field_box(mut frame,mut sh,p,0,layout.edit,hint)
+}
+test "file browser leaves room for the first item and the action bar at minimum size" {
+    for height in [180.0f32,269.0,280.0,500.0] {
+        let layout=chooser_layout(320.0,height)
+        assert layout.edit.w>200.0 && layout.tree.h>=layout.pitch
+        assert layout.capacity>=1 && layout.tree.bottom()<=height-51.0
+        assert layout.tree.y>layout.edit.bottom()+24.0
+    }
+}

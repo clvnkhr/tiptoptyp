@@ -1,0 +1,148 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum FileIntent { Open, File, Folder, Save }
+@derive(Copy,Eq)
+enum FileCursor { Path, Entry(u64) }
+struct FileBrowser {
+    intent:FileIntent
+    directory:str
+    entries:Vec<FileEntry>
+    available:u64
+    cursor:FileCursor=.Path
+    generation:u64=1
+}
+fn FileBrowser.load(intent:FileIntent,directory:str,generation:u64=1) -> FileBrowser needs { Platform } {
+    let entries=files_at(directory)
+    // Folders are sorted before files. A folder-only chooser still shows
+    // files for context, but neither pointer nor keyboard can choose one.
+    let available=if intent==.Folder { entries.find_index({ e=>!e.directory }) ?? entries.len() } else { entries.len() }
+    FileBrowser { intent,directory:directory.clone(),entries:move entries,available,generation }
+}
+fn file_dialog(op:str,body:str,root:str) -> Dialog needs { Platform } {
+    let intent:FileIntent=match op {
+        "saveAs"=>FileIntent.Save,"folder"=>.Folder,_=>if body=="file" { .File } else { .Open },
+    }
+    let title=match intent { .Save=>"Save as",.Folder=>"Choose folder",.Open|.File=>"Open" }
+    let start=if intent!=.Save && body.starts_with("/") { body.clone() }
+        else if !root.is_empty() { root.clone() } else { platform("path","","~") }
+    let dir=if platform("kind","",start)=="directory" { start.clone() } else { dirname(start) }
+    let name=if intent==.Save { basename(body) } else { "" }
+    Dialog { kind:.Files(FileBrowser.load(intent,dir)),title:title.clone(),
+        buttons:[if intent==.Save { "Save" } else { title.clone() },"Cancel"],
+        inputs:[input("path","",name)],width:660,height:502 }
+}
+fn filename_stem(s:str) -> Span {
+    let dot=s.rfind(".") ?? s.len()
+    Span { start:0,end:if dot==0 || dot+1==s.len() { s.len() } else { dot } }
+}
+fn FieldEdit.edit_filename(mut f:FieldEdit) {
+    let span=filename_stem(f.value().to_owned())
+    f.select_range(span)
+}
+fn FileBrowser.next(b:FileBrowser,m:ListMove,page:u64) -> FileCursor {
+    if b.available==0 { return .Path }
+    let last=b.available-1
+    if b.cursor is .Entry(i) { return .Entry(m.index(i,last,page)) }
+    if m==.Previous || m==.End { return .Entry(last) }
+    .Entry(0)
+}
+fn FileBrowser.reveal(b:FileBrowser,first:u64,visible:u64) -> u64 {
+    let n=std.num.max(visible,1u64)
+    let top=std.num.min(first,b.entries.len()-std.num.min(n,b.entries.len()))
+    let .Entry(i)=b.cursor else { return top }
+    if i<top { i } else if i>=top+n { i+1-n } else { top }
+}
+fn Dialog.edit_path(mut d:Dialog) {
+    if !(d.kind is .Files(_)) { return }
+    let .Files(b)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    b.cursor=.Path
+    d.hint=""
+    d.kind=.Files(move b)
+}
+fn Dialog.navigate(mut d:Dialog,directory:str) needs { Platform } {
+    let .Files(b)=d.kind else { return }
+    if platform("kind","",directory)!="directory" { d.hint="Folder unavailable";return }
+    let save=b.intent==.Save
+    let next=FileBrowser.load(b.intent,directory,b.generation+1)
+    d.kind=.Files(move next)
+    if save {
+        let name=basename(d.fields[0].value().to_owned())
+        if d.fields[0].value()!=name { d.fields[0].reset(name) }
+        d.fields[0].leave()
+    } else { d.fields[0].reset("") }
+    d.hint=""
+    d.first=0
+}
+fn Dialog.file_pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
+    let .Files(b)=d.kind else { return }
+    if tag=="parent" || tag.starts_with("ancestor.") {
+        if tag=="parent" && b.directory=="/" { return }
+        let up=if tag=="parent" { dirname(b.directory) } else { value.clone() }
+        d.navigate(up)
+        return
+    }
+    let saving=b.intent==.Save
+    let selected=tag!="file" && b.cursor is .Entry(_)
+    let raw=if tag=="file" { value.clone() }
+        else if b.cursor is .Entry(i) { b.entries[i].name.clone() }
+        else { d.fields[0].value().to_owned() }
+    if raw.is_empty() && (saving || b.intent==.File) { d.hint=if saving { "Enter a filename" } else { "Choose a file" };return }
+    let path=if raw.is_empty() { b.directory.clone() } else {
+        platform("path","",if raw.starts_with("/") || (raw=="~" || raw.starts_with("~/")) && tag!="file" && !selected {
+            raw.clone()
+        } else { std.path.join(b.directory,raw) })
+    }
+    let kind=platform("kind","",path)
+    if kind=="directory" && (tag=="file" || tag=="enter-folder" || saving || b.intent==.File) { d.navigate(path);return }
+    if tag=="enter-folder" { return }
+    if b.intent==.Folder && kind!="directory" { d.hint="Choose a folder";return }
+    if !saving && kind=="missing" { d.hint="This path does not exist";return }
+    if tag=="file" || selected && saving {
+        d.edit_path()
+        d.fields[0].reset(raw)
+        if saving { d.fields[0].edit_filename() }
+        return
+    }
+    if saving && platform("kind","",dirname(path))!="directory" { d.hint="Choose an existing parent folder";return }
+    d.answer=.Some(move path)
+}
+fn Dialog.files_key(mut d:Dialog,k:Chord) -> bool needs { Platform } {
+    let .Files(f)=d.kind else { return false }
+    if k.mods==1 && k.code==63232 { d.file_pick("parent","");return true }
+    if k.mods==1 && k.code==108 { d.edit_path();d.fields[0].select_all();return true }
+    let browsing=f.cursor is .Entry(_)
+    if browsing && k.mods==0 && k.code==63234 { d.file_pick("parent","");return true }
+    if browsing && k.mods==0 && k.code==63235 { d.file_pick("enter-folder","");return true }
+    if k.code==9 && browsing { d.edit_path();return true }
+    if k.mods==0 || k.code==9 && k.mods==2 {
+        let action:Option<ListMove>=if k.code==9 { .Some(ListMove.Next) } else { list_move(k.code) }
+        if action is .Some(m) && (browsing || m!=.Home && m!=.End) {
+            let .Files(b)=std.mem.replace(mut d.kind,.Confirm) else { return false }
+            b.cursor=b.next(m,d.visible)
+            d.first=b.reveal(d.first,d.visible)
+            d.fields[0].leave()
+            d.kind=.Files(move b)
+            d.hint=""
+            return true
+        }
+    }
+    if !d.keys.accepts(k) && (browsing || !d.hint.is_empty()) { d.edit_path() }
+    false
+}
+test "Save As selects the final stem and preserves dotted names" {
+    assert filename_stem("energy.en.typ").end==9
+    assert filename_stem("énergie.pdf").end==8
+    assert filename_stem(".config").end==7 && filename_stem("name.").end==5
+}
+test "folder-only movement is limited to the enabled prefix and reveals the selected row" {
+    let b=FileBrowser { intent:.Folder,directory:"/",entries:[],available:0 }
+    assert b.next(.Next,3)==.Path && b.reveal(30,0)==0
+    for i in 0..16 { b.entries.push(FileEntry { name:"row$i",directory:i<8,bytes:0 }) }
+    b.available=8
+    b.cursor=b.next(.Previous,3)
+    assert b.cursor==.Entry(7) && b.reveal(0,3)==5
+    assert b.next(.Next,3)==.Entry(7) && b.next(.PageUp,3)==.Entry(4)
+    b.cursor=b.next(.Home,3)
+    assert b.reveal(5,3)==0
+}

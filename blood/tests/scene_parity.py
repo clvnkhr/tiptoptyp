@@ -154,7 +154,7 @@ def dialogs(opts):
         s.button("Cancel")
         target = s.path.with_name("Copy.typ")
         s.post("save-as", str(target))
-        wait_for("Overwrite", lambda: s.focused("has changed on disk"))
+        wait_for("Overwrite", lambda: s.focused(f"{target.name} already exists"))
         compare(s, opts, "overwrite-dialog", path=target)
         s.button("Cancel")
         assert target.read_text() == "Keep.\n" and s.path.read_text() == "= Energy\n" and s.source() == "Edited.\n"

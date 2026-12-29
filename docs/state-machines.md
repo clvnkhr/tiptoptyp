@@ -983,6 +983,21 @@ or selection discards it. The native panel prefix additionally checks the
 first responder. It is cleared on pointer input and cannot outlive a move to
 another pane. View focus and panel selection stay independent of Vim mode.
 
+### Blood file chooser and form input
+
+Open, Open File, Choose Folder and Save As have separate file intents.
+Each chooser owns a directory listing, a generation for row presses and
+either an editable path or a selected entry. Returning to a parent
+invalidates the previous listing. Only directories are eligible in
+Choose Folder. Save As keeps the filename while navigating and leaves
+replacement authorization to the owning save or export operation.
+
+A dialog field owns its text, history and preedit. Switching fields
+cancels the previous mark. Native and driven pointers use the same
+press and release code. A drag belongs to a particular field and
+document revision. Resizing, resigning focus and keyboard navigation
+clear a held press. A dropdown gets first refusal over its parent.
+
 ### Blood CLI sessions
 
 Only an explicit drive launch reads standard input. A command occupies the

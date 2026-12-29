@@ -1,0 +1,80 @@
+namespace tiptoptyp
+
+// Modal forms draw their chrome first. Each single-line draft then gets
+// its own clip and the same measured caret stops as Find and Settings.
+struct DialogLine { index:u64,bounds:ui.Rect,hint:str }
+fn Dialog.blur_input(mut d:Dialog) {
+    d.pointer.clear()
+    if d.active<d.fields.len() { d.fields[d.active].leave() }
+}
+fn Dialog.focus_input(mut d:Dialog,index:u64) {
+    if d.active==index { return }
+    d.blur_input()
+    d.active=index
+}
+fn Dialog.editing(d:Dialog,i:u64) -> bool {
+    if d.kind is .Files(b) && b.cursor is .Entry(_) { return false }
+    d.focused && d.active==i
+}
+fn Dialog.mark(mut d:Dialog,mut st:Stage,text:str,clause:u64) {
+    if st.menu_text(text,true,clause) { return }
+    if d.active>=d.fields.len() || matches_name(d.inputs[d.active].kind,"choice check") { return }
+    d.pointer.clear()
+    if d.kind is .Files(_) && !text.is_empty() { d.edit_path() }
+    d.fields[d.active].preedit(text,clause)
+}
+fn Dialog.field_box(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect,hint:str="") {
+    let f:view Input=d.inputs[i]
+    let focus=d.editing(i)
+    if f.kind=="area" { d.fields[i].paint(mut sh,b,p,focus,hint,true) }
+    else {
+        sh.field_outline(b,p,focus,.Plain)
+        d.lines.push(DialogLine { index:i,bounds:field_inset(b,.Plain),hint:hint.clone() })
+    }
+    frame.hit(b,"field","$i",if f.label.is_empty() { f.key.clone() } else { f.label.clone() })
+}
+fn Dialog.paint_lines(mut d:Dialog,mut st:Stage,p:Swatches) needs { ui.WindowHost } {
+    let font=st.field_metrics(13.0)
+    for row in d.lines {
+        let i=row.index
+        let style=field_presentation(d.editing(i))
+        d.fields[i].paint_line(mut st.frame,font,row.bounds,p,style,row.hint)
+    }
+}
+fn Dialog.field_point(mut d:Dialog,hit:Hot,x:f32,y:f32,kind:str,mods:u64=0) -> bool needs { Platform } {
+    if hit.name!="field" { return false }
+    let i=integer(hit.value,d.fields.len())
+    if i>=d.fields.len() || matches_name(d.inputs[i].kind,"choice check") { return false }
+    if kind=="down" {
+        d.focus_input(i)
+        if d.kind is .Files(_) { d.edit_path() }
+    } else if d.active!=i { return true }
+    if d.inputs[i].kind=="area" {
+        let at=d.fields[i].point(hit.box,x,y,true)
+        d.fields[i].select(at,kind!="down" || mods&2u64!=0)
+    } else if kind=="down" {
+        d.pointer.press(i,mut d.fields[i],x,y,mods,Platform.nanos())
+    } else { let _=d.pointer.motion(i,mut d.fields[i],kind,x) }
+    true
+}
+fn Dialog.point_input(mut d:Dialog,mut stage:Stage,kind:str,x:f32,y:f32,mods:u64=0) needs { Platform } {
+    stage.x=x
+    stage.y=y
+    if d.menu_pointer(mut stage,kind,x,y) { return }
+    match kind {
+        "down"=>{
+            let _=stage.press(x,y,true)
+            if stage.down is .Some(hit) { let _=d.field_point(hit,x,y,"down",mods) }
+        },
+        "move"=>{
+            let .Some(hit)=stage.down else { return }
+            if !d.field_point(hit,x,y,"move") { return }
+        },
+        "up"=>{
+            if stage.down is .Some(hit) { let _=d.field_point(hit,x,y,"up") }
+            if stage.press(x,y,false) is .Some(hit) { d.pick(hit.name,hit.value) }
+        },
+        _=>return,
+    }
+    stage.dirty=true
+}

@@ -14,7 +14,7 @@ enum DialogType {
     Link(LinkDialog),
     Prompt { multiline:bool },
     Form,
-    Files { mode:str, directory:str, entries:Vec<FileEntry> },
+    Files(FileBrowser),
 }
 struct Dialog {
     keys:DialogKeys=DialogKeys {}
@@ -22,10 +22,13 @@ struct Dialog {
     kind:DialogType
     dropdown:Option<u64>=.None
     projects:Vec<Choice>=[]
+    lines:Vec<DialogLine>=[]
+    pointer:FieldPointer<u64>=FieldPointer.new<u64>()
     hint:str = ""
     buttons:Vec<str> = []
     inputs:Vec<Input> = []
     fields:Vec<FieldEdit> = []
+    focused:bool=true
     active:u64 = 0
     selected:u64 = 0
     first:u64 = 0
@@ -100,16 +103,7 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
             Dialog { kind:.Form,title:move form.title,hint:move form.hint,buttons:move form.buttons,
                 width:std.num.clamp(form.width,440u64,1060u64),height:std.num.clamp(height,190u64,780u64),inputs:move form.inputs }
         },
-        "open"|"folder"|"saveAs"=>{
-            let save=op=="saveAs"
-            let title=if save { "Save as" } else if op=="folder" { "Choose folder" } else { "Open" }
-            let start=if !save && body.starts_with("/") { body.clone() } else if !root.is_empty() { root.clone() } else { platform("path","","~") }
-            let dir=if platform("kind","",start)=="directory" { start.clone() } else { dirname(start) }
-            let entries=files_at(dir)
-            let name=if save { std.path.join(dir,basename(body)) } else { dir.clone() }
-            Dialog { kind:.Files { mode:if body=="file" { "file" } else { op.clone() },directory:move dir,entries:move entries },
-                title:title.clone(),buttons:[if save { "Save" } else { title.clone() },"Cancel"],inputs:[input("path","",name)],width:680,height:525 }
-        },
+        "open"|"folder"|"saveAs"=>file_dialog(op,body,root),
         _=>return .None,
     }
     for spec in d.inputs {
@@ -124,19 +118,11 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
         let pos=rows[std.num.min(line,rows.len()-1)].start
         d.fields[0].select(pos,false)
     }
+    if d.kind is .Files(b) && b.intent==.Save { d.fields[0].edit_filename() }
     if d.kind is .Define && (try d.fields[0].value().find("newmacro")) is .Ok(at) {
         d.fields[0].select_range(Span { start:at,end:at+8 })
     }
     .Some(move d)
-}
-fn Dialog.navigate(mut d:Dialog,path:str) needs { Platform } {
-    let .Files { mode,.. }=d.kind else { return }
-    let entries=files_at(path)
-    let title=if mode=="saveAs" { std.path.join(path,basename(d.fields[0].value().to_owned())) } else { path.clone() }
-    d.kind=.Files { mode:mode.clone(),directory:path.clone(),entries:move entries }
-    d.fields[0].reset(title)
-    d.hint=""
-    d.first=0;d.selected=0
 }
 fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
     if tag=="Cancel" || tag=="cancel" {
@@ -146,7 +132,8 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
     if tag=="field" || tag.starts_with("form.choice.") {
         let at=integer(value,d.inputs.len())
         if at>=d.inputs.len() { return }
-        d.active=at
+        if d.kind is .Files(_) { d.edit_path() }
+        d.focus_input(at)
         if d.inputs[at].kind=="check" { d.fields[at].reset(if d.fields[at].value()=="On" { "Off" } else { "On" }) }
         else if d.inputs[at].kind=="choice" { d.dropdown=.Some(at);return }
         if d.kind is .Leaf(_) && at==1 { d.leaf_change() }
@@ -173,33 +160,17 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
             fields.insert("_action",tag.clone())
             d.answer=.Some(std.json.encode(fields))
         },
-        .Files { mode,directory,.. }=>{
-            if tag=="parent" { let up=dirname(directory);d.navigate(up);return }
-            if tag=="file" {
-                let path=std.path.join(directory,value)
-                if platform("kind","",path)=="directory" { d.navigate(path) }
-                else { d.fields[0].reset(path) }
-                return
-            }
-            let raw=d.fields[0].value().to_owned()
-            if raw.is_empty() { return }
-            let path=platform("path","",if raw.starts_with("/") || raw.starts_with("~") { raw.clone() } else { std.path.join(directory,raw) })
-            let kind=platform("kind","",path)
-            if kind=="directory" && (mode=="saveAs" || mode=="file") { d.navigate(path);return }
-            if mode=="folder" && kind!="directory" { d.hint="Choose a folder.";return }
-            if mode!="saveAs" && kind=="missing" { d.hint="This path does not exist.";return }
-            if mode=="saveAs" && platform("kind","",dirname(path))!="directory" { d.hint="Choose an existing parent folder.";return }
-            d.answer=.Some(move path)
-        },
+        .Files(_)=>d.file_pick(tag,value),
     }
 }
 fn Dialog.shift(mut d:Dialog,down:bool) {
     let n=d.fields.len()
-    if n>0 { d.active=(d.active+if down { 1u64 } else { n-1 })%n }
+    if n>0 { d.focus_input((d.active+if down { 1u64 } else { n-1 })%n) }
 }
 fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
     if d.kind is .Link(_) { return }
     if d.kind is .Disk(_) { d.disk_text(text);return }
+    if d.kind is .Files(_) { d.edit_path() }
     let i=d.active
     if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" {
         if text.char_count()==1 {
@@ -224,6 +195,7 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     if d.kind is .Link(_) { d.link_key(k);return }
     if d.keys.cancels(k) || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
     if d.kind is .Disk(_) { d.disk_key(k,mut clipboard);return }
+    if d.files_key(k) { return }
     let accept=d.keys.accepts(k)
     let back=d.keys.returns(k)
     if d.kind is .Review(v) {
@@ -250,16 +222,16 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
             return
         }
     }
-    if k.code==9 && d.kind is .Leaf(_) && d.fields[1].value()!="On" { d.active=(d.active+1)%2;return }
+    if k.code==9 && d.kind is .Leaf(_) && d.fields[1].value()!="On" { d.focus_input((d.active+1)%2);return }
     if k.code==9 && d.kind is .Diff(diff) {
         let n=if diff.advanced { 10u64 } else { 7u64 }
         let skip=diff.current.is_empty() || diff.current!=d.fields[1].value()
         let step=if k.mods&2u64==0 { 1u64 } else { n-1 }
-        d.active=(d.active+step)%n
-        if skip && d.active==6 { d.active=(d.active+step)%n }
+        let target=(d.active+step)%n
+        d.focus_input(if skip && target==6 { (target+step)%n } else { target })
         return
     }
-    if k.code==9 && d.active>=d.inputs.len() && !d.inputs.is_empty() { d.active=if k.mods&2u64==0 { 0u64 } else { d.inputs.len()-1 };return }
+    if k.code==9 && d.active>=d.inputs.len() && !d.inputs.is_empty() { d.focus_input(if k.mods&2u64==0 { 0u64 } else { d.inputs.len()-1 });return }
     if k.code==9 { d.shift(k.mods&2u64==0);return }
     let i=d.active
     if i<d.inputs.len() && d.inputs[i].kind=="choice" && accept { d.pick("field","$i");return }

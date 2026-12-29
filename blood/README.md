@@ -171,6 +171,14 @@ Use [the restart test](tests/history_archive.py) to exercise both formats.
 
 ## Local saves
 
+Open and Save As use the same folder browser as Choose Folder. Click a folder
+in the path to go back, or press Command-Up for the enclosing folder. Tab
+moves between the editable field and the file list. Right opens a selected
+folder, Left goes up and Command-L selects the field. Paste an absolute path
+or type a name relative to the folder shown. Save As selects the name up to
+the last extension. The `chooser` and `ime` commands in `ttt drive` report
+the current list selection and text caret independently.
+
 Save, Save As, Save All, autosave, Vim writes and formatter saves keep the
 editor available during file coordination. Each open document can have one
 write in progress. If you edit while it runs, the tab keeps its newer text,
@@ -446,6 +454,8 @@ python3 tests/pdf_output.py --interactive
 python3 tests/projects.py
 python3 tests/tab_strip.py --capture
 python3 tests/explorer.py --capture
+python3 tests/chooser.py --capture
+python3 tests/chooser.py --interactive --capture
 python3 tests/repository.py --capture
 python3 tests/repository.py --interactive --capture
 python3 tests/shelves.py --capture

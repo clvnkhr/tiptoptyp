@@ -145,7 +145,7 @@ def copy_over(opts):
         s.replace(SNAPSHOT)
         with hold(copy):
             s.post("save-as", str(copy))
-            wait_for("existing destination", lambda: s.focused("has changed on disk"))
+            wait_for("existing destination", lambda: s.focused(f"{copy.name} already exists"))
             s.button("Overwrite")
             wait_for("copy writing", lambda: pending(s)["ticket"] != 0)
             s.replace(NEXT)

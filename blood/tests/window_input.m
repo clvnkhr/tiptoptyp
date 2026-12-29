@@ -84,6 +84,96 @@ static bool hidden(uint64_t host) {
     return s && s->window && !s->window.visible && !s->window.keyWindow;
 }
 
+// Exercise the actual text client on a never-ordered Blood window. No input
+// source, application activation, keyboard event or system pasteboard needed.
+static bool input_check(bool ok, const char *step) {
+    if (!ok) fprintf(stderr,"Hidden text input failed at %s\n",step);
+    return ok;
+}
+static bool marked_input(uint64_t host) {
+    BORROW_SHELL(s,host);
+    if (!s || !hidden(host) || ![s->metal_view conformsToProtocol:@protocol(NSTextInputClient)]) return false;
+    NSView<NSTextInputClient> *view=(NSView<NSTextInputClient> *)s->metal_view;
+    HostEvent events[32];
+    uint8_t bytes[64];
+    for (int i=0;i<8 && blood_ui_poll(host,0,events,32);i++) {}
+    UiImeCursor at={ .x=143.5f, .y=48.0f, .w=1.5f, .h=21.0f, .sel_start=5, .sel_end=8, .active=1 };
+    if (!input_check(blood_ui_set_ime_cursor(host,&at,1) && NSEqualRanges(view.selectedRange,NSMakeRange(5,3)),
+                     "activate selection")) return false;
+    // The second preedit supersedes the first before the host polls.
+    NSRange missing=NSMakeRange(NSNotFound,0);
+    [view setMarkedText:@"x" selectedRange:NSMakeRange(1,0) replacementRange:missing];
+    [view setMarkedText:[[NSAttributedString alloc] initWithString:@"🌊源"]
+          selectedRange:NSMakeRange(2,1) replacementRange:missing];
+    if (!input_check(view.hasMarkedText && NSEqualRanges(view.markedRange,NSMakeRange(5,3)) &&
+                     NSEqualRanges(view.selectedRange,NSMakeRange(7,1)), "UTF-16 selection")) return false;
+    int marks=0;
+    for (int i=0;i<8;i++) {
+        uint64_t n=blood_ui_poll(host,0,events,32);
+        for (uint64_t j=0;j<n;j++) {
+            HostEvent e=events[j];
+            if (e.kind!=UI_EV_PREEDIT) continue;
+            if (!input_check(e.mods==7 && e.a==4 && e.b==7 && blood_ui_ime_preedit(host,bytes,sizeof bytes)==7 &&
+                             !memcmp(bytes,"🌊源",7), "UTF-8 preedit")) return false;
+            marks++;
+        }
+        if (!n) break;
+    }
+    if (!input_check(marks==1,"replacement count")) return false;
+    for (int i=0;i<3;i++) {
+        // Reposition while marked, including a move back to the original rect.
+        at.x=i==1 ? 331.0f : 143.5f;
+        at.y=i==1 ? 117.5f : 48.0f;
+        if (!blood_ui_set_ime_cursor(host,&at,1)) return false;
+        NSRange actual=missing;
+        NSRect screen=[view firstRectForCharacterRange:view.selectedRange actualRange:&actual];
+        NSRect back=[view convertRect:[view.window convertRectFromScreen:screen] fromView:nil];
+        CGFloat scale=s->ui_scale>0 ? s->ui_scale : 1.0;
+        if (!input_check(NSEqualRanges(actual,NSMakeRange(7,1)) &&
+                        fabs(back.origin.x-at.x*scale)<0.01 && fabs(back.origin.y-at.y*scale)<0.01 &&
+                        fabs(back.size.height-at.h*scale)<0.01 && fabs(back.size.width-at.w*scale)<0.01,
+                        "candidate anchor")) return false;
+    }
+    [view insertText:@"海洋" replacementRange:missing];
+    int clear=0, committed=0;
+    // The application consumes one host event at a time.
+    for (int i=0;i<16;i++) {
+        if (!blood_ui_poll(host,0,events,1)) break;
+        HostEvent e=events[0];
+        if (e.kind==UI_EV_PREEDIT) {
+            if (e.mods || committed) return false;
+            clear++;
+        } else if (e.kind==UI_EV_COMMIT) {
+            if (!input_check(e.mods==UI_COMMIT_COMPOSED && e.a==6 &&
+                             blood_ui_ime_commit(host,bytes,sizeof bytes)==6 && !memcmp(bytes,"海洋",6),
+                             "composed commit")) return false;
+            committed++;
+        }
+    }
+    if (!input_check(clear<=1 && committed==1 && !view.hasMarkedText && view.markedRange.location==NSNotFound &&
+                     blood_ui_ime_commit(host,bytes,sizeof bytes)==0,"exactly one commit")) return false;
+    [view setMarkedText:@"保留" selectedRange:NSMakeRange(2,0) replacementRange:missing];
+    UiImeCursor off={0};
+    if (!input_check(blood_ui_set_ime_cursor(host,&off,1) && !view.hasMarkedText &&
+                     view.selectedRange.location==NSNotFound && blood_ui_ime_preedit(host,bytes,sizeof bytes)==0,
+                     "owner departure")) return false;
+    at.sel_start=2;
+    at.sel_end=2;
+    if (!input_check(blood_ui_set_ime_cursor(host,&at,1) && NSEqualRanges(view.selectedRange,NSMakeRange(2,0)),
+                     "next owner")) return false;
+    [view setMarkedText:@"新" selectedRange:NSMakeRange(1,0) replacementRange:missing];
+    [view unmarkText];
+    [view unmarkText];
+    int cancellations=0;
+    for (int i=0;i<16;i++) {
+        if (!blood_ui_poll(host,0,events,1)) break;
+        HostEvent e=events[0];
+        if (e.kind==UI_EV_COMMIT || (e.kind==UI_EV_PREEDIT && e.mods)) return false;
+        if (e.kind==UI_EV_PREEDIT) cancellations++;
+    }
+    return input_check(cancellations==1 && !view.hasMarkedText && hidden(host),"idempotent cancellation");
+}
+
 static bool right_click(uint64_t host) {
     HostEvent events[64];
     for (int i=0;i<8 && blood_ui_poll(host,0,events,64);i++) {}
@@ -182,11 +272,12 @@ int main(int argc, const char **argv) { @autoreleasepool {
         uint64_t host=blood_ui_open(800,590,NULL,0,flags);
         if (!host) return 2;
         ClipRect tab={ .rect=(blood_f32x4){240,3,125,26} };
-        bool ok=right_click(host) && file_drag(host,i!=0) &&
+        bool ok=marked_input(host) && right_click(host) && file_drag(host,i!=0) &&
                 title_drag(host,&tab,1,420,501,false) && title_drag(host,&tab,1,301,501,true);
         blood_ui_close(host);
         if (!ok) return 3;
     }
+    puts("PASS native marked text, UTF-16 and UTF-8, candidate anchor, replacement, commit, cancellation and focus handoff");
     puts("PASS title drag stays in Blood through release over content and empty chrome keeps native routing");
     puts("PASS Open With and file drag callbacks on hidden Blood UI windows, coordinate conversion, copy mask, no clipboard");
     puts("PASS right button on hidden Blood UI windows, exact modifiers, coordinates and event count");

@@ -208,13 +208,3 @@ fn FieldEdit.point(f:FieldEdit,box:ui.Rect,x:f32,y:f32,area:bool) -> u64 {
     }
     at
 }
-fn Dialog.field_point(mut d:Dialog,hit:Hot,x:f32,y:f32,extend:bool) -> bool {
-    if hit.name!="field" { return false }
-    let i=integer(hit.value,d.fields.len())
-    if i>=d.fields.len() || matches_name(d.inputs[i].kind,"choice check") { return false }
-    let box=hit.box
-    let at=d.fields[i].point(box,x,y,d.inputs[i].kind=="area")
-    d.active=i
-    d.fields[i].select(at,extend)
-    true
-}

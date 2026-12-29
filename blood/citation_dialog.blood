@@ -97,11 +97,6 @@ fn Dialog.citation_pick(mut d:Dialog,tag:str) needs { Platform } {
     fields.insert("_action",move action)
     d.answer=.Some(std.json.encode(fields))
 }
-fn Dialog.field_box(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect,hint:str="") {
-    let f:view Input=d.inputs[i]
-    d.fields[i].paint(mut sh,b,p,d.active==i,hint,f.kind=="area")
-    frame.hit(b,"field","$i",f.key)
-}
 fn Dialog.check_box(d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect) {
     let title=d.inputs[i].label.clone()
     let on=d.fields[i].value()=="On"

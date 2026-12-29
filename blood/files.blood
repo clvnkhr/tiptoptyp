@@ -93,7 +93,7 @@ fn Workspace.bind_save(mut w:Workspace,i:u64,path:str,durable:bool,move text:str
     durable
 }
 fn overwrite_question(name:str) -> Question {
-    Question {title:"$name has changed on disk",message:"Your edits are still in memory.",
+    Question {title:"$name already exists",message:"Overwrite replaces the existing file with your current document. You can compare the two versions or save under another name.",
         buttons:["Compare","Cancel","Overwrite","Save a copy"]}
 }
 fn save_question(name:str) -> Question {
