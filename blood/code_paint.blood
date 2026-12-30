@@ -166,7 +166,6 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pin
     if paired is .Some(pair) {
         for endpoint in [pair.left,pair.right] {
             sheet.highlight(a,row,y,endpoint.start,endpoint.end,p.accent.with_alpha(0.26))
-            sheet.highlight(a,row,y,endpoint.start,endpoint.end,p.accent,true)
         }
     }
     if a.gutter>10.0 && row.first {

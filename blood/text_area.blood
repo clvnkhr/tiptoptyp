@@ -46,6 +46,7 @@ struct TextArea {
     font_generation:u64=0
     width:f32 = 9.0
     height:f32 = 17.5
+    viewport_height:f32=0.0
     gutter:f32 = 45.0
     line_digits:u64=1
     reveal:bool = false
@@ -228,8 +229,19 @@ fn line_number_width(digits:u64,pt:f32,fonts:FontBindings) -> f32 {
     let number=cell*fonts.advance*pt*0.94*digits.to_f32()
     std.f32.ceil(std.num.max(pt*3.0,27.5+number))
 }
+// Preserve the caret's screen position when a visible editor is resized.
+fn resized_scroll(old_y:f32,scroll:f32,old_height:f32,new_y:f32) -> f32 {
+    if old_height<=0.0 || old_y<scroll || old_y>=scroll+old_height { return scroll }
+    ui.nonneg_f32(new_y-(old_y-scroll))
+}
 fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,fonts:FontBindings) {
     if r.w<=0.0 || r.h<=0.0 { return }
+    let old_height=a.viewport_height
+    let old_y=if !a.lines.is_empty() && old_height>0.0 { a.caret_row().to_f32()*a.height } else { -1.0f32 }
+    let old_scroll=a.scroll
+    let old_columns=a.columns
+    let old_line_height=a.height
+    a.viewport_height=r.h
     if a.seen.is_none() || a.width!=pt*fonts.advance || a.proportional!=fonts.proportional { a.shapes.clear() }
     a.proportional=fonts.proportional
     a.width=pt*fonts.advance
@@ -252,6 +264,9 @@ fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,f
         a.stripes.clear()
         a.lines=visual_rows(a.value,cols,tab,a.hints,fonts.widths)
         a.directional=a.lines.any({ r=>r.rtl })
+    }
+    if old_height>0.0 && old_y>=0.0 && (old_height!=r.h || old_columns!=cols || old_line_height!=a.height) && !a.lines.is_empty() {
+        a.scroll=resized_scroll(old_y,old_scroll,old_height,a.caret_row().to_f32()*a.height)
     }
 }
 fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
@@ -343,4 +358,11 @@ test "the line ruler reserves room for every digit, the fold affordance and meas
     assert line_number_width(4,15.0,wide)>a.gutter
     a.wrap(area,15.0,p,false,fixed)
     assert a.gutter==9.0 && line_number_width(2,15.0,fixed)==45.0
+}
+
+test "resizing preserves a visible caret and leaves an offscreen caret alone" {
+    assert resized_scroll(120.0,100.0,80.0,155.0)==135.0
+    assert resized_scroll(90.0,100.0,80.0,125.0)==100.0
+    assert resized_scroll(180.0,100.0,80.0,220.0)==100.0
+    assert resized_scroll(120.0,100.0,0.0,155.0)==100.0
 }
