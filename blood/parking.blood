@@ -53,6 +53,7 @@ fn Screen.window_focus(mut s:Screen,focused:bool) {
     if !focused {
         if s.notices.release_hover() { s.stage.dirty=true }
         if s.files.hover!=0 { s.files.hover=0;s.stage.dirty=true }
+        s.tree_hover=.Idle
         s.cancel_tab_drag()
         s.cancel_rail()
         s.stage.dismiss_menu()

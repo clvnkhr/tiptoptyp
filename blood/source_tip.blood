@@ -100,7 +100,7 @@ fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool 
         }
         return true
     }
-    if kind!="move" || s.blurred || s.stage.down.is_some() || s.versions.is_some() || s.context_menu.is_some() || s.suggestions.is_some() {
+    if kind!="move" || s.blurred || s.stage.down.is_some() || s.files.hover!=0 || s.versions.is_some() || s.context_menu.is_some() || s.suggestions.is_some() {
         let _=s.cancel_tip()
         return false
     }
@@ -189,16 +189,7 @@ fn Screen.show_tip(mut s:Screen,move detail:TipContent) needs { Platform } {
     s.stage.dirty=true
 }
 fn Screen.paint_tip(mut s:Screen,p:Swatches) {
-    if s.tip is .Loading(t) {
-        let r=thumbnail_box(t,s.stage.width.to_f32(),s.stage.height.to_f32(),170.0,22.0)
-        let waiting=Sheet { bounds:r,overlay:true }
-        let local=rect(0.0,0.0,r.w,r.h)
-        waiting.fill(local,p.bg,6.0)
-        waiting.stroke(local,p.line,6.0)
-        waiting.text(local,"Loading preview…",p.muted,12.0,ui.FACE_MEDIUM,.Center)
-        s.stage.frame.sheets.push(move waiting)
-        return
-    }
+    // Wait for the image's real aspect ratio before drawing the first card.
     let .Shown(card)=s.tip else { return }
     let r=card.box
     let ink=match card.detail.severity {

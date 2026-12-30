@@ -168,22 +168,32 @@ fn FileMark.hint(tag:FileMark) -> str {
         .Both { staged,working }=>"Staged · ${staged.name()}     Working tree · ${working.name()}",
     }
 }
-fn Screen.badge_motion(mut s:Screen,kind:str,hit:Option<Hot>,x:f32) -> bool {
-    let path=""
-    if kind=="move" && !s.blurred && s.stage.down.is_none() && hit is .Some(h) && h.name=="explore" && h.owner==0 &&
-        (try s.file_marks.by_path.get(h.value)) is .Ok(mark) {
+@derive(Eq)
+enum TreeHover { Idle, Row(str), Badge(str) }
+fn TreeHover.over(t:TreeHover,value:str) -> bool {
+    match t { .Idle=>false,.Row(path)|.Badge(path)=>value==path }
+}
+fn FileMarks.hover(m:FileMarks,h:Hot,x:f32,k:f32) -> TreeHover {
+    if h.name!="explore" || h.owner!=0 { return .Idle }
+    if (try m.by_path.get(h.value)) is .Ok(mark) {
         let zone=if mark is .Both { .. } { 47.0f32 } else { 27.0f32 }
-        if x>=h.box.right()-zone*s.scale { path=h.value.clone() }
+        if x>=h.box.right()-zone*k { return .Badge(h.value.clone()) }
     }
-    if path!=s.badge_path { s.badge_path=move path;s.stage.dirty=true }
-    if s.badge_path.is_empty() { return false }
+    .Row(h.value.clone())
+}
+fn Screen.tree_motion(mut s:Screen,kind:str,hit:Option<Hot>,x:f32) -> bool {
+    let hover:TreeHover=if kind=="move" && !s.blurred && s.stage.down.is_none() && s.files.hover==0 &&
+        hit is .Some(h) { s.file_marks.hover(h,x,s.scale) } else { .Idle }
+    if hover!=s.tree_hover { s.tree_hover=move hover;s.stage.dirty=true }
+    if !(s.tree_hover is .Badge(_)) { return false }
     let _=s.cancel_tip()
     true
 }
 fn Screen.badge_hint(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
-    if s.badge_path.is_empty() || s.blurred || s.stage.menu.is_some() || s.context_menu.is_some() { return }
+    let .Badge(path)=s.tree_hover else { return }
+    if s.blurred || s.stage.menu.is_some() || s.context_menu.is_some() { return }
     let .Some(h)=s.stage.under(s.stage.x,s.stage.y) else { return }
-    if h.value!=s.badge_path || h.name!="explore" || h.owner!=0 { return }
+    if h.value!=path || h.name!="explore" || h.owner!=0 { return }
     let .Ok(mark)=try s.file_marks.by_path.get(h.value) else { return }
     let note=mark.hint()
     let k=s.scale

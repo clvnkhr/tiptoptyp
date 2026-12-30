@@ -54,10 +54,10 @@ fn Sheet.circle(mut sh:Sheet,x:f32,y:f32,r:f32,ink:ui.Color,thickness:f32) {
     if thickness<=0.0 { sh.fill(area,ink,r) }
     else { sh.fills.push(ui.PaintRect { at:area,fill:ui.Color.clear(),border_w:thickness,border_color:ink,radius:r }) }
 }
-// Both destinations use a single clock. Launch the echo from the same
-// point after a short beat and finish both waves by the user's deadline.
+// Both panes share this timing. Reserve at least half of even the shortest
+// configured cue for the second wave without extending the deadline.
 fn CueOptions.echo(o:CueOptions,t:f32) -> Option<f32> {
-    let gap=std.num.min(0.20f32,125.0/o.duration_ms.to_f32())
+    let gap=std.num.min(0.5f32,300.0/o.duration_ms.to_f32())
     if t<gap || t>=1.0 { return .None }
     .Some((t-gap)/(1.0-gap))
 }
@@ -161,10 +161,11 @@ fn Screen.motion(mut s:Screen,id:u64,busy:bool) needs { Platform,ui.WindowHost }
     else if !s.paper.cue.report.live && s.motion_timer is .Drawing(_) { s.motion_timer=.Idle }
 }
 
-test "rings on either side of a seek have separate starts within one lifetime" {
-    for duration in [250u64,900u64,2000u64] {
+test "seek rings start 300 ms apart, or half a short cue apart, and stop together" {
+    for timing in [(250u64,125u64),(500u64,250u64),(600u64,300u64),(900u64,300u64),(2000u64,300u64)] {
+        let duration=timing.0
         let cue=RevealCue {}
-        let ms=std.num.min(duration/5,125u64)
+        let ms=timing.1
         cue.start(CueOptions {duration_ms:duration})
         let origin=3000000000u64
         let sheet=Sheet {bounds:rect(2.0,3.0,100.0,100.0)}

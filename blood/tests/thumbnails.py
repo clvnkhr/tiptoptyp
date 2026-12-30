@@ -4,6 +4,7 @@ import time
 from assets import pdf_fixture
 from document import ROOT, configure, workspace, wait_for
 from explorer import target
+from project_hints import PLAY
 from scenes import region
 from window_alignment import PROFILE, pixels
 
@@ -58,7 +59,47 @@ def no_thumbnail(s):
     assert not report["pending"] and (report["card"] or {}).get("kind") not in ("Image", "PDF"), report
 
 
+def playground(opts):
+    # Installed preview projects live below .tiptoptyp. The metadata inside
+    # the project (including paths reached via aliases) must stay private.
+    pdf = "fig β.pdf"
+    files = {PLAY + pdf: pdf_fixture(), PLAY + "icon.png": ICON,
+             PLAY + ".tiptoptyp/hidden.png": ICON, PLAY + "nested/.git/secret.png": ICON}
+    src = ('= Figures\n#image("fig β.pdf")\n#image("icon.png", width: 24pt)\n'
+           '#let unused() = (image("alias.png"), image("other.png"))\n')
+    with workspace(PLAY + "Figures.typ", src, opts, files, PREFS, symlinks={
+            PLAY + "alias.png": PLAY + ".tiptoptyp/hidden.png",
+            PLAY + "other.png": PLAY + "nested/.git/secret.png"}) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        for name, kind in [(pdf, "PDF"), ("icon.png", "Image")]:
+            tree(s, name)
+            wait_for("playground thumbnail", lambda: s.post("tooltip")["card"], 4)
+            row = target(s, name)
+            token = s.post("tooltip")["card"]["token"]
+            for dx in (-0.43, 0, 0.43):
+                s.post("hover", row["x"] + row["width"] * dx, row["y"])
+            time.sleep(.2)
+            assert check(s, name, kind, opts, "Playground " + kind) == token
+            source(s, name)
+            check(s, name, kind, opts)
+        for private in ("alias.png", "other.png"):
+            source(s, private)
+            assert s.post("tooltip")["pending"]
+            no_thumbnail(s)
+        tree(s, pdf)
+        wait_for("PDF before drag", lambda: s.post("tooltip")["card"])
+        row = target(s, pdf)
+        assert s.post("drag-files", row["x"], row["y"])["accepted"]
+        no_thumbnail(s)
+        s.post("drag-files", "cancel")
+        tree(s, pdf)
+        check(s, pdf, "PDF", opts)
+        assert s.source() == src and s.path.read_text() == src
+        print("PASS playground PDF and image previews persist across the row, source literals work, private targets stay hidden and hover recovers", flush=True)
+
+
 def run(opts):
+    playground(opts)
     src = '= Assets\n#figure(image(width: 40pt, "a.png"))\n#image("b.pdf")\n'
     files = {"a.png": ICON, "b.pdf": pdf_fixture(), "c.png": b"Broken"}
     with workspace("Main.typ", src, opts, files, PREFS) as s:

@@ -187,6 +187,7 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
     }
     let at=y
     let headings=name=="Contents" && s.refs.data.ticket!=0
+    let hover_files=i==0 && s.tree_hover!=.Idle && covers(b,s.stage.x,s.stage.y)
     let size=s.rail[i].visible().len()
     let skip=std.num.min(s.shelves.scroll.get(name) ?? 0u64,size-std.num.min(size,s.rail[i].page))
     if skip!=(s.shelves.scroll.get(name) ?? 0u64) { s.shelves.scroll.insert(name.clone(),skip) }
@@ -200,8 +201,13 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
         if name=="Files" && (row.value.starts_with("dir:") || row.value.starts_with("open:")) {
             let state=s.chrome.tree_state(row.value,s.tree_choice)
             let mark:Option<FileMark>=if (try s.file_marks.by_path.get(row.value)) is .Ok(tag) { .Some(tag) } else { .None }
+            let area=rect(7.0,y,b.w-14.0,pitch)
+            let hit=ui_box(b,area)
+            if hover_files && s.tree_hover.over(row.value) && covers(hit,s.stage.x,s.stage.y) {
+                sheet.fill(area,p.accent.with_alpha(0.13),4.0*k)
+            }
             sheet.tree_entry(row,y,pitch,k,s.theme,state,mark)
-            s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
+            s.stage.frame.hit(hit,"explore",row.value,row.label,i)
             y+=pitch
             continue
         }

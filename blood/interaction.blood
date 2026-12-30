@@ -117,6 +117,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
         let i=s.panel_index()
         s.lists[i].scroll(scroll_rows(dy,step),s.focus is .PanelQuery(_))
     } else if covers(s.layout.sidebar,x,y) && dy!=0.0 {
+        s.tree_hover=.Idle
         if s.stage.frame.at(x,y) is .Some(i) {
             if s.stage.frame.hits[i].name=="git.message" && s.focus==.GitMessage {
                 if s.commit.field.wheel(s.stage.frame.hits[i].box,dy) { s.stage.dirty=true;return }
@@ -226,7 +227,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.grip_hover(kind,hit)
     if s.chunk.is_some() && s.chunk_pointer(kind,hit) { return }
     if s.context_menu.is_some() && s.context_pointer(kind,hit,context,stage_x,mut clipboard) { return }
-    if s.badge_motion(kind,hit,x) { return }
+    if s.tree_motion(kind,hit,x) { return }
     if s.hover_card(kind,x,y,hit) { return }
     if s.context_menu.is_none() && s.stage.down.is_none() && s.suggestions.is_none() {
         if s.layout.asset.w>0.0 && s.link_input(true,kind,x,y,hit is .Some(h) && h.name=="asset") { return }

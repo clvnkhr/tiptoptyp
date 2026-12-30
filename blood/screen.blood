@@ -46,7 +46,7 @@ struct Screen {
     main_file:Option<str>=.None
     file_marks:FileMarks=FileMarks {}
     commit:CommitComposer=CommitComposer {}
-    badge_path:str=""
+    tree_hover:TreeHover=.Idle
     git_opening:Option<GitClick>=.None
     resize_hover:str=""
     hover_status:bool=false
@@ -133,6 +133,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     }
     s.context_menu=.None
     if switched {
+        s.tree_hover=.Idle
         s.stage.dismiss_menu()
         s.prefix=.None
         s.field_pointer.clear()
@@ -252,7 +253,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     if s.panel_active() || s.terminal_active() { s.set_focus(.Source) }
                     if s.context_menu is .Some(m) && !m.facet.is_empty() { s.context_menu=.None }
                 }
-                if s.chrome.root!=c.root || s.chrome.sidebar!=c.sidebar || s.chrome.layout!=c.layout { let _=s.cancel_tip() }
+                if s.chrome.root!=c.root || s.chrome.sidebar!=c.sidebar || s.chrome.layout!=c.layout {
+                    s.tree_hover=.Idle
+                    let _=s.cancel_tip()
+                }
                 if c.shelf_scope()!=s.chrome.shelf_scope() { s.switch_shelves() }
                 if s.chrome.root!=c.root {
                     s.tree_choice=""
@@ -265,7 +269,6 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     s.rail=rail_panes()
                     s.file_marks=FileMarks {}
                     s.commit=CommitComposer {}
-                    s.badge_path=""
                     if s.focus.shelf().is_some() || s.focus==.GitMessage { s.set_focus(.Source) }
                 }
                 if !c.sidebar && s.focus.shelf().is_some() { s.set_focus(.Source) }

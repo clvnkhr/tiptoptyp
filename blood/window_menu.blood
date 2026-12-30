@@ -5,6 +5,7 @@ fn Screen.open_menu(mut s:Screen,move model:MenuRequest) {
     s.context_menu=.None
     s.code.marked=.None
     s.hover_control=""
+    s.tree_hover=.Idle
     s.hint=""
     s.hide_suggestions()
     let _=s.cancel_tip()

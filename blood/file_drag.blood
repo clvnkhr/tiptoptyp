@@ -80,6 +80,10 @@ fn Screen.file_feedback(mut s:Screen,p:Swatches) needs { Platform } {
 }
 fn Screen.file_drag(mut s:Screen,e:Event,move payload:str) {
     if !s.files.current(e.token,e.start,s.owner,s.chrome.root) || !s.accepts_files() { return }
+    if e.start!=0 {
+        if s.tree_hover!=.Idle { s.tree_hover=.Idle;s.stage.dirty=true }
+        let _=s.cancel_tip()
+    }
     let apply=e.value=="drop" && e.start>0
     let hover=if apply { 0u64 } else { e.start }
     if s.files.hover!=hover { s.files.hover=hover;s.stage.dirty=true }

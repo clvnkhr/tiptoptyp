@@ -1755,8 +1755,9 @@ Each destination owns an independent cue. An explicit reveal starts
 advance the current cues. Selection changes, owner changes, a hidden pane,
 disabled cues and elapsed time can retire the animation. A stale tick
 cannot start a new one. The view requests no more ticks when both are idle.
-Rings share this deadline in both panes. The echo starts 125 ms after
-the leading ring, capped at one fifth of the configured duration.
+Rings share this deadline in both panes. The echo starts 300 ms after
+the leading ring. For cues shorter than 600 ms the echo starts halfway
+through, so both rings have time to appear before the configured end.
 
 ### PDF link previews
 
@@ -2072,13 +2073,22 @@ and owner changes retire the target. A cancelled language request leaves
 the pending set, so a late response cannot reopen a card. The exact
 reference filter keeps its own prior sidebar layout and scroll offset.
 
-For an Explorer file or literal source path, the same delay leads to an
-asynchronous thumbnail request. Each window owns one request, identified
+Each visible Files row highlights on entry without changing the selection.
+The full path distinguishes rows with the same name. Moving onto a Git
+badge replaces a thumbnail with status. An external drag clears both
+the highlight and the card until a fresh pointer move after the drag.
+For an Explorer asset or literal source path, the hover delay leads to an
+asynchronous thumbnail request. While it loads the row remains visible.
+Only a completed result gets a card, sized from the actual thumbnail.
+Each window owns one request, identified
 by the current tab and the hover ticket. The reader rejects ambiguous
 matches and checks the opened file against the canonical workspace. A new
 target, owner departure or window close cancels the reader. Only the live
 ticket may consume its pixels. The next paint releases dismissed textures.
-The editor, asset tab and pinned paper retain their independent archives.
+The native reader permits a playground beneath a `.tiptoptyp` ancestor.
+It rejects a `.tiptoptyp` workspace root, any `.git` ancestor and private
+metadata within the project, including resolved aliases. The editor,
+asset tab and pinned paper retain their independent archives.
 A label refresh invalidates indexed label anchors without dropping an
 unrelated hover. Scrolling, resizing and loss of focus dismiss the card.
 

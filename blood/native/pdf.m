@@ -385,14 +385,20 @@ static NSString *canonicalThumbnailPath(NSString *path) {
     return path.isAbsolutePath && realpath(path.fileSystemRepresentation,resolved) ? @(resolved) : nil;
 }
 static BOOL thumbnailPath(NSString *path, NSString *prefix) {
-    if (![path hasPrefix:prefix]) return NO;
-    for (NSString *part in path.pathComponents) {
+    if (![path hasPrefix:prefix] || path.length <= prefix.length) return NO;
+    for (NSString *part in [path substringFromIndex:prefix.length].pathComponents) {
         if ([part.lowercaseString isEqual:@".git"] || [part.lowercaseString isEqual:@".tiptoptyp"]) return NO;
     }
     return YES;
 }
 static NSString *thumbnailTarget(TTDict spec, NSString *prefix) {
     if (!prefix.isAbsolutePath || prefix.length < 2) return nil;
+    // Match project_source. A playground can have a .tiptoptyp ancestor,
+    // but the root itself and each resolved path below it must be public.
+    if ([prefix.lastPathComponent.lowercaseString isEqual:@".tiptoptyp"]) return nil;
+    for (NSString *part in prefix.pathComponents) {
+        if ([part.lowercaseString isEqual:@".git"]) return nil;
+    }
     NSString *match = nil;
     for (NSString *candidate in spec[@"paths"]) {
         if (!candidate.isAbsolutePath || candidate.length > 8192) continue;

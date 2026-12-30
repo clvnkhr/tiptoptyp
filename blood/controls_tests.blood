@@ -1,5 +1,20 @@
 namespace tiptoptyp
 
+test "File hover distinguishes rows, Git badges and equally named siblings" {
+    let marks=FileMarks {}
+    let h=Hot { name:"explore",value:"open:/a/plot.pdf",box:rect(7.0,80.0,200.0,20.0) }
+    let row=marks.hover(h,198.0,1.0)
+    assert row==.Row(h.value.clone()) && row.over(h.value) && !row.over("open:/b/plot.pdf")
+    marks.by_path.insert(h.value.clone(),.Single(.Worktree,.Modified))
+    assert marks.hover(h,149.0,1.0)==row
+    let badge=marks.hover(h,198.0,1.0)
+    assert badge==.Badge(h.value.clone()) && badge.over(h.value) && badge!=row
+    marks.by_path.insert(h.value.clone(),.Both { staged:.Added,working:.Modified })
+    assert marks.hover(h,162.0,1.0)==badge
+    h.owner=1
+    assert marks.hover(h,198.0,1.0)==.Idle
+}
+
 test "file rows follow exact open owners independently of tree clicks, tab order and preview pins" {
     let c=empty_chrome()
     let main=TabInfo { owner:17,name:"main.typ",path:"/a/main.typ",dirty:false,pinned:true }
