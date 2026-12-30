@@ -70,6 +70,15 @@ def run(opts, cpu):
         resources = target / "Contents/Resources"
         info = plistlib.loads((target / "Contents/Info.plist").read_bytes())
         assert info["TTTStandalone"] and info["CFBundleExecutable"] == exe.name
+        assert "TTTPreviewBuild" not in info
+        dev = info.get("TTTDevelopmentBuild")
+        if dev:
+            assert len(dev) == 12 and set(dev) <= set("0123456789abcdef")
+            assert info["CFBundleName"] == info["CFBundleDisplayName"] == "Tiptoptyp Dev"
+            assert info["CFBundleIdentifier"] == "io.github.clvnkhr.tiptoptyp.blood.dev"
+        else:
+            assert info["CFBundleName"] == "Tiptoptyp"
+            assert info["CFBundleIdentifier"] == "io.github.clvnkhr.tiptoptyp.blood"
         assert info["CFBundleAlternateNames"] == ["ttt"]
         assert info["LSMinimumSystemVersion"] == MINIMUM
         check(exe, cpu, exact=True)
@@ -155,6 +164,12 @@ def run(opts, cpu):
                 assert result["ltex"] and any("LTeX+" in r["group"] for r in result["issues"]), result
                 assert s.post("writing")["writing"]["server"] == "ready"
                 assert marker.is_file()
+                s.trigger("application.about")
+                title = f"tiptoptyp · Dev {dev}" if dev else "tiptoptyp"
+                wait_for("build name", lambda: any(w["focused"] and w["title"] == title
+                                                   for w in s.post("windows")["windows"]))
+                s.key("enter")
+                wait_for("return from About", lambda: s.focused(source.name))
                 if not interactive:
                     stamp = marker.stat().st_mtime_ns
                     runtime = marker.parent / marker.read_text().strip() / "jdk-25.0.5.1+2/bin/java"

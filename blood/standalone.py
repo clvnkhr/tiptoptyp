@@ -176,7 +176,7 @@ def services(resources):
             raise ValueError("Missing full Harper module. Run make services.")
 
 
-def metadata():
+def metadata(development_tag=None):
     info = plistlib.loads((ROOT / "packaging/macos-search.plist").read_bytes())
     info.update(CFBundleName="Tiptoptyp", CFBundleDisplayName="Tiptoptyp", CFBundleExecutable="ttt",
                 CFBundlePackageType="APPL", CFBundleIdentifier=IDENTITY, CFBundleIconFile="Tiptoptyp.icns",
@@ -185,6 +185,9 @@ def metadata():
                 TTTStandalone=True, CFBundleDocumentTypes=[
                     dict(CFBundleTypeName=name, CFBundleTypeExtensions=ext.split(),
                          CFBundleTypeRole=role, LSHandlerRank="Alternate") for name, role, ext in DOCUMENTS])
+    if development_tag:
+        info.update(CFBundleName="Tiptoptyp Dev", CFBundleDisplayName="Tiptoptyp Dev",
+                    CFBundleIdentifier=IDENTITY + ".dev", TTTDevelopmentBuild=development_tag)
     return plistlib.dumps(info)
 
 
@@ -204,7 +207,7 @@ def verify(app, universal):
                 raise ValueError(f"{item} was resolved outside the bundle")
 
 
-def bundle(binary, node, output, intel=None, intel_node=None):
+def bundle(binary, node, output, intel=None, intel_node=None, *, development=False):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     validate_native(binary, exact=True)
@@ -221,8 +224,11 @@ def bundle(binary, node, output, intel=None, intel_node=None):
             subprocess.run(["/usr/bin/lipo", "-create", binary, intel, "-output", executable], check=True)
         else:
             copy(binary, executable)
-        icon(resources / "Tiptoptyp.icns", stage, "tiptoptyp")
-        (contents / "Info.plist").write_bytes(metadata())
+        icon(resources / "Tiptoptyp.icns", stage, "tiptoptyp-dev" if development else "tiptoptyp")
+        # The About ID matches the arm64 Preview. The bundle digest below
+        # additionally covers the architecture set, resources and metadata.
+        info = metadata(digest(binary)[:12] if development else None)
+        (contents / "Info.plist").write_bytes(info)
         for path in (*FILES, *project_files()):
             copy(ROOT / path, resources / path)
         for path in TOOL_DATA:
@@ -248,8 +254,10 @@ def bundle(binary, node, output, intel=None, intel_node=None):
                 for file in sorted(resources.rglob("*")) if file.is_file()}
         manifest = resources / "runtime.json"
         manifest.write_text(json.dumps(tree, sort_keys=True, separators=(",", ":")))
-        tag = hashlib.sha256((digest(executable) + digest(manifest)).encode() + metadata()).hexdigest()[:12]
-        title = "Tiptoptyp Universal" if intel else "Tiptoptyp"
+        tag = hashlib.sha256((digest(executable) + digest(manifest)).encode() + info).hexdigest()[:12]
+        title = "Tiptoptyp Dev" if development else "Tiptoptyp"
+        if intel:
+            title += " Universal"
         destination = output / f"{title} {tag}.app"
         if destination.is_symlink():
             raise ValueError("Refusing to follow a bundle link")
@@ -267,9 +275,10 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/ttt")
     parser.add_argument("--node", type=Path, help="Standalone Node executable with its distribution LICENSE")
     parser.add_argument("--output", type=Path, default=OUTPUT / "standalone")
+    parser.add_argument("--development", action="store_true", help="Build a separate Tiptoptyp Dev app with a persistent Blood profile")
     parser.add_argument("--intel-binary", type=Path)
     parser.add_argument("--intel-node", type=Path)
     opts = parser.parse_args()
     if opts.intel_node and not opts.intel_binary:
         parser.error("--intel-node requires --intel-binary")
-    bundle(opts.binary, opts.node, opts.output, opts.intel_binary, opts.intel_node)
+    bundle(opts.binary, opts.node, opts.output, opts.intel_binary, opts.intel_node, development=opts.development)

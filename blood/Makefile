@@ -14,7 +14,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: all dev run check test fixtures writing services ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools preview-app standalone universal-app intel
+.PHONY: all dev run check test fixtures writing services ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools preview-app dev-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_MIN := $(shell cat native/macos.version)
 export ZSTD_SRC INTEL_ZSTD_SRC INTEL_ZSTD_PREFIX ZSTD_PREFIX
@@ -63,6 +63,9 @@ out/window-input out/window-frame: package.lock patches/ui-clear.patch | prepare
 
 preview-app: out/ttt
 	python3 -B preview_app.py
+
+dev-app: out/ttt
+	python3 -B standalone.py --development $(if $(NODE_BINARY),--node "$(NODE_BINARY)")
 
 standalone: out/ttt
 	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)")

@@ -1,11 +1,29 @@
-"""A moving Preview link must not replace an open build or an unrelated file."""
+"""Check the separate development bundle and the moving Preview link."""
 from pathlib import Path
+import plistlib
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from preview_app import APP, update_link
+from standalone import IDENTITY, metadata
+
+
+class DevelopmentBundle(unittest.TestCase):
+    def test_persistent_profile_and_alternate_file_roles(self):
+        tag = "0123456789ab"
+        release = plistlib.loads(metadata())
+        dev = plistlib.loads(metadata(tag))
+        self.assertEqual(release["CFBundleIdentifier"], IDENTITY)
+        self.assertNotIn("TTTDevelopmentBuild", release)
+        self.assertEqual(dev["CFBundleIdentifier"], IDENTITY + ".dev")
+        self.assertEqual(dev["TTTDevelopmentBuild"], tag)
+        self.assertEqual(dev["CFBundleDisplayName"], "Tiptoptyp Dev")
+        self.assertTrue(dev["TTTStandalone"])
+        self.assertNotIn("TTTPreviewBuild", dev)
+        self.assertEqual(dev["CFBundleDocumentTypes"], release["CFBundleDocumentTypes"])
+        self.assertTrue(all(entry["LSHandlerRank"] == "Alternate" for entry in dev["CFBundleDocumentTypes"]))
 
 
 class PreviewLink(unittest.TestCase):

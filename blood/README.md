@@ -68,6 +68,15 @@ existing previews keep their own profiles.
 
 ### A movable app
 
+For day-to-day testing on Apple Silicon, `make dev-app` builds an optimized,
+self-contained **Tiptoptyp Dev** in `.tiptoptyp/standalone`. Its development
+icon and macOS identifier distinguish it from the Rust editor. Move the
+printed bundle to `/Applications/Tiptoptyp Dev.app` to install it. Dev shares
+the regular Blood profile across builds at
+`~/Library/Application Support/tiptoptyp-Blood/app.ron`. It leaves the
+Rust and Playground profiles alone. **Help → About tiptoptyp** shows the
+same build ID as the corresponding Preview.
+
 Use `make standalone` in the checkout after `make services`. The packager
 uses Python 3.11 or newer, Zstandard,
 the target manifest and compressed files under
