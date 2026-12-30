@@ -2607,3 +2607,31 @@ do not predict savings for automatic language detection. The direct server
 test exercises automatic language selection and completions in one JVM
 with a 1024 MiB heap, since that combined case exhausted a 640 MiB heap.
 Normal app checks start with the usual 640 MiB limit.
+
+### Updated macOS helpers and page colors
+
+Blood release `8480dfc5ca78` repeats the same workloads with PDFium 8244,
+Badness 1.0.0, tex-fmt 0.6.0 and Node 26.15.1. The 100-page document used
+142.0 MiB after zoom and 57.6 MiB after close. With LTeX+, Typst used
+493.3 MiB total (361.0 MiB Java) and TeX used 438.8 MiB (356.2 MiB Java).
+Both checks took a median 3.82 seconds from launch. A separate automatic
+language test detected the language, applied the correction, rechecked
+and restored the original diagnostic in the same JVM.
+
+Plain white pages with black text bypass the color transform. Other pages
+use the same lookup tables in place through Accelerate. On 2328 × 3292 RGBA
+pixels, the isolated median fell from 6.28 to 1.04 ms with 17 timed passes
+per implementation after three warmups (Apple Clang `-O3`). These are
+transform times only. With the same new helpers and a 16-section Typst
+paper, the first dark zoom settled in 98.1 ms before and 91.5 ms after,
+and light zoom stayed close to 92 ms. The five light page crops matched
+the original baseline and the five dark crops matched the pre-Accelerate
+build `828d2197a70e` byte for byte, including the raster and link fixtures.
+
+For Harper, a synthetic 2 MiB JSON request split into 16 KiB chunks
+previously required about 129 MiB of cumulative buffer copies. The new
+reader copies a fragmented body once, or parses it in its original chunk.
+The median across 11 timed runs on Node 26.15.1 after three warmups went
+from 6.58 to 1.13 ms. On 2 MiB of ASCII with 64 reported spans, mapping
+positions went from 8.69 to 0.09 ms. This exercise isolates framing, JSON
+decoding and span conversion from WebAssembly and grammar checks.

@@ -10,9 +10,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import mac_tools
 OUT = ROOT / "out" / "mac-ui"
 CACHE = Path(os.environ.get("BLOOD_PKG_CACHE", Path(os.environ.get(
     "XDG_CACHE_HOME", Path.home() / ".cache")) / "blood/v1/pkgs"))
@@ -87,8 +90,11 @@ def prepare():
         for name in inputs - {"package.blood"}:
             write(app / folder / name, (ROOT / folder / name).read_bytes())
         for stale in (app / folder).glob(pattern):
-            if stale.is_file() and stale.name not in inputs:
+            if stale.is_file() and stale.name not in inputs and stale.name != "tool_set.h":
                 stale.unlink()
+    # The build selects a fixed set of helper binaries at compile time.
+    prefix = mac_tools.OUT.relative_to(ROOT.parent).as_posix()
+    write(app / "native/tool_set.h", f'#define TT_TOOL_SET "{prefix}/" TT_CPU "/"\n'.encode())
 
 
 if __name__ == "__main__":

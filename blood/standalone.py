@@ -12,6 +12,7 @@ import tempfile
 
 from preview_app import ROOT, OUTPUT, icon
 from deployment import MINIMUM, check as check_target
+import mac_tools
 
 TARGET = "aarch64-apple-darwin"
 INTEL = "x86_64-apple-darwin"
@@ -30,13 +31,13 @@ DOCUMENTS = (
 # Only distributable inputs. A local workspace may contain private profiles,
 # undo checkpoints, downloads, tool caches or fixture credentials.
 FILES = ("LICENSE", "blood/ZSTD-LICENSE", "THIRD_PARTY_NOTICES", "docs/ui-snapshots/theme-fixture.typ",
-         "src/compiler/markdown.typ", "src/overleaf_bridge.js", "toolchain/manifest.tsv",
-         "blood/services/harper.mjs", "blood/services/overleaf.mjs",
+         "src/compiler/markdown.typ", "src/overleaf_bridge.js", "blood/mac-tools.json",
+         "blood/services/harper.mjs", "blood/services/overleaf.mjs", "blood/services/messages.mjs",
          "blood/services/ltex.sh", "blood/services/ltex-lazy-19.0.0.jar", "blood/services/biber.sh",
          "blood/services/package.json", "blood/services/package-lock.json")
 PROJECT_DATA = ("assets/fonts", "assets/handwriting", "assets/dictionaries", "assets/icons",
                 "manual-tests/templates", "blood/resources", "resources/github-cli")
-TOOL_DATA = ("toolchain/ltex", "toolchain/licenses", "toolchain/provenance", "toolchain/pdfium-notices")
+TOOL_DATA = ("toolchain/ltex", "toolchain/licenses", "toolchain/provenance")
 
 
 def project_files():
@@ -72,8 +73,7 @@ def copy_tree(folder, output, *, omit=()):
             copy(child, output / child.name)
 
 
-def node_binary(explicit, cpu="arm64"):
-    node = explicit or Path(subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip())
+def node_binary(node, cpu):
     node = node.resolve(strict=True)
     validate_native(node, cpu)
     version = subprocess.check_output([node, "--version"], text=True).strip()
@@ -100,48 +100,59 @@ def sign(code):
                    stdout=subprocess.DEVNULL)
 
 
-def intel_helpers(resources, node):
-    # A host-only build can have a compressed manifest for arm64 alone.
-    # The x86_64 tools are the pinned, already prepared target binaries.
+def intel_runtime(resources):
     if digest(ROOT / JAVA_INTEL) != JAVA_INTEL_SHA256:
         raise ValueError("Incorrect Intel Java archive")
     copy(ROOT / JAVA_INTEL, resources / JAVA_INTEL)
-    for tool in (*TOOLS, "libpdfium.dylib", "node"):
-        relative = (Path("toolchain/pdfium-targets") / INTEL / tool if tool == "libpdfium.dylib"
-                    else Path("toolchain/bin") / f"{tool}-{INTEL}")
-        file = resources / relative
-        copy(node if tool == "node" else ROOT / relative, file)
-        validate_native(file, "x86_64")
-        sign(file)
-    copy(node.parent.parent / "LICENSE", resources / "toolchain/licenses/node-intel-LICENSE")
 
 
-def helpers(resources, node):
+def helpers(resources, cpu, node_override):
     # Unpack at build time. macOS can seal and validate each executable in
     # place, with no download, writable executable cache or first-launch wait.
-    source = ROOT / "toolchain/payloads" / TARGET
+    triple = mac_tools.TRIPLES[cpu]
+    stage = mac_tools.prepare(cpu, offline=True)
+    node = node_binary(node_override or stage / "node/bin/node", cpu)
+    source = ROOT / "toolchain/payloads" / triple
     records = {}
-    for line in (source / "manifest.tsv").read_text().splitlines():
+    # Intel's shared tools are already unpacked. Blood pins have their
+    # own verified releases for both architectures.
+    payloads = (source / "manifest.tsv").read_text().splitlines() if cpu == "arm64" else []
+    for line in payloads:
         name, size, checksum = line.split("\t")
         if name in records or name not in (*TOOLS, "libpdfium.dylib"):
             raise ValueError("Unexpected payload name")
         records[name] = (int(size), checksum)
     binaries = resources / "toolchain/bin"
-    binaries.mkdir(parents=True)
-    for name in (*TOOLS, "libpdfium.dylib"):
-        file = resources / "toolchain/pdfium-targets" / TARGET / name if name == "libpdfium.dylib" else binaries / f"{name}-{TARGET}"
+    for name in (*TOOLS, "libpdfium.dylib", "node"):
+        file = resources / "toolchain/pdfium-targets" / triple / name if name == "libpdfium.dylib" else binaries / f"{name}-{triple}"
         file.parent.mkdir(parents=True, exist_ok=True)
-        with file.open("xb") as stream:
-            subprocess.run(["zstd", "-dqc", source / (name + ".zst")], check=True, stdout=stream)
-        if records[name] != (file.stat().st_size, digest(file)):
-            raise ValueError(f"Invalid packaged payload for {name}")
-        file.chmod(0o755)
-        validate_native(file)
+        key = "pdfium" if name == "libpdfium.dylib" else name
+        if key in mac_tools.BINARIES:
+            copy(node if key == "node" else stage / mac_tools.BINARIES[key], file)
+        elif cpu == "x86_64":
+            copy(ROOT / "toolchain/bin" / file.name, file)
+        else:
+            with file.open("xb") as stream:
+                subprocess.run(["zstd", "-dqc", source / (name + ".zst")], check=True, stdout=stream)
+            if records[name] != (file.stat().st_size, digest(file)):
+                raise ValueError(f"Invalid packaged payload for {name}")
+            file.chmod(0o755)
+        validate_native(file, cpu)
         sign(file)
-    dest = binaries / f"node-{TARGET}"
-    copy(node, dest)
-    copy(node.parent.parent / "LICENSE", resources / "toolchain/licenses/node-LICENSE")
-    sign(dest)
+    license_name = "node-LICENSE" if cpu == "arm64" else "node-intel-LICENSE"
+    copy(node.parent.parent / "LICENSE", resources / "toolchain/licenses" / license_name)
+    if cpu == "arm64":
+        copy_tree(stage / "pdfium-notices", resources / "toolchain/pdfium-notices")
+    for name, pin in mac_tools.PINS.items():
+        path = resources / "toolchain/provenance" / f"{name}-{triple}.txt"
+        if name == "node" and node_override:
+            path.write_text(f"tool=node\ntarget={triple}\nsource=custom\nbinary_sha256={digest(node)}\n")
+        else:
+            path.write_text(f"tool={name}\nversion={pin['version']}\ntarget={triple}\n" +
+                            "".join(f"{k}={v}\n" for k, v in pin[cpu].items()))
+
+
+def services(resources):
     service = Path("blood/services")
     packages = json.loads((ROOT / service / "package-lock.json").read_text())["packages"]
     for name, expected in packages.items():
@@ -216,9 +227,23 @@ def bundle(binary, node, output, intel=None, intel_node=None):
             copy(ROOT / path, resources / path)
         for path in TOOL_DATA:
             copy_tree(ROOT / path, resources / path)
-        helpers(resources, node_binary(node))
+        # Keep the shared license compilation intact and identify the active
+        # Blood packages alongside the historical Rust build provenance.
+        notices = resources / "THIRD_PARTY_NOTICES"
+        notices.write_bytes(
+            b"Tiptoptyp Blood edition\n"
+            b"See toolchain/provenance for the bundled macOS builds and toolchain/pdfium-notices "
+            b"for their PDFium licenses. The modified LTeX+ classes, source and license are in "
+            b"blood/services/ltex-lazy-19.0.0.jar. The shared notices below also cover Rust builds.\n\n"
+            + notices.read_bytes())
+        original = (ROOT / "toolchain/manifest.tsv").read_text()
+        manifest = resources / "toolchain/manifest.tsv"
+        manifest.write_text("\n".join(mac_tools.manifest(original)) + "\n")
+        helpers(resources, "arm64", node)
+        services(resources)
         if intel:
-            intel_helpers(resources, node_binary(intel_node, "x86_64"))
+            intel_runtime(resources)
+            helpers(resources, "x86_64", intel_node)
         tree = {str(file.relative_to(resources)): [file.stat().st_size, digest(file)]
                 for file in sorted(resources.rglob("*")) if file.is_file()}
         manifest = resources / "runtime.json"
@@ -245,6 +270,6 @@ if __name__ == "__main__":
     parser.add_argument("--intel-binary", type=Path)
     parser.add_argument("--intel-node", type=Path)
     opts = parser.parse_args()
-    if bool(opts.intel_binary) != bool(opts.intel_node):
-        parser.error("Pass --intel-binary and --intel-node together")
+    if opts.intel_node and not opts.intel_binary:
+        parser.error("--intel-node requires --intel-binary")
     bundle(opts.binary, opts.node, opts.output, opts.intel_binary, opts.intel_node)

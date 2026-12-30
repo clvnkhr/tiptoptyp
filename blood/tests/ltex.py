@@ -77,6 +77,19 @@ def server(opts):
     print("PASS bundled LTeX+ grammar, quick fixes, stale rows, recovery and mathematical prose", flush=True)
 
 
+def automatic(opts):
+    text = ("This are an example. The next sentence gives the reader enough "
+            "English text to detect the language of the document.\n")
+    profile = {"english_grammar": False, "ltex": {"enabled": True, "follow_document_language": False,
+               "configuration": {"language": "auto", "completionEnabled": True}}}
+    with workspace("auto.typ", text, opts, profile=profile) as s:
+        s.trigger("view.problems")
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        check(s, text)
+        assert s.path.read_text() == text
+    print("PASS automatic language detection, correction and recheck without saving", flush=True)
+
+
 def autofix(opts):
     test = "This is a apple with the the stem.\n"
     corrected = "This is an apple with the the stem.\n"
@@ -205,6 +218,7 @@ def journals(opts):
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
     server(options)
+    automatic(options)
     autofix(options)
     custom(options)
     restart(options)

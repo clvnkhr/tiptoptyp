@@ -1,4 +1,5 @@
 #import "host.h"
+#import "tool_set.h"
 #import <sys/stat.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <fcntl.h>
@@ -6,6 +7,25 @@
 
 BOOL TTStandalone(void) {
     return [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TTTStandalone"] isEqual:@YES];
+}
+
+// Developer builds keep these pins separate from the frozen Rust tools.
+// A relocated bundle always reads the sealed files under Resources.
+NSString *TTBundledTool(NSString *name) {
+    BOOL pdfium = [name isEqualToString:@"libpdfium.dylib"];
+    if (!TTStandalone() && (pdfium || [name isEqualToString:@"badness"] ||
+                            [name isEqualToString:@"tex-fmt"] || [name isEqualToString:@"node"])) {
+        NSString *leaf = [name isEqualToString:@"node"] ? @"node/bin/node" : name;
+        return [[TTBase() stringByAppendingPathComponent:@TT_TOOL_SET] stringByAppendingPathComponent:leaf];
+    }
+#if defined(__arm64__)
+    NSString *target = @"aarch64-apple-darwin";
+#else
+    NSString *target = @"x86_64-apple-darwin";
+#endif
+    NSString *relative = pdfium ? [NSString stringWithFormat:@"toolchain/pdfium-targets/%@/%@",target,name]
+                                : [NSString stringWithFormat:@"toolchain/bin/%@-%@",name,target];
+    return [TTBase() stringByAppendingPathComponent:relative];
 }
 
 // Resolve the service root once, before workers start. An isolated driver

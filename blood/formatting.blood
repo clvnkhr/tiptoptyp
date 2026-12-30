@@ -144,7 +144,7 @@ fn format_arguments(args:Vec<str>) -> bool {
         if arg=="--stdin" { input=true }
         if arg.starts_with("--") {
             let name=arg.split("=").get(0) ?? ""
-            if matches_name(name,"--help --version --args --completion --man --check --recursive") { return false }
+            if matches_name(name,"--help --version --args --completion --man --check --diff --recursive") { return false }
         } else if arg.starts_with("-") {
             for i in 1..arg.len() {
                 let ch=arg.byte(i)
@@ -222,7 +222,8 @@ test "formatter requests admit the exact service and source, reporting flags can
     assert !active.language(key,5,9) && !active.language(key,4,8)
     assert !active.language(Key { owner:2,revision:8 },4,9)
     assert format_arguments(["--stdin","--quiet","--config","/tmp/formatter.toml"])
-    for arg in ["--args","--completion=zsh","--version","--help","--man","-nV","--check"] {
+    assert format_arguments(["--stdin","--quiet","--format-math","--indent-sections"])
+    for arg in ["--args","--completion=zsh","--version","--help","--man","-nV","--check","--diff"] {
         assert !format_arguments(["--stdin","--quiet",arg.clone()])
     }
     assert !format_arguments(["--","--stdin","--quiet"])

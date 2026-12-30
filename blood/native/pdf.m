@@ -6,6 +6,7 @@
 #import <unistd.h>
 
 #import <ImageIO/ImageIO.h>
+#import <Accelerate/Accelerate.h>
 
 typedef struct { float left, top, right, bottom; } TTLinkRectangle;
 typedef struct {
@@ -50,12 +51,7 @@ static dispatch_queue_t renderer;
 BOOL TTPDFReady(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-#if defined(__arm64__)
-        NSString *suffix = @"toolchain/pdfium-targets/aarch64-apple-darwin/libpdfium.dylib";
-#else
-        NSString *suffix = @"toolchain/pdfium-targets/x86_64-apple-darwin/libpdfium.dylib";
-#endif
-        NSString *path = [TTBase() stringByAppendingPathComponent:suffix];
+        NSString *path = TTBundledTool(@"libpdfium.dylib");
         void *lib = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
         if (!lib) return;
         pdf.init = dlsym(lib, "FPDF_InitLibrary");
@@ -267,15 +263,23 @@ static NSString *takePages(TTContext *w, TTDict spec, NSString *dir) {
     return TTJSON(@{@"sizes":sizes,@"available":densities.allValues});
 }
 
-static void pageColors(uint8_t *p, NSUInteger length, TTDict spec) {
+static void pageColors(uint8_t *p, int w, int h, TTDict spec) {
     NSArray *bg=spec[@"bg"], *fg=spec[@"fg"];
     if ([bg count] != 3 || [fg count] != 3) return;
-    uint8_t lut[3][256];
+    uint8_t lut[4][256];
+    BOOL identity = YES;
     for (int i=0; i<3; i++) {
         int white = [bg[i] intValue], black = [fg[i] intValue];
+        if (white != 255 || black != 0) identity = NO;
         for (int j=0; j<256; j++) lut[i][j] = (uint8_t)(black + ((white-black)*j)/255);
     }
-    for (NSUInteger i=0; i<length; i+=4) {
+    if (identity) return;
+    // vImage applies tables in byte order. The fourth RGBA channel is
+    // alpha and must survive even when the page colors are inverted.
+    for (int j=0; j<256; j++) lut[3][j] = (uint8_t)j;
+    vImage_Buffer rows = {p, (size_t)h, (size_t)w, (size_t)w*4};
+    if (vImageTableLookUp_ARGB8888(&rows,&rows,lut[0],lut[1],lut[2],lut[3],kvImageNoFlags) == kvImageNoError) return;
+    for (NSUInteger i=0; i<(NSUInteger)w*h*4; i+=4) {
         p[i] = lut[0][p[i]]; p[i+1] = lut[1][p[i+1]]; p[i+2] = lut[2][p[i+2]];
     }
 }
@@ -303,7 +307,7 @@ static NSData *pdfPixels(TTArchive *a, TTDict spec, NSUInteger index, int w, int
         munmap(rgba,length);
         return nil;
     }
-    pageColors(rgba,length,spec);
+    pageColors(rgba,w,h,spec);
     return [[NSData alloc] initWithBytesNoCopy:rgba length:length deallocator:^(void *bytes, NSUInteger size) {
         munmap(bytes,size);
     }];
@@ -345,7 +349,7 @@ static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
         }
         return pixels;
     }
-    pageColors(pixels.mutableBytes,pixels.length,spec);
+    pageColors(pixels.mutableBytes,w,h,spec);
     return pixels;
 }
 

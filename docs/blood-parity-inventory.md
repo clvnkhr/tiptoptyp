@@ -805,8 +805,8 @@ The command form, diagnostic preset and offline reference are separate features.
 | tinymist | 0.15.14 · 3 examples · 2 links | Available |
 | tectonic | 0.17.0 · 4 examples · 2 links | Available |
 | texlab | 5.26.0 · 3 examples · 2 links | Available |
-| badness | 0.32.0 · 4 examples · 3 links | Available |
-| tex-fmt | 0.5.7 · 4 examples · 1 link | — |
+| badness | 1.0.0 · 4 examples · 3 links | Available |
+| tex-fmt | 0.6.0 · 4 examples · 1 link | — |
 | ltex | 19.0.0 / jdk-25.0.5.1+2 · 3 examples · 3 links | Available |
 | harper | 3.2.0 · 3 examples · 2 links | Available |
 | liquid | Deferred | Deferred |

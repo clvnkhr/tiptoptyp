@@ -75,7 +75,8 @@ if __name__ == "__main__":
     # Service code and launcher flags can change independently of ttt.
     services = ROOT / "blood/services"
     result["services"] = {name: hashlib.sha256((services / name).read_bytes()).hexdigest()
-                          for name in ("harper.mjs", "ltex.sh", "ltex-lazy-19.0.0.jar", "package-lock.json")}
+                          for name in ("harper.mjs", "messages.mjs", "ltex.sh", "ltex-lazy-19.0.0.jar", "package-lock.json")}
+    result["services"]["mac-tools.json"] = hashlib.sha256((ROOT / "blood/mac-tools.json").read_bytes()).hexdigest()
     service_id = hashlib.sha256(json.dumps(result["services"], sort_keys=True).encode()).hexdigest()
     output = EVIDENCE / ("feature-memory-"+result["binary"][:12]+"-"+service_id[:12]+".json")
     for kind, engine, checks in (("txt", "Editor", ("Off",)), ("tex", "PDFium", ("Off", "LTeX+")),

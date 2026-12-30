@@ -3,6 +3,7 @@
 import {existsSync, lstatSync, mkdirSync, readFileSync, realpathSync} from "node:fs"
 import {createHash, randomUUID} from "node:crypto"
 import {isAbsolute, join} from "node:path"
+import {readMessages} from "./messages.mjs"
 
 const isolated = process.argv[2] === "--isolated"
 const source = readFileSync(new URL("../../src/overleaf_bridge.js", import.meta.url), "utf8")
@@ -167,34 +168,9 @@ for (const event of ["SIGTERM","SIGINT","SIGHUP"]) process.on(event, () => void 
 process.stdout.on("error", () => void stop(1))
 process.on("unhandledRejection", () => void fail("Overleaf disconnected. Reconnect to try again."))
 try {
-    let parts = [], size = 0, length = 0
-    for await (let bytes of process.stdin) {
-        while (bytes.length && !stopped) {
-            if (!length) {
-                const c = bytes[0]
-                bytes = bytes.subarray(1)
-                if (size >= 128) throw new Error()
-                parts.push(c)
-                size++
-                if (c !== 10) continue
-                const header = Buffer.from(parts).toString("ascii")
-                if (!header.endsWith("\r\n\r\n")) continue
-                length = Number(/^Content-Length: (\d+)\r\n\r\n$/.exec(header)?.[1])
-                if (!length || length > limit * 2) throw new Error()
-                parts = []
-                size = 0
-                continue
-            }
-            const n = Math.min(length - size, bytes.length)
-            parts.push(bytes.subarray(0, n))
-            size += n
-            bytes = bytes.subarray(n)
-            if (size !== length) continue
-            const payload = JSON.parse(Buffer.concat(parts, size).toString())
-            parts = []
-            size = length = 0
-            await deliver(payload)
-        }
+    for await (const payload of readMessages(process.stdin, limit * 2)) {
+        if (stopped) break
+        await deliver(payload)
     }
     await stop()
 } catch { await fail("Unable to connect to Overleaf. Check the project, browser and profile.") }

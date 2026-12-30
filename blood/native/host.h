@@ -38,6 +38,7 @@ NSString *TTDataDigest(NSData *data);
 NSString *TTJSON(id value);
 id TTParse(NSString *text);
 NSString *TTBase(void);
+NSString *TTBundledTool(NSString *name);
 #if defined(__arm64__)
 #define TT_CPU "arm64"
 #else

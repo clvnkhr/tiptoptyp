@@ -21,12 +21,7 @@ static NSString *executable(NSString *tool) {
     NSString *key = [@"TIPTOPTYP_" stringByAppendingString:[tool.uppercaseString stringByReplacingOccurrencesOfString:@"-" withString:@"_"]];
     NSString *override = NSProcessInfo.processInfo.environment[key];
     if (override.isAbsolutePath && [fm isExecutableFileAtPath:override]) return override;
-#if defined(__arm64__)
-    NSString *target = @"aarch64-apple-darwin";
-#else
-    NSString *target = @"x86_64-apple-darwin";
-#endif
-    NSString *packaged = [TTBase() stringByAppendingPathComponent:[NSString stringWithFormat:@"toolchain/bin/%@-%@", tool, target]];
+    NSString *packaged = TTBundledTool(tool);
     if ([fm isExecutableFileAtPath:packaged]) return packaged;
     if (TTStandalone() && [@[@"typst",@"tinymist",@"tectonic",@"texlab",@"badness",@"tex-fmt",@"node"] containsObject:tool]) return @"";
     NSMutableArray *paths = [NSMutableArray arrayWithArray:[NSProcessInfo.processInfo.environment[@"PATH"] componentsSeparatedByString:@":"]];

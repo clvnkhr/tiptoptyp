@@ -20,6 +20,7 @@ def worker_contract(node="node"):
         package.mkdir(parents=True)
         worker = package / "harper.mjs"
         shutil.copyfile(services / worker.name, worker)
+        shutil.copyfile(services / "messages.mjs", package / "messages.mjs")
         for name in ("harper.js", "fflate"):
             entry = Path("node_modules") / name
             shutil.copytree(services / entry, package / entry,

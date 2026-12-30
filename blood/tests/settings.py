@@ -51,6 +51,8 @@ def main():
             ({"tectonic": {"command": {"argv": "-X compile --untrusted --outdir path"}}}, False),
             ({"tectonic": {"command": {"argv": "-X --chatter minimal compile --untrusted"}}}, True),
             ({"tex_fmt": {"command": {"argv": "--stdin --quiet"}}}, True),
+            ({"tex_fmt": {"command": {"argv": "--stdin --quiet --format-math --indent-sections"}}}, True),
+            ({"tex_fmt": {"command": {"argv": "--stdin --quiet --diff"}}}, False),
             ({"tex_fmt": {"command": {"argv": "--stdin --quiet --check"}}}, False),
             ({"tex_fmt": {"command": {"argv": "--stdin --help"}}}, False),
             ({"badness_ignored_codes": [0]}, False),

@@ -15,6 +15,7 @@ from writing import findings
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from deployment import MINIMUM, check
+from mac_tools import PINS
 
 
 def check_signature(app):
@@ -22,11 +23,37 @@ def check_signature(app):
 
 
 def check_harper(resources):
+    assert (resources / "blood/services/messages.mjs").is_file()
     package = resources / "blood/services/node_modules/harper.js"
     assert (package / "LICENSE").is_file()
     dist = package / "dist"
     assert [file.name for file in dist.glob("*.wasm")] == ["harper_wasm_bg.wasm"]
     assert not list(dist.glob("*Inlined.js"))
+
+
+def check_pins(resources, triple, cpu):
+    assert json.loads((resources / "blood/mac-tools.json").read_bytes()) == PINS
+    assert (resources / "toolchain/pdfium-notices/licenses/pdfium.txt").is_file()
+    assert (resources / "blood/services/ltex-lazy-19.0.0.jar").is_file()
+    tools = resources / "toolchain"
+    rows = [line.split() for line in (tools / "manifest.tsv").read_text().splitlines()
+            if line and not line.startswith("#")]
+    for name, pin in PINS.items():
+        provenance = (tools / "provenance" / f"{name}-{triple}.txt").read_text()
+        if name == "node" and "source=custom" in provenance:
+            continue
+        assert pin[cpu]["sha256"] in provenance
+        if name == "pdfium":
+            continue
+        binary = tools / "bin" / f"{name}-{triple}"
+        text = subprocess.check_output([binary, "--version"], text=True).strip()
+        if name == "node":
+            assert text == "v" + pin["version"]
+        else:
+            assert text == name + " " + pin["version"], text
+            row, = [r for r in rows if r[:2] == [name, triple]]
+            assert row[3] == pin["version"] and row[5] == pin[cpu]["sha256"]
+    print("PASS bundled releases, version labels, helper provenance and notices", cpu, flush=True)
 
 
 def run(opts, cpu):
@@ -57,6 +84,7 @@ def run(opts, cpu):
         assert not any(p.name.startswith(".") or p.is_symlink() for p in resources.rglob("*"))
         assert not (resources / "blood/out").exists() and not (resources / "assets/liquid").exists()
         check_harper(resources)
+        check_pins(resources, triple, cpu)
         subprocess.run(["/usr/bin/lipo", exe, "-verify_arch", cpu], check=True)
         program = folder / "test-arch"
         program.write_text(f'#!/bin/sh\nexec /usr/bin/arch -{cpu} {shlex.quote(str(exe))} "$@"\n')

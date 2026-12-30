@@ -28,7 +28,30 @@ source build is cached at `out/zstd-<architecture>-14.4`. Use `make -B`
 to rebuild after changing the selected library. Run
 `python3 -B tests/macos_target.py` to exercise both architectures.
 
-Use `make` for the optimized binary at `out/tiptoptyp` and the [command line](CLI.md) at `out/ttt`. Keep the binary in this checkout so it can find the existing templates, icons, Markdown preamble, scripts and fetched tools. The toolchain layout follows the [repository instructions](../README.md#prepare-tools-and-launch). The editor prefers the named `TIPTOPTYP_*` executable overrides, then `toolchain/bin`, then PATH. PDFium lives in `toolchain/pdfium-targets`.
+Use `make` for the optimized binary at `out/tiptoptyp` and the
+[command line](CLI.md) at `out/ttt`. Keep the binary in this checkout
+so it can find its templates, icons, Markdown preamble, scripts and tools.
+Follow the [repository instructions](../README.md#prepare-tools-and-launch)
+for Typst, Tinymist, Tectonic, TexLab and the shared assets. Named
+`TIPTOPTYP_*` program overrides still take precedence over the bundled
+tools. Developer builds can fall back to PATH.
+
+Blood has [separate macOS pins](mac-tools.json) for Badness 1.0.0,
+tex-fmt 0.6.0, PDFium chromium/8244 and Node.js 26.15.1 LTS. The first
+build uses Python 3.11+ and HTTPS to fetch the relevant archives.
+`make mac-tools intel-tools` prepares both architectures ahead of time.
+The installer verifies archive and executable digests, extracts selected
+files and checks the deployment target before publishing a complete set
+under `out/tools`. Each build selects its set by the pin file's digest.
+Use `make OFFLINE=1` to require local files. For a fresh offline machine,
+copy the cache under `out/tool-archives/<archive SHA-256>/<archive name>`.
+These four releases require no runtime download.
+
+Badness 1.0 changes how it wraps sentences. In projects that relied on
+the old `wrap = "semantic"` for reflow, use `wrap = "semantic-wrap"`
+under `[format]` in `badness.toml`. Existing project files are left alone.
+tex-fmt accepts `--format-math` and `--indent-sections`. The editor rejects
+`--diff` because the command's output would replace the open source.
 
 Run `make preview-app` for a signed local playground on macOS. Open the
 printed application path to try the release build with a disposable project
@@ -43,13 +66,14 @@ existing previews keep their own profiles.
 
 ### A movable app
 
-Use `make standalone NODE_BINARY=/path/to/node/bin/node` in the checkout
-after `make services`. The packager uses Python 3.11 or newer, Zstandard,
+Use `make standalone` in the checkout after `make services`. The packager
+uses Python 3.11 or newer, Zstandard,
 the target manifest and compressed files under
 `toolchain/payloads/aarch64-apple-darwin`, the two pinned LTeX+ archives,
-licenses and a self-contained Apple Silicon Node.js distribution (22 or
-newer, with its LICENSE). Omit NODE_BINARY if the Node.js on PATH uses
-only system libraries. Packaging never fetches a missing dependency.
+licenses and the prepared macOS helpers. Packaging uses the pinned Node
+by default. Set `NODE_BINARY=/path/to/node/bin/node` for a self-contained
+Apple Silicon Node.js distribution (22 or newer, with its LICENSE).
+The packaging script itself runs offline.
 The signed local build goes to `.tiptoptyp/standalone`. Its name includes
 a digest of the executable, resource inventory and app metadata. Existing
 builds and documents stay in place. The output targets arm64 macOS 14.4
@@ -62,14 +86,13 @@ and fails if a helper, PDFium or Node requires a later OS. Cross-building and ve
 on Apple Silicon use Rosetta and the same Xcode and Blood installation.
 Set the following make variables.
 
-- `NODE_BINARY` and `INTEL_NODE_BINARY` point to matching Node.js binaries
-  with their original licenses. The Intel default is
-  `out/node-v25.0.0-darwin-x64/bin/node`.
+- Optional `NODE_BINARY` and `INTEL_NODE_BINARY` overrides point to
+  matching Node.js binaries with their original licenses.
 - `INTEL_ZSTD_SRC` points to the `lib` directory of Zstandard’s C sources.
   Alternatively set `INTEL_ZSTD_PREFIX` to an installation with a static
   x86_64 archive and headers. The default build location is `out/zstd-x86_64-14.4`.
 
-Prepare the x86_64 tools and PDFium in their usual target locations and
+Prepare the shared x86_64 tools in their usual target locations and
 the matching [Intel Java archive](../build_support/ltex_manifest.rs) in
 `toolchain/cache`. The packager verifies its SHA-256. The two CPU variants
 use separate active Java installations. Add `--universal` to the packaged
@@ -472,6 +495,8 @@ to select desktop checks by name and get a report with the build hashes and logs
 
 ```sh
 make test
+node --test tests/messages.mjs
+python3 -B tests/helper_archives.py
 python3 -B tests/test_journeys.py
 make dev
 python3 tests/compile.py

@@ -22,7 +22,7 @@ struct GuidePage {
 fn tool_pin(id:str) -> str {
     match id {
         "typst"=>"0.15.1","tinymist"=>"0.15.14","tectonic"=>"0.17.0",
-        "texlab"=>"5.26.0","badness"=>"0.32.0","tex-fmt"=>"0.5.7",
+        "texlab"=>"5.26.0","badness"=>"1.0.0","tex-fmt"=>"0.6.0",
         "ltex"=>"19.0.0 / jdk-25.0.5.1+2","harper"=>"3.2.0",_=>"",
     }
 }

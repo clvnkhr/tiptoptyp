@@ -14,7 +14,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input mouse-tools preview-app standalone universal-app intel
+.PHONY: all dev run check test fixtures writing services ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools preview-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_MIN := $(shell cat native/macos.version)
 export ZSTD_SRC INTEL_ZSTD_SRC INTEL_ZSTD_PREFIX ZSTD_PREFIX
@@ -32,9 +32,15 @@ out:
 
 prepare-ui: | out
 	$(BLOOD) pkg fetch --offline
-	python3 patches/workspace.py
+	python3 -B patches/workspace.py
 
-out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock deployment.py Makefile | prepare-ui
+mac-tools: | out
+	python3 -B mac_tools.py arm64 $(if $(OFFLINE),--offline)
+
+intel-tools: | out
+	python3 -B mac_tools.py x86_64 $(if $(OFFLINE),--offline)
+
+out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock deployment.py mac-tools.json mac_tools.py Makefile | prepare-ui mac-tools
 	$(call MAC_BUILD,arm64) --release -o ../tiptoptyp
 	python3 -B deployment.py --check $@ arm64
 
@@ -61,16 +67,14 @@ preview-app: out/ttt
 standalone: out/ttt
 	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)")
 
-INTEL_NODE_BINARY ?= $(CURDIR)/out/node-v25.0.0-darwin-x64/bin/node
-
 intel: out/ttt-intel
 
-out/ttt-intel: $(wildcard *.blood native/* patches/*) package.lock deployment.py Makefile | prepare-ui
+out/ttt-intel: $(wildcard *.blood native/* patches/*) package.lock deployment.py mac-tools.json mac_tools.py Makefile | prepare-ui intel-tools
 	$(call MAC_BUILD,x86_64) --release -o ../ttt-intel
 	python3 -B deployment.py --check $@ x86_64
 
 universal-app: out/ttt out/ttt-intel
-	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)") --intel-binary out/ttt-intel --intel-node "$(INTEL_NODE_BINARY)"
+	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)") --intel-binary out/ttt-intel $(if $(INTEL_NODE_BINARY),--intel-node "$(INTEL_NODE_BINARY)")
 
 ltex: | out
 	sh services/ltex.sh prepare
@@ -78,11 +82,11 @@ ltex: | out
 services writing:
 	npm ci --prefix services --ignore-scripts --no-fund --no-audit
 
-dev: prepare-ui
+dev: prepare-ui mac-tools
 	$(call MAC_BUILD,arm64) --dev -o ../tiptoptyp-dev
 	python3 -B deployment.py --check out/tiptoptyp-dev arm64
 
-fixtures: prepare-ui
+fixtures: prepare-ui mac-tools
 	$(call MAC_BUILD,arm64,BLOOD_CC="$(CURDIR)/tests/clang-fixtures.sh") --dev -o ../ttt-fixtures
 	python3 -B deployment.py --check out/ttt-fixtures arm64
 	@strings out/ttt-fixtures | grep -q 'TTT_GITHUB_FIXTURE' || { echo "Test-only provider missing"; exit 1; }

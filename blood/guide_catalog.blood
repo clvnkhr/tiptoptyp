@@ -115,7 +115,7 @@ fn reference_content(id:str) -> Option<GuideContent> {
             ],
         }),
         "badness"=>.Some(GuideContent {
-            reviewed:"0.32.0",
+            reviewed:"1.0.0",
             summary:"Badness checks LaTeX and can format the source. A project badness.toml takes precedence over fallback settings.",
             examples:[
                 GuideExample { title:"Arguments",language:"text",
@@ -132,17 +132,18 @@ fn reference_content(id:str) -> Option<GuideContent> {
                     detail:"Provide a fallback configuration file." },
             ],
             notes:[
-                "Badness searches from each document’s directory. Version 0.32.0 ignores --config and --no-config in lsp mode.",
+                "Badness searches from each document’s directory. Version 1.0.0 ignores --config and --no-config in lsp mode.",
+                "In Badness 1.0, use semantic-wrap to reflow text at sentence boundaries. The semantic setting keeps long sentences together.",
                 "Normal hides twelve cosmetic warning codes. Verbose clears that filter without changing formatting or process arguments.",
             ],
             links:[
                 GuideLink { name:"Configuration",url:"https://badness.dev/reference/configuration.html" },
-                GuideLink { name:"Versioned implementation",url:"https://github.com/jolars/badness/blob/v0.32.0/src/config.rs" },
+                GuideLink { name:"Versioned implementation",url:"https://github.com/jolars/badness/blob/v1.0.0/src/config.rs" },
                 GuideLink { name:"CLI reference",url:"https://badness.dev/reference/cli.html" },
             ],
         }),
         "tex-fmt"=>.Some(GuideContent {
-            reviewed:"0.5.7",
+            reviewed:"0.6.0",
             summary:"Select tex-fmt as the TeX formatter to use these options.",
             examples:[
                 GuideExample { title:"Arguments",language:"text",
@@ -160,10 +161,11 @@ fn reference_content(id:str) -> Option<GuideContent> {
             ],
             notes:[
                 "Keep --stdin and --quiet so the app receives the formatted source. Explicit arguments override configuration files.",
+                "Use --format-math to align equations or --indent-sections to indent section contents. Run --diff only in a terminal.",
                 "End one line with % tex-fmt: skip or surround a block with % tex-fmt: off and % tex-fmt: on.",
             ],
             links:[
-                GuideLink { name:"Versioned options and configuration",url:"https://github.com/WGUNDERWOOD/tex-fmt/blob/v0.5.7/README.md" },
+                GuideLink { name:"Versioned options and configuration",url:"https://github.com/WGUNDERWOOD/tex-fmt/blob/v0.6.0/README.md" },
             ],
         }),
         "ltex"=>.Some(GuideContent {

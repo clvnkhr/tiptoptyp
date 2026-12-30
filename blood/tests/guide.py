@@ -30,6 +30,9 @@ def pins():
             name, _, _, version, *_ = row.split()
             assert versions.setdefault(name, version) == version
     services = ROOT / "blood/services"
+    pins = json.loads((ROOT / "blood/mac-tools.json").read_bytes())
+    for name in ("tex-fmt", "badness"):
+        versions[name] = pins[name]["version"]
     versions["harper"] = json.loads((services / "package.json").read_text())["dependencies"]["harper.js"]
     server = (services / "ltex.sh").read_text()
     versions["ltex"] = (re.search(r"/download/([^/]+)/ltex-ls", server)[1] + " / " +

@@ -1457,6 +1457,11 @@ The helper loads one file-backed WebAssembly module, releases its blob
 URL after initialization and reuses the engine across requests. Each
 configuration is validated before replacing the linter. Failed candidates
 and superseded linters are disposed independently.
+Harper and the Overleaf adapter each own their own framed reader. It
+validates the header before accepting the body, reads a contiguous
+message directly or fills one bounded buffer, then resets before handing
+off one complete JSON message. Truncation cannot publish an edit. Harper
+translates only the returned UTF-16 span boundaries into UTF-8 bytes.
 Only its own token and request ID can clear a pending slot. The newest
 prepared check can then run. A late reply cannot edit the source or
 replace a newer result. Failure, idle expiry, disabling or configuration
