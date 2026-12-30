@@ -56,7 +56,7 @@ NSString *TTGitHub(NSString *op, TTDict data, NSString *workspace);
 void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *payload, NSRange range, uint64_t token);
 NSString *TTNavigation(TTContext *w, NSString *op, NSNumber *identifier, NSString *body);
 void TTDisconnect(TTContext *w);
-void TTStopTasks(TTContext *w);
+void TTStopTasks(TTContext *w, BOOL lastWindow);
 dispatch_block_t TTDecodePicture(TTContext *host, NSData *data, NSNumber *ticket, NSUInteger width,
                                 NSUInteger height, void (^completion)(NSData *));
 void TTSetObservers(TTContext *context, NSArray<TTDict> *specs);

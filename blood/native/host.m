@@ -351,7 +351,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         for (NSNumber *key in current.writes.allKeys) TTCancelWrite(current,key);
         TTObserveTree(current, nil);
         TTSetObservers(current, @[]);
-        TTStopTasks(current);
+        TTStopTasks(current, windows.count == 1);
         [windows removeObjectForKey:@(current.identifier)];
         current = windows.allValues.firstObject;
         return @"";

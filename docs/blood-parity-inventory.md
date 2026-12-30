@@ -15,7 +15,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `background` | Theme choice, light and dark, imported and per-window themes | Port | [appearance](../blood/tests/appearance.py), [theme_gallery](../blood/tests/theme_gallery.py), [window_themes](../blood/tests/window_themes.py), [imported_themes](../blood/tests/imported_themes.py) |
 | `background_fades` | Alpha, glass, soft blur and gradients | Native | [appearance](../blood/tests/appearance.py), [window_alignment](../blood/tests/window_alignment.py) |
 | `citation_import` | Citation import, search and destination | Port | [citation](../blood/tests/citation.py), [providers](../blood/tests/providers.py) |
-| `closing` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
+| `closing` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py), [helper_shutdown](../blood/tests/helper_shutdown.py) |
 | `command_palette` | Palette, selection context and aliases | Port | [palette](../blood/tests/palette.py), [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [settings_search](../blood/tests/settings_search.py), [overleaf_detach](../blood/tests/overleaf_detach.py) |
 | `comment_controls` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
 | `comment_controls_settings` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
@@ -75,7 +75,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `preview_keyboard` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py) |
 | `print_pdf` | Print source or PDF | Native | [printing](../blood/tests/printing.py) |
 | `problems_focus` | Problems and Activity | Port | [panels](../blood/tests/panels.py), [ltex](../blood/tests/ltex.py) |
-| `rectangle` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
+| `rectangle` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py), [helper_shutdown](../blood/tests/helper_shutdown.py) |
 | `save_conflict` | Disk conflicts, three-way merge and local reload | Port | [reload](../blood/tests/reload.py), [save_conflict](../blood/tests/save_conflict.py), [undo](../blood/tests/undo.py) |
 | `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
 | `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py), [window_input](../blood/tests/window_input.py), [key_repeat](../blood/tests/key_repeat.py) |
@@ -105,7 +105,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `typing_particles` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effect_gallery](../blood/tests/effect_gallery.py), [effects_pacing](../blood/tests/effects_pacing.py), [water](../blood/tests/water.py), [water_pacing](../blood/tests/water_pacing.py), [input_latency](../blood/tests/input_latency.py), [key_repeat](../blood/tests/key_repeat.py) |
 | `undo_history` | Undo, redo branches and history recovery | Port | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) |
 | `vim_mode` | Vim motions, operators and remapping | Port | [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [save_io](../blood/tests/save_io.py) |
-| `window_restore` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
+| `window_restore` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py), [helper_shutdown](../blood/tests/helper_shutdown.py) |
 | `workspace_switch` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py), [repository](../blood/tests/repository.py) |
 
 ## Shortcuts

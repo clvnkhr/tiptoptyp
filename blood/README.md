@@ -499,6 +499,8 @@ node --test tests/messages.mjs
 python3 -B tests/helper_archives.py
 python3 -B tests/test_journeys.py
 make dev
+python3 -B tests/helper_shutdown.py
+python3 -B tests/helper_shutdown.py --interactive
 python3 tests/compile.py
 python3 tests/markdown.py
 python3 tests/pdf_output.py

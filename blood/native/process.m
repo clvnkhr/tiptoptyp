@@ -9,6 +9,16 @@
 
 static const NSUInteger outputLimit = 8 * 1024 * 1024;
 static const NSUInteger frameLimit = 32 * 1024 * 1024;
+static const int64_t terminationGrace = 600 * NSEC_PER_MSEC;
+
+// Removing a token revokes delivery immediately. The launch worker still
+// owns its child through waitUntilExit, even if the window has gone away.
+static dispatch_group_t processLifetimes(void) {
+    static dispatch_group_t group;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ group = dispatch_group_create(); });
+    return group;
+}
 
 static NSString *decoded(NSData *data) {
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
@@ -222,7 +232,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
     pid_t pid = process.processIdentifier;
     if (pid <= 1) return;
     kill(getpgid(pid) == pid ? -pid : pid, SIGTERM);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, terminationGrace), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         if (process.running && process.processIdentifier == pid)
             kill(getpgid(pid) == pid ? -pid : pid, SIGKILL);
     });
@@ -441,7 +451,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
             [weak cancel];
         }];
     }
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    dispatch_group_async(processLifetimes(), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             NSString *tool = self.spec[@"tool"];
             NSString *binary = executable(tool);
@@ -500,6 +510,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
                 self.writer = input.fileHandleForWriting;
                 fcntl(self.writer.fileDescriptor, F_SETNOSIGPIPE, 1);
                 self.task = task;
+                if (self.cancelled || self.retiring) break;
                 NSError *launchError;
                 if (![task launchAndReturnError:&launchError]) { self.failure = launchError.localizedDescription; break; }
                 if (self.cancelled) [self cancel];
@@ -586,9 +597,14 @@ dispatch_block_t TTDecodePicture(TTContext *host, NSData *data, NSNumber *ticket
     return ^{ [weak cancel]; };
 }
 
-void TTStopTasks(TTContext *w) {
+void TTStopTasks(TTContext *w, BOOL lastWindow) {
     for (TTTask *job in w.jobs.allValues) [job retire];
     [w.jobs removeAllObjects];
+    // Quitting used to tear down the queue before the SIGKILL fallback
+    // could fire. Give all outstanding launches (including previously
+    // cancelled ones) one shared deadline. No main-queue reply is needed.
+    if (lastWindow)
+        dispatch_group_wait(processLifetimes(), dispatch_time(DISPATCH_TIME_NOW, 2 * terminationGrace));
     for (NSString *path in w.scratch) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
     [w.scratch removeAllObjects];
 }
