@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -70,6 +71,23 @@ def seed(home, *, repository=False, demo=False):
         project.rename(home)
 
 
+def update_link(target):
+    """Publish only verified previews. Keep previous bundles and profiles in place."""
+    latest = target.with_name(f"{APP}.app")
+    try:
+        latest.symlink_to(target.name, target_is_directory=True)
+    except FileExistsError:
+        if not latest.is_symlink() or not re.fullmatch(rf"{APP} [0-9a-f]{{12}}\.app", str(latest.readlink())):
+            print("Keeping existing file at", latest)
+            return None
+        if latest.readlink() != Path(target.name):
+            with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+                link = Path(tmp) / latest.name
+                link.symlink_to(target.name, target_is_directory=True)
+                link.replace(latest)
+    return latest
+
+
 def bundle(binary):
     check_target(binary, "arm64", exact=True)
     tag = hashlib.sha256(binary.read_bytes()).hexdigest()[:12]
@@ -84,7 +102,7 @@ def bundle(binary):
             (contents / "Resources").mkdir()
             shutil.copy2(binary, contents / "MacOS" / APP)
             icon(contents / "Resources/Preview.icns", Path(tmp))
-            info = {"CFBundleExecutable": APP, "CFBundleDisplayName": APP, "CFBundleName": APP,
+            info = {"CFBundleExecutable": APP, "CFBundleDisplayName": target.stem, "CFBundleName": APP,
                     "CFBundleIdentifier": f"io.github.clvnkhr.tiptoptyp.blood.preview.{tag}",
                     "CFBundlePackageType": "APPL", "CFBundleIconFile": "Preview.icns",
                     "CFBundleShortVersionString": "0.1", "CFBundleVersion": "1",
@@ -96,6 +114,9 @@ def bundle(binary):
     executable = target / "Contents/MacOS" / APP
     for option in ("--check-settings", "--check-runtime"):
         subprocess.run([executable, option], check=True)
+    latest = update_link(target)
+    if latest:
+        print("Latest Preview", latest)
     print("Playground", home)
     print(target)
 

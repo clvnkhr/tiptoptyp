@@ -229,7 +229,11 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             else { w.message("Automatic preview enabled") }
         },
         _ if action.starts_with("settings.") => w.configure(action),
-        "application.about" => alert("tiptoptyp", "Typst and LaTeX editor · Blood edition"),
+        "application.about" => {
+            let tag = send("previewBuild","")
+            let title = if tag.is_empty() { "tiptoptyp" } else { "tiptoptyp · Preview $tag" }
+            alert(title, "Typst and LaTeX editor · Blood edition")
+        },
         "developer.capture_ui" => {
             let file = send("capture", "main")
             if file.is_empty() { w.message("Capture failed",.Problem) }

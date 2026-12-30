@@ -53,10 +53,12 @@ under `[format]` in `badness.toml`. Existing project files are left alone.
 tex-fmt accepts `--format-math` and `--indent-sections`. The editor rejects
 `--diff` because the command's output would replace the open source.
 
-Run `make preview-app` for a signed local playground on macOS. Open the
-printed application path to try the release build with a disposable project
-and its own profile. Building a different binary creates a new copy. Running
-the same build again preserves its settings and documents.
+Run `make preview-app` for a signed local playground on macOS. Open
+`.tiptoptyp/Tiptoptyp Preview.app` from the checkout to use the last build
+that passed signing, settings and runtime checks. The relative link follows
+new builds. An already open copy keeps running its original build.
+**Help → About tiptoptyp** shows the Preview ID. Each build keeps its own
+settings and documents. Rebuilding the same binary preserves them.
 
 For a Git example in a new preview, choose **File → Open recent workspace…**
 and select **Heat equation**. Its `origin` points to a local bare repository
@@ -497,6 +499,7 @@ to select desktop checks by name and get a report with the build hashes and logs
 make test
 node --test tests/messages.mjs
 python3 -B tests/helper_archives.py
+python3 -B tests/preview_bundle.py
 python3 -B tests/test_journeys.py
 make dev
 python3 -B tests/helper_shutdown.py

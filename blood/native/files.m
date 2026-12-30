@@ -529,6 +529,13 @@ void TTMoveResource(TTContext *host,TTDict spec) {
     });
 }
 
+static NSString *previewBuild(void) {
+    NSString *tag = [NSBundle.mainBundle objectForInfoDictionaryKey:@"TTTPreviewBuild"];
+    if (![tag isKindOfClass:NSString.class] || tag.length != 12) return @"";
+    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"];
+    return [tag rangeOfCharacterFromSet:hex.invertedSet].location == NSNotFound ? tag : @"";
+}
+
 NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     if ([op isEqual:@"captureDefaults"]) {
         NSMutableDictionary *options = [NSMutableDictionary dictionary];
@@ -563,12 +570,12 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         }
         return [fm trashItemAtURL:[NSURL fileURLWithPath:body] resultingItemURL:nil error:nil] ? @"ok" : @"failed";
     }
+    if ([op isEqual:@"previewBuild"]) return previewBuild();
     if ([op isEqual:@"profilePath"]) {
         // Locally signed preview bundles get a per-build sandbox project.
         // The installed app and ordinary CLI retain their original paths.
-        NSString *tag = [NSBundle.mainBundle objectForInfoDictionaryKey:@"TTTPreviewBuild"];
-        if ([tag isKindOfClass:NSString.class] && tag.length==12 &&
-            [tag rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location==NSNotFound) {
+        NSString *tag = previewBuild();
+        if (tag.length) {
             return [TTBase() stringByAppendingPathComponent:
                 [NSString stringWithFormat:@".tiptoptyp/blood/preview-%@/profile/app.ron", tag]];
         }

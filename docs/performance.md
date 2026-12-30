@@ -2635,3 +2635,22 @@ The median across 11 timed runs on Node 26.15.1 after three warmups went
 from 6.58 to 1.13 ms. On 2 MiB of ASCII with 64 reported spans, mapping
 positions went from 8.69 to 0.09 ms. This exercise isolates framing, JSON
 decoding and span conversion from WebAssembly and grammar checks.
+
+### Final release and helper shutdown
+
+Repeating the three-launch tests with release `4025f86defc3` on the same
+Mac gave 489.6 MiB for Typst with Tinymist (351.7 MiB Java) and 450.3 MiB
+for TeX with PDFium (367.5 MiB Java). The 100-page PDF used 142.4 MiB at
+132.25% zoom and 57.9 MiB after closing. The process-tree totals cover
+only the measured editor and its descendants. Background load varied
+between runs, so launch times are indicative.
+
+Run `python3 -B blood/tests/helper_shutdown.py --binary blood/out/ttt`
+with and without `--interactive`. The test checks that the actual language
+servers have exited. It also starts two temporary helpers that ignore
+SIGTERM and self-expire at five seconds. Quitting with the helpers still
+attached, switching files and closing a second window all exercise the
+same bounded shutdown. Earlier builds could exit before the 600 ms fallback.
+With the final build, four ordinary quits per document type took 9–18 ms
+including the control request and process exit. This measures clean quits.
+Forcibly killing an editor bypasses its cleanup.
