@@ -1,6 +1,7 @@
 #import "host.h"
 #import <dlfcn.h>
 #import <fcntl.h>
+#import <sys/mman.h>
 #import <sys/stat.h>
 #import <unistd.h>
 
@@ -266,67 +267,85 @@ static NSString *takePages(TTContext *w, TTDict spec, NSString *dir) {
     return TTJSON(@{@"sizes":sizes,@"available":densities.allValues});
 }
 
-static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
-    int w = [spec[@"width"] intValue], h = [spec[@"height"] intValue];
-    NSUInteger index = [spec[@"index"] unsignedIntegerValue];
-    if (!a || a.retired || (!png && index >= a.pages.count) || w < 1 || h < 1 ||
-        w > 8192 || h > 8192 || (int64_t)w*h > 18000000) return nil;
-    NSMutableData *pixels = [NSMutableData dataWithLength:(NSUInteger)w*h*4];
-    if (a.image || png) {
-        if (png) memset(pixels.mutableBytes,255,pixels.length);
-        CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)(png ?: a.bytes),NULL);
-        if (!source) return nil;
-        NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
-                                  (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
-                                  (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(MAX(w,h))};
-        CGImageRef thumb = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
-        CFRelease(source);
-        if (!thumb) return nil;
-        CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        CGContextRef ctx = CGBitmapContextCreate(pixels.mutableBytes,w,h,8,w*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-        CGColorSpaceRelease(rgb);
-        if (ctx) {
-            CGContextDrawImage(ctx,CGRectMake(0,0,w,h),thumb);
-            CGContextRelease(ctx);
-        }
-        CGImageRelease(thumb);
-        if (!ctx) return nil;
-        if (!png) {
-            // Oriented images and oversized thumbnails use ImageIO. Blood
-            // uploads straight-alpha textures, unlike this bitmap context.
-            uint8_t *rgba = pixels.mutableBytes;
-            for (NSUInteger i=0; i<pixels.length; i+=4) {
-                unsigned alpha = rgba[i+3];
-                if (alpha && alpha < 255)
-                    for (int k=0; k<3; k++) rgba[i+k] = MIN(255, (rgba[i+k]*255+alpha/2)/alpha);
-            }
-            return pixels;
-        }
-    } else {
+static void pageColors(uint8_t *p, NSUInteger length, TTDict spec) {
+    NSArray *bg=spec[@"bg"], *fg=spec[@"fg"];
+    if ([bg count] != 3 || [fg count] != 3) return;
+    uint8_t lut[3][256];
+    for (int i=0; i<3; i++) {
+        int white = [bg[i] intValue], black = [fg[i] intValue];
+        for (int j=0; j<256; j++) lut[i][j] = (uint8_t)(black + ((white-black)*j)/255);
+    }
+    for (NSUInteger i=0; i<length; i+=4) {
+        p[i] = lut[0][p[i]]; p[i+1] = lut[1][p[i+1]]; p[i+2] = lut[2][p[i+2]];
+    }
+}
+
+// A zoomed page can occupy 72 MB. Give each PDF scratch surface its own
+// mapping so the last owner releases it even after a cancelled upload.
+static NSData *pdfPixels(TTArchive *a, TTDict spec, NSUInteger index, int w, int h) {
     void *page = pdf.page(a.doc,(int)(a.firstPage+index));
     if (!page) return nil;
-    memset(pixels.mutableBytes,255,pixels.length);
-    void *bitmap = pdf.bitmap(w,h,4,pixels.mutableBytes,w*4);
+    NSUInteger length = (NSUInteger)w*h*4;
+    void *rgba = mmap(NULL,length,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+    if (rgba == MAP_FAILED) {
+        pdf.releasePage(page);
+        return nil;
+    }
+    memset(rgba,255,length);
+    void *bitmap = pdf.bitmap(w,h,4,rgba,w*4);
     if (bitmap) {
         // FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER gives Blood UI RGBA pixels.
         pdf.paint(bitmap,page,0,0,w,h,0,0x11);
         pdf.releaseBitmap(bitmap);
     }
     pdf.releasePage(page);
-    if (!bitmap) return nil;
+    if (!bitmap) {
+        munmap(rgba,length);
+        return nil;
     }
-    NSArray *bg=spec[@"bg"], *fg=spec[@"fg"];
-    if ([bg count] == 3 && [fg count] == 3) {
-        uint8_t lut[3][256];
-        for (int i=0; i<3; i++) {
-            int white = [bg[i] intValue], black = [fg[i] intValue];
-            for (int j=0; j<256; j++) lut[i][j] = (uint8_t)(black + ((white-black)*j)/255);
-        }
-        uint8_t *p = pixels.mutableBytes;
+    pageColors(rgba,length,spec);
+    return [[NSData alloc] initWithBytesNoCopy:rgba length:length deallocator:^(void *bytes, NSUInteger size) {
+        munmap(bytes,size);
+    }];
+}
+
+static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
+    int w = [spec[@"width"] intValue], h = [spec[@"height"] intValue];
+    NSUInteger index = [spec[@"index"] unsignedIntegerValue];
+    if (!a || a.retired || (!png && index >= a.pages.count) || w < 1 || h < 1 ||
+        w > 8192 || h > 8192 || (int64_t)w*h > 18000000) return nil;
+    if (!a.image && !png) return pdfPixels(a,spec,index,w,h);
+    NSMutableData *pixels = [NSMutableData dataWithLength:(NSUInteger)w*h*4];
+    if (png) memset(pixels.mutableBytes,255,pixels.length);
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)(png ?: a.bytes),NULL);
+    if (!source) return nil;
+    NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                              (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+                              (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(MAX(w,h))};
+    CGImageRef thumb = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumb) return nil;
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(pixels.mutableBytes,w,h,8,w*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (ctx) {
+        CGContextDrawImage(ctx,CGRectMake(0,0,w,h),thumb);
+        CGContextRelease(ctx);
+    }
+    CGImageRelease(thumb);
+    if (!ctx) return nil;
+    if (!png) {
+        // Oriented images and oversized thumbnails use ImageIO. Blood
+        // uploads straight-alpha textures, unlike this bitmap context.
+        uint8_t *rgba = pixels.mutableBytes;
         for (NSUInteger i=0; i<pixels.length; i+=4) {
-            p[i] = lut[0][p[i]]; p[i+1] = lut[1][p[i+1]]; p[i+2] = lut[2][p[i+2]];
+            unsigned alpha = rgba[i+3];
+            if (alpha && alpha < 255)
+                for (int k=0; k<3; k++) rgba[i+k] = MIN(255, (rgba[i+k]*255+alpha/2)/alpha);
         }
+        return pixels;
     }
+    pageColors(pixels.mutableBytes,pixels.length,spec);
     return pixels;
 }
 

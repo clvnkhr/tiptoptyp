@@ -32,7 +32,7 @@ DOCUMENTS = (
 FILES = ("LICENSE", "blood/ZSTD-LICENSE", "THIRD_PARTY_NOTICES", "docs/ui-snapshots/theme-fixture.typ",
          "src/compiler/markdown.typ", "src/overleaf_bridge.js", "toolchain/manifest.tsv",
          "blood/services/harper.mjs", "blood/services/overleaf.mjs",
-         "blood/services/ltex.sh", "blood/services/biber.sh",
+         "blood/services/ltex.sh", "blood/services/ltex-lazy-19.0.0.jar", "blood/services/biber.sh",
          "blood/services/package.json", "blood/services/package-lock.json")
 PROJECT_DATA = ("assets/fonts", "assets/handwriting", "assets/dictionaries", "assets/icons",
                 "manual-tests/templates", "blood/resources", "resources/github-cli")

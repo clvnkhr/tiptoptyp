@@ -73,7 +73,7 @@ fn FileCard.accepts(f:FileCard,request:u64,ticket:u64) -> bool {
 }
 fn Paper.receive_file(mut p:Paper,e:Event,body:str,mut host:ui.Window) needs { Platform,ui.WindowHost } {
     let accepts=p.attachment.accepts(e.token,p.links.local_ticket())
-    let n=Platform.invoke("pixels","${e.token}","")
+    defer { Platform.discard_frame(e.token) }
     if !accepts { return }
     let .Reading {file,..}=std.mem.replace(mut p.attachment,.Idle) else { return }
     p.attachment=.Unavailable(file.ticket,.Unreadable)
@@ -85,10 +85,9 @@ fn Paper.receive_file(mut p:Paper,e:Event,body:str,mut host:ui.Window) needs { P
         let width=318.0f32
         for row in reply.lines { width=std.num.max(width,88.0+display_width(row,2).to_f32()*7.83) }
         p.attachment=.Ready {file:move file,content:.Lines {rows:move reply.lines,width}}
-    } else if e.value=="image" && e.start<=840 && e.length<=600 && n!=0 && n==e.start*e.length*4 {
-        let pixels=Vec.zeroed_u8(n)
-        Platform.read(mut pixels.view_of_mut())
-        let image=host.upload_image(pixels.view_of(),e.start,e.length)
+    } else if e.value=="image" && e.start<=840 && e.length<=600 {
+        let slot=Platform.upload_frame(host.host_handle(),e.token,e.start,e.length)
+        let image=host.adopt_upload(slot)
         if !image.is_none() { p.attachment=.Ready {file:move file,content:.Picture {image,w:e.start,h:e.length}} }
     }
 }

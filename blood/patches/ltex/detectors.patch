@@ -1,0 +1,85 @@
+--- a/DocumentChecker.kt
++++ b/DocumentChecker.kt
+@@ -41,4 +41,18 @@
+ import java.util.logging.Level
+
++// Serialize the two lazy constructors while suppressing LT stdout (issue 3181).
++@Synchronized
++internal fun createLanguageIdentifier(): SimpleLanguageIdentifier {
++  val stdout = System.out
++  PrintStream(OutputStream.nullOutputStream()).use { sink ->
++    try {
++      System.setOut(sink)
++      return SimpleLanguageIdentifier()
++    } finally {
++      System.setOut(stdout)
++    }
++  }
++}
++
+ @Suppress("TooManyFunctions")
+ class DocumentChecker(
+@@ -50,24 +64,6 @@
+   val fragmentCache: FragmentCache = FragmentCache(),
+ ) {
+-  private var simpleLanguageIdentifier: SimpleLanguageIdentifier
+-
+-  init {
+-    // workaround bugs like https://github.com/languagetool-org/languagetool/issues/3181,
+-    // in which LT prints to stdout instead of stderr (this messes up the LSP communication
+-    // and results in a deadlock) => temporarily discard output to stdout
+-    val stdout: PrintStream = System.out
+-    System.setOut(
+-      PrintStream(
+-        object : OutputStream() {
+-          override fun write(b: Int) {
+-          }
+-        },
+-        false,
+-        "utf-8",
+-      ),
+-    )
+-    simpleLanguageIdentifier = SimpleLanguageIdentifier()
+-    System.setOut(stdout)
+-  }
++  // Only an automatic-language request needs the multilingual spelling rules.
++  private val simpleLanguageIdentifier by lazy { createLanguageIdentifier() }
+
+   var lastCheckedDocument: LtexTextDocumentItem? = null
+--- a/CompletionListProvider.kt
++++ b/CompletionListProvider.kt
+@@ -20,32 +20,11 @@
+ import org.eclipse.lsp4j.Position
+ import org.languagetool.DetectedLanguage
+-import org.languagetool.language.identifier.SimpleLanguageIdentifier
+ import org.languagetool.markup.AnnotatedText
+-import java.io.OutputStream
+-import java.io.PrintStream
+
+ class CompletionListProvider(
+   val settingsManager: SettingsManager,
+ ) {
+-  private var simpleLanguageIdentifier: SimpleLanguageIdentifier
+-
+-  init {
+-    // workaround bugs like https://github.com/languagetool-org/languagetool/issues/3181,
+-    // in which LT prints to stdout instead of stderr (this messes up the LSP communication
+-    // and results in a deadlock) => temporarily discard output to stdout
+-    val stdout: PrintStream = System.out
+-    System.setOut(
+-      PrintStream(
+-        object : OutputStream() {
+-          override fun write(b: Int) {
+-          }
+-        },
+-        false,
+-        "utf-8",
+-      ),
+-    )
+-    simpleLanguageIdentifier = SimpleLanguageIdentifier()
+-    System.setOut(stdout)
+-  }
++  // Only an automatic-language request needs the multilingual spelling rules.
++  private val simpleLanguageIdentifier by lazy { createLanguageIdentifier() }
+
+   private val fullCompletionListMap: MutableMap<String, List<String>> = HashMap()

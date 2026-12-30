@@ -99,6 +99,15 @@ if [ "$mode" = prepare ]; then printf '%s\n' "$home"; exit 0; fi
 shift
 JAVA_HOME=$home/$jdk
 JAVACMD=$JAVA_HOME/bin/java
+# Only the bundled 19.0.0 launcher gets the two lazy detector classes.
+# Repairs keep using the original archives. A missing or damaged overlay
+# leaves the original server usable, including in an older preview.
+overlay=$here/services/ltex-lazy-19.0.0.jar
+overlay_sha=8025c59f69c3f64a17ed96b8aed083a351aeaed2d03544fb239042dbdfec51af
+if [ -f "$home/lib/ltexls-plus-19.0.0.jar" ] && [ -f "$overlay" ] &&
+    [ "$(shasum -a 256 < "$overlay" | awk '{print $1}')" = "$overlay_sha" ]; then
+    export CLASSPATH_PREFIX="$overlay"
+fi
 JAVA_OPTS=${TIPTOPTYP_LTEX_HEAP:--Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError}
 export JAVA_HOME JAVACMD JAVA_OPTS
 exec "$home/bin/ltex-ls-plus" "$@"

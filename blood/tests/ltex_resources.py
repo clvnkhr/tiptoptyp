@@ -26,7 +26,8 @@ def test(root):
         (copied / name).symlink_to(ASSETS / name)
 
     def run(mode, ok=True):
-        process = subprocess.run(["sh", script, mode], capture_output=True, text=True, timeout=90)
+        env = {**os.environ, "CLASSPATH_PREFIX": "untrusted"}
+        process = subprocess.run(["sh", script, mode], capture_output=True, text=True, timeout=90, env=env)
         assert (process.returncode == 0) == ok, process.stderr
         return process.stdout.strip()
 
@@ -37,6 +38,22 @@ def test(root):
     assert home == out / active.strip() and (home / "bin/ltex-ls-plus").is_file()
     assert run("restore") == home.name
     assert set(out.glob("ltex.*")) == {home}
+
+    # Inspect the launcher's environment without starting Java. Only the
+    # verified overlay should reach the child, including under paths with spaces.
+    launcher = home / "bin/ltex-ls-plus"
+    saved = launcher.read_bytes()
+    overlay = script.with_name("ltex-lazy-19.0.0.jar")
+    try:
+        launcher.write_text('#!/bin/sh\nprintf "%s" "${CLASSPATH_PREFIX-}"\n')
+        assert not run("serve")
+        overlay.write_bytes(SCRIPT.with_name(overlay.name).read_bytes())
+        assert run("serve") == str(overlay)
+        overlay.write_bytes(b"damaged")
+        assert not run("serve")
+    finally:
+        launcher.write_bytes(saved)
+    print("PASS verified detector overlay, missing and damaged fallback, inherited classpath isolation", flush=True)
 
     shared = copied / "shared.tar.zst"
     assert shared.is_symlink()

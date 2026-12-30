@@ -1,5 +1,8 @@
 # Blood editor performance
 
+See [the 30 December preview and grammar measurements](../docs/performance.md#blood-preview-and-grammar-memory-30-december-2026)
+for the direct Metal upload, page release and bundled LTeX+ results.
+
 Measured on 27 December 2026 on an Apple M2 Max with 32 GiB of memory, macOS 27.3.1, Blood 0.0.23 and the existing Rust optimized test profile. These are local results on the same Mac. Use the commands below from the repository root.
 
 ## Undo and redo

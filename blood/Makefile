@@ -91,10 +91,12 @@ fixtures: prepare-ui
 run: dev
 	out/tiptoptyp-dev $(ARGS)
 
-check:
-	$(BLOOD) check
-	$(BLOOD) lint
+# Check against the exact UI sources used by both release and dev. Restrict
+# lint and test discovery to Tiptoptyp, excluding third-party package tests.
+check: prepare-ui
+	cd out/mac-ui && "$(MAC_BLOOD)" check
+	cd out/mac-ui && "$(MAC_BLOOD)" lint app/*.blood
 
 test: check
-	zstd="$$(python3 -B deployment.py --zstd arm64)" && \
-	    ZSTD_PREFIX="$$zstd" MACOSX_DEPLOYMENT_TARGET="$(MAC_MIN)" $(BLOOD) test
+	zstd="$$(python3 -B deployment.py --zstd arm64)" && cd out/mac-ui && \
+	    ZSTD_PREFIX="$$zstd" MACOSX_DEPLOYMENT_TARGET="$(MAC_MIN)" "$(MAC_BLOOD)" test tiptoptyp

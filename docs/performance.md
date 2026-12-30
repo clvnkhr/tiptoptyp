@@ -2565,3 +2565,45 @@ four findings and suggestions across both adapters and exercised a
 dictionary change, a failed rule change, UTF-8 offsets and a bundle
 path with spaces and Unicode. LTeX+ was the largest measured helper
 after this change.
+
+## Blood preview and grammar memory (30 December 2026)
+
+On an Apple M2 Max with 32 GiB, macOS 27.3.1 and Blood 0.0.26, compare
+arm64 release builds `38863b394e7c` and `3c793445602f` before upgrading
+the tools. Both use PDFium 7881, LTeX+ 19.0.0 and Temurin 25.0.5.1+2.
+Each entry is the median of three fresh, private 1400 × 883 point Metal
+windows at 2×. Measurements use macOS physical footprint. These are
+settled samples, so transient peaks and compressed archive sizes can differ.
+
+| 100-page PDF, editor alone | Before (MiB) | After (MiB) |
+| --- | ---: | ---: |
+| Text before opening | 54.0 | 54.4 |
+| Page 1 at fit | 145.9 | 87.9 |
+| Page 100 at fit | 183.9 | 118.5 |
+| Page 100 at 132.25% | 387.2 | 142.2 |
+| Reset to fit | 364.1 | 118.9 |
+| Back in text after closing PDF | 303.0 | 57.7 |
+
+Run `python3 -B blood/tests/preview_memory.py --binary blood/out/ttt`.
+The test builds a fixed-date Typst 0.15.1 fixture (PDF digest prefix
+`835a2cd2613c` here), waits for the requested page to settle, then
+samples five times at 60 ms intervals. Captures are separate. Five
+2336 × 1650 page regions in the links, image, short and long PDF cases
+matched byte for byte with the earlier build. The improvement comes from
+returning native scratch mappings promptly and uploading their rows to
+Blood UI directly. Metal still owns a copy of each retained texture.
+
+| Writing workload | Java before → after, MiB | Editor and descendants, MiB | Launch to checked, seconds |
+| --- | ---: | ---: | ---: |
+| Typst with Tinymist | 717.8 → 356.6 | 856.7 → 488.8 | 6.6 → 3.8 |
+| TeX with PDFium | 713.4 → 342.6 | 814.1 → 425.0 | 6.7 → 3.8 |
+
+The 16-section fixtures in `blood/tests/footprint.py` used the default
+fixed English language with LTeX+ enabled, Harper and effects disabled.
+Sample each process five times at 200 ms after the first writing result,
+before idle shutdown. The total includes the editor and all its children.
+The new launcher loads multilingual detection only on demand. The results
+do not predict savings for automatic language detection. The direct server
+test exercises automatic language selection and completions in one JVM
+with a 1024 MiB heap, since that combined case exhausted a 640 MiB heap.
+Normal app checks start with the usual 640 MiB limit.

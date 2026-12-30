@@ -241,18 +241,34 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
     s.preview_dirty()
     "ok"
 }
-fn Paper.texture(mut p:Paper,token:u64,mut host:ui.Window) -> bool needs { Platform,ui.WindowHost } {
-    let n=Platform.invoke("pixels","$token","")
-    let .Some(i)=p.requests.find_index({ r=>r.token==token }) else { return true }
-    let .Some(job)=p.requests.try_remove(i) else { return true }
-    if job.card!=0 && !p.links.accepts(job.card,job.index) { return true }
-    let texture=ui.ImageId.none()
-    if n==job.width*job.height*4 && n>0 && n<=72000000 {
-        let pixels=Vec.zeroed_u8(n)
-        Platform.read(mut pixels.view_of_mut())
-        if p.renderer=="Image" { p.picture.prepare(mut pixels.view_of_mut(),host.mode is .Headless { .. }) }
-        texture=host.upload_image(pixels.view_of(),job.width,job.height)
+fn Paper.take_raster(mut p:Paper,token:u64) -> Option<Raster> {
+    if (token%2==1)!=p.asset { return .None }
+    let .Some(i)=p.requests.find_index({ r=>r.token==token }) else { return .None }
+    let .Some(job)=p.requests.try_remove(i) else { return .None }
+    if job.asset!=p.asset || job.card!=0 && !p.links.accepts(job.card,job.index) { return .None }
+    .Some(move job)
+}
+fn Paper.upload(mut p:Paper,job:Raster,mut host:ui.Window) -> ui.ImageId needs { Platform,ui.WindowHost } {
+    let handle=host.host_handle()
+    if handle!=0 && p.renderer!="Image" {
+        let slot=Platform.upload_frame(handle,job.token,job.width,job.height)
+        return host.adopt_upload(slot)
     }
+    // Image adjustments need writable texels. Keep the ordinary slice path
+    // for these and for renderers without native image handles.
+    let n=Platform.frame_bytes(job.token,job.width,job.height)
+    if n==0 { return ui.ImageId.none() }
+    let pixels=Vec.zeroed_u8(n)
+    Platform.read(mut pixels.view_of_mut())
+    if p.renderer=="Image" { p.picture.prepare(mut pixels.view_of_mut(),host.mode is .Headless { .. }) }
+    host.upload_image(pixels.view_of(),job.width,job.height)
+}
+fn Paper.texture(mut p:Paper,token:u64,mut host:ui.Window) -> bool needs { Platform,ui.WindowHost } {
+    let .Some(job)=p.take_raster(token) else {
+        Platform.discard_frame(token)
+        return true
+    }
+    let texture=p.upload(job,mut host)
     if !texture.is_none() {
         p.admissions+=1
         let j=p.pixels.len()
@@ -455,6 +471,24 @@ fn Paper.pdf_click(mut p:Paper,point:PaperPoint) -> bool needs { Platform } {
         else if target.starts_with("https://") || target.starts_with("http://") { let _=platform("externalURL","",target);return true }
     }
     false
+}
+test "a raster belongs to one outstanding page or live card and cannot be taken twice" {
+    let job=Raster {token:2,index:0,width:320,height:240,bg:[],fg:[]}
+    let p=Paper {requests:[job.clone()]}
+    assert p.take_raster(3) is .None && p.requests.len()==1
+    assert p.take_raster(4) is .None && p.requests.len()==1
+    assert p.take_raster(2) is .Some(page) && page.width==320
+    assert p.take_raster(2) is .None
+    job.token=4
+    p.requests.push(job.clone())
+    p.supersede()
+    assert p.take_raster(4) is .None
+    job.token=6
+    job.card=11
+    p.requests.push(move job)
+    assert p.take_raster(6) is .None && p.requests.is_empty()
+    let asset=Paper {asset:true,requests:[Raster {token:1,asset:true,index:1,width:320,height:240,bg:[],fg:[]}]}
+    assert asset.take_raster(1) is .Some(page) && page.index==1
 }
 test "a clipped strip on redocking cannot take page navigation away from the final page" {
     let pick=PageCoverage { preferred:3 }

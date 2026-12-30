@@ -1338,6 +1338,15 @@ Raster tickets are even for the document and odd for the asset. The
 decoder checks archive identity before queueing pixels. Replacing one
 archive drops only its own responses.
 
+The UI removes a matching raster request once, checking the pane and any
+active link ticket. A stale reply discards only its own native frame. An
+accepted frame must match the bounded pixel dimensions. PDFium paints
+into an anonymous mapping owned by the immutable result. On the UI thread
+Blood UI copies those rows to Metal before the mapping is released. The
+window records the new texture slot before drawing, invalidating old
+snapshots that used the same slot. Image adjustments still take writable
+bytes. Neither cancellation nor a failed upload evicts a displayed page.
+
 The primary pane can host source, an image or a standalone PDF. The
 secondary pane hosts the designated document. Hiding a viewer retires its
 controls and returns keyboard input to a visible owner. Resizing, replacing
@@ -1477,6 +1486,13 @@ are requested per check. Results can outlive the bundled JVM. Its idle
 timeout releases the connection, and the next revision starts it again.
 Changes to writing settings retire both clients. A failure remains visible
 until restart or reconfiguration.
+
+The bundled LTeX+ document checker and completion provider each hold a
+lazy language identifier. Fixed-language checks leave both cold. An
+automatic request initializes the corresponding identifier once and can
+reuse it until the JVM retires. Changing back to a fixed language bypasses
+the identifier. A missing or corrupt overlay selects the original classes
+on the next launch. Custom servers own their own classpaths.
 
 Restore and Redownload run under the initiating window's cancellable
 progress dialog. A successful response returns the name of a verified

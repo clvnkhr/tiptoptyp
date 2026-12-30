@@ -1,0 +1,8 @@
+LTeX+ LS 19.0.0
+Copyright (C) 2019–2025 Julian Valentin, Daniel Spitzer, LTeX+ Development Community.
+https://github.com/ltex-plus/ltex-ls-plus/tree/2c822b788fc6273645a2f29a2dae4f6dff908ce8
+
+Tiptoptyp changes in DocumentChecker.kt and CompletionListProvider.kt defer language
+detector initialization until needed. The complete modified Kotlin source is in
+src/org/bsplines/ltexls/server/ inside this JAR. The Mozilla Public License 2.0 is in
+META-INF/LICENSE.md. The upstream server and LanguageTool archives are unchanged.

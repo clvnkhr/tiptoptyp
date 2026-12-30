@@ -418,15 +418,37 @@ uint64_t ttt_invoke(const uint8_t *op, size_t opLen, const uint8_t *json, size_t
             response = TTTakeThumbnail(current,[TTParse(decode(json,jsonLen)) unsignedLongLongValue]);
             return response.length;
         }
-        if (opLen == 6 && !memcmp(op,"pixels",6)) {
-            NSNumber *key = TTParse(decode(json,jsonLen));
-            response = current.frames[key];
-            [current.frames removeObjectForKey:key];
-            return response.length;
-        }
         NSString *result = dispatchMessage(decode(op, opLen), TTParse(decode(json, jsonLen)), decode(body, bodyLen));
         response = [result dataUsingEncoding:NSUTF8StringEncoding];
         return response.length;
+    }
+}
+// The UI thread owns the completed frames. Never hand an unowned pointer
+// to Blood or keep a rejected raster in the shared response buffer.
+static NSData *takeFrame(uint64_t token, uint64_t w, uint64_t h) {
+    NSNumber *key = @(token);
+    NSData *pixels = current.frames[key];
+    [current.frames removeObjectForKey:key];
+    if (!w || !h || w>8192 || h>8192 || w*h>18000000 || pixels.length!=w*h*4) return nil;
+    return pixels;
+}
+void ttt_discard_frame(uint64_t token) {
+    [current.frames removeObjectForKey:@(token)];
+}
+uint64_t ttt_frame_bytes(uint64_t token, uint64_t w, uint64_t h) {
+    @autoreleasepool {
+        response = takeFrame(token,w,h);
+        return response.length;
+    }
+}
+// Blood UI copies these rows synchronously to a new Metal texture. The
+// window must register the returned slot before encoding the next frame.
+extern uint64_t blood_ui_image(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t, uint64_t);
+uint64_t ttt_upload_frame(uint64_t host, uint64_t token, uint64_t w, uint64_t h) {
+    @autoreleasepool {
+        NSData *pixels = takeFrame(token,w,h);
+        if (!pixels || !host) return 0;
+        return blood_ui_image(host,0,pixels.bytes,pixels.length,w,h);
     }
 }
 void ttt_read(uint8_t *out, size_t len) {

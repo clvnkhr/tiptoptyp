@@ -11,6 +11,9 @@ extern service Platform {
     fn regex(key:u64,pattern:[u8],line:[u8],start:u64,mut out:[u64]) -> u64 = "ttt_regex"
     fn product(a:[f32],b:[f32],mut out:[f32],m:u64,n:u64,k:u64) -> u64 = "ttt_product"
     fn invoke(op: [u8], json: [u8], body: [u8]) -> u64 = "ttt_invoke"
+    fn discard_frame(token:u64) = "ttt_discard_frame"
+    fn frame_bytes(token:u64,w:u64,h:u64) -> u64 = "ttt_frame_bytes"
+    fn upload_frame(host:u64,token:u64,w:u64,h:u64) -> u64 = "ttt_upload_frame"
     fn read(mut buffer: [u8]) = "ttt_read"
 }
 

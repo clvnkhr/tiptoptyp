@@ -1,0 +1,16 @@
+--- a/pkg/ui/window/shell.blood
++++ b/pkg/ui/window/shell.blood
+@@ -863,3 +863,13 @@
+
++/// Adopt a fresh upload made synchronously through this window's native
++/// image ABI. Reused texture slots must invalidate stale ghost images and
++/// pending presents just as they do for a Blood-owned pixel slice.
++pub fn Window.adopt_upload(mut sh: ui.Window, raw: u64) -> ui.ImageId needs { ui.WindowHost } {
++    if sh.core.host_handle() == 0 || raw == 0 || raw >= ui.IMAGE_EXTERNAL.to_u64() { return ui.ImageId.none() }
++    let out = ui.ImageId { raw: raw.to_u32() }
++    note_window_image_write(mut sh.core, ui.ImageId.none(), out)
++    out
++}
++
+ /// Replaces an uploaded image or allocates one when `id.is_none()`.
+ /// Returns `ImageId.none()` for external slots. Use `Window.upload_external` for those.

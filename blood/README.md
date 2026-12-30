@@ -101,6 +101,9 @@ Blood UI 0.0.26 there. The patch keeps the backing transparent, routes
 secondary presses on the Metal surface, and clips glass or frost to the
 selected fade. A [terminal adjustment](patches/terminal-glyphs.patch) in
 the same generated workspace fits private-use symbols into the grid.
+The [image upload bridge](patches/ui-native-image.patch) records native
+page uploads in Blood UI's texture history. Use `make check` and
+`make test` so the compiler uses these same patched packages.
 The terminal uses the four bundled Hack styles and prefers an installed
 Symbols Nerd Font Mono for private-use glyphs. If no Nerd Font is available
 it keeps ordinary system fallback. The shared Blood color package handles theme hex parsing,
@@ -386,6 +389,11 @@ repository's archives on Apple Silicon. Run `make ltex` to prepare them
 ahead of time. The default service works offline. Java exits after 60
 idle seconds while corrections stay available. See [memory and response
 times](PERFORMANCE.md) for the effect of enabling grammar.
+
+The bundled server [loads language detection on demand](patches/ltex/README.md).
+An explicit document language avoids loading the multilingual detector.
+Automatic detection still works and can require more memory. Custom
+servers and the original offline repair archives are unchanged.
 
 Under **Grammar & spelling**, choose the document language policy,
 Oxford spelling, BibTeX journal checks, idle timeout or a custom launcher.
