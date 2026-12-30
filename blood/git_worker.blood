@@ -84,21 +84,26 @@ fn git_read_file(mut snapshot: GitSnapshot, active: str) needs { Native, std.sys
     f.editable = true
     snapshot.file = move f
 }
+fn git_unversioned(folder: str) -> GitSnapshot needs { Native } {
+    let identity = send("gitIdentity",folder)
+    if identity.is_empty() || folder == "/" { return GitSnapshot { error:"Choose a project folder" } }
+    GitSnapshot { review:Review { identity } }
+}
 fn git_snapshot(workspace: str, active: str, history: bool) -> GitSnapshot needs { Native, std.sys.Process } {
+    let folder = send("path",workspace)
     let found = git_run(workspace,["rev-parse","--show-toplevel","--absolute-git-dir"])
     if found.code != 0 {
-        if found.error.contains("not a git repository") {
-            let folder = send("path",workspace)
-            let identity = send("gitIdentity",folder)
-            if identity.is_empty() || folder == "/" { return GitSnapshot { error:"Choose a project folder" } }
-            return GitSnapshot { review:Review { identity } }
-        }
+        if found.error.contains("not a git repository") { return git_unversioned(folder) }
         return GitSnapshot { error:move found.error }
     }
     let paths = found.text.split("\n")
     if paths.len() < 2 || !paths[0].starts_with("/") || !paths[1].starts_with("/") { return GitSnapshot { error:"Unsupported repository path" } }
     let root = send("path",paths[0])
-    if !inside(send("path",workspace),root) || root == "/" { return GitSnapshot { error:"Choose a project repository" } }
+    if !inside(folder,root) || root == "/" { return GitSnapshot { error:"Choose a project repository" } }
+    // Recheck the resolved pair even for direct worker calls, symlinks and
+    // paths containing ':' that Git cannot express in its ceiling list.
+    let ceiling = git_ceiling(folder)
+    if !ceiling.is_empty() && !inside(root,ceiling) { return git_unversioned(folder) }
     let status = git_run(root,["status","--porcelain=v2","--branch","--no-renames","--untracked-files=all","-z"])
     if status.code != 0 { return GitSnapshot { error:move status.error } }
     let .Some(review) = parse_status(status.text) else { return GitSnapshot { error:"Unsupported Git status or more than 10,000 changes" } }

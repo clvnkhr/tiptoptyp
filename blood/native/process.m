@@ -595,6 +595,7 @@ void TTStopTasks(TTContext *w) {
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
     if ([op isEqual:@"tool"]) return executable(body);
     if ([op isEqual:@"appleGitUnderRosetta"]) return appleGitUnderRosetta() ? @"yes" : @"";
+    if ([op isEqual:@"gitCeilings"]) return NSProcessInfo.processInfo.environment[@"GIT_CEILING_DIRECTORIES"] ?: @"";
     if ([op isEqual:@"biber.busy"]) return texTasks ? @"yes" : @"";
     if ([op isEqual:@"biber.clear"]) return clearBiberCache(w,data,body);
     if ([op isEqual:@"uri"]) return [NSURL fileURLWithPath:body].absoluteString;

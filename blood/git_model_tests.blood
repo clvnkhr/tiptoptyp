@@ -1,5 +1,12 @@
 namespace tiptoptyp
 
+test "Git discovery stops at the nearest private directory, never a partial component" {
+    assert git_ceiling("/normal/chapters").is_empty()
+    assert git_ceiling("/work/.tiptoptyp-backup/chapters").is_empty()
+    assert git_ceiling("/外/.Tiptoptyp/blood/preview-123456abcdef/Playground") == "/外/.Tiptoptyp"
+    assert git_ceiling("/a/.tiptoptyp/x/.tiptoptyp/sample") == "/a/.tiptoptyp/x/.tiptoptyp"
+}
+
 test "Git status preserves quoting and detects staged application state and conflicts" {
     let raw = "# branch.oid 123\u{0}# branch.head main\u{0}# branch.upstream origin/main\u{0}# branch.ab +4 -1\u{0}1 .M N... 100644 100644 100644 a b name with spaces.typ\u{0}? a/b\nc\u{0}1 A. N... 000000 100644 100644 0 f .tiptoptyp/state\u{0}u UU N... 100644 100644 100644 100644 a b c conflict\u{0}"
     let .Some(r) = parse_status(raw) else { assert false; return }

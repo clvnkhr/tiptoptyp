@@ -67,6 +67,19 @@ fn git_relative(path: str, root: str) -> str {
     if !inside(path,root) || path == root { return "" }
     std.path.relative(root,path)
 }
+// A generated workspace (including Preview's Playground) can itself
+// contain a repository, but must never inherit the enclosing checkout.
+fn git_ceiling(folder: str) -> str {
+    let marker = "/.tiptoptyp/"
+    let .Ok(at) = try folder.ascii_lower_str().rfind(marker) else { return "" }
+    folder[0..at+marker.len()-1].clone()
+}
+fn git_child_ceilings(folder: str) -> str needs { Native } {
+    let ceiling = git_ceiling(folder)
+    if ceiling.is_empty() || ceiling.contains(":") { return "" }
+    let inherited = send("gitCeilings","")
+    if inherited.is_empty() { move ceiling } else { "$ceiling:$inherited" }
+}
 fn git_project_file(path: str) -> bool {
     if path.is_empty() || path.starts_with("/") || path.contains("\u{0}") { return false }
     for part in path.split("/") {

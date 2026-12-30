@@ -39,6 +39,8 @@ struct ShellPlan { program: str, cwd: str, isolated: bool, home: str }
 fn Sessions.start(mut c: Sessions, window: u64, id: u64, plan: ShellPlan, grid: vt.GridSize) -> bool needs { Native, pty.PtySys, std.os.Libc } {
     let args: Vec<str> = if plan.isolated { ["-i"] } else { ["-l"] }
     let env: Vec<(str,str)> = [("TERM_PROGRAM","tiptoptyp")]
+    let ceilings = git_child_ceilings(plan.cwd)
+    if !ceilings.is_empty() { env.push(("GIT_CEILING_DIRECTORIES",move ceilings)) }
     if plan.isolated {
         env.push(("HOME",plan.home.clone()))
         env.push(("HISTFILE","/dev/null"))

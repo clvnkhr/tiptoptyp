@@ -1066,6 +1066,13 @@ Only the matching job consumes the receipt. Pending commit text, the last
 status report, the fixed comparison baseline and the current document
 revision are retained independently.
 
+When the workspace lives below a private `.tiptoptyp` directory, the Git
+worker and new terminal sessions stop repository discovery at that
+directory. The worker also checks the resolved root before reading status
+or comparing a write request. The Preview Playground thus starts without a
+repository even inside a checkout. Switching to the separate Heat equation
+example discovers its own repository and local origin as usual.
+
 The window owns the inline Git message field and its edit history.
 Escape, collapsing Git and losing focus retain the draft. A workspace
 or repository identity change discards it. The focused field can borrow

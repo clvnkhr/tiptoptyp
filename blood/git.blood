@@ -76,6 +76,8 @@ fn Workspace.git_start(mut w: Workspace, move plan: GitPlan,revision:u64=0) need
     if plan.action.starts_with("github.") { process.seconds = if plan.action=="github.login" { 1080u64 } else { 390u64 } }
     process.env.insert("GIT_TERMINAL_PROMPT","0")
     process.env.insert("LC_ALL","C")
+    let ceilings = git_child_ceilings(w.root)
+    if !ceilings.is_empty() { process.env.insert("GIT_CEILING_DIRECTORIES",move ceilings) }
     plan.active = job.target.path.clone()
     if plan.action == "stage_hunk" || plan.action == "unstage_hunk" {
         plan.scratch = send("scratch","")

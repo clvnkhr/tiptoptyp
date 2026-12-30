@@ -11,6 +11,7 @@ from document import configure, opened, wait_for
 from explorer import target
 from shelves import drag
 import tab_strip
+import terminal
 from window_alignment import pixels
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -499,10 +500,15 @@ def folder(s, opts, git):
 
 
 def playground(base, opts, theme):
-    home = base / "Preview"
+    # Mirror preview_app.bundle: the seeded files live *inside* a dirty
+    # checkout. A test-only ceiling at home would hide parent discovery.
+    checkout = base / "Outer checkout"
+    home = checkout / ".tiptoptyp/blood/preview-0123456789ab"
+    env = git_environment(base)
+    subprocess.run(["git", "init", "-q", "--initial-branch=outside", checkout], env=env, check=True)
+    (checkout / "unrelated.typ").write_text("Unrelated edits\n")
     seed(home, repository=True)
     root = home / NAME
-    env = git_environment(home)
     origin = subprocess.check_output(["git", "remote", "get-url", "origin"], text=True, cwd=root, env=env).strip()
     assert Path(origin) == home / "remote.git" and Path(origin).is_dir()
     (root / "notes.md").write_text("Someone is editing this.\n")
@@ -511,6 +517,16 @@ def playground(base, opts, theme):
     shutil.copytree(home / "profile", home / "prefs")
     with opened(home / "Playground/Playground.typ", opts, home, extra=("--ui-theme", theme), env=env) as s:
         s.post("resize", 1300, 860)
+        empty = s.post("wait", "git", 12000)["git"]
+        assert not any(empty[key] for key in ("error", "branch", "staged", "working", "hunks")), empty
+        assert "git.push" not in s.controls()
+        terminal.start(s, opts)
+        terminal.run(s, 'git rev-parse --show-toplevel > found 2>/dev/null; echo $? > result')
+        result = s.path.with_name("result")
+        wait_for("Playground shell Git discovery", lambda: result.exists() and result.stat().st_size)
+        assert result.read_text().strip() == "128" and not s.path.with_name("found").read_text()
+        s.key("cmd+5")
+        print("PASS Playground shelf and terminal ignore the enclosing checkout", flush=True)
         s.button("menu.file")
         assert s.menu_open("File")
         s.post("text", "recent")
