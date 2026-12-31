@@ -361,7 +361,8 @@ fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool
         else { density=.Narrow }
     }
     b.space(6.0)
-    w.tab_controls(mut b,room,anchor)
+    if w.groups.split() { w.group_controls(mut b,room) }
+    else { w.tab_controls(mut b,room,anchor) }
     for item in move tail {
         if item.action=="application.settings" { b.space(4.0);b.rule() }
         b.space(item.title_gap())

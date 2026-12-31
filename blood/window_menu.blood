@@ -30,7 +30,7 @@ fn Screen.open_menu(mut s:Screen,move model:MenuRequest) {
     if key=="workflow.caret" || key=="workflow.document_font" || key=="workflow.citation" || key=="workflow.label" {
         let cursor=s.code.ime(s.layout.code)
         if cursor.active!=0u32 { anchor=rect(cursor.x,cursor.y,2.0,cursor.h) }
-    } else if key=="workflow.pointer" && s.stage.y>32.0 { anchor=rect(s.stage.x,s.stage.y,2.0,1.0) }
+    } else if (key=="workflow.pointer" || key=="group.tabs" || key=="group.options") && s.stage.y>32.0 { anchor=rect(s.stage.x,s.stage.y,2.0,1.0) }
     if key=="window.color" && model.checked.is_empty() { model.checked=s.theme.id.clone() }
     let repeat=GitRepeat.Idle
     let opening=std.mem.replace(mut s.git_opening,.None)
@@ -66,6 +66,8 @@ fn Screen.menu_result(mut s:Screen,move result:MenuInput,mut clipboard:str) -> b
         if m.owner!=s.owner || s.blurred { return true }
         match m.action {
             "ink.engine"=>s.emit("ink.engine",m.value),
+            "group.options"=>s.choose_group_option(m.value),
+            "group.tabs"=>s.emit("group.select",m.value),
             "tabs.list"=>{
                 let selected=integer(m.value,0)
                 if selected==s.owner && !s.strip.slots.any({ slot=>slot.owner==selected }) {

@@ -22,7 +22,7 @@ FIXTURES = ROOT / "blood/out/ttt-fixtures"
 # authorize another executable, the mouse test, or a new command argument.
 BOTH = set("""
 action_menus appearance assets caret_resize comfy gestures inline_edits scroll_tracks autofix bibliography chooser compiler_warnings
-completion_details completions context desktop directional document_fonts downloads editor equation_tags
+completion_details completions context desktop directional document_fonts downloads editor editor_groups equation_tags
 effect_gallery effects input_latency key_repeat embedded encoding explorer external_files filters find fonts form_fields formatting
 git_diff_ui git_ui guide handwriting help helper_shutdown highlights history_archive imported_themes labels
 latexdiff ltex macros markdown menus mitex packages palette panels parking pdf_output

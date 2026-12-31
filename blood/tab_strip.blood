@@ -68,6 +68,7 @@ fn Screen.refresh_tabs(mut s:Screen) {
     s.emit("ui.draw.2",s.tab_viewport(),b.w.to_u64(),b.h.to_u64(),s.generation)
 }
 fn Screen.cancel_tab_drag(mut s:Screen) {
+    if s.editors.press.is_some() || s.editors.moving { s.editors.cancel();s.stage.dirty=true }
     if s.strip.flight.is_some() { s.strip.flight=.None;s.stage.dirty=true }
     if std.mem.replace(mut s.strip.press,.None) is .Some(p) {
         if p is .Dragging { start,slide } {
@@ -79,6 +80,11 @@ fn Screen.cancel_tab_drag(mut s:Screen) {
     s.strip.clicks=JumpGesture {}
 }
 fn Screen.validate_strip(mut s:Screen,c:Chrome) {
+    if s.chrome.groups!=c.groups {
+        if s.editors.press.is_some() { s.editors.cancel() }
+        s.editors.offsets.retain { r=>s.chrome.groups.index(r.group) is .Some(i) && c.groups.index(r.group) is .Some(j) &&
+            s.chrome.groups.groups[i]==c.groups.groups[j] }
+    }
     let same=s.chrome.root==c.root && s.chrome.tabs.len()==c.tabs.len()
     if same {
         for i in 0..c.tabs.len() {

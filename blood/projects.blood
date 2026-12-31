@@ -30,6 +30,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     for d in w.tabs { schedule("autosave.${d.owner}", 0, 0) }
     w.vim.focus(0)
     w.tabs.clear()
+    w.groups=EditorGroups {}
     w.closed.clear()
     w.expanded.clear()
     w.exports.clear()

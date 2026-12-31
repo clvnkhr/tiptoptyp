@@ -119,7 +119,11 @@ fn Desktop.share(mut app: Desktop, index: u64) needs { Native } {
 fn Desktop.persist(mut app: Desktop) -> bool needs { Native } {
     if app.storage.path.is_empty() { return true }
     let open: Vec<WindowLayout> = []
-    for w in app.windows {
+    for w in mut app.windows {
+        if w.groups.split() && w.active<w.tabs.len() {
+            post("target",w.id)
+            w.tabs[w.active].scroll=integer(send("scroll",""),w.tabs[w.active].scroll)
+        }
         if !w.root.is_empty() && w.leaf.temporary.is_empty() { open.push(w.snapshot()) }
     }
     let error = app.storage.flush(app.prefs, .Some(move open))
@@ -143,7 +147,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
         return true
     }
     if app.exiting.is_some() && (e.action.starts_with("file.") || e.action.starts_with("tabs.") ||
-        e.action.starts_with("edit.") || matches_name(e.action,"window.close selection changed typed paste escape application.command_palette")) {
+        e.action.starts_with("edit.") || e.action.starts_with("group.") || matches_name(e.action,"window.close selection changed typed paste escape application.command_palette")) {
         app.exiting=.None
     }
     if e.action == "application.command_palette" {

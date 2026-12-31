@@ -37,7 +37,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","appearance light|dark|system","window activate|deactivate|inspect [ID]","window activate settings","window click TARGET X Y [right|middle|ctrl]","window down|move|up TARGET X Y","window key TARGET CHORD","window pinch TARGET X Y FACTOR","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd|shift|middle]","resize WIDTH HEIGHT",
-        "source","display","find","reading [expire TICKET]","mitex","overleaf","topics","settings","setting TARGET","shortcuts","tool","services","downloads","reference","syntax","packages","menu","drawing","image","stroke X Y ...","inline-hints","completion","tooltip","effects [step MS|run]","latency [begin|end]","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","chooser","table","cell ROW COL [shift]","pinch FACTOR [X Y]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","comparison","chunk","merge","watch","saving","wait save [ms]","versions","history","status","cues","panel","memory","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "source","display","find","reading [expire TICKET]","mitex","overleaf","topics","settings","setting TARGET","shortcuts","tool","services","downloads","reference","syntax","packages","menu","drawing","image","stroke X Y ...","inline-hints","completion","tooltip","effects [step MS|run]","latency [begin|end]","editor","groups","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y [alt|shift|cmd]","preedit TEXT [BYTE]","commit TEXT","ime","chooser","table","cell ROW COL [shift]","pinch FACTOR [X Y]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","comparison","chunk","merge","watch","saving","wait save [ms]","versions","history","status","cues","panel","memory","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","finder PATH ...","drag-files X Y|cancel","drop-files X Y PATH ...","imports","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -153,7 +153,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let x=(parse(value).as_f64() ?? -1.0).to_f32()
             let y=(parse(third).as_f64() ?? -1.0).to_f32()
             let .Some(target)=s.stage.under(x,y) else { return rejected("Point outside the workspace") }
-            if target.name!="source" && target.name!="preview" && !target.name.starts_with("undo.") && !target.git_options() && target.tree_target(s.chrome.root).is_empty() {
+            if target.name!="source" && target.name!="preview" && !target.name.starts_with("group.") && !target.name.starts_with("undo.") && !target.git_options() && target.tree_target(s.chrome.root).is_empty() {
                 return rejected("Choose the editor, preview, a history node, a Git branch or a file in Explorer")
             }
             s.pointer("down",x,y,8,mut clipboard)
@@ -180,6 +180,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "find"=>return "{\"find\":${s.find.report()}}",
         "chunk"=>return s.chunk_report(),
         "comparison"=>return s.diff_report(),
+        "groups"=>return s.group_report(),
         "editor"=>{
             let code:view TextArea=s.code
             let pairs=code.matching()
@@ -213,11 +214,12 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             s.stage.resize(w,h)
             s.reflow()
         },
-        "pointer" if args.len()==4 && (value=="down" || value=="move" || value=="up")=>{
+        "pointer" if (args.len()==4 || args.len()==5) && (value=="down" || value=="move" || value=="up")=>{
             let x=(parse(third).as_f64() ?? -1.0).to_f32()
             let y=(parse(arg(args,3)).as_f64() ?? -1.0).to_f32()
             if !x.is_finite() || !y.is_finite() || x<0.0 || y<0.0 || x>s.stage.width.to_f32() || y>s.stage.height.to_f32() { return rejected("Point outside window") }
-            s.pointer(value,x,y,0,mut clipboard)
+            let mods=match arg(args,4) {""=>0u64,"alt"=>4u64,"shift"=>2u64,"cmd"=>1u64,_=>return rejected("Unsupported pointer modifier")}
+            s.pointer(value,x,y,mods,mut clipboard)
             if s.stage.dirty { s.draw() }
         },
         "hover" if args.len()==3=>{
@@ -244,7 +246,8 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             if s.stage.frame.at(x,y).is_none() { return rejected("No control at that point") }
             let mods=if cmd=="click" && arg(args,3)=="middle" { (2u32<<ui.engine.BUTTON_SHIFT).to_u64() }
                 else if cmd=="click" && arg(args,3)=="cmd" { 1u64 }
-                else if cmd=="click" && arg(args,3)=="shift" { 2u64 } else { 0u64 }
+                else if cmd=="click" && arg(args,3)=="shift" { 2u64 }
+                else if cmd=="click" && arg(args,3)=="alt" { 4u64 } else { 0u64 }
             s.pointer("down",x,y,mods,mut clipboard)
             s.pointer("up",x,y,mods,mut clipboard)
         },

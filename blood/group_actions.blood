@@ -1,0 +1,95 @@
+namespace tiptoptyp
+
+fn Workspace.group_controls(w:Workspace,mut b:Controls,room:f32) {
+    let count=w.groups.groups.len()
+    let active=(w.groups.index(w.groups.active) ?? 0)+1
+    if room>=136.0 {
+        b.space(4.0)
+        b.add(control("view.previous_group","","chevron.left",22.0,"Previous editor group").styled(.Flat))
+        b.add(control("view.next_group","Editor $active of $count","",95.0,"Next editor group").styled(.Flat))
+        b.add(control("view.next_group","","chevron.right",22.0,"Next editor group").styled(.Flat).owner_id(w.groups.active))
+    }
+    b.space(0.0)
+    if room>=260.0 {
+        b.add(control("view.split_right","","rectangle.split.2x1",28.0,"Split editor right").styled(.Flat))
+        b.add(control("view.split_down","","rectangle.split.1x2",28.0,"Split editor down").styled(.Flat))
+    }
+    if room>=200.0 {
+        b.add(control("view.join_editors","","rectangle",28.0,"Join all editor groups").styled(.Flat))
+    }
+}
+fn Workspace.group_command(mut w:Workspace,action:str) needs { Native } {
+    if action=="view.split_right" || action=="view.split_down" {
+        if !w.split_editor(if action=="view.split_right" { .Right } else { .Down }) {
+            w.message("Open a source document to split the editor",.Caution)
+            return
+        }
+    } else {
+        let .Some(i)=w.groups.index(w.groups.active) else { return }
+        if action=="view.join_editors" { w.join_editors() }
+        else if action=="view.move_tab" || action=="view.copy_tab" {
+            let next=w.groups.groups[(i+1)%w.groups.groups.len()].id
+            let drop=GroupDrop { from:w.groups.active,to:next,owner:w.tabs[w.active].owner,copy:action=="view.copy_tab" }
+            if !w.transfer_tab(drop) { return }
+        } else if !w.next_group(action=="view.next_group") { return }
+    }
+    w.show(false)
+    tell("focus","")
+}
+fn Workspace.group_action(mut w:Workspace,e:Event) needs { Native } {
+    if !w.groups.split() || w.active>=w.tabs.len() || w.tabs[w.active].owner!=e.owner { return }
+    if e.action=="group.drop" {
+        if (try std.json.decode<GroupDrop>(e.value)) is .Ok(drop) && w.transfer_tab(drop) { w.show(false);tell("focus","") }
+        return
+    }
+    if e.action=="group.tabs" {
+        let .Some(g)=w.groups.index(e.start) else { return }
+        let pane:view EditorGroup=w.groups.groups[g]
+        let items:Vec<Choice>=[]
+        let active=""
+        for owner in pane.tabs {
+            let .Some(i)=w.index(owner) else { continue }
+            let key=std.json.encode(GroupPick {group:pane.id,owner})
+            if owner==pane.selected { active=key.clone() }
+            items.push(choice(w.tabs[i].name(),key,w.tabs[i].path))
+        }
+        post("showMenu",MenuRequest { action:"group.tabs",title:"Group tabs",items:move items,checked:move active })
+        return
+    }
+    let .Ok(hit)=try std.json.decode<GroupPick>(e.value) else { return }
+    if !w.groups.tab(hit.group,hit.owner) { return }
+    let .Some(i)=w.index(hit.owner) else { return }
+    if hit.revision!=0 && w.tabs[i].revision!=hit.revision { return }
+    if e.action=="group.close" {
+        if w.detach_tab(hit.group,hit.owner) { w.show(false) } else { w.close_tab(hit.owner) }
+        return
+    }
+    let position:Option<Span>=.None
+    if hit.caret is .Some(caret) {
+        if w.groups.selected(hit.group)!=.Some(hit.owner) || caret.start>caret.end { return }
+        position=w.tabs[i].from_native(caret.start,caret.end-caret.start)
+        if position.is_none() { return }
+    }
+    if !w.enter_group(hit.group,hit.owner) { return }
+    if position is .Some(sel) && (e.action!="group.context" || sel.start<w.tabs[i].selection.start || sel.start>=w.tabs[i].selection.end) { w.tabs[i].selection=sel }
+    if hit.scroll is .Some(top) { w.tabs[i].scroll=top }
+    if e.action=="group.fork" { let _=w.split_editor(if e.length==1 { .Down } else { .Right }) }
+    w.show(false)
+    tell("focus","")
+    if e.action=="group.context" { tell("group.context","") }
+}
+fn Workspace.group_position(mut w:Workspace,e:Event) {
+    if e.action=="group.size" {
+        for f in mut w.groups.forks {
+            if f.id==e.start {
+                f.ratio=std.num.clamp(e.length.to_f32()/100000.0,0.02,0.98)
+                return
+            }
+        }
+    }
+    if e.action!="group.scroll" || w.groups.active==e.start || w.groups.selected(e.start)!=.Some(e.token) { return }
+    let .Some(i)=w.index(e.token) else { return }
+    for mark in mut w.tabs[i].views {
+        if mark.group==e.start { mark.scroll=e.length;return }
+    }
+}

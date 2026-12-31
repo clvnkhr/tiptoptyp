@@ -170,6 +170,26 @@ The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
 allow saving a copy and skip printer discovery and submission.
 
+## Split editors
+
+Press Command-Backslash to open the current document beside itself.
+Command-Option-Backslash stacks the new editor below it. You can split
+again, drag the dividers and open other files in each group. F7 and
+Shift-F7 switch groups. Control-Tab and Control-Shift-Tab stay within the
+current group. The chevron lists all its tabs.
+
+Drag a tab onto another group to move it, or hold Option while dropping
+to keep a copy. Right-click a tab for the same choices. Copies share edits,
+undo history and the saved file. Each keeps its own selection and reading
+position. Close removes one view. Closing the last copy checks for unsaved
+changes. Command-Control-Backslash joins the groups into a single tab row.
+
+A narrow window temporarily hides groups that cannot fit. Enlarge it to
+bring them back. Reopening the workspace at launch restores groups for
+files still present on disk. The preview pin applies across the window.
+PDF and image tabs share the window's asset reader. An inactive asset can
+show its cached page or the file mark until you select it.
+
 ## External documents
 
 Use `finder PATH ...` in `ttt drive` with absolute paths to exercise the same
@@ -549,6 +569,7 @@ python3 tests/pdf_output.py --interactive
 python3 tests/pdf_output.py --all-engines --capture
 python3 tests/projects.py
 python3 tests/tab_strip.py --capture
+python3 tests/editor_groups.py --capture
 python3 tests/explorer.py --capture
 python3 tests/chooser.py --capture
 python3 tests/chooser.py --interactive --capture

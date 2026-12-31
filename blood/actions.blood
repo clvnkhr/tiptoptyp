@@ -118,7 +118,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
                 "menu.file"=>"File","menu.edit"=>"Edit","menu.view"=>"View","menu.help"=>"Help",
                 _=>"Layout",
             }
-            let filter:Vec<str>=if action=="view.layout" { ["view.explorer","view.panel","view.code","view.split","view.preview","preview.popout"] } else { [] }
+            let filter:Vec<str>=if action=="view.layout" { ["view.explorer","view.panel","view.code","view.split","view.preview","preview.popout","view.split_right","view.split_down","view.join_editors"] } else { [] }
             let rows:Vec<Choice>=[]
             for c in w.prefs.commands() {
                 if filter.contains(c.id) || filter.is_empty() && c.group==group { rows.push(choice(c.label,c.id,c.key)) }
@@ -138,6 +138,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "settings.patch" => w.settings_patch(value, send("payload","")),
         "shelf.move" => w.move_shelf(value),
         _ if action.starts_with("library.") => w.library_action(action),
+        "view.split_right"|"view.split_down"|"view.join_editors"|"view.next_group"|"view.previous_group"|"view.move_tab"|"view.copy_tab"=>w.group_command(action),
         "view.code" => w.layout = .Code,
         "view.split" => w.layout = .Split,
         "view.preview" => w.layout = .Preview,
@@ -267,6 +268,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
+    if a=="group.scroll" || a=="group.size" { w.group_position(e);return }
     if a=="syntax.request" { schedule("syntax.tick",e.start,e.token);return }
     if a=="syntax.tick" { post("syntaxTick",e.token);return }
     if a=="done" && w.inspected_drop(e) { return }
@@ -330,7 +332,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         return
     }
     if w.completion.is_some() && (a=="inactive" || a=="escape" || a=="selection" || a.starts_with("edit.") ||
-        a.starts_with("view.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("tabs.")) { w.dismiss_completions() }
+        a.starts_with("view.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("group.")) { w.dismiss_completions() }
     if a=="pdf.query" || a=="pdf.index" || a.starts_with("pdf.scan") || a.starts_with("pdf.zoom") { w.page_event(e);return }
     if a=="done" && w.page_index is .Some(index) && index.build.job.token==e.token { w.index_reply(e);return }
     if w.writing_event(e) { return }
@@ -385,7 +387,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         if a == "changed" {
             let projection = !w.tabs[i].folds.is_empty() || w.tabs[i].session.is_some() || w.tabs[i].mitex.is_some()
             if w.event_source(e, send("payload", "")) {
-                if projection { w.show(false) }
+                if projection || w.groups.split() { w.show(false) }
                 w.after_edit()
             }
             return
@@ -547,6 +549,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
                 w.preview_hunk(integer(e.value,w.git.diff.hunks.len()))
             }
         },
+        "group.pick"|"group.context"|"group.drop"|"group.close"|"group.tabs"|"group.select"|"group.fork"=>w.group_action(e),
         "git.chunk"=>w.answer_chunk(e),
         "git.submit"=>w.submit_commit(e),
         _ if a.starts_with("git.") => w.git_action(a[4..a.len()]),
@@ -578,7 +581,7 @@ fn Workspace.finish_action(mut w:Workspace,current:Option<Key>,a:str) needs { Na
     w.render_panel()
     if matches_name(a,"view.problems view.activity view.terminal view.panel view.maximize_panel") { tell("panel.focus","") }
     if matches_name(a,"workspace.refresh file.save file.save_as tree.new tree.folder tree.duplicate tree.rename tree.move tree.drop tree.trash") { tell("rail.refresh","") }
-    if a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("view.") ||
+    if a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("view.") || a.starts_with("group.") ||
         a=="menu.apply" || a.starts_with("workspace.") || a == "explore" || a == "open" || a == "files.drop" || a == "section" || a.starts_with("tree.") {
         w.render_explorer()
     }

@@ -1,0 +1,160 @@
+namespace tiptoptyp
+
+@derive(Copy)
+struct GroupTrack { group:u64,track:TabTrack }
+@derive(Copy)
+struct GroupTab { group:u64,owner:u64,box:ui.Rect }
+fn GroupTab.suffix(t:GroupTab) -> str { "${t.group}.${t.owner}" }
+fn group_symbol(tab:TabInfo) -> str {
+    match language(tab.name) {
+        .Typst=>"tiptop.typst",.TeX=>"tiptop.tex",.Markdown=>"text.alignleft",.Pdf=>"doc.richtext",
+        .Image=>"photo",_=>"doc",
+    }
+}
+fn group_tab_size(tab:TabInfo,k:f32) -> f32 {
+    let icons=if language(tab.name).compiles() { 72.0f32 } else { 51.0f32 }
+    std.num.clamp(icons+(tab.name.char_count()+if tab.dirty {2u64} else {0u64}).to_f32()*7.5,112.0,216.0)*k
+}
+fn Screen.group_bar(mut s:Screen,pane:GroupBox,p:Swatches,now:u64) {
+    let tree:view EditorGroups=s.chrome.groups
+    let .Some(i)=tree.index(pane.id) else { return }
+    let group:view EditorGroup=tree.groups[i]
+    let focus=group.id==tree.active
+    let b=pane.bar
+    let k=std.num.min(1.25,b.h/27.0)
+    let h=b.h
+    let sh=Sheet {bounds:b}
+    sh.fill(rect(0.0,h-0.5,b.w,0.5),p.line.with_alpha(0.6))
+    s.stage.frame.hit(b,"group.bar.${pane.id}","","Editor group ${i+1}",pane.id)
+    let buttons=if b.w>=190.0*k { 50.0*k } else { 24.0*k }
+    let room=ui.nonneg_f32(b.w-buttons-4.0)
+    let start=group.tabs.find_index({ t=>t==group.selected }) ?? 0
+    let .Some(active)=s.chrome.tabs.find_index({ t=>t.owner==group.selected }) else { return }
+    let used=group_tab_size(s.chrome.tabs[active],k)
+    let manual=s.editors.offsets.find_index({ r=>r.group==pane.id && r.first!=0 })
+    if manual is .Some(n) { start=group.tabs.find_index({ t=>t==s.editors.offsets[n].first }) ?? start }
+    while manual.is_none() && start>0 {
+        let .Some(prev)=s.chrome.tabs.find_index({ t=>t.owner==group.tabs[start-1] }) else { break }
+        let width=group_tab_size(s.chrome.tabs[prev],k)+2.0
+        if used+width>room { break }
+        used+=width
+        start-=1
+    }
+    let next=1.0f32
+    for j in start..group.tabs.len() {
+        let .Some(n)=s.chrome.tabs.find_index({ t=>t.owner==group.tabs[j] }) else { continue }
+        let info:view TabInfo=s.chrome.tabs[n]
+        let selected=group.selected==info.owner
+        let width=std.num.min(group_tab_size(info,k),room-next)
+        if width<93.0*k && !selected { break }
+        if width<46.0 { break }
+        let tab=GroupTab {group:pane.id,owner:info.owner,box:rect(b.x+next,b.y,width,h)}
+        next+=width+2.0
+        s.editors.tabs.push(tab)
+        let .Some(left)=s.editors.tab_x(tab,s.stage.x,s.stage.y,now) else { continue }
+        let x=std.num.clamp(left-b.x,0.0,ui.nonneg_f32(room-width))
+        let r=rect(b.x+x,b.y,width,h)
+        let suffix=tab.suffix()
+        let hover=covers(r,s.stage.x,s.stage.y) && !s.blurred && s.stage.menu.is_none() && s.context_menu.is_none()
+        let accent=if focus { p.accent } else { p.muted }
+        let ink=if focus && selected || hover { p.ink } else { p.muted }
+        let body=rect(x,1.0,width,h-2.0)
+        if selected {
+            sh.fill(body,accent.with_alpha(if focus { 0.13 } else { 0.085 }),5.0)
+            sh.fill(rect(x+4.0,h-2.0,width-8.0,2.0),accent.with_alpha(if focus { 0.95 } else { 0.55 }),1.0)
+        } else if hover { sh.fill(body,p.muted.with_alpha(0.08),5.0) }
+        let mark=if width>85.0*k { 25.0*k } else { 5.0*k }
+        if mark>10.0 { sh.symbol(rect(x+3.0*k,0.0,20.0*k,h),group_symbol(info),if selected { accent } else { ink },14.0*k) }
+        let eye=width>=124.0*k && language(info.name).compiles()
+        let reserve=if eye { 43.0*k } else { 22.0*k }
+        let label=tab_display(info.name,(width-mark-reserve)/k,info.dirty)
+        sh.text(line_box(rect(x+mark,0.0,width-mark-reserve,h),12.0*k),label,ink,12.0*k,ui.FACE_MEDIUM)
+        s.stage.frame.hit(r,"group.tab.$suffix","${info.owner}",if info.path.is_empty() { info.name.clone() } else { info.path.clone() },pane.id)
+        if eye {
+            let icon=tab_eye(info.owner,s.chrome.preview_owner,info.pinned)
+            if icon!=.Hidden || hover {
+                if icon==.Pinned { sh.fill(rect(x+width-reserve,2.0,22.0*k,h-4.0),p.accent.with_alpha(0.19),5.0) }
+                sh.symbol(rect(x+width-reserve,0.0,22.0*k,h),icon.icon(),if icon==.Hidden { p.muted } else { p.accent },13.0*k)
+            }
+            s.stage.frame.hit(rect(r.right()-reserve,r.y,22.0*k,h),"group.pin.$suffix","${info.owner}","Use for preview",pane.id)
+        }
+        if hover || selected {
+            sh.symbol(rect(x+width-21.0*k,0.0,20.0*k,h),"xmark",p.muted,10.5*k)
+        }
+        s.stage.frame.hit(rect(r.right()-21.0*k,r.y,21.0*k,h),"group.close.$suffix","${info.owner}","Close tab",pane.id)
+    }
+    let bx=b.w-buttons
+    sh.symbol(rect(bx,0.0,24.0*k,h),"chevron.down",p.muted,12.0*k)
+    s.stage.frame.hit(rect(b.x+bx,b.y,24.0*k,h),"group.tabs.${pane.id}","","Tabs in this group",pane.id)
+    if buttons>26.0*k {
+        sh.symbol(rect(bx+24.0*k,0.0,25.0*k,h),"rectangle.split.2x1",p.muted,13.0*k)
+        s.stage.frame.hit(rect(b.x+bx+24.0*k,b.y,25.0*k,h),"group.fork.${pane.id}","${group.selected}",
+            "Split right · Option-click to split down",pane.id)
+    }
+    s.stage.frame.sheets.push(move sh)
+}
+// The shared asset reader owns its textures. Other frames may borrow
+// a resident page while it is parked, without taking a second PDF job.
+fn Paper.parked_page(a:Paper,path:str) -> Option<u64> {
+    if a.path!=path || a.page==0 || a.page>a.sizes.len() { return .None }
+    let index=a.page-1
+    if a.sizes[index].w<=0.0 || a.sizes[index].h<=0.0 || a.resident(index,false).is_none() { return .None }
+    .Some(index)
+}
+fn Screen.group_sources(mut s:Screen,p:Swatches) needs { Platform,ui.WindowHost } {
+    s.editors.tabs.clear()
+    s.editors.moving=false
+    if s.editors.layout.views.is_empty() { s.editors.cancel();s.editors.offsets.clear();return }
+    let now=Platform.nanos()
+    let pt=15.0*s.scale
+    let grip=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
+    for bar in s.editors.layout.handles {
+        let name=bar.name()
+        grip.grip(bar.bar,p,s.grip_state(name,bar.bar))
+        s.stage.frame.hit(bar.bar,name,"","Resize editors",bar.id)
+    }
+    s.stage.frame.sheets.push(move grip)
+    for i in 0..s.editors.layout.views.len() {
+        let pane=s.editors.layout.views[i]
+        s.group_bar(pane,p,now)
+        if pane.id==s.chrome.groups.active { continue }
+        let .Some(j)=s.editors.find(pane.id) else { continue }
+        let b=pane.body
+        let lang=s.editors.others[j].lang
+        let owner=s.editors.others[j].stamp.key.owner
+        let hits=s.stage.frame.hits.len()
+        let tracks=s.stage.frame.tracks.len()
+        if lang.asset() {
+            let sh=Sheet { bounds:b }
+            if s.asset.parked_page(s.editors.others[j].stamp.path) is .Some(page) {
+                let size=s.asset.sizes[page]
+                let scale=std.num.min((b.w-12.0)/size.w,(b.h-12.0)/size.h)
+                let w=size.w*scale
+                let h=size.h*scale
+                sh.image(rect((b.w-w)*0.5,(b.h-h)*0.5,w,h),s.asset.resident(page,false))
+            } else {
+                sh.symbol(rect(0.0,b.h*0.5-48.0,b.w,40.0),if lang==.Pdf { "doc.richtext" } else { "photo" },p.accent,30.0)
+                sh.text(rect(0.0,b.h*0.5,b.w,24.0),basename(s.editors.others[j].stamp.path),p.ink,13.0,ui.FACE_MEDIUM,.Center)
+            }
+            s.stage.frame.sheets.push(move sh)
+        } else {
+            let area=std.mem.replace(mut s.editors.others[j].area,TextArea {})
+            area.wrap(b,pt,s.prefs,true,s.stage.fonts)
+            area.arrange(b)
+            area.style_document(mut s.grammars,lang,b.h,s.prefs,s.theme.dark)
+            area.shape_visible(s.stage.host.host_handle(),pt,b)
+            area.paint(mut s.stage.frame,b,s.theme,pt,.Source(.Inactive),[],[])
+            s.editors.others[j].area=move area
+        }
+        // The inactive rendering shares the source painter but cannot emit
+        // actions against the active owner. Only its scrollbar remains live.
+        s.stage.frame.hits.truncate(hits)
+        s.stage.frame.hit(b,"group.source.${pane.id}","$owner","Focus editor",pane.id)
+        for k in tracks..s.stage.frame.tracks.len() {
+            s.stage.frame.tracks[k].target=.Group(pane.id,owner)
+            let box=s.stage.frame.tracks[k].box
+            s.stage.frame.hit(box,"scroll.track","","Scroll",k)
+        }
+    }
+    if !s.editors.moving && s.editors.press.is_none() { s.editors.tracks.clear() }
+}

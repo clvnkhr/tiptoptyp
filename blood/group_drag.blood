@@ -1,0 +1,89 @@
+namespace tiptoptyp
+
+// Keep insertion in layout coordinates. Paint neighbours at their animated
+// positions, so rapidly reversing a drag never moves the halfway threshold.
+fn GroupViews.tab_x(mut v:GroupViews,tab:GroupTab,x:f32,y:f32,now:u64) -> Option<f32> {
+    let id=tab.owner
+    let at=tab.box.x
+    let goal=at
+    if v.press is .Some(.Dragging(a)) && tab.group==a.group {
+        if id==a.owner {
+            let left=x-a.x+a.box.x
+            if v.tracks.find_index({ t=>t.group==a.group && t.track.owner==id }) is .Some(i) {
+                v.tracks[i].track=tab_at(id,left)
+            } else { v.tracks.push(GroupTrack {group:a.group,track:tab_at(id,left)}) }
+            return .None
+        }
+        if v.layout.views.any({ pane=>pane.id==a.group && covers(pane.bar,x,y) }) {
+            let before=x<at+tab.box.w*0.5
+            if at<a.box.x && before { goal+=a.box.w+2.0 }
+            if at>a.box.x && !before { goal-=a.box.w+2.0 }
+        }
+    }
+    let i=v.tracks.find_index({ t=>t.group==tab.group && t.track.owner==id }) ?? v.tracks.len()
+    if i==v.tracks.len() {
+        if goal==at { return .Some(at) }
+        v.tracks.push(GroupTrack {group:tab.group,track:tab_at(id,at)})
+    }
+    if v.tracks[i].track.seek(goal,now) { v.moving=true }
+    .Some(v.tracks[i].track.shown)
+}
+fn Screen.group_lift(mut s:Screen,p:Swatches) {
+    let .Some(.Dragging(a))=s.editors.press else { return }
+    let .Some(index)=s.chrome.tabs.find_index({ t=>t.owner==a.owner }) else { return }
+    let tab:view TabInfo=s.chrome.tabs[index]
+    let x=s.stage.x
+    let y=s.stage.y
+    if s.editors.destination(a,x,y,false) is .Some(d) && d.to!=a.group &&
+        s.editors.layout.views.find_index({ b=>b.id==d.to }) is .Some(i) {
+        let pane=s.editors.layout.views[i]
+        let sh=Sheet {bounds:pane.bar,overlay:true}
+        let marker=2.0f32
+        for t in s.editors.tabs {
+            if t.group!=d.to { continue }
+            if t.owner==d.before { marker=t.box.x-pane.bar.x;break }
+            marker=t.box.right()-pane.bar.x+1.0
+        }
+        sh.fill(rect(0.0,0.0,pane.bar.w,pane.bar.h),p.accent.with_alpha(0.13),5.0)
+        sh.fill(rect(ui.nonneg_f32(marker-1.0),1.0,3.0,pane.bar.h-2.0),p.accent,1.5)
+        s.stage.frame.sheets.push(move sh)
+    }
+    let w=a.box.w
+    let h=a.box.h
+    let k=h/27.0
+    let left=std.num.clamp(a.box.x+x-a.x,0.0,ui.nonneg_f32(s.stage.width.to_f32()-w))
+    let top=std.num.clamp(a.box.y+y-a.y,0.0,ui.nonneg_f32(s.stage.height.to_f32()-h))
+    let lift=Sheet {bounds:rect(left,top,w,h),overlay:true}
+    let body=rect(0.0,0.0,w,h)
+    lift.fill(body,p.surface.with_alpha(0.98),6.0)
+    lift.fill(body,p.accent.with_alpha(0.12),6.0)
+    lift.stroke(body,p.accent.with_alpha(0.65),6.0)
+    let mark=if w>85.0*k { 25.0*k } else { 5.0*k }
+    if mark>10.0 { lift.symbol(rect(3.0*k,0.0,20.0*k,h),group_symbol(tab),p.accent,14.0*k) }
+    let room=ui.nonneg_f32(w-mark-5.0*k)
+    let name=tab_display(tab.name,room/k,tab.dirty)
+    lift.text(line_box(rect(mark,0.0,room,h),12.0*k),name,p.ink,12.0*k,ui.FACE_MEDIUM)
+    s.stage.frame.sheets.push(move lift)
+}
+test "split editors drag follows the pointer and resolves actual slots even while reversing" {
+    let bar=rect(20.0,40.0,410.0,26.0)
+    let v=GroupViews { layout:GroupLayout { views:[
+        GroupBox { id:4,bar,body:rect(20.0,70.0,410.0,220.0) },
+        GroupBox { id:5,bar:rect(440.0,40.0,370.0,26.0),body:rect(440.0,70.0,370.0,220.0) }
+    ] } }
+    let a=GroupTab {group:4,owner:1,box:rect(21.0,40.0,112.0,26.0)}
+    let b=GroupTab {group:4,owner:2,box:rect(135.0,40.0,125.0,26.0)}
+    let press=GroupHold {group:4,owner:1,part:.Close,x:126.0,y:53.0,box:a.box,middle:false}
+    v.press=.Some(.Dragging(press))
+    v.tabs=[a,b]
+    assert v.tab_x(a,208.0,52.0,1).is_none() && v.tracks[0].track.shown==103.0
+    assert v.tab_x(b,208.0,52.0,1)==.Some(135.0)
+    let x=v.tab_x(b,211.0,52.0,60000000).get()?
+    assert x<135.0 && x>21.0 && v.destination(press,211.0,52.0,false).get()?.before==0
+    assert v.destination(press,146.0,52.0,false).get()?.before==2
+    assert v.tab_x(b,146.0,52.0,60000001)==.Some(x)
+    let copy=v.destination(press,519.0,123.0,true).get()?
+    assert copy.to==5 && copy.copy && v.destination(press,91.0,123.0,false).is_none()
+    v.cancel()
+    assert v.tracks.is_empty() && !v.moving && v.press.is_none()
+}

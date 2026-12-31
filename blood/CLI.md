@@ -73,6 +73,7 @@ END
 | `controls` | List the visible Blood UI controls with their identifiers, labels, center points and dimensions |
 | `window inspect [ID]` | Read one document window's focus, editor owner, preview mode and surface, parking phase, retained panes and counts of pane rebuilds, retained frames and terminal uploads. The window ID comes from `state` or `window inspect` |
 | `window deactivate`, `window activate [ID]` | Dispatch focus loss and return through the hidden Blood UI input path. Activation can switch between open document windows |
+| `groups` | Inspect the split tree, tab owners and visible panes. Each pane reports its header and body in window points, UTF-16 selection, scroll, revision, hint and error counts. `dragging` and `moving` distinguish a held tab from a settling animation. |
 | `state`, `windows` | Inspect active tabs, selection, renderer, panel and dialogs. `chrome.status` carries the history message, `chrome.mark` the icon state and `chrome.caption` the footer text. `chrome.pdf` reports the output owner, last saved revision, pending flag and output state |
 | `button build.compile` | Save the preview source’s PDF, then `wait export`. Uses the same action as Command-R in every mode |
 | `button build.options` | Open the attached menu. Use `button menu.item.build.refresh_preview` to update only the private preview |
@@ -144,6 +145,7 @@ END
 | `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |
 | `hover X Y` | Move the private pointer in the viewport and read the connection status hint. The system pointer stays where it is |
 | `click X Y` | Hit-test a button or field in content points from the top left. Use `click X Y shift` to extend the selection in Find, or `drag X Y X2 Y2` for a selection in either direction |
+| `command view.split_right`, `command view.split_down`, `command view.join_editors` | Split or join source editors. Use `key f7` to switch groups. `controls` includes `group.tab.GROUP.OWNER`, `group.tabs.GROUP`, `group.pin.GROUP.OWNER` and `group.close.GROUP.OWNER`. For a copy, use `pointer down X Y`, `pointer move X2 Y2 alt`, then `pointer up X2 Y2 alt`. |
 | `click X Y middle` | Close a tab by middle-clicking its title. Double-clicking a title renames the file or opens Save As. Use `wheel` over a title to move through hidden tabs and `pointer down`, `pointer move`, `pointer up` to hold a drag near either end |
 | `resize WIDTH HEIGHT` | Resize the current window in points |
 | `appearance light\|dark\|system` | Simulate a system appearance change in this isolated driver process. Choose `system` to resume using the host appearance |

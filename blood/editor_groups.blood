@@ -1,0 +1,225 @@
+namespace tiptoptyp
+
+// A document is unique in the workspace. A tab is a view of that
+// document in one group, with its own reading position. Only the active
+// view uses the live selection, IME, completion and history cursor.
+@derive(Copy,Eq,std.Json)
+enum SplitAxis { Right, Down }
+@derive(Copy,Eq,std.Json)
+struct GroupFork { id:u64,first:u64,second:u64,axis:SplitAxis,ratio:f32=0.5 }
+@derive(Eq,std.Json)
+struct EditorGroup { id:u64,selected:u64,tabs:Vec<u64> }
+@derive(Eq,std.Json)
+struct EditorGroups {
+    root:u64=0
+    active:u64=0
+    groups:Vec<EditorGroup>=[]
+    forks:Vec<GroupFork>=[]
+}
+@derive(Copy,Eq,std.Json)
+struct PaneMark { group:u64,selection:Span,scroll:u64 }
+@derive(Copy,std.Json)
+struct GroupPick { group:u64,owner:u64,revision:u64=0,caret:Option<Span>=.None,scroll:Option<u64>=.None }
+@derive(Copy,std.Json)
+struct GroupDrop { from:u64,to:u64,owner:u64,before:u64=0,copy:bool=false }
+fn EditorGroups.split(g:EditorGroups) -> bool { g.groups.len()>1 }
+fn EditorGroups.index(g:EditorGroups,id:u64) -> Option<u64> {
+    g.groups.find_index { p=>p.id==id }
+}
+fn EditorGroups.tab(g:EditorGroups,id:u64,owner:u64) -> bool {
+    g.index(id) is .Some(i) && g.groups[i].tabs.contains(owner)
+}
+fn EditorGroups.selected(g:EditorGroups,id:u64) -> Option<u64> {
+    let i=g.index(id)?
+    .Some(g.groups[i].selected)
+}
+fn EditorGroups.replace_child(mut g:EditorGroups,old:u64,new:u64) {
+    if g.root==old { g.root=new;return }
+    for fork in mut g.forks {
+        if fork.first==old { fork.first=new;return }
+        if fork.second==old { fork.second=new;return }
+    }
+}
+fn EditorGroups.remove_empty(mut g:EditorGroups) {
+    let i=0u64
+    while i<g.groups.len() {
+        if !g.groups[i].tabs.is_empty() { i+=1;continue }
+        let id=g.groups[i].id
+        if g.forks.find_index({ f=>f.first==id || f.second==id }) is .Some(j) {
+            let fork=g.forks[j]
+            let _=g.forks.try_remove(j)
+            g.replace_child(fork.id,if fork.first==id { fork.second } else { fork.first })
+        }
+        let _=g.groups.try_remove(i)
+        if id==g.active && !g.groups.is_empty() { g.active=g.groups[std.num.min(i,g.groups.len()-1)].id }
+    }
+}
+fn EditorGroup.remove(mut p:EditorGroup,owner:u64) {
+    let .Some(i)=p.tabs.find_index({ id=>id==owner }) else { return }
+    let _=p.tabs.try_remove(i)
+    if p.selected==owner {
+        p.selected=if p.tabs.is_empty() { 0u64 } else { p.tabs[std.num.min(i,p.tabs.len()-1)] }
+    }
+}
+fn EditorGroup.put(mut p:EditorGroup,owner:u64,before:u64) {
+    if before==owner { return }
+    let current=p.selected
+    p.remove(owner)
+    let target=p.tabs.find_index({ id=>id==before }) ?? p.tabs.len()
+    let j=p.tabs.len()
+    p.tabs.push(owner)
+    while j>target { p.tabs.swap(j,j-1);j-=1 }
+    p.selected=current
+}
+fn Document.mark(d:Document,group:u64) -> PaneMark {
+    for mark in d.views { if mark.group==group { return mark } }
+    PaneMark { group,selection:d.selection,scroll:d.scroll }
+}
+fn Document.park(mut d:Document,group:u64) {
+    let mark=PaneMark { group,selection:d.selection,scroll:d.scroll }
+    if d.views.find_index({ old=>old.group==group }) is .Some(i) { d.views[i]=mark }
+    else { d.views.push(mark) }
+}
+fn Document.resume(mut d:Document,group:u64) {
+    let .Some(i)=d.views.find_index({ old=>old.group==group }) else { return }
+    let mark=d.views[i]
+    let _=d.views.try_remove(i)
+    d.selection=if mark.selection.valid(d.source) { mark.selection } else { Span {} }
+    d.scroll=mark.scroll
+}
+fn Patch.view_point(p:Patch,offset:u64) -> u64 {
+    if offset<=p.at { return offset }
+    let end=p.at+p.removed.len()
+    if offset>=end { return offset-end+p.at+p.added.len() }
+    p.at+p.added.len()
+}
+fn shift_views(mut views:Vec<PaneMark>,patch:Patch,updated:str) {
+    for cursor in mut views {
+        let first=patch.view_point(cursor.selection.start)
+        let last=patch.view_point(cursor.selection.end)
+        cursor.selection=Span { start:updated.floor_char_boundary(std.num.min(first,updated.len())),
+            end:updated.floor_char_boundary(std.num.min(last,updated.len())) }
+    }
+}
+fn Document.leave_view(mut d:Document) {
+    d.closer=.None
+    d.typing=.None
+    d.history.group=0
+}
+fn Workspace.park_group(mut w:Workspace) {
+    if w.groups.split() && w.active<w.tabs.len() {
+        w.tabs[w.active].park(w.groups.active)
+        w.tabs[w.active].leave_view()
+    }
+}
+fn Workspace.enter_group(mut w:Workspace,id:u64,owner:u64,attach:bool=false) -> bool {
+    let .Some(i)=w.index(owner) else { return false }
+    let .Some(g)=w.groups.index(id) else { return false }
+    if !w.groups.groups[g].tabs.contains(owner) {
+        if !attach { return false }
+        w.groups.groups[g].tabs.push(owner)
+    }
+    if id!=w.groups.active || i!=w.active {
+        w.park_group()
+        w.active=i
+        w.groups.active=id
+        w.tabs[i].resume(id)
+    }
+    w.groups.groups[g].selected=owner
+    true
+}
+fn Workspace.activate_doc(mut w:Workspace,i:u64) {
+    if !w.groups.split() { w.active=i;return }
+    let _=w.enter_group(w.groups.active,w.tabs[i].owner,true)
+}
+fn Workspace.split_editor(mut w:Workspace,axis:SplitAxis) -> bool {
+    let .Some(key)=w.current() else { return false }
+    if w.tabs[w.active].lang.asset() { return false }
+    if !w.groups.split() {
+        let id=w.fresh()
+        w.groups=EditorGroups { root:id,active:id,groups:[EditorGroup { id,selected:key.owner,tabs:w.tabs.map { d=>d.owner } }] }
+        for d in mut w.tabs { if d.owner!=key.owner { d.park(id) } }
+    }
+    let first=w.groups.active
+    let second=w.fresh()
+    let branch=w.fresh()
+    w.groups.replace_child(first,branch)
+    w.groups.forks.push(GroupFork { id:branch,first,second,axis })
+    let pos=(w.groups.index(first) ?? 0)+1
+    let i=w.groups.groups.len()
+    w.groups.groups.push(EditorGroup { id:second,selected:key.owner,tabs:[key.owner] })
+    while i>pos { w.groups.groups.swap(i,i-1);i-=1 }
+    if w.layout==.Preview { w.layout=.Split }
+    w.enter_group(second,key.owner)
+}
+fn Workspace.next_group(mut w:Workspace,forward:bool) -> bool {
+    let .Some(i)=w.groups.index(w.groups.active) else { return false }
+    let count=w.groups.groups.len()
+    let g=(i+if forward { 1u64 } else { count-1 })%count
+    w.enter_group(w.groups.groups[g].id,w.groups.groups[g].selected)
+}
+fn Workspace.join_editors(mut w:Workspace) {
+    if !w.groups.split() && w.groups.groups.is_empty() { return }
+    let owner=if w.active<w.tabs.len() { w.tabs[w.active].owner } else { 0u64 }
+    let seen=Set.new<u64>()
+    let next=0u64
+    for pane in w.groups.groups {
+        for id in pane.tabs {
+            if seen.contains(id) { continue }
+            let .Some(i)=w.index(id) else { continue }
+            let _=seen.insert(id)
+            if next!=i { w.tabs.swap(i,next) }
+            next+=1
+        }
+    }
+    for d in mut w.tabs {
+        if d.owner!=owner { d.resume(w.groups.active) }
+        d.views.clear()
+    }
+    w.active=w.index(owner) ?? 0
+    w.groups=EditorGroups {}
+}
+fn Workspace.settle_groups(mut w:Workspace) {
+    w.groups.remove_empty()
+    if w.groups.selected(w.groups.active) is .Some(owner) && w.index(owner) is .Some(i) {
+        w.active=i
+        w.tabs[i].resume(w.groups.active)
+    }
+    if !w.groups.split() { w.join_editors() }
+}
+fn Workspace.detach_tab(mut w:Workspace,id:u64,owner:u64) -> bool {
+    let .Some(i)=w.index(owner) else { return false }
+    let .Some(g)=w.groups.index(id) else { return false }
+    if !w.groups.tab(id,owner) || !w.groups.groups.any({ p=>p.id!=id && p.tabs.contains(owner) }) { return false }
+    if id==w.groups.active && w.active==i { w.tabs[i].leave_view() }
+    w.groups.groups[g].remove(owner)
+    w.tabs[i].views.retain { m=>m.group!=id }
+    w.settle_groups()
+    true
+}
+fn Workspace.transfer_tab(mut w:Workspace,drop:GroupDrop) -> bool {
+    let .Some(from)=w.groups.index(drop.from) else { return false }
+    let .Some(to)=w.groups.index(drop.to) else { return false }
+    if !w.groups.tab(drop.from,drop.owner) || drop.before!=0 && !w.groups.tab(drop.to,drop.before) { return false }
+    if from==to {
+        w.groups.groups[from].put(drop.owner,drop.before)
+        return true
+    }
+    let .Some(i)=w.index(drop.owner) else { return false }
+    let present=w.groups.tab(drop.to,drop.owner)
+    w.park_group()
+    if !present {
+        let mark=w.tabs[i].mark(drop.from)
+        mark.group=drop.to
+        w.tabs[i].views.push(mark)
+    }
+    if !drop.copy {
+        w.groups.groups[from].remove(drop.owner)
+        w.tabs[i].views.retain { m=>m.group!=drop.from }
+    }
+    w.groups.groups[to].put(drop.owner,drop.before)
+    w.groups.groups[to].selected=drop.owner
+    w.groups.active=drop.to
+    w.settle_groups()
+    true
+}

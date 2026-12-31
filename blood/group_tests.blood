@@ -1,0 +1,87 @@
+namespace tiptoptyp
+
+test "split editors share one undo history and retain independent Unicode positions and scroll" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.add("/a.typ",.Typst,"αβγ")
+    let owner=w.tabs[0].owner
+    w.tabs[0].selection=Span {start:2,end:4}
+    w.tabs[0].scroll=64
+    w.preview_choice=.Pinned(owner)
+    assert w.split_editor(.Right) && w.groups.valid()
+    let right=w.groups.active
+    let left=w.groups.groups[0].id
+    assert left!=right && w.tabs.len()==1 && w.groups.selected(left)==.Some(owner)
+    w.tabs[0].selection=Span.caret(0)
+    w.tabs[0].scroll=250
+    assert w.tabs[0].edit(Span.caret(0),"🦆",Span.caret(4))
+    assert w.next_group(true) && w.groups.active==left
+    assert w.tabs[0].selection==Span {start:6,end:8} && w.tabs[0].scroll==64
+    assert w.tabs[0].undo() && w.tabs[0].source=="αβγ"
+    assert w.tabs[0].selection==Span.caret(0)
+    // Undo reveals the originating edit in the invoking pane. Park a new
+    // selection there before redoing that edit from the other side.
+    w.tabs[0].selection=Span {start:2,end:4}
+    assert w.next_group(false) && w.groups.active==right
+    assert w.tabs[0].selection==Span.caret(0) && w.tabs[0].scroll==250
+    assert w.tabs[0].redo(false) && w.tabs[0].source=="🦆αβγ"
+    assert w.detach_tab(right,owner) && !w.groups.split() && w.tabs.len()==1 && w.tabs[0].dirty()
+    assert w.tabs[0].selection==Span {start:6,end:8} && w.tabs[0].scroll==64
+    assert w.tabs[0].views.is_empty() && !w.detach_tab(right,owner) && w.preview_choice==.Pinned(owner)
+}
+test "split editors move, reorder, copy, prune and join without duplicating source owners" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.add("/one.typ",.Typst,"one")
+    w.add("/two.tex",.TeX,"two")
+    let one=w.tabs[0].owner
+    let two=w.tabs[1].owner
+    assert w.split_editor(.Right)
+    let left=w.groups.groups[0].id
+    let right=w.groups.active
+    w.add("/three.txt",.Text,"three")
+    let three=w.tabs[2].owner
+    assert w.groups.tab(right,three) && !w.groups.tab(left,three) && !w.groups.tab(right,one)
+    w.cycle(true)
+    assert w.current().get()?.owner==two
+    w.cycle(false)
+    assert w.current().get()?.owner==three
+    assert !w.transfer_tab(GroupDrop {from:left,to:right,owner:three})
+    assert w.transfer_tab(GroupDrop {from:right,to:left,owner:three,before:one})
+    assert w.groups.active==left && w.groups.groups[0].tabs[0]==three && w.groups.groups[1].selected==two
+    assert w.transfer_tab(GroupDrop {from:left,to:left,owner:one,before:three})
+    assert w.groups.groups[0].tabs[0]==one && w.groups.selected(left)==.Some(three)
+    assert w.split_editor(.Down) && w.groups.valid()
+    let down=w.groups.active
+    assert w.transfer_tab(GroupDrop {from:left,to:down,owner:one,copy:true}) && w.groups.tab(left,one)
+    assert w.active==0 && w.tabs.len()==3
+    assert w.retire(w.tabs[1].key()) && w.groups.valid() && w.groups.index(right).is_none()
+    assert !w.enter_group(right,one)
+    w.join_editors()
+    assert !w.groups.split() && w.tabs.len()==2 && w.tabs[w.active].owner==one
+    assert w.tabs.all({ d=>d.views.is_empty() })
+}
+test "split editors restore paths and active group despite changed ids, missing files and broken trees" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.add("/a.typ",.Typst,"first")
+    w.tabs[0].selection=Span.caret(2)
+    assert w.split_editor(.Down)
+    w.tabs[0].selection=Span.caret(5)
+    w.add("/gone.typ",.Typst,"gone")
+    w.add("/b.typ",.Typst,"second")
+    w.tabs[2].scroll=431
+    let original=std.json.encode(w.snapshot())
+    let .Ok(layout)=try std.json.decode<WindowLayout>(original) else { assert false;return }
+    let saved=layout.editor_groups.get()?
+    let host=Workspace {id:1,prefs:Preferences {},serial:400}
+    host.add("/b.typ",.Typst,"second")
+    host.add("/a.typ",.Typst,"first")
+    let bad=saved.clone()
+    bad.tree.forks[0].first=bad.tree.root
+    host.restore_groups(bad)
+    assert !host.groups.split()
+    host.restore_groups(saved)
+    assert host.groups.valid() && host.groups.groups[1].tabs.len()==2 && host.groups.forks[0].axis==.Down
+    assert host.active==0 && host.tabs[0].scroll==431
+    host.cycle(false)
+    assert host.active==1 && host.tabs[1].selection==Span.caret(5)
+    assert host.next_group(false) && host.tabs[1].selection==Span.caret(2)
+}

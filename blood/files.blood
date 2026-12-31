@@ -214,6 +214,7 @@ fn Workspace.approve_all(mut w: Workspace) -> bool needs { Native } {
     true
 }
 fn Workspace.close_tab(mut w: Workspace, owner: u64) needs { Native } {
+    if w.groups.split() && w.detach_tab(w.groups.active,owner) { w.show(false);return }
     let .Some(i) = w.index(owner) else { return }
     if !w.approve(i,if i==w.active { .CloseTab } else { .Immediate }) { return }
     let key = w.tabs[i].key()

@@ -87,6 +87,7 @@ fn envelope(raw: str) -> Option<Map<str, str>> {
 
 @derive(std.Json)
 struct WindowLayout {
+    editor_groups:Option<SavedGroups>=.None
     workspace: str
     documents: Vec<str> = []
     active_file: Option<str> = .None
@@ -94,7 +95,7 @@ struct WindowLayout {
     theme: Option<std.json.Value> = .None
 }
 fn Workspace.snapshot(w: Workspace) -> WindowLayout {
-    let layout = WindowLayout { workspace: w.root.clone(), theme: w.theme.clone() }
+    let layout = WindowLayout { workspace: w.root.clone(), theme: w.theme.clone(),editor_groups:w.saved_groups() }
     for i in 0..w.tabs.len() {
         let d: view Document = w.tabs[i]
         if d.path.is_empty() { continue }
@@ -115,6 +116,7 @@ fn Workspace.restore_layout(mut w: Workspace, layout: WindowLayout) needs { Nati
         else { w.message("Could not reopen ${basename(p)}",.Problem) }
     }
     if layout.active_file is .Some(p) { w.active = w.for_path(p) ?? w.active }
+    if layout.editor_groups is .Some(saved) { w.restore_groups(saved) }
     if w.tabs.len()>1 && layout.preview_file.is_none() { w.follow_active() }
     if layout.preview_file is .Some(p) && w.for_path(p) is .Some(i) && w.tabs[i].lang.compiles() {
         w.preview_choice=.Pinned(w.tabs[i].owner)

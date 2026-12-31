@@ -1,0 +1,94 @@
+namespace tiptoptyp
+
+// Keep the existing flat document list. Restore views only for files
+// reopened independently by restore_layout, even with malformed metadata.
+@derive(std.Json)
+struct SavedViews { owner:u64,path:str,marks:Vec<PaneMark> }
+@derive(std.Json)
+struct SavedGroups { tree:EditorGroups,files:Vec<SavedViews>=[] }
+
+fn EditorGroups.valid(tree:EditorGroups) -> bool {
+    if !tree.split() || tree.groups.len()!=tree.forks.len()+1 || tree.index(tree.active).is_none() { return false }
+    let seen=Set.new<u64>()
+    let remaining:Vec<u64>=[tree.root]
+    while (try remaining.pop()) is .Ok(id) {
+        if id==0 || seen.contains(id) { return false }
+        let _=seen.insert(id)
+        if tree.index(id) is .Some(i) {
+            let pane:view EditorGroup=tree.groups[i]
+            if pane.selected==0 || !pane.tabs.contains(pane.selected) { return false }
+            let members=Set.new<u64>()
+            for owner in pane.tabs {
+                if owner==0 || members.contains(owner) { return false }
+                let _=members.insert(owner)
+            }
+        } else {
+            let .Some(k)=tree.forks.find_index({ f=>f.id==id }) else { return false }
+            let node=tree.forks[k]
+            if !node.ratio.is_finite() || node.ratio<=0.0 || node.ratio>=1.0 { return false }
+            remaining.push(node.first)
+            remaining.push(node.second)
+        }
+    }
+    seen.len()==tree.groups.len()+tree.forks.len()
+}
+fn Workspace.saved_groups(w:Workspace) -> Option<SavedGroups> {
+    if !w.groups.split() { return .None }
+    let data=SavedGroups {tree:w.groups.clone()}
+    for d in w.tabs {
+        if d.path.is_empty() { continue }
+        let marks=d.views.clone()
+        if d.owner==w.tabs[w.active].owner {
+            marks.push(PaneMark {group:w.groups.active,selection:d.selection,scroll:d.scroll})
+        }
+        data.files.push(SavedViews {owner:d.owner,path:d.path.clone(),marks:move marks})
+    }
+    .Some(move data)
+}
+fn Workspace.restore_groups(mut w:Workspace,saved:SavedGroups) {
+    if w.tabs.is_empty() || !saved.tree.valid() { return }
+    let tree=saved.tree.clone()
+    let owners=Map.new<u64,u64>()
+    let panes=Map.new<u64,u64>()
+    for pane in tree.groups { panes.insert(pane.id,w.fresh()) }
+    for f in tree.forks { panes.insert(f.id,w.fresh()) }
+    let covered=Set.new<u64>()
+    for file in saved.files {
+        let .Some(i)=w.for_path(file.path) else { continue }
+        let id=w.tabs[i].owner
+        if owners.contains(file.owner) || covered.contains(id) { return }
+        let _=covered.insert(id)
+        owners.insert(file.owner,id)
+    }
+    if covered.len()!=w.tabs.len() { return }
+    tree.root=panes.get(tree.root) ?? 0
+    tree.active=panes.get(tree.active) ?? 0
+    for f in mut tree.forks {
+        f.id=panes.get(f.id) ?? 0
+        f.first=panes.get(f.first) ?? 0
+        f.second=panes.get(f.second) ?? 0
+    }
+    let visible=Set.new<u64>()
+    for pane in mut tree.groups {
+        pane.id=panes.get(pane.id) ?? 0
+        pane.selected=owners.get(pane.selected) ?? 0
+        pane.tabs.retain { id=>owners.contains(id) }
+        for id in mut pane.tabs { id=owners.get(id) ?? 0;let _=visible.insert(id) }
+        if pane.selected==0 && !pane.tabs.is_empty() { pane.selected=pane.tabs[0] }
+    }
+    if visible.len()!=w.tabs.len() { return }
+    tree.remove_empty()
+    if !tree.split() { return }
+    for file in saved.files {
+        let .Some(i)=w.for_path(file.path) else { continue }
+        for saved_mark in file.marks {
+            let mark=saved_mark
+            mark.group=panes.get(mark.group) ?? 0
+            if !tree.tab(mark.group,w.tabs[i].owner) || !mark.selection.valid(w.tabs[i].source) ||
+                w.tabs[i].views.any({ m=>m.group==mark.group }) { continue }
+            w.tabs[i].views.push(mark)
+        }
+    }
+    w.groups=move tree
+    w.settle_groups()
+}

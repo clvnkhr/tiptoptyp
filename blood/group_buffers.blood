@@ -1,0 +1,98 @@
+namespace tiptoptyp
+
+@derive(std.Json,Eq)
+struct PaneStamp { group:u64,key:Key,path:str }
+struct PassiveEditor { stamp:PaneStamp,lang:Language,area:TextArea=TextArea {} }
+@derive(Copy)
+struct StripOffset { group:u64,first:u64=0,distance:f32=0.0 }
+struct GroupViews {
+    layout:GroupLayout=GroupLayout {}
+    active:u64=0
+    others:Vec<PassiveEditor>=[]
+    tabs:Vec<GroupTab>=[]
+    press:Option<GroupPress>=.None
+    tracks:Vec<GroupTrack>=[]
+    moving:bool=false
+    offsets:Vec<StripOffset>=[]
+}
+
+fn GroupViews.find(v:GroupViews,id:u64) -> Option<u64> {
+    v.others.find_index { entry=>entry.stamp.group==id }
+}
+fn GroupViews.retain(mut v:GroupViews,g:EditorGroups) {
+    v.others.retain { entry=>g.selected(entry.stamp.group)==.Some(entry.stamp.key.owner) && entry.stamp.group!=g.active }
+}
+fn source_language(name:str) -> Language {
+    match name {
+        "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,"JSON"=>.Json,
+        "PDF"=>.Pdf,"Image"=>.Image,_=>.Text,
+    }
+}
+// A tab switch in one group must not clear another group's syntax context,
+// selection, horizontal pan or scroll. Mirror only visible copies.
+fn Screen.copy_area(mut s:Screen,model:Surface,text:str,mark:PaneMark) needs { Platform } {
+    if s.chrome.groups.selected(mark.group)!=.Some(model.owner) || mark.group==s.chrome.groups.active { return }
+    let lang=source_language(model.lang)
+    let stamp=PaneStamp {group:mark.group,key:Key {owner:model.owner,revision:model.revision},path:model.path.clone()}
+    let area=TextArea {scroll:mark.scroll.to_f32()}
+    let fresh=true
+    if s.editors.find(mark.group) is .Some(i) && s.editors.others.try_remove(i) is .Some(old) &&
+        old.stamp.key.owner==model.owner && old.stamp.path==model.path && old.lang==lang {
+        area=move old.area
+        fresh=false
+    }
+    let changed=fresh || area.value!=text
+    if changed {
+        area.set(text,.Some(mark.selection),s.stage.fonts,[],model.batch.errors)
+        area.examples=source_examples(text,lang,model.islands)
+        if lang==.Text { area.identify(mut s.grammars,extension(model.path)) }
+    }
+    if area.folds.is_empty()!=model.folds.is_empty() || area.islands!=model.islands { area.delimiters=.None }
+    area.islands=model.islands.clone()
+    area.folds=model.folds.clone()
+    if !area.folds.is_empty() { area.delimiters=.Some(DelimiterIndex {lang,spans:model.folded_orphans.clone()}) }
+    area.accept_annotations(model.batch.clone(),changed)
+    area.select_bytes(mark.selection,false)
+    s.editors.others.push(PassiveEditor {stamp:move stamp,lang,area:move area})
+    s.stage.dirty=true
+}
+fn Screen.mirror_hints(mut s:Screen) {
+    for pane in mut s.editors.others {
+        if pane.stamp.key.owner!=s.owner || pane.stamp.key.revision!=s.source_revision { continue }
+        if !same_cells(pane.area.hints,s.code.hints) { pane.area.lines.clear();pane.area.seen=.None }
+        pane.area.hints=s.code.hints.clone()
+    }
+}
+fn Screen.focus_area(mut s:Screen,model:Surface) -> bool {
+    let next=s.chrome.groups.active
+    let previous=s.editors.active
+    s.editors.active=next
+    if !s.chrome.groups.split() {
+        s.editors.others.clear()
+        // A join keeps the focused editor in place. Closing one of two
+        // views of the same buffer restores the survivor's own position.
+        if previous!=0 && s.owner==model.owner { s.code.scroll=model.scroll.to_f32() }
+        return false
+    }
+    let target=s.editors.find(next)
+    let resumed:Option<PassiveEditor>=if target is .Some(i) { s.editors.others.try_remove(i) } else { .None }
+    if previous!=next {
+        let former=if previous==0 { s.chrome.groups.groups[0].id } else { previous }
+        if former!=next && s.chrome.groups.selected(former)==.Some(s.owner) && s.editors.find(former).is_none() {
+            let old=std.mem.replace(mut s.code,TextArea {})
+            old.marked=.None
+            old.reveal=false
+            let path=if s.chrome.tabs.find_index({ t=>t.owner==s.owner }) is .Some(i) { s.chrome.tabs[i].path.clone() } else { "" }
+            let stamp=PaneStamp {group:former,key:Key {owner:s.owner,revision:s.source_revision},path:move path}
+            s.editors.others.push(PassiveEditor {stamp:move stamp,lang:s.source_kind(),area:move old})
+        }
+        s.code=TextArea {scroll:model.scroll.to_f32()}
+    }
+    s.editors.retain(s.chrome.groups)
+    if resumed is .Some(entry) && entry.stamp.key.owner==model.owner && entry.stamp.path==model.path {
+        s.code=move entry.area
+        s.code.marked=.None
+        return true
+    }
+    false
+}

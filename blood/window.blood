@@ -8,6 +8,7 @@ fn Layout.name(x: Layout) -> str {
 }
 
 struct Workspace {
+    groups:EditorGroups=EditorGroups {}
     fx_enabled:bool=true
     id: u64
     prefs: Preferences
@@ -131,13 +132,14 @@ fn Workspace.display_index(w:Workspace) -> Option<u64> {
     w.preview_index()
 }
 fn Workspace.add(mut w: Workspace, path: str, lang: Language, move text: str) {
-    if w.for_path(path) is .Some(i) { w.active = i; return }
+    if w.for_path(path) is .Some(i) { w.activate_doc(i); return }
     let owner = w.fresh()
     let saved = if path.is_empty() { "" } else { text.clone() }
     if !path.is_empty() && w.root.is_empty() { w.root = dirname(path) }
     if w.preview_choice is .Awaiting && lang.compiles() { w.preview_choice=.Initial(owner) }
-    w.active = w.tabs.len()
+    let idx=w.tabs.len()
     w.tabs.push(Document { owner, path: path.clone(), lang, source: move text, saved: move saved })
+    w.activate_doc(idx)
     w.tabs[w.active].configure_mitex(w.prefs,w.prefs.enabled("mitex_auto_enable",false))
 }
 fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
@@ -150,13 +152,23 @@ fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
     }
     let _=w.clear_tex_warnings(key.owner)
     w.issues.retain { f=>f.key.owner!=key.owner }
+    if w.groups.split() { for pane in mut w.groups.groups { pane.remove(key.owner) } }
     let _ = w.tabs.try_remove(i)
     if w.active > 0 && (i < w.active || w.active == w.tabs.len()) { w.active -= 1 }
+    if w.groups.split() { w.settle_groups() }
     w.repair_preview()
     if w.tabs.is_empty() && !w.leaf.active() { w.workspace_notice() }
     true
 }
 fn Workspace.cycle(mut w: Workspace, next: bool) {
+    if w.groups.index(w.groups.active) is .Some(i) {
+        let pane:view EditorGroup=w.groups.groups[i]
+        let n=pane.tabs.len()
+        let at=pane.tabs.find_index({ id=>id==pane.selected }) ?? 0
+        let owner=pane.tabs[(at+if next { 1u64 } else { n-1 })%n]
+        let _=w.enter_group(w.groups.active,owner)
+        return
+    }
     let n = w.tabs.len()
     if n > 1 { w.active = (w.active + if next { 1u64 } else { n - 1 }) % n }
 }
@@ -164,6 +176,7 @@ fn Workspace.cycle(mut w: Workspace, next: bool) {
 struct TabInfo { owner: u64, name: str, path: str, dirty: bool, pinned: bool }
 @derive(std.Json)
 struct Chrome {
+    groups:EditorGroups=EditorGroups {}
     compiling:bool=false
     caption:str=""
     mark:StatusMark=.Done
@@ -200,7 +213,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
     let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
     let caption=w.status_caption()
     post("chrome", Chrome {
-        pdf:w.output_status(),compiling:caption.mark==.Building,caption:move caption.text,mark:caption.mark,
+        groups:w.groups.clone(),pdf:w.output_status(),compiling:caption.mark==.Building,caption:move caption.text,mark:caption.mark,
         linked:w.leaf.active(),project:w.leaf.state.name.clone(),connection:w.leaf.state.phase.clone(),
         failed:caption.mark==.Problem,
         rejection:w.leaf_warning(),locked:!w.leaf_lock(w.active).is_empty(),
@@ -212,7 +225,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
 }
 
 @derive(std.Json)
-struct Surface { revision:u64=0,batch:SourceAnnotations=SourceAnnotations { key:Key {owner:0,revision:0} },folded_orphans:Vec<Span>=[],projection:Vec<FoldLink>=[],owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
+struct Surface { group:u64=0,peers:Vec<PaneMark>=[],revision:u64=0,batch:SourceAnnotations=SourceAnnotations { key:Key {owner:0,revision:0} },folded_orphans:Vec<Span>=[],projection:Vec<FoldLink>=[],owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
 
 fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
     w.chrome()
@@ -220,18 +233,40 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
 }
 fn Workspace.show_source(w:Workspace,reveal:bool) needs { Native } {
     if w.tabs.is_empty() { tell("empty", ""); return }
-    let d: view Document = w.tabs[w.active]
+    w.send_area(w.active,0,reveal)
+    if w.groups.split() {
+        let owner=w.tabs[w.active].owner
+        for pane in w.groups.groups {
+            if pane.id==w.groups.active || pane.selected==owner { continue }
+            let .Some(i)=w.index(pane.selected) else { continue }
+            let d:view Document=w.tabs[i]
+            if ask("editor.cached",PaneStamp { group:pane.id,key:d.key(),path:d.path.clone() })!="yes" {
+                w.send_area(i,pane.id,false)
+            }
+        }
+    }
+    w.render_undo()
+}
+fn Workspace.send_area(w:Workspace,i:u64,group:u64,reveal:bool) needs { Native } {
+    let d:view Document=w.tabs[i]
+    let mark=d.mark(group)
     let data = Surface {
-        owner:d.owner,revision:d.revision,selection:d.selection,scroll:d.scroll,
+        group,owner:d.owner,revision:d.revision,selection:mark.selection,scroll:mark.scroll,
         lang: d.lang.name(), path: d.path.clone(), reveal,
+    }
+    if group==0 {
+        for pane in w.groups.groups {
+            if pane.id!=w.groups.active && pane.selected==d.owner { data.peers.push(d.mark(pane.id)) }
+        }
     }
     if d.mitex is .Some(m) { data.islands=m.snapshot.islands.map { x=>x.span } }
     if d.folds.is_empty() {
-        data.batch=w.annotation_batch(w.active,Projection {})
+        data.batch=w.annotation_batch(i,Projection {})
         let _ = invoke("source", std.json.encode(data), d.source)
     } else {
         let p = project(d.source, d.folds)
-        data.selection = p.visible(d.selection)
+        data.selection=p.visible(mark.selection)
+        for view_mark in mut data.peers { view_mark.selection=p.visible(view_mark.selection) }
         data.folds = p.marks.clone()
         data.projection=p.links.clone()
         // The ellipsis cannot prove that the opener on its left is broken.
@@ -242,10 +277,9 @@ fn Workspace.show_source(w:Workspace,reveal:bool) needs { Native } {
             }
         }
         for range in mut data.islands { range=p.visible(range) }
-        data.batch=w.annotation_batch(w.active,p)
+        data.batch=w.annotation_batch(i,p)
         let _ = invoke("source", std.json.encode(data), p.text)
     }
-    w.render_undo()
 }
 fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
     if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }
@@ -273,7 +307,7 @@ fn Workspace.insert(mut w: Workspace, value: str) -> bool needs { Native } {
 
 fn Workspace.visit(mut w: Workspace, idx: u64) needs { Native } {
     if idx >= w.tabs.len() { return }
-    w.active = idx
+    w.activate_doc(idx)
     w.show(false)
 }
 

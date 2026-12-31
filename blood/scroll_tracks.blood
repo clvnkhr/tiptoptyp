@@ -4,7 +4,7 @@ namespace tiptoptyp
 // Only the host knows the system's knob style, physical scale and paging policy.
 const SCROLL_EVENT:u32=209u32
 @derive(Copy,Eq)
-enum PaneScrollTarget { Editor, Rail(u64), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(bool), Link(bool), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
+enum PaneScrollTarget { Editor, Group(u64,u64), Rail(u64), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(bool), Link(bool), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
 @derive(Copy)
 struct ScrollTrack { box:ui.Rect, maximum:f32, visible:f32, thumb:f32, value:f32, target:PaneScrollTarget }
 @derive(Copy)
@@ -168,6 +168,10 @@ fn Screen.scroll_set(mut s:Screen,change:ScrollChange) {
     let value=change.value
     match change.target {
         .Editor=>{ s.notches=.None;s.code.scroll=value },
+        .Group(group,owner)=>if s.editors.find(group) is .Some(i) && s.editors.others[i].stamp.key.owner==owner {
+            s.editors.others[i].area.scroll=value
+            s.emit("group.scroll","",group,value.to_u64(),owner)
+        },
         .Versions(menu)=>if std.mem.replace(mut s.versions,.None) is .Some(v) {
             let row=std.f32.round(value).to_u64()
             if menu { v.skip=row } else { v.first=row }

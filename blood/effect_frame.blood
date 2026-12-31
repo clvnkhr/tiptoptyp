@@ -108,7 +108,7 @@ test "each effects submission leaves all retained instance planes unchanged" {
 // displaced source for the settling frame, or the caret would stay shifted.
 fn Screen.reuse_for_effects(mut s:Screen,buffer:bool) -> bool needs { Platform,ui.WindowHost } {
     if s.stage.dirty || s.blurred || s.focus!=.Source || s.settings.is_some() ||
-        s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() ||
+        s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() || s.editors.moving ||
         !s.effects.animating() || !s.effects.pending.is_empty() || s.effects.nav { return false }
     if !buffer && (s.stage.frame.shifted || s.effects.feedback is .Some(imp) && imp.shake) { return false }
     let now=s.effects.now()

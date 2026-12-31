@@ -122,6 +122,7 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
         let left=if p.sidebar.w>0.0 { p.sidebar.right()+5.0 } else { 0.0 }
         s.dividers.fraction=(p.paper.x-left-2.0)/(s.stage.width.to_f32()-left-5.0)
     }
+    s.layout_groups(mut p)
     if old.code.x!=p.code.x || old.code.y!=p.code.y || old.code.w!=p.code.w || old.code.h!=p.code.h ||
         old.sidebar.w!=p.sidebar.w || old.sidebar.h!=p.sidebar.h { let _=s.cancel_tip() }
     s.layout=p

@@ -142,7 +142,7 @@ fn motion_delay(due:u64,now:u64) -> u64 {
 }
 fn Screen.request_motion(mut s:Screen) needs { Platform } {
     if s.motion_timer is .Scheduled {..} { return }
-    if !(s.notches.is_some() || s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() || s.effects.animating() || (s.settings is .Some(p) && p.fx.demo.animating())) {
+    if !(s.notches.is_some() || s.paper.cue.report.live || s.source_cue.report.live || s.strip.animating() || s.editors.moving || s.effects.animating() || (s.settings is .Some(p) && p.fx.demo.animating())) {
         s.motion_timer=.Idle
         return
     }
@@ -161,7 +161,7 @@ fn Screen.motion(mut s:Screen,id:u64,busy:bool) needs { Platform,ui.WindowHost }
     if s.reuse_for_effects(buffer) { return }
     s.settings_motion()
     if s.paper.cue.report.live { s.preview_dirty() }
-    if s.source_cue.report.live || s.strip.animating() || s.effects.animating() { s.stage.dirty=true }
+    if s.source_cue.report.live || s.strip.animating() || s.editors.moving || s.effects.animating() { s.stage.dirty=true }
     else if !s.paper.cue.report.live && s.motion_timer is .Drawing(_) { s.motion_timer=.Idle }
 }
 

@@ -242,7 +242,7 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [x] similar to the above - why arent we using the default mac os file opening window, when choosing a workspace etc? is it not exposed by blood ui? it should be. if not, please open a github issue, and work around it for now.
 - [x] there are some unnecessary popups still around. For example when i choose the Editor Font Weight it opens a popup when it could just turn the number i clicked into an editable display. Audit all such popups and remove as many as possible. If we must have them, then make sure the popup keeps focus, as when other windows take the focus they cannot take any keypresses
 - [x] cmd+\` for switching windows of ttt is not supported.
-- [ ] Support splitting the editor pane into multiple views, which each manage their own set of tabs.
+- [x] Support splitting the editor pane into multiple views, which each manage their own set of tabs.
 - [x] soft blur does not blur the background at all. Im not sure what it does, but at high effect level text underneath is still very legible which is not at all right.
 - [x] I noticed that the comfy background colour does not match the transparent window colour at all. And this is only visible on my screen, not in the normal mac os screenshot. Mac OS is adding some HDR adjustment to the colours. I added a HDR screenshot. can you colour-match the comfy background? the amount differs based on the type of window effect (soft blur / window) + the amount of window opacity.
 - [x] Use native macOS scrollbars for the editor, sidebar and Problems.

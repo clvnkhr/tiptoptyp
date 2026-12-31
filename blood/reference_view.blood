@@ -59,6 +59,7 @@ fn Screen.show_directory(mut s:Screen,move d:ProjectDirectory) {
     s.load_rows(2,s.refs.headings.clone())
     s.refresh_refs()
     s.code.decorate(s.refs.projection,s.refs.data,s.prefs)
+    s.mirror_hints()
     s.parking.invalidate()
     s.preview_dirty()
 }

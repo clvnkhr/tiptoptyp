@@ -284,6 +284,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.sidebar()
     s.request_notes()
     s.search_bar()
+    s.group_sources(p)
     if s.versions.is_some() { s.effects.stop();s.draw_versions(place.code) }
     else if place.code.w>0.0 {
         let pt=15.0*k
@@ -373,6 +374,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.draw_previews(place.paper)
     s.sync_linked_files()
     s.draw_tabs()
+    s.group_lift(p)
     s.request_grammar()
     if s.paper.geom.zoom is .New {
         s.zoom_serial+=1

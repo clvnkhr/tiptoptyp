@@ -1,0 +1,218 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum GroupPart { Title,Eye,Close,Fork,Tabs,Bar }
+@derive(Copy)
+struct GroupHold { group:u64,owner:u64,part:GroupPart,x:f32,y:f32,box:ui.Rect,middle:bool }
+@derive(Copy)
+enum GroupPress { Held(GroupHold),Dragging(GroupHold) }
+fn Hot.group_part(h:Hot) -> Option<GroupPart> {
+    if h.name.starts_with("group.tab.") { return .Some(.Title) }
+    if h.name.starts_with("group.pin.") { return .Some(.Eye) }
+    if h.name.starts_with("group.close.") { return .Some(.Close) }
+    if h.name.starts_with("group.fork.") { return .Some(.Fork) }
+    if h.name.starts_with("group.tabs.") { return .Some(.Tabs) }
+    if h.name.starts_with("group.bar.") { return .Some(.Bar) }
+    .None
+}
+fn GroupViews.scroll_tabs(mut v:GroupViews,pane:EditorGroup,dx:f32,dy:f32) -> bool {
+    if v.press.is_some() { return false }
+    let .Some(index)=v.tabs.find_index({ t=>t.group==pane.id }) else { return false }
+    let .Some(start)=pane.tabs.find_index({ id=>id==v.tabs[index].owner }) else { return false }
+    let visible=0u64
+    for tab in v.tabs { if tab.group==pane.id { visible+=1 } }
+    if visible>=pane.tabs.len() || visible+start>pane.tabs.len() { return false }
+    let at=v.offsets.find_index({ z=>z.group==pane.id }) ?? v.offsets.len()
+    if at==v.offsets.len() { v.offsets.push(StripOffset {group:pane.id}) }
+    let state=v.offsets[at]
+    let horizontal=dx.abs()>dy.abs()
+    let delta=if horizontal { dx } else { dy }
+    let step=if horizontal { 65.0f32 } else { 24.0f32 }
+    if delta*state.distance<0.0 { state.distance=0.0 }
+    state.distance+=delta
+    let count=std.num.min((state.distance.abs()/step).to_u64(),pane.tabs.len())
+    let next=if state.distance>0.0 { start+std.num.min(count,pane.tabs.len()-visible-start) } else { start-std.num.min(count,start) }
+    if count>0 {
+        state.distance-=count.to_f32()*step*if delta>0.0 {1.0} else {-1.0}
+        state.first=pane.tabs[next]
+    }
+    v.offsets[at]=state
+    next!=start
+}
+fn Screen.group_wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) -> bool {
+    for j in 0..s.editors.layout.views.len() {
+        let pane=s.editors.layout.views[j]
+        if covers(pane.bar,x,y) {
+            if s.chrome.groups.index(pane.id) is .Some(i) && s.editors.scroll_tabs(s.chrome.groups.groups[i],dx,dy) { s.stage.dirty=true }
+            return true
+        }
+        if pane.id==s.chrome.groups.active || !covers(pane.body,x,y) { continue }
+        let .Some(i)=s.editors.find(pane.id) else { return true }
+        let entry=std.mem.replace(mut s.editors.others[i].area,TextArea {})
+        entry.pan=ui.nonneg_f32(entry.pan+dx)
+        let before=entry.scroll
+        entry.scroll+=dy
+        entry.limit(pane.body.h)
+        let at=entry.scroll
+        s.editors.others[i].area=move entry
+        if before!=at {
+            s.emit("group.scroll","",pane.id,at.to_u64(),s.editors.others[i].stamp.key.owner)
+        }
+        if before!=at || dx!=0.0 { s.stage.dirty=true }
+        return true
+    }
+    false
+}
+fn Screen.group_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,h:Hot,context:bool) -> bool {
+    if kind!="down" || !h.name.starts_with("group.") { return false }
+    let group=h.owner
+    let .Some(selected)=s.chrome.groups.selected(group) else { return true }
+    let owner=integer(h.value,selected)
+    if !s.chrome.groups.tab(group,owner) { return true }
+    s.hide_suggestions()
+    let _=s.cancel_tip()
+    s.stage.down=.None
+    s.field_pointer.clear()
+    if !s.stage.scene.hovered().is_none() { s.stage.input(.Cancel) }
+    s.stage.dirty=true
+    if h.name.starts_with("group.source.") {
+        let .Some(i)=s.editors.find(group) else { return true }
+        let entry:view PassiveEditor=s.editors.others[i]
+        if entry.stamp.key.owner!=owner || selected!=owner { return true }
+        let pick=GroupPick {group,owner,revision:entry.stamp.key.revision}
+        let source= !entry.lang.asset()
+        if source {
+            let area:view TextArea=entry.area
+            let at=area.display_offset(area.point(x-h.box.x,y-h.box.y))
+            let sel=Span.caret(at)
+            if mods&2u64!=0 {
+                let anchor=area.display_offset(area.anchor)
+                sel=Span {start:std.num.min(at,anchor),end:std.num.max(at,anchor)}
+            }
+            pick.caret=.Some(sel)
+            pick.scroll=.Some(area.scroll.to_u64())
+        }
+        s.emit(if context && source { "group.context" } else { "group.pick" },std.json.encode(pick))
+        if source && !context {
+            // The model accepts this press first. A later motion is owned
+            // by that exact target even when the pointer leaves the pane.
+            s.stage.down=.Some(Hot {name:"source",box:h.box,owner:group,value:"$owner"})
+        }
+        return true
+    }
+    let .Some(part)=h.group_part() else { return false }
+    if context {
+        if h.value.is_empty() { s.emit("group.tabs","",group) }
+        else { s.tab_options(group,owner) }
+        return true
+    }
+    let middle=ui.engine.button_from_mods(mods.to_u32())==.Middle
+    let box=h.box
+    if s.editors.tabs.find_index({ t=>t.group==group && t.owner==owner }) is .Some(i) { box=s.editors.tabs[i].box }
+    s.editors.press=.Some(.Held(GroupHold {group,owner,part,x,y,box,middle}))
+    true
+}
+@derive(std.Json,Copy)
+enum PaneAction { Split(GroupPick,SplitAxis),Close(GroupPick),Transfer(GroupDrop),Pin(u64) }
+
+fn Screen.tab_options(mut s:Screen,group:u64,owner:u64) {
+    let .Some(g)=s.chrome.groups.index(group) else { return }
+    let .Some(i)=s.chrome.tabs.find_index({ t=>t.owner==owner }) else { return }
+    let pick=GroupPick {group,owner}
+    let name=s.chrome.tabs[i].name.clone()
+    let lang=language(name)
+    let rows:Vec<Choice>=[]
+    if !lang.asset() {
+        rows.push(item("Split Right",std.json.encode(PaneAction.Split(pick,.Right))))
+        rows.push(item("Split Down",std.json.encode(PaneAction.Split(pick,.Down))))
+    }
+    let to=s.chrome.groups.groups[(g+1)%s.chrome.groups.groups.len()].id
+    let drop=GroupDrop {from:group,to,owner}
+    rows.push(item("Move to Next Group",std.json.encode(PaneAction.Transfer(drop))))
+    if !s.chrome.groups.tab(to,owner) {
+        drop.copy=true
+        rows.push(item("Copy to Next Group",std.json.encode(PaneAction.Transfer(drop))))
+    }
+    if lang.compiles() { rows.push(item("Pin for Preview",std.json.encode(PaneAction.Pin(owner)))) }
+    rows.push(item("Close Tab",std.json.encode(PaneAction.Close(pick))))
+    s.open_menu(MenuRequest {action:"group.options",title:move name,items:move rows})
+}
+fn Screen.choose_group_option(mut s:Screen,value:str) {
+    let .Ok(option)=try std.json.decode<PaneAction>(value) else { return }
+    match option {
+        .Split(pick,axis)=>s.emit("group.fork",std.json.encode(pick),0,if axis==.Down {1} else {0}),
+        .Transfer(drop)=>s.emit("group.drop",std.json.encode(drop)),
+        .Close(pick)=>s.emit("group.close",std.json.encode(pick)),
+        .Pin(owner)=>s.emit("tabs.pin","$owner"),
+    }
+}
+fn GroupViews.destination(v:GroupViews,start:GroupHold,x:f32,y:f32,copy:bool) -> Option<GroupDrop> {
+    for pane in v.layout.views {
+        let bar=covers(pane.bar,x,y)
+        if !bar && (pane.id==start.group || !covers(pane.body,x,y)) { continue }
+        let before=0u64
+        if bar {
+            for t in v.tabs {
+                if t.group==pane.id && t.owner!=start.owner && x<t.box.x+t.box.w*0.5 { before=t.owner;break }
+            }
+        }
+        return .Some(GroupDrop {from:start.group,to:pane.id,owner:start.owner,before,copy})
+    }
+    .None
+}
+fn GroupViews.cancel(mut v:GroupViews) {
+    v.press=.None
+    v.tracks.clear()
+    v.moving=false
+}
+fn Screen.group_gesture(mut s:Screen,kind:str,x:f32,y:f32,mods:u64) -> bool needs { Platform } {
+    let .Some(press)=s.editors.press else { return false }
+    let a=match press { .Held(hold)|.Dragging(hold)=>hold }
+    s.stage.dirty=true
+    if kind=="down" || !s.chrome.groups.tab(a.group,a.owner) {
+        s.editors.cancel()
+        return kind!="down"
+    }
+    if press is .Held(_) && (x-a.x).abs()<5.0 && (y-a.y).abs()<5.0 {
+        if kind!="up" { return true }
+        s.editors.press=.None
+        let .Some(h)=s.stage.under(x,y) else { return true }
+        if h.owner!=a.group || h.group_part()!=.Some(a.part) || integer(h.value,a.owner)!=a.owner { return true }
+        let value=std.json.encode(GroupPick {group:a.group,owner:a.owner})
+        if a.part==.Tabs { s.emit("group.tabs","",a.group) }
+        else if a.part==.Fork { s.emit("group.fork",value,0,if mods&4u64!=0 {1} else {0}) }
+        else if a.part==.Close || a.middle && a.part!=.Bar { s.emit("group.close",value) }
+        else if a.part==.Eye { s.emit("tabs.pin","${a.owner}") }
+        else { s.emit("group.pick",value) }
+        return true
+    }
+    if a.middle || a.part==.Tabs || a.part==.Fork || a.part==.Bar { s.editors.cancel();return true }
+    if kind=="up" {
+        if s.editors.destination(a,x,y,mods&4u64!=0) is .Some(drop) {
+            s.emit("group.drop",std.json.encode(drop))
+        }
+        s.editors.press=.None
+    } else { s.editors.press=.Some(.Dragging(a)) }
+    true
+}
+@derive(std.Json)
+struct GroupSnapshot {
+    hints:u64,errors:u64,id:u64,owner:u64,revision:u64,selection:Span,scroll:f32,pan:f32,bytes:u64,
+    header:Vec<f32>,body:Vec<f32>,line:f32,gutter:f32
+}
+fn GroupBox.snapshot(b:GroupBox,a:TextArea,key:Key) -> GroupSnapshot {
+    GroupSnapshot {hints:a.hints.len(),errors:a.errors.len(),id:b.id,owner:key.owner,revision:key.revision,selection:a.display_selection(),
+        scroll:a.scroll,pan:a.pan,bytes:a.value.len(),header:tip_box(b.bar),body:tip_box(b.body),line:a.height,gutter:a.gutter}
+}
+fn Screen.group_report(s:Screen) -> str {
+    let panes:Vec<GroupSnapshot>=[]
+    for b in s.editors.layout.views {
+        if b.id==s.chrome.groups.active { panes.push(b.snapshot(s.code,Key {owner:s.owner,revision:s.source_revision})) }
+        else if s.editors.find(b.id) is .Some(i) {
+            let entry:view PassiveEditor=s.editors.others[i]
+            panes.push(b.snapshot(entry.area,entry.stamp.key))
+        }
+    }
+    let drag=s.editors.press is .Some(.Dragging(_))
+    "{\"tree\":${std.json.encode(s.chrome.groups)},\"panes\":${std.json.encode(panes)},\"dragging\":$drag,\"moving\":${s.editors.moving}}"
+}

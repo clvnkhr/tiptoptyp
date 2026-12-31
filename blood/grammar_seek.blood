@@ -88,10 +88,12 @@ fn GrammarCache.advance(mut c:GrammarCache,mut b:GrammarBook,text:str) -> bool n
     true
 }
 
-// Each window owns one timer. Its two lanes can have unrelated positions
-// and source revisions. A stale tick cannot advance a replacement request.
+// A single clock serves the editor and comparison. It may resume one
+// visible sibling at a time once the active views have caught up.
 @derive(Copy,Eq)
-struct GrammarDemand { owner:u64,right:u64,left:u64,structure:bool=false }
+struct PassiveDemand { group:u64,key:Key,target:u64,structure:bool }
+@derive(Copy,Eq)
+struct GrammarDemand { owner:u64,right:u64,left:u64,structure:bool=false,passive:Option<PassiveDemand>=.None }
 @derive(Copy)
 struct GrammarTimer { serial:u64=0,active:Option<GrammarDemand>=.None }
 fn GrammarTimer.accept(mut t:GrammarTimer,token:u64,next:GrammarDemand) -> bool {
@@ -101,8 +103,20 @@ fn GrammarTimer.accept(mut t:GrammarTimer,token:u64,next:GrammarDemand) -> bool 
 }
 fn Screen.grammar_demand(s:Screen) -> GrammarDemand {
     let open=s.layout.code.w>0.0 && s.versions.is_none()
-    GrammarDemand { owner:s.owner,structure:open && s.code.provisional_structure(),right:if open { s.code.grammar.cache.target() } else { 0u64 },
+    let demand=GrammarDemand { owner:s.owner,structure:open && s.code.provisional_structure(),right:if open { s.code.grammar.cache.target() } else { 0u64 },
         left:if open && s.diff.open() { s.before.grammar.cache.target() } else { 0u64 } }
+    if !demand.structure && demand.left==0 && demand.right==0 {
+        for entry in s.editors.others {
+            let stamp:view PaneStamp=entry.stamp
+            let target=entry.area.grammar.cache.target()
+            let structure=entry.area.provisional_structure()
+            if (target!=0 || structure) && s.editors.layout.views.any({ pane=>pane.id==stamp.group }) {
+                demand.passive=.Some(PassiveDemand {group:stamp.group,key:stamp.key,target,structure})
+                break
+            }
+        }
+    }
+    demand
 }
 fn Screen.cancel_grammar(mut s:Screen) {
     if s.grammar_timer.active.is_none() { return }
@@ -111,7 +125,7 @@ fn Screen.cancel_grammar(mut s:Screen) {
 }
 fn Screen.request_grammar(mut s:Screen) {
     let next=s.grammar_demand()
-    if next.right==0 && next.left==0 && !next.structure { s.cancel_grammar();return }
+    if next.right==0 && next.left==0 && !next.structure && next.passive.is_none() { s.cancel_grammar();return }
     if s.grammar_timer.active==.Some(next) { return }
     s.grammar_timer.serial+=1
     s.grammar_timer.active=.Some(next)
@@ -122,6 +136,15 @@ fn Screen.continue_grammar(mut s:Screen,token:u64) needs { Platform } {
     let next=s.grammar_demand()
     if !s.grammar_timer.accept(token,next) { return }
     s.parking.invalidate()
+    if next.passive is .Some(p) && s.editors.find(p.group) is .Some(i) {
+        let area=std.mem.replace(mut s.editors.others[i].area,TextArea {})
+        if p.structure { area.refresh_structure();s.stage.dirty=true }
+        if p.target!=0 && area.grammar.cache.advance(mut s.grammars,area.value) {
+            area.seen=.None
+            s.stage.dirty=true
+        }
+        s.editors.others[i].area=move area
+    }
     if next.structure { s.code.refresh_structure();s.stage.dirty=true }
     if next.right>0 && s.code.grammar.cache.advance(mut s.grammars,s.code.value) {
         s.code.seen=.None

@@ -149,7 +149,7 @@ fn Workspace.apply_rename(mut w:Workspace,move changes:Vec<RenameChange>) needs 
         let _=w.tabs[i].update(move change.proposal,change.selection)
         if i!=active { w.queue_autosave(i) }
     }
-    w.active=active
+    w.activate_doc(active)
     w.show(true)
     w.after_edit()
     w.render_explorer()

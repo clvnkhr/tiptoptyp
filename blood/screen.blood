@@ -5,6 +5,7 @@ fn empty_chrome() -> Chrome {
 }
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
+    editors:GroupViews=GroupViews {}
     notches:Option<WheelRun>=.None
     grammars:GrammarBook=GrammarBook {}
     grammar_timer:GrammarTimer=GrammarTimer {}
@@ -120,11 +121,21 @@ fn Screen.close(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.stage.close()
 }
 fn Screen.source_kind(s:Screen) -> Language {
-    match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,"JSON"=>.Json,_=>.Text }
+    source_language(s.lang)
 }
 fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform } {
     s.parking.invalidate()
+    let changed_group=s.editors.active!=s.chrome.groups.active
+    let resumed=s.focus_area(model)
+    for mark in model.peers { s.copy_area(model,body,mark) }
     let switched=s.owner!=model.owner
+    if changed_group {
+        s.effects.stop()
+        s.source_cue.stop()
+        s.set_focus(.Source)
+        s.hide_suggestions()
+        let _=s.cancel_tip()
+    }
     if switched && s.tree_choice!=model.path { s.tree_choice="" }
     if switched || s.code.value!=body {
         s.cancel_grammar()
@@ -157,17 +168,17 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.replacement=FieldEdit {}
         s.owner=model.owner
         let _=platform("owner","${s.owner}","")
-        s.code=TextArea { scroll:model.scroll.to_f32() }
+        if !resumed { s.code=TextArea { scroll:model.scroll.to_f32() } }
     }
     let language_changed=s.lang!=model.lang
     if language_changed { s.code.seen=.None;s.before.seen=.None;s.code.delimiters=.None;s.before.delimiters=.None }
     s.lang=move model.lang
     let edited=s.code.value!=body
-    if !switched && (edited || s.code.selection!=model.selection) { s.effects.prioritize() }
+    if !changed_group && !switched && (edited || s.code.selection!=model.selection) { s.effects.prioritize() }
     let header_changed=edited && s.lang=="Text" && grammar_header(s.code.value)!=grammar_header(body)
     let new_view=edited || s.refs.projection.links!=model.projection
     if edited {
-        if !switched && s.refs.data.ticket!=0 && s.refs.projection.links.is_empty() && model.projection.is_empty() {
+        if !switched && !changed_group && s.refs.data.ticket!=0 && s.refs.projection.links.is_empty() && model.projection.is_empty() {
             s.refs.shift(s.code.value,body,s.code.selection,model.selection)
         }
     }
@@ -197,6 +208,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     }
     s.code.islands=move model.islands
     if !s.code.folds.is_empty() { let _=platform("trace","","editor.folded count=${s.code.folds.len()}") }
+    if !model.peers.is_empty() && (edited || new_view || changed_group) { s.mirror_hints() }
     s.code.accept_annotations(move model.batch,edited)
     s.code.select_bytes(model.selection,model.reveal)
     if (switched || s.drawing.tex!=s.ink_tex()) && (s.drawing.points>0 || s.drawing.working) { s.ink_refresh(true) }
@@ -291,7 +303,14 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "ink.open"=>{ if s.shelves.open.len()!=1 || !s.shelves.open.contains("Draw symbol") { s.maximize_shelf("Draw symbol") } },
         "ink.reply"=>s.ink_response(json),
-        "source"=>{ if (try std.json.decode<Surface>(json)) is .Ok(model) { s.take_source(move model,body) } },
+        "editor.cached"=>{
+            if (try std.json.decode<PaneStamp>(json)) is .Ok(key) && s.editors.others.any({ item=>item.stamp==key }) { return "yes" }
+            return ""
+        },
+        "source"=>if (try std.json.decode<Surface>(json)) is .Ok(model) {
+            if model.group==0 { s.take_source(move model,body) }
+            else { s.copy_area(model,body,PaneMark {group:model.group,selection:model.selection,scroll:model.scroll}) }
+        },
         "empty"=>s.take_source(Surface { owner:0,selection:Span {},scroll:0,lang:"",path:"",reveal:false },""),
         "info"=>s.chrome.info=body.clone(),
         "tip.toggle"=>s.toggle_tip(json=="true"),
@@ -346,7 +365,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.effects.configure(s.prefs.effects(),s.stage.headless)
             if s.effects.options.water_enabled() { Platform.prime_lens(lens_source()) }
             s.notices.configure(s.prefs.float_options())
-            if s.refs.data.ticket!=0 { s.code.decorate(s.refs.projection,s.refs.data,s.prefs) }
+            if s.refs.data.ticket!=0 { s.code.decorate(s.refs.projection,s.refs.data,s.prefs);s.mirror_hints() }
             if s.parking.delay!=s.prefs.park_delay() { s.park_after_focus() }
             s.field_pointer.clear()
             s.source_clicks=JumpGesture {}
@@ -369,6 +388,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "complete.hide"=>s.suggestions=.None,
         "focus"=>s.set_focus(.Source),
+        "group.context"=>if covers(s.layout.code,s.stage.x,s.stage.y) { s.menu(s.stage.x,s.stage.y,true) },
         "sourceDestination"=>s.source_destination(),
         "parkSettle"=>{
             if s.blurred && s.parking.ready(integer(json,0)) { s.stage.dirty=true;return "ok" }
@@ -453,7 +473,12 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if target.owner==s.owner && Span.caret(target.at).valid(s.code.value) { s.code.seek=.Some(target.at) }
         },
         "annotations"=>{
-            if (try std.json.decode<SourceAnnotations>(json)) is .Ok(batch) && batch.key.owner==s.owner && batch.key.revision==s.source_revision { s.code.accept_annotations(move batch) }
+            if (try std.json.decode<SourceAnnotations>(json)) is .Ok(batch) {
+                for pane in mut s.editors.others {
+                    if pane.stamp.key==batch.key { pane.area.accept_annotations(batch.clone()) }
+                }
+                if batch.key.owner==s.owner && batch.key.revision==s.source_revision { s.code.accept_annotations(move batch) }
+            }
         },
         "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { let _=s.cancel_tip();s.code.select(r,true);s.ink_context() } },
         "git.chunk"=>if (try std.json.decode<HunkPreview>(json)) is .Ok(data) { s.open_chunk(move data) },

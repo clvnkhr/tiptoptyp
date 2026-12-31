@@ -8,7 +8,7 @@ fn Screen.grip_state(s:Screen,name:str,b:ui.Rect) -> Grip {
     if covers(b,s.stage.x,s.stage.y) { .Over } else { .Rest }
 }
 fn resize_cursor(h:Hot) -> ui.PointerCursor {
-    if h.name=="split.panel" || h.name.starts_with("rail.resize.") { return .ResizeNS }
+    if h.name=="split.panel" || h.name.starts_with("split.group.down.") || h.name.starts_with("rail.resize.") { return .ResizeNS }
     if h.name.starts_with("split.") { return .ResizeEW }
     .Default
 }

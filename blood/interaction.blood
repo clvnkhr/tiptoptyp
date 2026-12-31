@@ -103,7 +103,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64,notch:u64=0) {
         }
         return
     }
-    if s.wheel_tabs(x,y,dx,dy) { return }
+    if s.wheel_tabs(x,y,dx,dy) || s.group_wheel(x,y,dx,dy) { return }
     if covers(s.graph.bounds,x,y) && s.layout.sidebar.w>0.0 && s.shelves.open.contains("Undo History") {
         s.graph.scroll(dx,dy,s.scale)
         s.stage.dirty=true
@@ -213,6 +213,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         if s.stage.track_pointer(kind,x,y) is .Some(change) { s.scroll_set(change);return }
     }
     if s.field_pointer.held.is_some() && s.field_motion(kind,x,y) { return }
+    if s.editors.press.is_some() && s.group_gesture(kind,x,y,mods) { return }
     if s.strip.press.is_some() && s.tab_pointer(kind,x,y,mods,mut clipboard) { return }
     if s.rail_press.is_some() && s.rail_pointer(kind,x,y) { return }
     let context=kind=="down" && (mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right)
@@ -241,6 +242,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                 (s.stage.frame.hits[i].reader_control() || hit is .Some(next) && next.reader_control()) { s.stage.dirty=true }
         }
     }
+    if kind=="move" && s.stage.down.is_none() && !s.editors.tabs.is_empty() &&
+        s.editors.tabs.any({ t=>covers(t.box,x,y)!=covers(t.box,stage_x,stage_y) }) { s.stage.dirty=true }
     s.grip_hover(kind,hit)
     if s.chunk.is_some() && s.chunk_pointer(kind,hit) { return }
     if s.context_menu.is_some() && s.context_pointer(kind,hit,context,stage_x,mut clipboard) { return }
@@ -262,6 +265,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     if s.suggestions.is_some() && s.suggest_pointer(kind,hit) { return }
     if s.diff.open() && s.diff_pointer(kind,x,y,hit) { return }
     if s.terminal_pointer(kind,x,y,mods,hit) { return }
+    if hit is .Some(h) && s.group_pointer(kind,x,y,mods,h,context) { return }
     if kind=="down" && hit is .Some(h) && (h.name=="preview.drag" || h.name=="asset.drag") { s.stage.down=hit.clone() }
     if s.stage.down is .Some(h) && (h.name=="preview.drag" || h.name=="asset.drag") {
         if h.name=="asset.drag" { s.asset.bar.drag(kind,x,y,s.layout.asset) } else { s.paper.bar.drag(kind,x,y,s.layout.paper) }
@@ -317,6 +321,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
             let dx=x-stage_x
             let dy=y-stage_y
             if d.name=="source" {
+                if d.owner!=0 && (d.owner!=s.chrome.groups.active || integer(d.value,0)!=s.owner) { s.stage.down=.None;return }
                 s.code.highlight(s.code.point(x-d.box.x,y-d.box.y),true)
                 s.selected("selection")
             } else if d.name=="comparison" && s.diff.open() {
@@ -324,10 +329,11 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                 s.stage.dirty=true
             } else if d.name.starts_with("split.") {
                 match d.name {
+                    _ if d.name.starts_with("split.group.")=>s.adjust_group(d.name,x,y),
                     "split.sidebar"=>s.dividers.sidebar+=dx,
                     "split.preview"=>{
                         if s.dividers.edge.is_some() { s.dividers.edge=.Some(s.layout.paper.x+dx) }
-                        else { s.dividers.fraction+=dx/(s.layout.asset.w+s.layout.code.w+s.layout.before.w+s.layout.paper.w) }
+                        else { s.dividers.fraction+=dx/(if s.editors.layout.views.is_empty() { s.layout.asset.w+s.layout.code.w+s.layout.before.w+s.layout.paper.w } else { s.editors.layout.whole.w+s.layout.paper.w }) }
                     },
                     "split.panel"=>s.dividers.panel-=dy,
                     "split.compare"=>s.dividers.comparison+=dx/(s.layout.code.w+s.layout.before.w),

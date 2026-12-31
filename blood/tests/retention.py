@@ -107,6 +107,9 @@ def check(opts):
 
         wait_for("original LSP result", lambda: errors() and hits(), 10)
         orig = hits()[0]["name"]
+        s.trigger("view.code")
+        s.trigger("view.split_right")
+        assert [b["errors"] for b in s.post("groups")["panes"]] == [1, 1]
 
         def held():
             rows = errors()
@@ -121,6 +124,7 @@ def check(opts):
                 == b"example"
             )
             assert not hits()
+            assert [b["errors"] for b in s.post("groups")["panes"]] == [1, 1]
 
         s.select(units(source[: source.index("This")]))
         s.post("paste", "猫\n")
@@ -146,6 +150,8 @@ def check(opts):
         s.replace(source + "% CLEAN\n")
         wait_for("empty LSP publication", lambda: not errors())
         assert not hits()
+        assert [b["errors"] for b in s.post("groups")["panes"]] == [0, 0]
+        s.trigger("view.join_editors")
         s.restore()
         print(
             "PASS diagnostic ownership across Unicode, fold, undo, redo, late replies and replacement",

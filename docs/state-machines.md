@@ -3160,6 +3160,32 @@ motion clock stops at the destination or on a new caret action, thumb
 drag, precision scroll, geometry change or departure. Trackpad momentum
 and Reduce Motion go directly to the requested offset.
 
+### Blood split editors
+
+The window owns one document per file. A split retains document owners
+and adds a binary tree of right or downward dividers. Each leaf owns a
+tab order and selection. The active tab uses the document's live range
+and scroll. Parked ranges are byte offsets rebased through the same
+patch as undo and redo. Native input crosses the UTF-16 and fold
+projection boundary once. Switching views ends coalesced typing, IME
+and completion work. Only closing the last view retires a document.
+
+Each visible passive editor retains its layout, syntax state and scroll.
+The source painter discards its active control targets and installs a
+group-local source and scrollbar target. A pointer press binds the group,
+owner and revision before focus changes. A tab press either releases over
+the same control or becomes a drag. Escape, resize, focus loss and member
+changes cancel the drag. Animation moves drawn tabs independently of the
+logical insertion thresholds. A drop rechecks both lists. Empty leaves
+collapse, and a single leaf restores the ordinary title strip.
+
+The optional window layout extension restores only reopened paths, rejects
+cycles or duplicate owners within a group, and allocates fresh identities.
+It cannot request additional files. Hidden panes keep their tab lists.
+Only visible siblings can advance an outstanding syntax request, one per
+tick after the focused editor. See `editor_groups.blood`, `group_storage.blood`
+and the two-renderer restart and pointer checks in `tests/editor_groups.py`.
+
 ### Blood editor resize
 
 A geometry change captures a visible caret in pane coordinates before

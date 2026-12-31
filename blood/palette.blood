@@ -18,6 +18,8 @@ fn Workspace.palette_preview_block(w:Workspace,scene:PaletteScene,id:str) -> str
 fn Workspace.palette_command_block(w:Workspace,o:PaletteOrigin,id:str) -> str {
     let empty=w.tabs.is_empty()
     let source= !empty && !w.tabs[w.active].lang.asset()
+    if matches_name(id,"view.split_right view.split_down") && !source { return "Open a source document." }
+    if matches_name(id,"view.next_group view.previous_group view.move_tab view.copy_tab view.join_editors") && !w.groups.split() { return "Split the editor first." }
     let edit=w.palette_editable(o.scene)
     let terminal=matches_name(o.scene.focus,"Terminal terminal.find.query")
     let other=o.scene.field || terminal

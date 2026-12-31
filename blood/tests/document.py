@@ -95,12 +95,12 @@ def workspace(path, content, opts, files=None, profile=None, extra=(), session=D
 
 
 @contextmanager
-def opened(file, opts, root, extra=(), session=Document, env=None, *, initial_menu=None):
+def opened(file, opts, root, extra=(), session=Document, env=None, *, initial_menu=None, restore=False):
     """Start a fresh process without changing a fixture or its saved state."""
     log = EVIDENCE / f"journey-{file.name}.log"
     with log.open("w") as stream:
         renderer = "--partial" if opts.interactive else "--pdfium"
-        app = subprocess.Popen([opts.binary, "drive", renderer, "--data-dir", root / "prefs", *extra, file],
+        app = subprocess.Popen([opts.binary, "drive", renderer, "--data-dir", root / "prefs", *extra, *([] if restore else [file])],
                                text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stream,
                                start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE": "1",
                                                            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",

@@ -1,0 +1,95 @@
+namespace tiptoptyp
+
+@derive(Copy)
+struct GroupBox { id:u64,bar:ui.Rect,body:ui.Rect }
+@derive(Copy)
+struct GroupDivider { id:u64,axis:SplitAxis,parent:ui.Rect,bar:ui.Rect }
+@derive(Copy)
+struct GroupRegion { id:u64,area:ui.Rect }
+struct GroupLayout {
+    whole:ui.Rect=blank()
+    views:Vec<GroupBox>=[]
+    handles:Vec<GroupDivider>=[]
+}
+fn EditorGroups.arrange(tree:EditorGroups,b:ui.Rect,k:f32) -> GroupLayout {
+    let layout=GroupLayout {whole:b}
+    if !tree.split() || b.w<80.0 || b.h<60.0 { return move layout }
+    // A temporarily narrow region keeps its focused descendant visible.
+    // Growing the window restores the original ratios and tab lists.
+    let path=Set.new<u64>()
+    let _=path.insert(tree.active)
+    for i in 0..tree.forks.len() {
+        let f=tree.forks[tree.forks.len()-1-i]
+        if path.contains(f.first) || path.contains(f.second) { let _=path.insert(f.id) }
+    }
+    let stack:Vec<GroupRegion>=[GroupRegion {id:tree.root,area:b}]
+    while (try stack.pop()) is .Ok(item) {
+        let r=item.area
+        if tree.index(item.id).is_some() {
+            let header=std.num.min(0.44*r.h,std.f32.round(27.0*k))
+            layout.views.push(GroupBox { id:item.id,bar:rect(r.x,r.y,r.w,header),
+                body:rect(r.x,r.y+header+3.0,r.w,r.h-header-3.0) })
+            continue
+        }
+        let .Some(i)=tree.forks.find_index({ f=>f.id==item.id }) else { continue }
+        let f=tree.forks[i]
+        let right=f.axis==.Right
+        let min=if right { 135.0f32 } else { 76.0f32 }
+        let room=(if right { r.w } else { r.h })-5.0
+        if room<min*2.0 {
+            stack.push(GroupRegion { id:if path.contains(f.second) { f.second } else { f.first },area:r })
+            continue
+        }
+        let offset=std.num.clamp(std.f32.round(room*f.ratio),min,room-min)
+        let first=if right { rect(r.x,r.y,offset,r.h) } else { rect(r.x,r.y,r.w,offset) }
+        let bar=if right { rect(first.right(),r.y,5.0,r.h) } else { rect(r.x,first.bottom(),r.w,5.0) }
+        let second=if right { rect(bar.right(),r.y,room-offset,r.h) } else { rect(r.x,bar.bottom(),r.w,room-offset) }
+        layout.handles.push(GroupDivider {id:f.id,axis:f.axis,parent:r,bar})
+        stack.push(GroupRegion {id:f.second,area:second})
+        stack.push(GroupRegion {id:f.first,area:first})
+    }
+    move layout
+}
+fn Screen.layout_groups(mut s:Screen,mut place:Placement) {
+    let asset=place.asset.w>0.0
+    let box=if asset { place.asset } else { place.code }
+    s.editors.layout=GroupLayout {}
+    if !s.chrome.groups.split() || s.versions.is_some() || s.diff.open() || s.history_pdf() { return }
+    s.editors.layout=s.chrome.groups.arrange(box,s.scale)
+    for group in s.editors.layout.views {
+        if group.id==s.chrome.groups.active {
+            if asset { place.asset=group.body } else { place.code=group.body }
+            return
+        }
+    }
+}
+fn GroupDivider.name(h:GroupDivider) -> str {
+    if h.axis==.Right { "split.group.right.${h.id}" } else { "split.group.down.${h.id}" }
+}
+fn Screen.adjust_group(mut s:Screen,name:str,x:f32,y:f32) {
+    for bar in s.editors.layout.handles {
+        if bar.name()!=name { continue }
+        let b=bar.parent
+        let raw=if bar.axis==.Right { (x-b.x-2.5)/(b.w-5.0) } else { (y-b.y-2.5)/(b.h-5.0) }
+        let ticks=std.f32.round(std.num.clamp(raw,0.02,0.98)*100000.0).to_u64()
+        let ratio=ticks.to_f32()/100000.0
+        for fork in mut s.chrome.groups.forks {
+            if fork.id==bar.id { fork.ratio=ratio;break }
+        }
+        s.emit("group.size","",bar.id,ticks)
+        return
+    }
+}
+test "split editor layout nests axes and recovers the focused branch on resize" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.add("/a.typ",.Typst,"abc")
+    assert w.split_editor(.Right) && w.split_editor(.Down)
+    w.groups.forks[0].ratio=0.6
+    let a=w.groups.arrange(rect(7.0,8.0,705.0,505.0),1.0)
+    assert a.views.len()==3 && a.handles.len()==2 && a.views[0].body.w==420.0
+    assert a.views[1].bar.x==432.0 && a.views[1].body.bottom()==258.0
+    assert a.views[2].bar.y==263.0 && a.views[2].body.right()==712.0 && a.views[2].id==w.groups.active
+    let b=w.groups.arrange(rect(3.0,4.0,236.0,122.0),1.0)
+    assert b.views.len()==1 && b.views[0].id==w.groups.active
+    assert w.groups.arrange(a.whole,1.0).views[2].body==a.views[2].body
+}
