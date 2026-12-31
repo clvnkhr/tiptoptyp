@@ -671,6 +671,7 @@ python3 tests/sticky.py --capture
 python3 tests/syntax.py --capture
 python3 tests/imported_themes.py --capture
 python3 tests/highlights.py --capture
+python3 tests/caret_resize.py --capture
 python3 tests/compiler_warnings.py --capture
 python3 tests/find.py --capture
 python3 tests/filters.py --capture
@@ -1204,7 +1205,10 @@ In **Editor → Custom highlighting rules**, add a word or phrase and
 choose its colors, weight and decorations. Preview both appearances
 without switching the app theme. The same rule applies in each. Disable
 a rule to keep its style for later. Restore defaults brings back the
-original TODO and FIXME rules after confirmation.
+original TODO and FIXME rules after confirmation. The built-in rules use
+bold accent text. Matching brackets, local uses, search matches and snippet
+fields use shading. Diagnostics, broken delimiters, links and explicit
+style rules can still use an underline.
 
 Imported Sublime and TextMate themes retain token foregrounds, local
 backgrounds, bold, italic and underline styles. Scope selectors may

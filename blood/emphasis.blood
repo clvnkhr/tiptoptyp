@@ -70,7 +70,7 @@ fn Literal.over(rule:Literal,base:Brush) -> Brush {
 fn literal_rules(options:Preferences) -> Vec<Literal> {
     let items=options.get("highlight_rules")
     if items.is_null() {
-        let default_style=Brush { bold:.Some(true),underline:true }
+        let default_style=Brush { bold:.Some(true) }
         return [Literal { text:"TODO:",ink:default_style },Literal { text:"FIXME:",ink:default_style }]
     }
     let out:Vec<Literal>=[]

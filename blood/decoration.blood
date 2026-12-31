@@ -31,7 +31,7 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
         let ink=Brush {}
         if lang==.TeX && token.role=="interpolated" && token.span.text(chunk)=="\\todo" {
             let next=tex_space(chunk,token.span.end)
-            if next<chunk.len() && (chunk.byte(next)==91 || chunk.byte(next)==123) { ink=Brush { bold:.Some(true),underline:true } }
+            if next<chunk.len() && (chunk.byte(next)==91 || chunk.byte(next)==123) { ink=Brush { bold:.Some(true),accent:true } }
         }
         let role=if lang==.Typst && token.role=="string" && chunk.byte(token.span.start)==96 { "raw" } else { token.role.clone() }
         if role=="bracket" { role="punctuation" }

@@ -288,10 +288,12 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     else if place.code.w>0.0 {
         let pt=15.0*k
         let lang=s.source_kind()
-        s.code.wrap(place.code,pt,s.prefs,true,s.stage.fonts)
+        s.code.wrap(place.code,pt,s.prefs,true,s.stage.fonts,!s.diff.open())
         if s.diff.open() {
-            s.before.wrap(place.before,pt,s.prefs,true,s.stage.fonts)
+            s.before.wrap(place.before,pt,s.prefs,true,s.stage.fonts,false)
             s.diff.align(mut s.before,mut s.code,s.markers)
+            // Only the focused side anchors the comparison scroll.
+            if s.focus==.Comparison { s.code.resizing=.Idle } else { s.before.resizing=.Idle }
         }
         s.code.arrange(place.code)
         s.code.style_document(mut s.grammars,lang,place.code.h,s.prefs,s.theme.dark)
@@ -300,7 +302,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
         if s.diff.open() {
             s.before.scroll=s.code.scroll
             s.before.arrange(place.before)
-            if s.focus==.Comparison { s.code.scroll=s.before.scroll }
+            if s.focus==.Comparison { s.code.scroll=s.before.scroll } else { s.before.scroll=s.code.scroll }
             s.before.style_document(mut s.grammars,lang,place.before.h,s.prefs,s.theme.dark)
             s.before.shape_visible(s.stage.host.host_handle(),pt,place.before)
             s.before.paint(mut s.stage.frame,place.before,s.theme,pt,.Original { focused:s.focus==.Comparison },[],[])

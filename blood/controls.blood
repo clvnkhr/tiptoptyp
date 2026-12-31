@@ -171,9 +171,8 @@ fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:Interfac
                 let small=c.action=="tabs.close" || c.symbol=="chevron.down"
                 let pt = (if small { 12.0 } else if c.action=="tabs.pin" { 14.0 } else { 15.0 })*scale
                 let side=std.num.min(w,pt+4.0*scale)
-                if c.symbol=="tiptop.tex" || c.symbol=="tiptop.typst" {
-                    let mark=v.style(ui.Style { color:.Some(ink),font:ui.Font { face:ui.FACE_BOLD,explicit_face:true,size_pt:pt*0.86 } })
-                    v.text("icon",if c.symbol=="tiptop.tex" { "TeX" } else { "t" },mark)
+                if language_mark(c.symbol) is .Some(mark) {
+                    mark.paint(mut v,side,ink)
                 } else { v.icon_styled("icon",c.symbol,ui.Size { w:side,h:side },ui.IconSpec { pt_size:pt,weight:1u8 },body) }
             }
             if !c.label.is_empty() {

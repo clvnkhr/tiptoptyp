@@ -44,15 +44,7 @@ fn Sheet.symbol(mut sheet:Sheet,r:ui.Rect,name:str,ink:ui.Color,size:f32,weight:
     if side<=0.0 { return }
     let box=rect(std.f32.round(r.x*2.0+r.w-side)*0.5,std.f32.round(r.y*2.0+r.h-side)*0.5,side,side)
     if box.x<0.0 || box.bottom()<=0.0 || box.y>=sheet.bounds.h { return }
-    if name=="tiptop.tex" {
-        // The lowered E is part of the TeX wordmark.
-        let w=side/3.0
-        sheet.text(rect(box.x,box.y-1.0,w+1.0,side),"T",ink,size*0.86,ui.FACE_MEDIUM,.Center)
-        sheet.text(rect(box.x+w-1.0,box.y+side*0.12,w+2.0,side),"E",ink,size*0.76,ui.FACE_MEDIUM,.Center)
-        sheet.text(rect(box.x+2.0*w-1.0,box.y-1.0,w+1.0,side),"X",ink,size*0.86,ui.FACE_MEDIUM,.Center)
-    } else if name=="tiptop.typst" {
-        sheet.text(box,"t",ink,size*1.15,ui.FACE_BOLD,.Center)
-    } else { sheet.symbols.push(SymbolMark { bounds:box,name:name.clone(),ink,size,weight }) }
+    sheet.symbols.push(SymbolMark { bounds:box,name:name.clone(),ink,size,weight })
 }
 // Constrain single-line glyphs to the line box. Large rectangles select
 // the host's multi-line typesetter, whose first line sits at the top.
@@ -192,6 +184,12 @@ fn paint_sheet(s:Sheet,faces:InterfaceFaces,fade:Option<NoticeFade>,mut v:ui.Vie
                 for i in 0..s.symbols.len() {
                     let icon:view SymbolMark=s.symbols[i]
                     let ink_color=if fade is .Some(zone) && zone.behind(icon.bounds) { icon.ink.scale_alpha(zone.factor) } else { icon.ink }
+                    if language_mark(icon.name) is .Some(mark) {
+                        v.stack_ix(i,anchored(icon.bounds)) { mut v =>
+                            mark.paint(mut v,icon.bounds.w,ink_color,s.overlay)
+                        }
+                        continue
+                    }
                     let place=sprite_placement(icon.bounds)
                     let r=place.frame
                     v.stack_ix(i,anchored(r)) { mut v =>

@@ -3126,6 +3126,17 @@ motion clock stops at the destination or on a new caret action, thumb
 drag, precision scroll, geometry change or departure. Trackpad momentum
 and Reduce Motion go directly to the requested offset.
 
+### Blood editor resize
+
+A geometry change captures a visible caret in pane coordinates before
+wrapping. The reflow restores its offset after comparison rows are aligned.
+If the pane becomes too small, the visible position is clamped inside the
+viewport and the preferred point survives until the pane grows again.
+Edits, caret movement or manual scrolling supersede that point. The focused
+side anchors both columns in a comparison. Horizontal pan clips the source
+and sticky rows separately from the fixed gutter. The scroller has its own
+margin in the standalone editor.
+
 ### Blood inline diagnostics
 
 Editing maps visible diagnostic spans through the change and retires their

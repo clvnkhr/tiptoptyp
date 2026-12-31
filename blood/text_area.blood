@@ -47,6 +47,8 @@ struct TextArea {
     width:f32 = 9.0
     height:f32 = 17.5
     viewport_height:f32=0.0
+    viewport_width:f32=0.0
+    resizing:ResizeFollow=.Idle
     gutter:f32 = 45.0
     line_digits:u64=1
     reveal:bool = false
@@ -82,6 +84,7 @@ fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindin
     a.shapes.clear()
     a.carets.clear()
     a.seek=.None
+    a.resizing=.Idle
     a.reveal_row=.None
     a.selection=Span {}
     a.anchor=0
@@ -230,19 +233,40 @@ fn line_number_width(digits:u64,pt:f32,fonts:FontBindings) -> f32 {
     let number=cell*fonts.advance*pt*0.94*digits.to_f32()
     std.f32.ceil(std.num.max(pt*3.0,27.5+number))
 }
-// Preserve the caret's screen position when a visible editor is resized.
-fn resized_scroll(old_y:f32,scroll:f32,old_height:f32,new_y:f32) -> f32 {
-    if old_height<=0.0 || old_y<scroll || old_y>=scroll+old_height { return scroll }
-    ui.nonneg_f32(new_y-(old_y-scroll))
+// Leave room for the system scroller and the insertion point.
+const CODE_RIGHT:f32=20.0
+// Capture before rewrapping and restore after diff alignment. When a
+// temporarily narrow or short pane clamps the caret, remember its preferred
+// position for the return trip. A user scroll or selection move wins.
+@derive(Copy)
+struct ResizePoint { caret:u64,y:f32,x:Option<f32>=.None }
+@derive(Copy)
+enum ResizeFollow { Idle, Reflow(ResizePoint), Placed { point:ResizePoint,scroll:f32,pan:f32 } }
+fn TextArea.resize_point(a:TextArea) -> ResizeFollow {
+    if a.viewport_height<=0.0 || a.lines.is_empty() || a.reveal || a.seek.is_some() { return .Idle }
+    let caret=a.caret()
+    if a.resizing is .Placed { point,scroll,pan } && point.caret==caret && scroll==a.scroll && pan==a.pan {
+        return .Reflow(point)
+    }
+    let i=a.caret_row()
+    let y=i.to_f32()*a.height-a.scroll
+    if y<0.0 || y>=a.viewport_height { return .Idle }
+    let p=ResizePoint { caret,y }
+    if a.columns>=999999999 {
+        let span=a.lines[i].span
+        let x=a.offset_x(span.start,std.num.min(span.end,caret))-a.pan
+        if x<0.0 || x+a.gutter>=a.viewport_width { return .Idle }
+        p.x=.Some(x)
+    }
+    .Reflow(p)
 }
-fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,fonts:FontBindings) {
+fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,fonts:FontBindings,scroller:bool=true) {
     if r.w<=0.0 || r.h<=0.0 { return }
-    let old_height=a.viewport_height
-    let old_y=if !a.lines.is_empty() && old_height>0.0 { a.caret_row().to_f32()*a.height } else { -1.0f32 }
-    let old_scroll=a.scroll
-    let old_columns=a.columns
-    let old_line_height=a.height
+    if a.viewport_height!=r.h || a.viewport_width!=r.w || a.width!=pt*fonts.advance || fonts.generation!=a.font_generation {
+        a.resizing=a.resize_point()
+    }
     a.viewport_height=r.h
+    a.viewport_width=r.w
     if a.seen.is_none() || a.width!=pt*fonts.advance || a.proportional!=fonts.proportional { a.shapes.clear() }
     a.proportional=fonts.proportional
     a.width=pt*fonts.advance
@@ -251,8 +275,9 @@ fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,f
         a.line_digits=digits_for_lines(a.value.count("\n")+1)
     }
     a.gutter=if gutter && prefs.enabled("line_numbers",true) { line_number_width(a.line_digits,pt,fonts) } else { 9.0 }
+    let right=if scroller { CODE_RIGHT } else { 6.0f32 }
     let cols=if prefs.enabled("line_wrap",true) {
-        std.num.max(4u64,(ui.nonneg_f32(r.w-a.gutter-6.0)/a.width).to_u64())
+        std.num.max(4u64,(ui.nonneg_f32(r.w-a.gutter-right)/a.width).to_u64())
     } else { 999999999u64 }
     let indent=prefs.count("indent_spaces",2)
     let tab=if indent==0 { 4u64 } else { std.num.min(indent,16u64) }
@@ -266,13 +291,26 @@ fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,f
         a.lines=visual_rows(a.value,cols,tab,a.hints,fonts.widths)
         a.directional=a.lines.any({ r=>r.rtl })
     }
-    if old_height>0.0 && old_y>=0.0 && (old_height!=r.h || old_columns!=cols || old_line_height!=a.height) && !a.lines.is_empty() {
-        a.scroll=resized_scroll(old_y,old_scroll,old_height,a.caret_row().to_f32()*a.height)
-    }
 }
 fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
     if a.lines.is_empty() { return }
     a.reveal_row=.None
+    if a.resizing is .Reflow(point) {
+        a.resizing=.Idle
+        if !a.reveal && a.seek.is_none() && a.caret()==point.caret {
+            let row=a.caret_row()
+            let y=row.to_f32()*a.height
+            a.scroll=ui.nonneg_f32(y-std.num.min(point.y,ui.nonneg_f32(r.h-a.height)))
+            a.limit(r.h)
+            if point.x is .Some(x) && a.columns>=999999999 {
+                let span=a.lines[row].span
+                let extent=a.offset_x(span.start,std.num.min(span.end,point.caret))
+                a.pan=ui.nonneg_f32(extent-std.num.min(x,ui.nonneg_f32(r.w-a.gutter-CODE_RIGHT)))
+            }
+            a.reveal_row=.Some(row)
+            a.resizing=.Placed { point,scroll:a.scroll,pan:a.pan }
+        }
+    }
     if a.reveal || a.seek.is_some() {
         let pos=a.seek ?? a.caret()
         let row=if a.seek.is_some() { a.row(pos) } else { a.caret_row() }
@@ -287,7 +325,7 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
         let run=a.lines[row]
         let x=a.offset_x(run.span.start,std.num.min(run.span.end,pos))
         if x<a.pan { a.pan=x }
-        if x>a.pan+r.w-a.gutter-5.0 { a.pan=ui.nonneg_f32(x-r.w+a.gutter+5.0) }
+        if x>a.pan+r.w-a.gutter-CODE_RIGHT { a.pan=ui.nonneg_f32(x-r.w+a.gutter+CODE_RIGHT) }
         a.reveal=false
     }
     if a.columns<999999999 { a.pan=0.0 }
@@ -361,9 +399,35 @@ test "the line ruler reserves room for every digit, the fold affordance and meas
     assert a.gutter==9.0 && line_number_width(2,15.0,fixed)==45.0
 }
 
-test "resizing preserves a visible caret and leaves an offscreen caret alone" {
-    assert resized_scroll(120.0,100.0,80.0,155.0)==135.0
-    assert resized_scroll(90.0,100.0,80.0,125.0)==100.0
-    assert resized_scroll(180.0,100.0,80.0,220.0)==100.0
-    assert resized_scroll(120.0,100.0,0.0,155.0)==100.0
+test "height and width changes bring visible carets with them without following an offscreen caret" {
+    let a=TextArea { value:"First\nSecond\nThird\nFourth\nFifth\nSixth\n" }
+    let large=rect(0.0,0.0,315.0,105.0)
+    let small=rect(0.0,0.0,120.0,40.0)
+    a.wrap(large,15.0,Preferences {},true,FontBindings {})
+    a.select_bytes(Span.caret(20),true)
+    a.arrange(large)
+    assert a.scroll==0.0
+    a.wrap(small,15.0,Preferences {},true,FontBindings {})
+    a.arrange(small)
+    assert a.scroll==4.0*a.height-small.h
+    a.wrap(large,15.0,Preferences {},true,FontBindings {})
+    a.arrange(large)
+    assert a.scroll==0.0
+    a.scroll=15.0
+    a.select_bytes(Span.caret(0),false)
+    a.wrap(small,15.0,Preferences {},true,FontBindings {})
+    a.arrange(small)
+    assert a.scroll==15.0
+    let prefs=Preferences {}
+    prefs.put("line_wrap",.Bool(false))
+    a.set("Long single line that cannot wrap")
+    a.wrap(large,15.0,prefs,true,FontBindings {})
+    a.select_bytes(Span.caret(17),true)
+    a.arrange(large)
+    a.wrap(small,15.0,prefs,true,FontBindings {})
+    a.arrange(small)
+    assert a.pan>0.0 && a.gutter+a.width*17.0-a.pan<small.w
+    a.wrap(large,15.0,prefs,true,FontBindings {})
+    a.arrange(large)
+    assert a.pan==0.0
 }

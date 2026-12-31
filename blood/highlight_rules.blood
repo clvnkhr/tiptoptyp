@@ -11,7 +11,7 @@ enum HighlightEdit {
 struct HighlightChange { previous:std.json.Value,index:u64,edit:HighlightEdit }
 
 fn default_highlights() -> std.json.Value {
-    parse("[{\"text\":\"TODO:\",\"enabled\":true,\"style\":{\"weight\":700,\"underline\":true}},{\"text\":\"FIXME:\",\"enabled\":true,\"style\":{\"weight\":700,\"underline\":true}}]")
+    parse("[{\"text\":\"TODO:\",\"enabled\":true,\"style\":{\"weight\":700}},{\"text\":\"FIXME:\",\"enabled\":true,\"style\":{\"weight\":700}}]")
 }
 fn Preferences.highlights(p:Preferences) -> std.json.Value {
     let rules=p.get("highlight_rules")
@@ -68,8 +68,8 @@ test "highlight edits retain unknown fields, disabled rows, order and exact snap
     assert default_highlights().len()==rules.len() && rules.len()==2
     for i in 0..rules.len() {
         let row=default_highlights().at(i) ?? .Null
-        assert rules[i].text==string(row,"text") && rules[i].ink.bold==.Some(true) && rules[i].ink.underline
-        assert number(field(row,"style"),"weight")==700 && field(field(row,"style"),"underline").as_bool()==.Some(true)
+        assert rules[i].text==string(row,"text") && rules[i].ink.bold==.Some(true) && !rules[i].ink.underline
+        assert number(field(row,"style"),"weight")==700 && field(field(row,"style"),"underline").is_null()
     }
     let add=HighlightChange { previous:p.highlights(),index:2,edit:.Add("🐈 cat") }
     assert p.adjust_highlights(add) && !p.adjust_highlights(add)

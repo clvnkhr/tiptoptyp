@@ -62,7 +62,7 @@ def exercise(opts):
             editor_area = s.controls()["source"]
             start(s)
             assert style(s)["text"] == "TODO:" and style(s)["count"] == 2
-            assert style(s)["style"] == {"weight": 700, "underline": True}
+            assert style(s)["style"] == {"weight": 700}
             capture(s, frames, "defaults")
             point(s, "highlight.add")
             s.post("text", "x"*257)

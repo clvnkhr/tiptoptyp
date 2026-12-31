@@ -251,7 +251,7 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [ ] Auto suggest a commit desc if we have an AI provider hooked up
 - [ ] implement AI suggestion box, at cursor I can cmd+I and then an inline textbox should appear asking for us to prompt a connected agent (e.g. API credits from openAI?). Also add opencode and lmstudio (or the agentic version?) integration. Figure out a good way to give various contexts to the AI e.g. workspace files, or selection for context, or the whole file + hole at the invocation point
 - [x] Do not underline matched brackets when highlighting the cursor pair.
-- [ ] Review other highlights for unnecessary underlines.
+- [x] Review other highlights for unnecessary underlines.
 - [x] errors in blood UI should be the blood red, not a dark red
 - [x] Show inline error messages, including on long lines and for external compiler errors.
 - [x] Keep stale LSP errors visible through edits until their provider publishes a replacement.

@@ -1,0 +1,58 @@
+namespace tiptoptyp
+
+// Tab and tree file marks use the same 24-unit drawing, independent of
+// editor fonts, interface fonts and the system symbol catalog.
+@derive(Copy,Eq)
+enum LanguageMark { TeX, Typst }
+fn language_mark(name:str) -> Option<LanguageMark> {
+    match name { "tiptop.tex"=>.Some(.TeX),"tiptop.typst"=>.Some(.Typst),_=>.None }
+}
+@derive(Copy)
+priv struct LetterPen { k:f32,color:ui.Color }
+priv fn LetterPen.at(p:LetterPen,x:f32,y:f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x*p.k,y*p.k) }
+priv fn LetterPen.stroke(p:LetterPen,mut ctx:ui.canvas.Ctx,x:f32,y:f32,x2:f32,y2:f32,width:f32) {
+    ctx.line(p.at(x,y),p.at(x2,y2),ui.canvas.StrokeStyle { width:std.num.max(0.84,width*p.k),ink:p.color })
+}
+priv fn LetterPen.tex(p:LetterPen,mut c:ui.canvas.Ctx) {
+    // The E sits below the baseline and tucks into the two upper arms.
+    p.stroke(mut c,0.5,5.5,9.3,5.5,1.45)
+    p.stroke(mut c,1.1,5.2,0.9,8.1,1.25)
+    p.stroke(mut c,8.7,5.2,8.9,7.2,1.25)
+    p.stroke(mut c,4.8,5.4,4.8,16.1,2.25)
+    p.stroke(mut c,2.3,16.0,7.3,16.0,1.35)
+    p.stroke(mut c,9.5,9.4,9.5,19.5,2.0)
+    p.stroke(mut c,7.5,9.5,14.9,9.5,1.35)
+    p.stroke(mut c,14.3,9.0,14.5,11.3,1.2)
+    p.stroke(mut c,9.5,14.2,13.6,14.2,1.45)
+    p.stroke(mut c,7.5,19.4,15.0,19.4,1.35)
+    p.stroke(mut c,14.4,19.9,14.9,17.4,1.25)
+    p.stroke(mut c,14.7,5.4,22.0,16.1,2.0)
+    p.stroke(mut c,21.9,5.4,15.4,16.1,1.35)
+    p.stroke(mut c,12.7,5.4,17.3,5.4,1.3)
+    p.stroke(mut c,20.1,5.4,23.5,5.4,1.3)
+    p.stroke(mut c,20.0,16.1,23.9,16.1,1.3)
+}
+priv fn LetterPen.typst(p:LetterPen,mut c:ui.canvas.Ctx) {
+    let stem=ui.canvas.StrokeStyle { width:4.5*p.k,ink:p.color }
+    c.line(p.at(10.1,2.3),p.at(10.1,15.7),stem)
+    c.quad_bezier(p.at(10.1,15.5),p.at(10.1,20.0),p.at(14.2,20.0),stem)
+    c.quad_bezier(p.at(13.8,20.0),p.at(17.3,20.0),p.at(18.4,16.5),ui.canvas.StrokeStyle { width:3.3*p.k,ink:p.color })
+    p.stroke(mut c,4.0,8.3,18.1,8.3,3.4)
+    c.quad_bezier(p.at(4.0,8.0),p.at(9.0,7.3),p.at(9.0,2.3),ui.canvas.StrokeStyle { width:2.2*p.k,ink:p.color })
+}
+fn LanguageMark.paint(m:LanguageMark,mut v:ui.View<ViewEvent>,side:f32,color:ui.Color,overlay:bool=false) {
+    let pen=LetterPen { k:side/24.0,color }
+    v.canvas_static("filemark",ui.Size { w:side,h:side }) { mut ctx=>
+        ctx.set_overlay(overlay)
+        match m { .TeX=>pen.tex(mut ctx),.Typst=>pen.typst(mut ctx) }
+    }
+}
+test "language marks share the same bounded canvas in the tree and tabs" {
+    let c=ui.canvas.Ctx.new(rect(0.0,0.0,18.0,18.0),0)
+    let pen=LetterPen { k:0.75,color:ui.Color.srgb(230u8,240u8,251u8,1.0) }
+    pen.typst(mut c)
+    assert c.len()==5 && c.dropped()==0
+    c.begin()
+    pen.tex(mut c)
+    assert c.len()==16 && c.dropped()==0
+}
