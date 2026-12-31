@@ -980,7 +980,7 @@ teardown. Late native events for that window cannot reach a replacement.
 | `paper.blood`, `native/pdf.m` | The page surface keeps a bounded set of textures, pending raster tokens and navigation history. Replacement retires the old archive. Each accepted raster needs a matching pending token. A CLI wait completes after its edition paints. |
 | `folding.blood` | A collapsed Typst region maps UTF-8 source to a visible ellipsis. Edits in projected text map back to complete source ranges. A one-key deletion at a marker only opens it. Source navigation opens hidden targets. History navigation drops folds. |
 | `snippet_fields.blood`, `snippets.blood` | A snippet insertion and its supplementary completion edits share one validated history transaction. Only a numbered field belonging to the current document key can advance or mirror an edit. A successful update rebases every following field and advances the key. Escape, history, a conflicting edit or the final stop releases the session. |
-| `window_style.blood` | Blood UI draws one background tint and optional gradient. Source and rail shades are local. Document colors are independent. A visible stage updates glass with the active palette. Headless captures retain the framebuffer alpha. |
+| `window_style.blood` | Blood UI draws one background tint and optional gradient. The editor and matching Comfy paper share a tint layer. The rail shade and opposite-polarity page colors are independent. A visible stage updates glass with the active palette. Headless captures retain the framebuffer alpha. |
 | `settings_form.blood`, `library.blood` | Each Settings window belongs to one host. Search and scroll stay local. A field sends its stable name and proposed value to Blood, which validates a copy of current shared preferences before installing it. Library editors own drafts until Save. Cancelling or previewing a draft cannot publish it. Delimiter conversion requires identical expanded text and ranges. |
 
 ### Blood modal input
@@ -1766,6 +1766,19 @@ Rings share this deadline in both panes. The echo starts 300 ms after
 the leading ring. For cues shorter than 600 ms the echo starts halfway
 through, so both rings have time to appear before the configured end.
 
+### Comfy paper
+
+Matching Comfy paper draws the same overlay as the editor on the window
+gradient. Opposite-polarity pages, inverted previews that switch polarity
+and non-Comfy previews use opaque paper. A coverage change invalidates
+outstanding raster tokens even when the RGB triples stay identical. The
+last texture remains until a current one arrives. PDFium supplies real
+glyph coverage on an empty canvas. Tinymist supplies a flattened PNG
+per page, so the worker removes the default white matte and unmattes
+neighboring edge pixels. A white area inside that PNG cannot always be
+distinguished from white paper. File images and hover cards keep their
+own backgrounds. The exported files never change.
+
 ### PDF link previews
 
 The PDFium queue enumerates links on demand for visible pages. One lookup
@@ -2110,7 +2123,8 @@ Only the Blood UI host implements those changes. The tint and material
 may fade on different axes. Changing just the tint leaves the material
 intact. Glass and Soft blur use independent native views. A material change
 detaches any old gradient mask and hides the previous view before showing
-the new effect. Off retains the material choice and both strength settings.
+the new effect. Soft blur reaches full native coverage at strength 50.
+The system controls the kernel. Off retains the material choice and both strength settings.
 An accepted full-screen notification suspends both effects and removes
 the traffic-light inset. Leaving full screen reapplies the latest requested
 values, even if the preferences changed while full screen was active.

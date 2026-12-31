@@ -40,7 +40,9 @@ int main(int argc, char **argv) {
             int value = dominantAlpha(png,w,h,areas[n]);
             printf(" %d",value);
             if (i==1) reference[n] = value;
-            else if (abs(reference[n]-value) > 1) failures++;
+            // The Rust reference has opaque paper. Comfy uses the editor
+            // tint on both sides of the split in Blood.
+            else if (abs(reference[n==4 ? 2 : n]-value) > 1) failures++;
         }
         CGContextRelease(ctx);
         puts("");

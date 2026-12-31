@@ -1,0 +1,11 @@
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -916,7 +916,7 @@
+     NSRect full = root.bounds;
+     if (!s->frost_view && want_frost) {
+         NSVisualEffectView *fv = [[NSVisualEffectView alloc] initWithFrame:full];
+-        fv.material = NSVisualEffectMaterialHUDWindow;
++        fv.material = NSVisualEffectMaterialUnderWindowBackground;
+         fv.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+         fv.state = NSVisualEffectStateActive;
+         fv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;

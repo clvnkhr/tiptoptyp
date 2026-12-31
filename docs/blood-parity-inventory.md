@@ -13,7 +13,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `activity` | Problems and Activity | Port | [panels](../blood/tests/panels.py), [ltex](../blood/tests/ltex.py) |
 | `arxiv_tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py), [form_fields](../blood/tests/form_fields.py) |
 | `background` | Theme choice, light and dark, imported and per-window themes | Port | [appearance](../blood/tests/appearance.py), [theme_gallery](../blood/tests/theme_gallery.py), [window_themes](../blood/tests/window_themes.py), [imported_themes](../blood/tests/imported_themes.py) |
-| `background_fades` | Alpha, glass, soft blur and gradients | Native | [appearance](../blood/tests/appearance.py), [window_alignment](../blood/tests/window_alignment.py) |
+| `background_fades` | Alpha, glass, soft blur and gradients | Native | [appearance](../blood/tests/appearance.py), [window_alignment](../blood/tests/window_alignment.py), [comfy](../blood/tests/comfy.py) |
 | `citation_import` | Citation import, search and destination | Port | [citation](../blood/tests/citation.py), [providers](../blood/tests/providers.py) |
 | `closing` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py), [helper_shutdown](../blood/tests/helper_shutdown.py) |
 | `command_palette` | Palette, selection context and aliases | Port | [palette](../blood/tests/palette.py), [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [settings_search](../blood/tests/settings_search.py), [overleaf_detach](../blood/tests/overleaf_detach.py) |
@@ -21,7 +21,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `comment_controls_settings` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
 | `completion` | Completions and snippet insertion | Port | [completions](../blood/tests/completions.py), [completion_details](../blood/tests/completion_details.py), [document_fonts](../blood/tests/document_fonts.py), [mitex](../blood/tests/mitex.py), [desktop](../blood/tests/desktop.py) |
 | `context_menu` | Inline menus, right-click, flyouts and dismissal | Port | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [context](../blood/tests/context.py), [scene_parity](../blood/tests/scene_parity.py) |
-| `controls` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py) |
+| `controls` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py), [gestures](../blood/tests/gestures.py) |
 | `diagnostic_fix` | Liquid selection checks and suggested repairs | Deferred | — |
 | `diagnostic_fix_setup` | Liquid selection checks and suggested repairs | Deferred | — |
 | `diagnostics` | Successful compiler warnings, failures and output | Port | [compiler_warnings](../blood/tests/compiler_warnings.py), [tex_warnings](../blood/tests/tex_warnings.py), [tex_ui](../blood/tests/tex_ui.py) |
@@ -32,9 +32,9 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `editor_preferences` | Syntax, guides, local uses and literal highlights | Port | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) |
 | `effects_pacing` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effect_gallery](../blood/tests/effect_gallery.py), [effects_pacing](../blood/tests/effects_pacing.py), [water](../blood/tests/water.py), [water_pacing](../blood/tests/water_pacing.py), [input_latency](../blood/tests/input_latency.py), [key_repeat](../blood/tests/key_repeat.py) |
 | `empty` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py), [repository](../blood/tests/repository.py) |
-| `explorer_files` | File and folder operations | Port | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py), [chooser](../blood/tests/chooser.py) |
-| `explorer_scroll` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
-| `explorer_toggle` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
+| `explorer_files` | File and folder operations | Port | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py), [chooser](../blood/tests/chooser.py), [inline_edits](../blood/tests/inline_edits.py) |
+| `explorer_scroll` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py), [scroll_tracks](../blood/tests/scroll_tracks.py) |
+| `explorer_toggle` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py), [scroll_tracks](../blood/tests/scroll_tracks.py) |
 | `file_versions` | macOS version history and restoration | Native | [versions](../blood/tests/versions.py) |
 | `find` | Find and replace | Port | [find](../blood/tests/find.py), [desktop](../blood/tests/desktop.py), [settings_search](../blood/tests/settings_search.py) |
 | `focus` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py), [shelves](../blood/tests/shelves.py), [panels](../blood/tests/panels.py), [find](../blood/tests/find.py), [filters](../blood/tests/filters.py), [previews](../blood/tests/previews.py), [preview_fields](../blood/tests/preview_fields.py), [directional](../blood/tests/directional.py), [settings_fields](../blood/tests/settings_fields.py), [chooser](../blood/tests/chooser.py), [form_fields](../blood/tests/form_fields.py) |
@@ -72,12 +72,12 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [live](../blood/tests/live.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `preview_find` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py), [preview_fields](../blood/tests/preview_fields.py), [preview_local_files](../blood/tests/preview_local_files.py) |
 | `preview_jump` | SyncTeX, source navigation, reveal and follow edits | Port | [preview_jump](../blood/tests/preview_jump.py), [preview_follow](../blood/tests/preview_follow.py), [synctex](../blood/tests/synctex.py) |
-| `preview_keyboard` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py) |
+| `preview_keyboard` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py), [gestures](../blood/tests/gestures.py) |
 | `print_pdf` | Print source or PDF | Native | [printing](../blood/tests/printing.py) |
 | `problems_focus` | Problems and Activity | Port | [panels](../blood/tests/panels.py), [ltex](../blood/tests/ltex.py) |
 | `rectangle` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py), [helper_shutdown](../blood/tests/helper_shutdown.py) |
 | `save_conflict` | Disk conflicts, three-way merge and local reload | Port | [reload](../blood/tests/reload.py), [save_conflict](../blood/tests/save_conflict.py), [undo](../blood/tests/undo.py) |
-| `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py) |
+| `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py), [repository](../blood/tests/repository.py), [scroll_tracks](../blood/tests/scroll_tracks.py) |
 | `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py), [window_input](../blood/tests/window_input.py), [key_repeat](../blood/tests/key_repeat.py) |
 | `settings_links` | Settings links and foreground browser activation | Native | [settings_links](../blood/tests/settings_links.py), [settings_search](../blood/tests/settings_search.py), [services](../blood/tests/services.py), [guide](../blood/tests/guide.py) |
 | `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings_fields](../blood/tests/settings_fields.py), [settings_hint](../blood/tests/settings_hint.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py), [form_fields](../blood/tests/form_fields.py) |
@@ -97,7 +97,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `tex_intelligence` | TexLab, Badness and formatting | Port | [tex](../blood/tests/tex.py), [formatting](../blood/tests/formatting.py) |
 | `tex_magic` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |
 | `tex_math_conversion` | Math conversions, arrows, brackets and format-after-conversion | Port | [equations](../blood/tests/equations.py) |
-| `tex_preview_scroll` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py) |
+| `tex_preview_scroll` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py), [gestures](../blood/tests/gestures.py) |
 | `tex_refactor` | Macros, labels, references and project renames | Port | [macros](../blood/tests/macros.py), [labels](../blood/tests/labels.py), [rename](../blood/tests/rename.py) |
 | `tex_reference_hover` | Hover, definition, references and documentation | Port | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) |
 | `tex_save` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |
@@ -630,7 +630,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-74 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+73 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -678,7 +678,8 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `preview-window` | Registered |
 | `problems-panel` | Registered |
 | `rainbow-brackets` | Registered |
-| `rename-dialog` | Registered |
+| `rename-dialog` | Missing |
+| `rename-inline` | Additional |
 | `save-dialog` | Registered |
 | `settings-colors` | Registered |
 | `settings-compiler` | Additional |

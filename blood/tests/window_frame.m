@@ -59,6 +59,8 @@ static bool verify_backing(uint64_t host, bool dark, bool clear, float from, flo
     NSView *selected = frost ? s->frost_view : s->glass_view;
     if (frost && glass > 0.002f &&
         (s->frost_view.blendingMode != NSVisualEffectBlendingModeBehindWindow ||
+         s->frost_view.material != NSVisualEffectMaterialUnderWindowBackground ||
+         !NSEqualRects(s->frost_view.frame,s->window.contentView.bounds) ||
          s->frost_view.state != NSVisualEffectStateActive)) return false;
     return glass > 0.002f ? (selected && !selected.hidden && fabs(selected.alphaValue - glass)<0.001) :
                             (!selected || selected.hidden);
@@ -110,6 +112,8 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
         !verify_backing(host, false, true, 0, 0.5f, false, false) || !verify_backing(host, true, true, 0.3f, 0.8f, true, false) ||
         !verify_backing(host, true, true, 0, 0, false, false) || !verify_backing(host, true, false, 0, 0, false, false) ||
         !verify_backing(host, true, true, 0.6f, 0.6f, false, true) ||
+        !verify_backing(host, false, true, 1.0f, 1.0f, false, true) ||
+        !verify_backing(host, true, true, 1.0f, 1.0f, false, true) ||
         !verify_backing(host, false, true, 0.7f, 0, true, true) ||
         !verify_backing(host, true, true, 0, 0.5f, false, false) ||
         !verify_backing(host, false, true, 0, 0.5f, false, true) ||

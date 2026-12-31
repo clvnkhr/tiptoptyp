@@ -101,9 +101,13 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
     if pos<t.len() { let _=hinted_run(mut sheet,a,row,t,pos,t.len(),col,y,normal,pt,ui.FACE_USER) }
 }
 
+// The editor and Comfy paper use the same layer over the window tint.
+fn Sheet.workspace_tint(mut sheet:Sheet,p:Swatches) {
+    sheet.fill(rect(0.0,0.0,sheet.bounds.w,sheet.bounds.h),p.bg.with_alpha(0.10))
+}
 fn TextArea.code_sheet(a:TextArea,b:ui.Rect,p:Swatches) -> Sheet {
     let sheet=Sheet { bounds:b }
-    sheet.fill(rect(0.0,0.0,b.w,b.h),p.bg.with_alpha(0.10))
+    sheet.workspace_tint(p)
     if a.gutter>10.0 { sheet.fill(rect(a.gutter-7.0,0.0,0.5,b.h),p.muted.with_alpha(0.28)) }
     move sheet
 }

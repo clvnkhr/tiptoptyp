@@ -295,7 +295,9 @@ static NSData *pdfPixels(TTArchive *a, TTDict spec, NSUInteger index, int w, int
         pdf.releasePage(page);
         return nil;
     }
-    memset(rgba,255,length);
+    // mmap supplies a transparent canvas. Explicit PDF fills, graphics
+    // and the alpha coverage of the glyphs survive the page-color map.
+    if (![spec[@"shared_paper"] boolValue]) memset(rgba,255,length);
     void *bitmap = pdf.bitmap(w,h,4,rgba,w*4);
     if (bitmap) {
         // FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER gives Blood UI RGBA pixels.
@@ -313,6 +315,35 @@ static NSData *pdfPixels(TTArchive *a, TTDict spec, NSUInteger index, int w, int
     }];
 }
 
+// Tinymist's per-page PNG renderer flattens the automatic page fill
+// onto white (the "fill" export option applies only to merged pages).
+// Peel the white matte from the paper and antialiasing at its edge.
+// Keep colored page fills, already transparent pixels and the interior
+// of colored artwork intact. A PDF has native coverage and skips this.
+static inline BOOL paperWhite(const uint8_t *p) {
+    return (p[0] & p[1] & p[2]) == 255;
+}
+static void clearPageMatte(uint8_t *p, int w, int h) {
+    const size_t stride = (size_t)w*4, size = stride*h;
+    // Leave a custom full-bleed background alone.
+    if (!paperWhite(p) && !paperWhite(p+stride-4) &&
+        !paperWhite(p+size-stride) && !paperWhite(p+size-4)) return;
+    for (size_t i=0; i<size; i+=4) {
+        uint8_t *pixel = p+i;
+        if (pixel[3] != 255) continue;
+        int white = MIN(pixel[0],MIN(pixel[1],pixel[2]));
+        if (!white) continue;
+        if (white == 255) { pixel[3] = 0; continue; }
+        if (!(i >= stride && paperWhite(pixel-stride)) &&
+            !(i+stride < size && paperWhite(pixel+stride)) &&
+            !(i%stride && paperWhite(pixel-4)) &&
+            !((i+4)%stride && paperWhite(pixel+4))) continue;
+        int ink = 255-white;
+        for (int k=0; k<3; ++k) pixel[k] = ((pixel[k]-white)*255+ink/2)/ink;
+        pixel[3] = ink;
+    }
+}
+
 static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
     int w = [spec[@"width"] intValue], h = [spec[@"height"] intValue];
     NSUInteger index = [spec[@"index"] unsignedIntegerValue];
@@ -320,7 +351,8 @@ static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
         w > 8192 || h > 8192 || (int64_t)w*h > 18000000) return nil;
     if (!a.image && !png) return pdfPixels(a,spec,index,w,h);
     NSMutableData *pixels = [NSMutableData dataWithLength:(NSUInteger)w*h*4];
-    if (png) memset(pixels.mutableBytes,255,pixels.length);
+    BOOL shared=png && [spec[@"shared_paper"] boolValue];
+    if (png && !shared) memset(pixels.mutableBytes,255,pixels.length);
     CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)(png ?: a.bytes),NULL);
     if (!source) return nil;
     NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
@@ -338,7 +370,7 @@ static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
     }
     CGImageRelease(thumb);
     if (!ctx) return nil;
-    if (!png) {
+    if (!png || shared) {
         // Oriented images and oversized thumbnails use ImageIO. Blood
         // uploads straight-alpha textures, unlike this bitmap context.
         uint8_t *rgba = pixels.mutableBytes;
@@ -347,7 +379,8 @@ static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
             if (alpha && alpha < 255)
                 for (int k=0; k<3; k++) rgba[i+k] = MIN(255, (rgba[i+k]*255+alpha/2)/alpha);
         }
-        return pixels;
+        if (!png) return pixels;
+        clearPageMatte(rgba,w,h);
     }
     pageColors(pixels.mutableBytes,w,h,spec);
     return pixels;

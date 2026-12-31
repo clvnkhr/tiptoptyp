@@ -607,6 +607,8 @@ python3 tests/menus.py --capture
 python3 tests/palette.py --capture
 python3 tests/action_menus.py --capture
 python3 tests/appearance.py
+python3 tests/comfy.py --capture
+python3 tests/comfy.py --interactive --capture
 python3 tests/effects.py --capture
 python3 tests/effect_gallery.py --capture
 make
@@ -1258,7 +1260,12 @@ the tint. For **Window effect**, choose **Soft blur** for a frosted backdrop,
 **Effect strength** controls how much of the material shows through the tint.
 The two fades can run in different directions. An opaque window hides both
 effects. Existing profiles retain their blur switch and strength, with Glass
-as the default. The preview page has its own background.
+as the default. Maximum Soft blur applies the full native material.
+macOS chooses its blur radius. With **Comfy background** and matching
+light or dark pages the paper shares the editor’s window tint, including
+its opacity and fade. Document ink and colored page fills stay visible.
+Turning Comfy off or choosing the opposite page appearance restores
+opaque paper.
 Control-Command-F toggles full screen.
 The editor temporarily uses an opaque background there and restores the
 current choices on exit.
@@ -1273,7 +1280,7 @@ scope. Click any visible header to jump to that line.
 
 Right-click or Control-click in the source, or press Shift-F10 to open the editor menu. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
 
-For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
+For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source and status against the maintained app-only gallery. It checks Comfy paper against the editor. `tests/comfy.py` measures both surfaces at the same height, including during a fade. The blur effect belongs to the compositor and is not part of the captured framebuffer.
 
 The first source with a preview stays visible as you open more tabs.
 Click the eye beside another source to pin it or choose **Follow active

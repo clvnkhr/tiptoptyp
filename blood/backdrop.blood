@@ -18,9 +18,13 @@ fn Backdrop.translucent(b:Backdrop) -> bool { b.start<1.0 || b.end<1.0 }
 fn directional(value:str) -> bool {
     value=="left" || value=="right" || value=="up" || value=="down"
 }
-fn effect_mix(radius:u64) -> f32 {
+fn effect_mix(radius:u64,soft:bool) -> f32 {
     let r=std.num.min(50u64,radius).to_f32()
-    r/(r+6.0)
+    if !soft { return r/(r+6.0) }
+    // macOS chooses the blur kernel. Fade out the remaining sharp image
+    // completely at maximum strength, even with a clear tint.
+    let sharp=(50.0-r)*6.0/(50.0*(r+6.0))
+    1.0-sharp*sharp
 }
 fn backdrop(prefs:Preferences,dark:bool) -> Backdrop {
     let b=Backdrop { dark }
@@ -35,14 +39,15 @@ fn backdrop(prefs:Preferences,dark:bool) -> Backdrop {
     b.vertical=fade=="up" || fade=="down"
     if b.translucent() && (field(fields,"blur").as_bool() ?? true) {
         let direction=string(fields,"blur_fade")
-        let main=effect_mix(field(fields,"blur_radius").as_u64() ?? 8)
-        let far=if directional(direction) { effect_mix(field(fields,"blur_end_radius").as_u64() ?? 0) } else { main }
+        let soft=string(fields,"material")=="SoftBlur"
+        let main=effect_mix(field(fields,"blur_radius").as_u64() ?? 8,soft)
+        let far=if directional(direction) { effect_mix(field(fields,"blur_end_radius").as_u64() ?? 0,soft) } else { main }
         let flip=direction=="left" || direction=="up"
         b.effect_from=if flip { far } else { main }
         b.effect_to=if flip { main } else { far }
         b.effect_vertical=direction=="up" || direction=="down"
         let peak=std.num.max(main,far)
-        if string(fields,"material")=="SoftBlur" { b.frost=peak } else { b.glass=peak }
+        if soft { b.frost=peak } else { b.glass=peak }
     }
     b
 }
@@ -178,7 +183,12 @@ test "glass fades are independent of tint direction and keep a clear endpoint" {
     let clear=backdrop(p,false)
     assert clear.translucent() && clear.glass==0.0 && clear.effect_from==clear.effect_to
 }
-test "choosing frost preserves the old tint, fade and strength and disables glass" {
+test "maximum frost fills the backdrop without any direct view through the clear window" {
+    assert effect_mix(0,true)==0.0 && effect_mix(50,true)==1.0 && effect_mix(100,true)==1.0
+    assert effect_mix(8,true)>0.85 && effect_mix(18,true)>0.97
+    for i in 1u64..51u64 { assert effect_mix(i,true)>effect_mix(i-1,true) }
+}
+test "choosing frost preserves the old tint and fade, and disables glass" {
     let p=Preferences {}
     p.put("window_background.opacity_percent",.from_u64(49))
     p.put("window_background.blur_radius",.from_u64(18))
@@ -187,10 +197,10 @@ test "choosing frost preserves the old tint, fade and strength and disables glas
     assert old.glass==0.75 && old.frost==0.0
     assert p.window_effect("SoftBlur") && p.validate().is_empty()
     let b=backdrop(p,true)
-    assert !b.same_material(old) && b.start==0.49 && b.effect_vertical && b.glass==0.0 && b.frost==old.glass
+    assert !b.same_material(old) && b.start==0.49 && b.effect_vertical && b.glass==0.0 && b.frost==effect_mix(18,true)
     let c=b.corners()
     for i in 0..4 {
-        assert c[i].glass_opacity==0.0 && c[i].frost_opacity==if i<2 { 0.0 } else { 0.75 }
+        assert c[i].glass_opacity==0.0 && c[i].frost_opacity==if i<2 { 0.0 } else { b.frost }
     }
     let full=b.displayed(true)
     assert full.frost==0.0 && full.glass==0.0 && !full.translucent()

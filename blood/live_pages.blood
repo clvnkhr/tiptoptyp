@@ -48,7 +48,7 @@ fn Server.refresh_pages(mut s:Server,key:Key) needs { Native } {
     schedule("tinymist.delay.${s.sequence}",if s.pages.retained.is_none() { 10u64 } else { 130u64 },s.token)
 }
 fn PageBatch.params(b:PageBatch,path:str) -> str {
-    "{\"command\":\"tinymist.exportPng\",\"arguments\":[${quote(path)},{\"pages\":[\"${b.first}-${b.last}\"],\"ppi\":${b.ppi},\"fill\":\"#ffffff\"}]}"
+    "{\"command\":\"tinymist.exportPng\",\"arguments\":[${quote(path)},{\"pages\":[\"${b.first}-${b.last}\"],\"ppi\":${b.ppi}}]}"
 }
 fn Server.export_pages(mut s:Server,edition:Edition,page:u64,ppi:u64=144) needs { Native } {
     if s.pages.folder.is_empty() || s.pages.generation!=edition.generation { return }
