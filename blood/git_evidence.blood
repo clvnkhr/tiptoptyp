@@ -1,0 +1,108 @@
+namespace tiptoptyp
+
+// The Git worker owns repository metadata. Only these relative names, statuses
+// and bounded excerpts can reach the separate model worker.
+@derive(std.Json)
+struct CommitFile { path:str,status:str,patch:str="" }
+@derive(std.Json)
+struct CommitContext { scope:str,files:Vec<CommitFile>=[],omitted:u64=0,abbreviated:bool=false }
+@derive(std.Json)
+enum CommitRead { Prepared(CommitContext),Checked,Changed,Private }
+
+fn commit_private(s:str) -> bool {
+    let lower=s.ascii_lower_str()
+    for marker in ["private key","api_key","api-key","apikey","password","authorization:","bearer ",
+                   "secret","access_token","access-token","auth_token","ghp_","github_pat_","sk-proj-","sk-ant-","aws_access","akia","xoxb-"] {
+        if lower.contains(marker) { return true }
+    }
+    lower.contains("://") && lower.contains("@")
+}
+fn commit_path(r:Review,folder:str,f:Tracked) -> Option<str> {
+    if f.special || f.conflict || !git_project_file(f.path) || ai_private_path(f.path) || commit_private(f.path) { return .None }
+    let rel=git_relative("${r.root}/${f.path}",folder)
+    if rel.is_empty() || matches_name(extension(rel),"key pem crt p12 pfx jks env kdbx keystore") { return .None }
+    .Some(move rel)
+}
+// Never diff a live working tree, run a textconv driver or trust an index
+// that changed during a request. Read the reviewed blobs by object ID.
+fn commit_blob(root:str,object:str) -> Option<str> needs { Native,std.sys.Process } {
+    if object.is_empty() { return .Some("") }
+    let blob=git_run(root,["--no-replace-objects","cat-file","blob",object.clone()])
+    if blob.code!=0 || !ai_plain_text(blob.text) { return .None }
+    .Some(move blob.text)
+}
+fn commit_excerpt(before:str,after:str,budget:u64) -> Option<str> {
+    let diff=compare_lines(before,after)
+    if diff.coarse { return .None }
+    let patch=""
+    for h in diff.hunks {
+        let c=h.bytes(diff)
+        // Omit a large hunk intact instead of cutting a line (or a secret)
+        // in half. A names-only entry remains useful for a large rewrite.
+        if patch.len()+c.old.end-c.old.start+c.new.end-c.new.start>budget { return .None }
+        diff_body(mut patch,c.old.text(before),"-")
+        diff_body(mut patch,c.new.text(after),"+")
+        if patch.len()>budget { return .None }
+    }
+    if commit_private(patch) { return .None }
+    .Some(move patch)
+}
+fn staged_excerpt(r:Review,f:Tracked,budget:u64) -> Option<str> needs { Native,std.sys.Process } {
+    let old=if f.staged=="A" || r.head.is_empty() { "" } else { "${r.head}:${f.path}" }
+    let current=if f.staged=="D" { "" } else { f.index.clone() }
+    let before=commit_blob(r.root,old)?
+    let after=commit_blob(r.root,current)?
+    commit_excerpt(before,after,budget)
+}
+fn commit_evidence(plan:GitPlan) -> CommitRead needs { Native,std.sys.Process } {
+    let expected:view Review=plan.review
+    if expected.root.is_empty() || !expected.commit_scope().available() { return .Changed }
+    let now=git_snapshot(plan.workspace,"",false)
+    if !now.error.is_empty() || now.review!=expected { return .Changed }
+    if plan.action=="check_message" { return .Checked }
+    let index=expected.staged()
+    let area=if index { GitArea.Index } else { GitArea.Worktree }
+    let context=CommitContext { scope:if index { "staged" } else { "all (names only)" } }
+    let folder=send("path",plan.workspace)
+    let paths=8192u64
+    let budget=16384u64
+    let attempts=0u64
+    for f in expected.changes {
+        if f.status(area).is_empty() || f.special || f.conflict { continue }
+        let .Some(path)=commit_path(expected,folder,f) else { context.omitted+=1;continue }
+        if context.files.len()>=32 || path.len()>paths { context.omitted+=1;continue }
+        paths-=path.len()
+        let row=CommitFile {path:move path,status:f.status(area).to_owned()}
+        if index && attempts<12 && budget!=0 && ai_file_allowed(f.path) {
+            attempts+=1
+            if staged_excerpt(expected,f,budget) is .Some(patch) {
+                budget-=patch.len()
+                row.patch=move patch
+            } else { context.abbreviated=true }
+        } else if index { context.abbreviated=true }
+        context.files.push(move row)
+    }
+    if context.files.is_empty() { return .Private }
+    .Prepared(move context)
+}
+
+test "commit evidence stays under the workspace and excludes common private paths" {
+    let r=Review { root:"/repo" }
+    assert commit_path(r,"/repo/doc",Tracked {path:"doc/数.tex"})==.Some("数.tex")
+    for path in ["outside.typ","doc-old/here.typ","doc/.env","doc/.config/a","doc/credentials.json",
+                 "doc/key.P12","doc/secret.txt","doc/../outside","doc/notes\n"] {
+        assert commit_path(r,"/repo/doc",Tracked {path:path.clone()}).is_none()
+    }
+    assert commit_path(r,"/repo",Tracked {path:"file",special:true}).is_none()
+    assert commit_path(r,"/repo",Tracked {path:"file",conflict:true}).is_none()
+}
+test "commit excerpts are bounded, ignore unchanged text and avoid credential-shaped content" {
+    let a="Header\nThe old proof.\nAppendix\n"
+    let b="Header\nThe new proof.\nAppendix\n"
+    assert commit_excerpt(a,b,60)==.Some("-The old proof.\n+The new proof.\n")
+    assert commit_excerpt(a,b,28).is_none()
+    assert commit_excerpt("a\nb\nc\n","",6).is_none()
+    for unsafe in ["PASSWORD=abc","api_key: abc","-----BEGIN OPENSSH PRIVATE KEY-----","token = ghp_test","https://abc:x@a.test"] {
+        assert commit_excerpt(a,unsafe,240).is_none() && commit_excerpt(unsafe,b,240).is_none()
+    }
+}

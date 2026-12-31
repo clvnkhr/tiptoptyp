@@ -759,6 +759,13 @@ during a status scan. Use `wait git` before submitting. Inspect the
 `button git.submit` or `key cmd+enter`. Escape parks the draft.
 A successful commit clears only the submitted revision.
 
+`commit-draft` returns the Git field's phase (`idle`, `waiting`, `review`
+or `error`), request number, byte counts and visible row range. The
+response omits message text. Shipping builds keep `drive` offline even
+when a provider is selected. `tests/ai_commit.py` uses the dedicated
+fixture binary and a loopback server to test `git.ai.use`, `git.ai.retry`,
+`git.ai.stop`, typing, preedit, undo and explicit submission.
+
 ```sh
 blood/out/ttt drive --pdfium path/to/changed.typ <<'END'
 wait git

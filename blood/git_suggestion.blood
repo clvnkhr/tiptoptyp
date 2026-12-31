@@ -1,0 +1,136 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq,std.Json)
+struct DraftKey { request:u64,owner:u64,basis:u64,revision:u64 }
+@derive(std.Json)
+struct CommitPrompt { key:DraftKey,profile:AIProfile }
+@derive(std.Json)
+enum CommitResult { Suggestion(str),Issue(str),Dismiss }
+@derive(std.Json)
+struct CommitReply { key:DraftKey,result:CommitResult }
+fn DraftKey.reply(key:DraftKey,move result:CommitResult) needs { Native } {
+    post("git.suggestion",CommitReply { key,result:move result })
+}
+fn Preferences.commit_profile(p:Preferences) -> Option<AIProfile> {
+    if !p.enabled("ai_commit_suggestions",true) { return .None }
+    let profile=p.ai()
+    if profile.provider==.Off { .None } else { .Some(move profile) }
+}
+enum CommitStep { Delay(u64),Reading(u64),Generating(u64),Checking { token:u64,text:str } }
+struct DraftWork { request:CommitPrompt,step:CommitStep }
+struct CommitAssistant { last:u64=0,job:Option<DraftWork>=.None }
+
+fn CommitStep.accepts(step:CommitStep,action:str,token:u64) -> bool {
+    match step {
+        .Delay(t)=>action=="draft.tick" && token==t,
+        .Reading(t)|.Generating(t)|.Checking {token:t,..}=>action=="done" && token==t,
+    }
+}
+fn CommitAssistant.admit(mut a:CommitAssistant,serial:u64) -> bool {
+    if serial<=a.last { return false }
+    a.last=serial
+    true
+}
+fn Workspace.owns_draft(w:Workspace,key:DraftKey) -> bool {
+    key.basis!=0 && key.basis==w.git.basis && !w.git.phase.writing() && w.sidebar && !w.maximized &&
+        (if w.tabs.is_empty() { key.owner==0 } else { key.owner==w.tabs[w.active].owner }) && !w.git_changed()
+}
+fn Workspace.stop_drafting(mut w:Workspace) needs { Native } {
+    let .Some(job)=std.mem.replace(mut w.drafting.job,.None) else { return }
+    match job.step {
+        .Delay(_)=>schedule("draft.tick",0,0),
+        .Reading(t)|.Generating(t)|.Checking {token:t,..}=>cancel(t),
+    }
+    job.request.key.reply(.Dismiss)
+}
+fn Workspace.draft_event(mut w:Workspace,e:Event) needs { Native } {
+    if e.action=="draft.stop" {
+        if w.drafting.job is .Some(job) && job.request.key.request==e.token { w.stop_drafting() }
+        return
+    }
+    let .Ok(request)=try std.json.decode<CommitPrompt>(e.value) else { return }
+    let key=request.key
+    if e.owner!=key.owner || key.request!=e.token || !w.drafting.admit(e.token) { return }
+    w.stop_drafting()
+    if !w.owns_draft(key) || w.prefs.commit_profile()!=.Some(request.profile.clone()) {
+        key.reply(.Dismiss)
+        return
+    }
+    let issue=request.profile.problem()
+    if !issue.is_empty() { key.reply(.Issue(move issue));return }
+    if send("web.offline","")=="yes" { key.reply(.Issue("AI requests are disabled in isolated sessions."));return }
+    let token=w.fresh()
+    w.drafting.job=.Some(DraftWork { request:move request,step:.Delay(token) })
+    schedule("draft.tick",360,token)
+}
+fn Workspace.read_evidence(w:Workspace,token:u64,check:bool) -> bool needs { Native } {
+    let process=w.git_process(token)
+    process.seconds=18
+    process.env.insert("GIT_NO_LAZY_FETCH","1")
+    for p in [AIProvider.OpenAI,.OpenCode,.Studio] { process.env.insert(p.environment(),"") }
+    let plan=GitPlan { workspace:w.root.clone(),review:w.git.snapshot.review.clone(),
+        action:if check { "check_message" } else { "prepare_message" } }
+    process.launch(std.json.encode(plan)).is_empty()
+}
+fn valid_subject(text:str) -> bool {
+    if text.is_empty() || text.len()>4096 || text.starts_with("```") { return false }
+    for c in text.chars() {
+        if c<32 && c!=10 && c!=9 || c==127 || (c>=0x202a && c<=0x202e) || (c>=0x2066 && c<=0x2069) { return false }
+    }
+    true
+}
+// A scan, an inference and the final check each have their own process
+// token. The inference worker never sees the complete local Git plan.
+fn Workspace.draft_step(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !(w.drafting.job is .Some(job) && job.step.accepts(e.action,e.token)) { return false }
+    let .Some(job)=std.mem.replace(mut w.drafting.job,.None) else { return false }
+    let key=job.request.key
+    if !w.owns_draft(key) || w.prefs.commit_profile()!=.Some(job.request.profile.clone()) {
+        key.reply(.Dismiss)
+        return true
+    }
+    let token=w.fresh()
+    let failed="Could not read the Git changes. Refresh Git and try again."
+    if job.step is .Delay(_) {
+        if !w.read_evidence(token,false) { key.reply(.Issue(failed));return true }
+        job.step=.Reading(token)
+    } else if job.step is .Generating(_) {
+        let answer=ai_result(e)
+        if answer is .Failed(issue) { key.reply(.Issue(issue.clone()));return true }
+        let .Suggestion(raw)=move answer else { key.reply(.Issue("No message returned."));return true }
+        let text=raw.replace("\r\n","\n").trim()
+        if !valid_subject(text) { key.reply(.Issue("The provider returned an invalid commit message."));return true }
+        if !w.read_evidence(token,true) { key.reply(.Issue(failed));return true }
+        job.step=.Checking {token,text:move text}
+    } else {
+        if e.value!="0" { key.reply(.Issue(failed));return true }
+        let .Ok(data)=try std.json.decode<CommitRead>(string(parse(send("payload","")),"out")) else {
+            key.reply(.Issue(failed))
+            return true
+        }
+        if data is .Changed { key.reply(.Issue("Files changed. Refresh Git and try again."));return true }
+        if data is .Private { key.reply(.Issue("No eligible project files to describe."));return true }
+        if job.step is .Checking {text,..} && data is .Checked { key.reply(.Suggestion(text.clone()));return true }
+        let .Prepared(context)=move data else { key.reply(.Issue(failed));return true }
+        if !(job.step is .Reading(_)) { key.reply(.Issue(failed));return true }
+        let input=std.json.encode(context)
+        let model=AIJob { profile:job.request.profile.clone(),operation:.Generate(AIRequest { task:.Commit,input:move input }) }
+        if !model.launch(token).is_empty() { key.reply(.Issue("Could not start the assistant."));return true }
+        job.step=.Generating(token)
+    }
+    w.drafting.job=.Some(move job)
+    true
+}
+
+test "commit suggestion tickets reject delayed, repeated and unrelated replies" {
+    let d=CommitAssistant {}
+    assert d.admit(6) && !d.admit(6) && !d.admit(5) && d.admit(7)
+    let phase=CommitStep.Delay(15)
+    assert phase.accepts("draft.tick",15) && !phase.accepts("done",15)
+    for step in [CommitStep.Reading(16),.Generating(17),.Checking {token:18,text:"Review"}] {
+        assert !step.accepts("done",15) && !step.accepts("draft.tick",16)
+        assert step.accepts("done",17)==(step is .Generating(_))
+    }
+    assert !valid_subject("") && !valid_subject("abc\u{202e}def") && !valid_subject("text\nbad\u{0}")
+    assert valid_subject("Estimate the curve\n\nCompare α and β.")
+}

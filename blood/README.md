@@ -1491,6 +1491,26 @@ Command-Option-S stages the current change, Command-Option-U unstages it and
 Command-Option-R reverts it as an undoable edit. Use the up and down arrows
 with Command-Option to move between changes.
 
+With an AI provider selected, focusing an empty message field requests a
+suggestion after a short pause. Turn off **Suggest Git commit messages**
+in **Settings → AI assistant** to keep Git entirely manual. This can be
+done before selecting a provider.
+
+* If something is staged, the request includes staged change types,
+  workspace-relative names and bounded excerpts of changed lines from
+  the reviewed Git blobs. Later edits to those files stay local.
+* Otherwise it includes only saved change types and names. No working
+  tree contents, author, commit log or remote URL are added.
+* At most 32 names, 12 text files and 16 KiB of changed lines are used.
+  Hidden and common private paths are excluded. The filters cannot
+  detect every secret. Disable the feature for confidential projects.
+
+The faint text is a proposal. Use **Tab** or **Use suggestion** to put it
+in the field. You can edit or undo this like any other insertion.
+The circular arrow requests another message. Escape dismisses the
+suggestion. Typing immediately cancels it. Nothing is staged or committed
+by generating or accepting a suggestion.
+
 Type a commit message at the top of Git. Return adds a line. The field
 grows to four lines and scrolls for longer messages. Escape
 returns to the editor and keeps the draft for this workspace. Check the

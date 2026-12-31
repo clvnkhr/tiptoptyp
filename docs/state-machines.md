@@ -1085,6 +1085,21 @@ A commit write carries that generation
 and the draft revision through the worker. Only a successful receipt for
 that pair can clear the draft. A newer edit, failed write or refresh keeps it.
 
+An enabled assistant starts once on local focus of an empty Git field.
+The window owns the request number, field revision and read-only proposal.
+A stable review ID changes only when the accepted repository snapshot
+changes. It is independent of the status generation that guards submission.
+The workspace pairs those IDs with the document owner and provider.
+A one-shot delay, read-only Git worker, inference and final Git check each
+have a different cancellation token. Only the pending event type and token
+can advance that step. Both reads require the exact reviewed repository.
+The model sees only the bounded staged excerpts and relative names or a
+names-only summary. Typing, preedit, Stop, another review, changing providers
+and owner departure retire pending work. A repeated or late completion
+cannot repopulate the field. The preview and real field have distinct
+scroll targets. Tab or Use inserts one undoable edit. Only the normal
+submit route can write Git. See `blood/tests/ai_commit.py`.
+
 The worker locks the repository directory for writes, then compares the
 reviewed root and identity, branch, commit, staged object IDs, worktree
 file stamps, author and origin with a fresh scan. Hunk staging rechecks

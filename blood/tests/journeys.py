@@ -21,7 +21,7 @@ FIXTURES = ROOT / "blood/out/ttt-fixtures"
 # Reviewed entry points only. Adding a reference to the feature map cannot
 # authorize another executable, the mouse test, or a new command argument.
 BOTH = set("""
-action_menus ai_edits ai_offline ai_settings appearance assets caret_resize comfy gestures inline_edits scroll_tracks autofix bibliography chooser compiler_warnings
+action_menus ai_commit ai_edits ai_offline ai_settings appearance assets caret_resize comfy gestures inline_edits scroll_tracks autofix bibliography chooser compiler_warnings
 completion_details completions context desktop directional document_fonts downloads editor editor_groups equation_tags
 effect_gallery effects input_latency key_repeat embedded encoding explorer external_files filters find fonts form_fields formatting
 git_diff_ui git_ui guide handwriting help helper_shutdown highlights history_archive imported_themes labels
@@ -40,7 +40,7 @@ overleaf_drop overleaf_files overleaf_link overleaf_link_ui overleaf_queue overl
 overleaf_sync package_refresh presence retention source_languages synctex terminal_icons tex tex_builds
 tex_ui versions
 """.split())
-FIXTURE_ONLY = {"ai_edits", "ai_settings", "providers", "package_refresh", "github"}
+FIXTURE_ONLY = {"ai_commit", "ai_edits", "ai_settings", "providers", "package_refresh", "github"}
 NO_CAPTURE = {"desktop", "git_ui", "live", "tables", "tex_builds", "overleaf_sync"}
 SEPARATE = {
     "feature_memory": "opt-in matched runs with installed grammar helpers",

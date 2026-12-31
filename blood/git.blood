@@ -25,6 +25,9 @@ struct Repository {
     hosting: Option<GithubStatus> = .None
     open_comparison: bool = false
     generation: u64 = 0
+    // Identical status scans can rotate command tokens without invalidating
+    // the evidence for a pending commit suggestion.
+    basis: u64 = 0
     marker_token: u64 = 0
 }
 fn GitPhase.busy(g: GitPhase) -> bool { !(g is .Idle) }
@@ -66,18 +69,22 @@ fn Workspace.git_error(mut w: Workspace, error: str) needs { Native } {
     w.render_panel()
     w.chrome()
 }
+fn Workspace.git_process(w:Workspace,token:u64) -> Process needs { Native } {
+    let process=Process {feature:.Git,token,tool:send("executable",""),args:["--git-worker"],cwd:w.root.clone(),seconds:90}
+    process.env.insert("GIT_TERMINAL_PROMPT","0")
+    process.env.insert("LC_ALL","C")
+    let ceilings=git_child_ceilings(w.root)
+    if !ceilings.is_empty() { process.env.insert("GIT_CEILING_DIRECTORIES",move ceilings) }
+    move process
+}
 fn Workspace.git_start(mut w: Workspace, move plan: GitPlan,revision:u64=0) needs { Native } {
     if w.git.phase.writing() { w.message("Wait for the Git operation to finish",.Waiting); return }
     if w.git.phase is .Reading(read) { cancel(read.token) }
     w.git.phase = .Idle
     if w.root.is_empty() { w.git_panel(); return }
     let job = GitTicket { token:w.fresh(),target:w.git.target.clone() }
-    let process = Process { feature:.Git,token:job.token,tool:send("executable",""),args:["--git-worker"],cwd:w.root.clone(),seconds:90 }
+    let process=w.git_process(job.token)
     if plan.action.starts_with("github.") { process.seconds = if plan.action=="github.login" { 1080u64 } else { 390u64 } }
-    process.env.insert("GIT_TERMINAL_PROMPT","0")
-    process.env.insert("LC_ALL","C")
-    let ceilings = git_child_ceilings(w.root)
-    if !ceilings.is_empty() { process.env.insert("GIT_CEILING_DIRECTORIES",move ceilings) }
     plan.active = job.target.path.clone()
     if plan.action == "stage_hunk" || plan.action == "unstage_hunk" {
         plan.scratch = send("scratch","")
@@ -108,7 +115,7 @@ fn Workspace.git_refresh(mut w: Workspace) needs { Native } {
         w.git.open_comparison = false
         w.git.key = .None
         w.git.diff = Changes {}
-        if different { w.git.snapshot = GitSnapshot {}; w.git.hosting = .None }
+        if different { w.git.snapshot = GitSnapshot {}; w.git.hosting = .None; w.git.basis=0 }
         else { w.git.snapshot.file = Baseline {} }
         tell("git.clear","")
     }
@@ -169,7 +176,9 @@ fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
     }
     let update:GitUpdate=if w.git.snapshot.review.root!=snapshot.review.root ||
         w.git.snapshot.review.changes!=snapshot.review.changes { .Status } else { .Rows }
-    if action=="setup_hosted" && snapshot.error.is_empty() {
+    let configured=action=="setup_hosted" && snapshot.error.is_empty()
+    if (!next || configured) && (w.git.basis==0 || w.git.snapshot.review!=snapshot.review) { w.git.basis=e.token }
+    if configured {
         w.git.snapshot = move snapshot
         if next { w.git.snapshot.file = Baseline {} }
         w.git_panel(update)

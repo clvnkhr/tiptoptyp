@@ -367,7 +367,9 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             let previous=s.prefs.get("comment_controls")
+            let provider=s.prefs.commit_profile()
             s.prefs=preferences(json) ?? Preferences {}
+            if s.prefs.commit_profile()!=provider { s.dismiss_message() }
             if previous!=s.prefs.get("comment_controls") { s.code.delimiters=.None;s.before.delimiters=.None }
             s.stage.dialog_keys=s.prefs.dialog_keys()
             s.cancel_rail()
@@ -596,6 +598,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if (try std.json.decode<UndoTree>(json)) is .Ok(tree) { s.graph.load(move tree) }
         },
         "git.compose"=>s.compose_commit(),
+        "git.suggestion"=>if (try std.json.decode<CommitReply>(json)) is .Ok(reply) { s.receive_message(move reply) },
         "git.committed"=>{
             if (try std.json.decode<CommitStamp>(json)) is .Ok(ack) && s.commit.complete(ack) && s.focus==.GitMessage {
                 s.set_focus(.Source)
@@ -606,6 +609,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if data.paths.is_some() || data.rows!=s.rail[1].items || data.offer!=s.commit.offer {
                     if s.stage.down is .Some(h) && (h.name=="explore" && h.owner==1 || h.name=="git.submit") { s.stage.down=.None }
                     s.file_marks.update(data)
+                    if data.offer.basis!=s.commit.offer.basis || data.offer.identity!=s.commit.offer.identity ||
+                        !data.offer.scope.available() || data.offer.gate is .Busy|.Submitting { s.dismiss_message() }
                     if s.commit.update(move data.offer) && s.focus==.GitMessage { s.set_focus(.Source) }
                     s.load_rows(1,move data.rows)
                 }

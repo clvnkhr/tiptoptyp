@@ -29,34 +29,114 @@ fn commit_box_height(lines:u64) -> f32 {
     // line. Giving it less would silently hide the subject at Return.
     if lines<=1 { 24.0 } else { 8.0+18.0*lines.to_f32() }
 }
+@derive(Copy,std.Json)
+struct CommitRows { first:u64=0,visible:u64=1,total:u64=1 }
+fn FieldRows.report_rows(m:FieldRows) -> CommitRows {
+    CommitRows { first:m.first,visible:m.visible,total:m.rows.len() }
+}
+fn CommitComposer.viewport(d:CommitComposer) -> CommitRows {
+    if d.hint is .Preview {field,..} && field.view is .Multiline(m) { return m.report_rows() }
+    if d.field.view is .Multiline(m) { m.report_rows() } else { CommitRows {} }
+}
+fn CommitComposer.scroll_key(d:CommitComposer,owner:u64) -> DraftKey {
+    if d.hint is .Preview {key,..} { key } else { DraftKey { request:0,..d.key(owner) } }
+}
+fn CommitComposer.seek(mut d:CommitComposer,row:u64) {
+    if !(d.hint is .Preview {..}) { d.field.scroll=.Some(row);return }
+    let .Preview {key,field}=std.mem.replace(mut d.hint,.Idle) else { return }
+    field.scroll=.Some(row)
+    d.hint=.Preview {key,field:move field}
+}
+fn CommitComposer.ghost(mut d:CommitComposer,mut sh:Sheet,font:FieldMetrics,r:ui.Rect,p:Swatches) needs { ui.WindowHost } {
+    // Leave the IME anchored to the real empty field and draw just beyond its caret.
+    let box=multiline_bounds(sh.bounds,r)
+    let bounds=rect(box.x+3.0,box.y,box.w-3.0,box.h)
+    let clip=field_clip(sh.bounds,bounds)
+    if clip.w<=0.0 || clip.h<=0.0 { return }
+    let .Preview {key,field}=std.mem.replace(mut d.hint,.Idle) else { return }
+    let ink=Sheet {bounds}
+    field.draw_rows(mut ink,font,bounds,Swatches {ink:p.muted,..p},.Inactive,"")
+    sh.field_ink(move ink,clip)
+    d.hint=.Preview {key,field:move field}
+}
+fn Sheet.draft_button(mut sh:Sheet,mut stage:Stage,box:ui.Rect,name:str,hint:str,icon:str,p:Swatches,request:u64) {
+    let screen=ui_box(sh.bounds,box)
+    if covers(screen,stage.x,stage.y) { sh.fill(box,p.muted.with_alpha(0.16),5.0) }
+    sh.symbol(box,icon,p.ink,11.0,2u8)
+    stage.frame.hit(screen,name,"$request",hint,request)
+}
+fn CommitComposer.suggestion_row(d:CommitComposer,mut sh:Sheet,mut stage:Stage,b:ui.Rect,p:Swatches) {
+    let waiting=d.hint is .Waiting(_)
+    let preview=d.hint is .Preview {..}
+    let close=rect(b.right()-22.0,b.y,22.0,b.h)
+    sh.draft_button(mut stage,close,"git.ai.stop",if waiting { "Stop · Esc" } else { "Dismiss · Esc" },"xmark",p,d.serial)
+    let button=rect(b.x,b.y,b.w-24.0,b.h)
+    if !waiting {
+        button.w-=24.0
+        sh.draft_button(mut stage,rect(close.x-24.0,b.y,22.0,b.h),"git.ai.retry","Try again","arrow.clockwise",p,d.serial)
+    }
+    let screen=ui_box(sh.bounds,button)
+    let active=preview && d.offer.gate==.Ready
+    let error=d.hint is .Error {..}
+    let ink=if active { p.ink } else { p.muted }
+    let rows=d.viewport()
+    let more=preview && rows.total>rows.visible && button.w>=118.0
+    let label=match d.hint {
+        .Error {detail,..}=>short_caption(detail,button.w-22.0),
+        .Waiting(_)=>"Drafting…",
+        .Preview {..} if !active=>"Refreshing…",
+        _=>if button.w>=138.0 && !more { "Use suggestion    ⇥" } else { "Use    ⇥" },
+    }
+    let detail=if d.hint is .Error {detail,..} { detail.clone() } else { d.offer.scope.caption() }
+    let color=if error { p.error } else { p.accent }
+    sh.fill(button,color.with_alpha(if active && covers(screen,stage.x,stage.y) { 0.28 } else if active { 0.19 } else { 0.08 }),5.0)
+    if button.w>85.0 { sh.symbol(rect(b.x+3.0,b.y,17.0,b.h),if error { "info.circle" } else { "sparkles" },color,11.0) }
+    let pad=if button.w>85.0 { 22.0f32 } else { 4.0f32 }
+    sh.text(line_box(rect(b.x+pad,b.y,button.w-pad-3.0,b.h),11.5),label,ink,11.5,ui.FACE_MEDIUM)
+    if more && active {
+        let end=std.num.min(rows.first+rows.visible,rows.total)
+        let count=if rows.visible==1 { "$end/${rows.total}" } else { "${rows.first+1}–$end/${rows.total}" }
+        sh.text(line_box(rect(button.x+70.0,b.y,button.w-77.0,b.h),10.8),count,ink,10.8,ui.FACE_REGULAR,.Right)
+    }
+    stage.frame.hit(screen,if active { "git.ai.use" } else { "git.ai.info" },"${d.serial}",detail,d.serial)
+}
 fn Screen.prepare_commit(mut s:Screen,width:f32) -> f32 needs { ui.WindowHost } {
     if !s.commit_available() { return 0.0 }
     let font=s.stage.field_metrics(std.num.clamp(12.0*s.scale,11.0,14.0))
     font.face=ui.FACE_USER
     s.stage.frame.form_font=font
     if s.focus!=.GitMessage { return 28.0 }
-    let map=s.commit.field.wrap_map(font,width-30.0)
-    let lines=std.num.clamp(map.rows.len(),1u64,4u64)
-    s.commit.field.view=.Multiline(move map)
-    28.0+commit_box_height(lines)
+    if s.commit.hint is .Preview {..} {
+        let .Preview {key,field}=std.mem.replace(mut s.commit.hint,.Idle) else { return 28.0 }
+        field.view=.Multiline(field.wrap_map(font,width-33.0))
+        s.commit.hint=.Preview {key,field:move field}
+    } else { s.commit.field.view=.Multiline(s.commit.field.wrap_map(font,width-30.0)) }
+    28.0+commit_box_height(std.num.clamp(s.commit.viewport().total,1u64,4u64))
 }
 fn Screen.commit_row(mut s:Screen,mut sh:Sheet,p:Swatches) -> f32 needs { ui.WindowHost } {
     let b=sh.bounds
     let scope=s.commit.offer.scope
     if !scope.available() || b.h<18.0 { return 0.0 }
     let active=s.focus==.GitMessage
-    let lines=if active && s.commit.field.view is .Multiline(map) { commit_lines(b.h,map.rows.len()) } else { 1u64 }
+    let lines=if active { commit_lines(b.h,s.commit.viewport().total) } else { 1u64 }
     let box=rect(7.0,2.0,b.w-14.0,std.num.min(b.h-2.0,commit_box_height(lines)))
     s.commit.field.paint(mut sh,mut s.stage.frame,box,p,if active { .Focused } else { .Summary },
-        "Commit message",if active { .Multiline } else { .Single })
+        if s.commit.hint is .Preview {..} { "" } else { "Commit message" },if active { .Multiline } else { .Single })
+    if active && s.commit.hint is .Preview {..} { s.commit.ghost(mut sh,s.stage.frame.form_font,box,p) }
     s.stage.frame.hit(ui_box(b,box),"git.message","","Commit message",1)
     let y=box.bottom()+2.0
     if !active { return y }
+    let view_rows=s.commit.viewport()
+    if box.h>=40.0 && view_rows.total>view_rows.visible {
+        sh.scroll_track(mut s.stage.frame,rect(box.right()-8.0,box.y+2.0,14.0,box.h-4.0),
+            (view_rows.total-view_rows.visible).to_f32(),view_rows.first.to_f32(),view_rows.visible.to_f32(),.Commit(s.commit.scroll_key(s.owner)))
+    }
     let gate=s.commit.offer.gate
     let label=match gate {
         .Ready=>scope.caption(),.Refreshing=>"Refreshing…",.Submitting=>"Committing…",.Busy=>"Git busy…",
     }
     let area=rect(box.x,y,box.w,21.0)
+    if !(s.commit.hint is .Idle) { s.commit.suggestion_row(mut sh,mut s.stage,area,p);return area.bottom()+3.0 }
     let ready=gate==.Ready && s.commit.has_text() && !s.commit.field.composition.active()
     let tint=if scope is .All(_) { s.theme.ink("warning") } else { p.accent }
     let color=if ready { tint } else { p.muted }

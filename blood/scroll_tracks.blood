@@ -4,7 +4,7 @@ namespace tiptoptyp
 // Only the host knows the system's knob style, physical scale and paging policy.
 const SCROLL_EVENT:u32=209u32
 @derive(Copy,Eq)
-enum PaneScrollTarget { Editor, Group(u64,u64), Rail(u64), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(bool), Link(bool), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
+enum PaneScrollTarget { Editor, Group(u64,u64), Rail(u64), Commit(DraftKey), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(bool), Link(bool), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
 @derive(Copy)
 struct ScrollTrack { box:ui.Rect, maximum:f32, visible:f32, thumb:f32, value:f32, target:PaneScrollTarget }
 @derive(Copy)
@@ -199,6 +199,9 @@ fn Screen.scroll_set(mut s:Screen,change:ScrollChange) {
                 m.index=std.num.clamp(m.index,m.first,m.first+m.visible-1)
             }
             s.suggestions=.Some(move m)
+        },
+        .Commit(key)=>if s.focus==.GitMessage && key==s.commit.scroll_key(s.owner) {
+            s.commit.seek(std.f32.round(value).to_u64())
         },
         .Rail(i)=>s.position_shelf(i,value),
         .Panel(i)=>if i<s.lists.len() && s.panel_index()==i {

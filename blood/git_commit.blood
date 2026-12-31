@@ -34,6 +34,7 @@ enum CommitGate { Ready,Refreshing,Submitting,Busy }
 @derive(Eq,std.Json)
 struct CommitOffer {
     identity:str=""
+    basis:u64=0
     generation:u64=0
     scope:CommitScope=.Clean
     gate:CommitGate=.Ready
@@ -44,7 +45,7 @@ fn Repository.offer(g:Repository) -> CommitOffer {
         .Writing { action:.Commit(_),.. }=>.Submitting,_=>.Busy,
     }
     let r:view Review=g.snapshot.review
-    CommitOffer { identity:r.identity.clone(),generation:g.generation,scope:r.commit_scope(),gate }
+    CommitOffer { identity:r.identity.clone(),basis:g.basis,generation:g.generation,scope:r.commit_scope(),gate }
 }
 fn Workspace.compose_commit(mut w:Workspace) needs { Native } {
     let scope=w.git.snapshot.review.commit_scope()
@@ -76,6 +77,8 @@ fn Workspace.submit_commit(mut w:Workspace,e:Event) needs { Native } {
 }
 
 struct CommitComposer {
+    hint:CommitHint=.Idle
+    serial:u64=0
     field:FieldEdit=FieldEdit {}
     offer:CommitOffer=CommitOffer {}
     checked:Option<u64>=.None
@@ -118,24 +121,28 @@ fn Screen.compose_commit(mut s:Screen) {
     s.open_shelf("Git")
     if !s.commit_available() { return }
     s.shelves.scroll.insert("Git",0)
-    s.set_focus(.GitMessage)
+    s.focus_commit()
     s.stage.dirty=true
 }
 fn Screen.send_commit(mut s:Screen) {
     if !s.commit_available() || s.commit.offer.gate!=.Ready || s.commit.field.composition.active() { return }
-    if !s.commit.has_text() { s.compose_commit();return }
+    if !s.commit.has_text() { return }
     let stamp=s.commit.stamp()
     s.emit("git.submit",s.commit.field.value().to_owned(),stamp.revision,0,stamp.generation)
 }
 fn Screen.commit_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
     s.stage.dirty=true
+    if k.code==9 && k.mods==0 && s.commit.hint is .Preview {..} { s.use_message();return true }
+    if k.code==27 && !(s.commit.hint is .Idle) { s.dismiss_message();return true }
     if k.code==27 {
         if s.commit.field.composition.active() { s.commit.field.leave() } else { s.set_focus(.Source) }
         return true
     }
     if k.code==13 && k.mods==1 { s.send_commit();return true }
     s.stage.field_clipboard(k,mut clipboard,.Before)
+    let rev=s.commit.field.doc.rev()
     let handled=s.commit.field.key(k,mut clipboard,true)
+    if rev!=s.commit.field.doc.rev() { s.dismiss_message() }
     s.stage.field_clipboard(k,mut clipboard,.After)
     handled
 }

@@ -137,8 +137,10 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64,notch:u64=0) {
     } else if covers(s.layout.sidebar,x,y) && dy!=0.0 {
         s.tree_hover=.Idle
         if s.stage.frame.at(x,y) is .Some(i) {
-            if s.stage.frame.hits[i].name=="git.message" && s.focus==.GitMessage {
-                if s.commit.field.wheel(s.stage.frame.hits[i].box,dy) { s.stage.dirty=true;return }
+            let hit=s.stage.frame.hits[i].owner
+            let draft=s.stage.frame.hits[i].name=="scroll.track" && hit<s.stage.frame.tracks.len() && s.stage.frame.tracks[hit].target is .Commit(_)
+            if (draft || s.stage.frame.hits[i].name=="git.message") && s.focus==.GitMessage {
+                if s.commit.wheel(s.stage.frame.hits[i].box,dy) { s.stage.dirty=true;return }
             }
             if s.stage.frame.hits[i].name.starts_with("ink.") {
                 if !s.drawing.fresh(s.owner) { return }
@@ -418,6 +420,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.set_focus(responder(h.name) ?? Responder.Source);return }
     if h.name.starts_with("split.") { return }
     if h.name.starts_with("ask.") { s.ask_press(h);return }
+    if h.name.starts_with("git.ai.") { s.message_action(h);return }
     if h.name=="git.message" { s.compose_commit();return }
     if h.name=="git.submit" { s.send_commit();return }
     if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }

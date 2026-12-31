@@ -18,6 +18,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     w.stop_leaf()
     if w.find.panel.visible() { w.close_search() }
     if w.git.phase is .Reading(job) { cancel(job.token) }
+    w.stop_drafting()
     w.git = Repository {}
     tell("git.clear","")
     w.stop_map()

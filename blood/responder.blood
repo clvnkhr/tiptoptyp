@@ -94,7 +94,7 @@ fn Screen.leave_focus(mut s:Screen) {
     // Committed text and field history stay with their owning draft.
     match s.focus {
         .Source=>s.code.marked=.None,
-        .GitMessage=>s.commit.field.leave(),
+        .GitMessage=>{ s.dismiss_message();s.commit.field.leave() },
         .Assistant=>s.askbox.field.leave(),
         .Find(.Query)=>s.query.leave(),
         .Find(.Replacement)=>s.replacement.leave(),

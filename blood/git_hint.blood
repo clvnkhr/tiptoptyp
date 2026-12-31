@@ -1,0 +1,124 @@
+namespace tiptoptyp
+
+// Ghost text has separate layout and scroll, and no path to submission.
+// Only accepting a preview makes one ordinary undoable field edit.
+enum CommitHint {
+    Idle,
+    Waiting(DraftKey),
+    Preview { key:DraftKey,field:FieldEdit },
+    Error { key:DraftKey,detail:str },
+}
+fn CommitComposer.report(d:CommitComposer) -> str {
+    let phase=match d.hint { .Idle=>"idle",.Waiting(_)=>"waiting",.Preview {..}=>"review",.Error {..}=>"error" }
+    let length=if d.hint is .Preview {field,..} { field.value().len() } else { 0u64 }
+    "{\"draft\":{\"phase\":${quote(phase)},\"bytes\":${d.field.value().len()},\"proposal_bytes\":$length,\"rows\":${std.json.encode(d.viewport())},\"request\":${d.serial}}}"
+}
+fn CommitComposer.key(d:CommitComposer,owner:u64) -> DraftKey {
+    DraftKey { request:d.serial,owner,basis:d.offer.basis,revision:d.field.doc.rev() }
+}
+fn CommitComposer.can_suggest(d:CommitComposer) -> bool {
+    d.offer.basis!=0 && d.offer.scope.available() && d.offer.gate is .Ready|.Refreshing &&
+        d.field.value().is_empty() && !d.field.composition.active()
+}
+fn CommitComposer.receive(mut d:CommitComposer,owner:u64,move reply:CommitReply) -> bool {
+    let key=reply.key
+    if !(d.hint is .Waiting(pending) && pending==key) || key!=d.key(owner) || !d.can_suggest() { return false }
+    d.hint=match move reply.result {
+        .Dismiss=>.Idle,
+        .Issue(detail)=>.Error { key,detail:move detail },
+        .Suggestion(text)=>{
+            let field=FieldEdit {}
+            field.reset(text,.End,.External)
+            field.select(0,false)
+            .Preview {key,field:move field}
+        },
+    }
+    true
+}
+fn CommitComposer.use_suggestion(mut d:CommitComposer,owner:u64) -> bool {
+    if !d.can_suggest() || d.offer.gate!=.Ready || !(d.hint is .Preview {key,..} && key==d.key(owner)) { return false }
+    let .Preview {field,..}=std.mem.replace(mut d.hint,.Idle) else { return false }
+    d.field.replace(field.value())
+    true
+}
+fn CommitComposer.wheel(mut d:CommitComposer,r:ui.Rect,dy:f32) -> bool {
+    if !(d.hint is .Preview {..}) { return d.field.wheel(r,dy) }
+    let .Preview { key,field }=std.mem.replace(mut d.hint,.Idle) else { return false }
+    let changed=field.wheel(r,dy)
+    d.hint=.Preview {key,field:move field}
+    changed
+}
+fn Screen.dismiss_message(mut s:Screen) {
+    if s.commit.hint is .Idle { return }
+    if s.commit.hint is .Waiting(key) { s.emit("draft.stop","",0,0,key.request) }
+    s.commit.hint=.Idle
+    if s.stage.down is .Some(h) && h.name.starts_with("git.ai.") { s.stage.down=.None }
+    s.stage.dirty=true
+}
+fn Screen.suggest_message(mut s:Screen) {
+    if s.blurred || s.focus!=.GitMessage || !s.commit_available() || !s.commit.can_suggest() { return }
+    let .Some(profile)=s.prefs.commit_profile() else { return }
+    s.dismiss_message()
+    s.commit.serial+=1
+    let key=s.commit.key(s.owner)
+    s.commit.hint=.Waiting(key)
+    s.emit("draft.start",std.json.encode(CommitPrompt {key,profile:move profile}),0,0,key.request)
+    s.stage.dirty=true
+}
+fn Screen.focus_commit(mut s:Screen) {
+    if s.focus==.GitMessage { return }
+    s.set_focus(.GitMessage)
+    s.suggest_message()
+}
+fn Screen.receive_message(mut s:Screen,move reply:CommitReply) {
+    if s.blurred || s.focus!=.GitMessage || !s.commit_available() { return }
+    if s.commit.receive(s.owner,move reply) { s.stage.dirty=true }
+}
+fn Screen.use_message(mut s:Screen) {
+    if s.focus==.GitMessage && s.commit_available() && s.commit.use_suggestion(s.owner) {
+        s.field_pointer.clear()
+        s.stage.dirty=true
+    }
+}
+fn Screen.message_action(mut s:Screen,h:Hot) {
+    if s.focus!=.GitMessage || h.owner!=s.commit.serial || s.commit.hint is .Idle { return }
+    match h.name {
+        "git.ai.use"=>s.use_message(),
+        "git.ai.retry"=>s.suggest_message(),
+        "git.ai.stop"=>s.dismiss_message(),
+        _=>{},
+    }
+}
+
+test "a Git suggestion is not a draft until accepted and can be undone independently" {
+    let d=CommitComposer { offer:CommitOffer {identity:"book",basis:18,generation:19,scope:.Index(1)},serial:4 }
+    let key=d.key(7)
+    d.hint=.Waiting(key)
+    let text="Describe the heat equation"
+    assert !d.receive(8,CommitReply {key,result:.Dismiss})
+    assert !d.receive(7,CommitReply {key:DraftKey {request:3,..key},result:.Dismiss})
+    d.offer.generation=23
+    assert d.receive(7,CommitReply {key,result:.Suggestion(text.clone())})
+    assert !d.has_text() && !d.receive(7,CommitReply {key,result:.Dismiss})
+    d.offer.basis=24
+    assert !d.use_suggestion(7)
+    d.offer.basis=18
+    assert d.use_suggestion(7) && !d.use_suggestion(7) && d.has_text()
+    assert d.field.value()==text
+    d.field.history(false)
+    assert !d.has_text()
+    d.field.history(true)
+    assert d.field.value()==text
+}
+test "a late AI reply cannot overwrite a typed, cleared or composing commit field" {
+    let d=CommitComposer { offer:CommitOffer {identity:"book",basis:18,scope:.All(1)},serial:2 }
+    let key=d.key(7)
+    d.hint=.Waiting(key)
+    d.field.preedit("文")
+    assert !d.receive(7,CommitReply {key,result:.Suggestion("model")})
+    d.field.leave()
+    d.field.replace("Mine")
+    assert !d.receive(7,CommitReply {key,result:.Suggestion("model")}) && d.field.value()=="Mine"
+    d.field.history(false)
+    assert !d.receive(7,CommitReply {key,result:.Suggestion("model")})
+}

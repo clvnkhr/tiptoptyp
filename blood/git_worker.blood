@@ -282,6 +282,10 @@ fn git_entry() -> u8 needs { Native,std.sys.Process,std.sys.Stdio } {
     let .Ok(input) = try std.sys.Stdio.read_all_bytes(16777216) else { return 1 }
     let .Ok(json) = try std.bytes.Bytes.into_str(move input) else { return 1 }
     let .Ok(plan) = try std.json.decode<GitPlan>(json) else { return 1 }
+    if plan.action=="prepare_message" || plan.action=="check_message" {
+        print_line(std.json.encode(commit_evidence(plan)))
+        return 0
+    }
     let snapshot = git_worker(plan)
     print_line(std.json.encode(snapshot))
     0

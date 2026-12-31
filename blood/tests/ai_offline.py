@@ -2,6 +2,7 @@
 
 import argparse
 
+from ai_commit import draft, repo
 from ai_settings import PROFILE
 from document import configure, workspace
 
@@ -36,6 +37,19 @@ def exercise(o):
         assert s.post("assistant")["assistant"]["phase"] == "closed"
         print(
             "PASS normal drive blocks AI before launch and preserves selection, field and prompt limit"
+        )
+
+    with repo(o, {}, **profile) as (s, git, _):
+        before = git("rev-parse", "HEAD")
+        s.trigger("git.commit")
+        assert draft(s)["phase"] == "error"
+        assert "isolated" in s.controls()["git.ai.info"]["hint"]
+        assert "git.ai.use" not in s.controls()
+        s.post("text", "Manual")
+        assert draft(s)["phase"] == "idle" and "git.submit" in s.controls()
+        assert git("rev-parse", "HEAD") == before
+        print(
+            "PASS isolated Git assistant never launches and manual drafting remains available"
         )
 
 

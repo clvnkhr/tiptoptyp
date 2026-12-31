@@ -33,15 +33,18 @@ fn Sheet.field_ink(mut parent:Sheet,move layer:Sheet,clip:ui.Rect) {
     }
     parent.fields.push(FieldInk { bounds:clip,fills:move layer.fills,words:move layer.words })
 }
+fn multiline_bounds(parent:ui.Rect,r:ui.Rect) -> ui.Rect {
+    let inside=field_inset(r,.Plain)
+    let pad=std.num.clamp((inside.h-18.0)*0.5,0.0,4.0)
+    ui_box(parent,rect(inside.x,inside.y+pad,inside.w,inside.h-2.0*pad))
+}
 fn FieldEdit.paint(mut f:FieldEdit,mut sheet:Sheet,mut frame:Frame,r:ui.Rect,p:Swatches,style:FieldPresentation,hint:str,kind:FieldKind=.Single) needs { ui.WindowHost } {
     let font=frame.form_font
-    let inside=field_inset(r,.Plain)
     let active=style.editing()
     let bounds=if kind is .Multiline {
         font.face=ui.FACE_USER
-        let pad=std.num.clamp((inside.h-18.0)*0.5,0.0,4.0)
-        ui_box(sheet.bounds,rect(inside.x,inside.y+pad,inside.w,inside.h-2.0*pad))
-    } else { ui_box(sheet.bounds,line_box(inside,font.pt)) }
+        multiline_bounds(sheet.bounds,r)
+    } else { ui_box(sheet.bounds,line_box(field_inset(r,.Plain),font.pt)) }
     let clip=field_clip(sheet.bounds,bounds)
     sheet.field_outline(r,p,active,.Plain)
     if clip.w<=0.0 || clip.h<=0.0 { return }

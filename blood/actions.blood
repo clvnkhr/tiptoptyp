@@ -11,6 +11,7 @@ fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.retire_menu()
     w.connection.changed(w.prefs.ai())
     w.ask_settings()
+    if w.drafting.job is .Some(job) && w.prefs.commit_profile()!=.Some(job.request.profile.clone()) { w.stop_drafting() }
     w.cancel_format()
     w.fx_enabled=w.prefs.read("editor_effects.enabled").as_bool() ?? true
     w.writing.options=w.prefs.ltex()
@@ -270,6 +271,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w:Workspace,e:Event) needs { Native } {
     w.dispatch_event(e)
     if w.assistant is .Some(a) && !a.live(w) { w.end_ask() }
+    if w.drafting.job is .Some(job) && !w.owns_draft(job.request.key) { w.stop_drafting() }
 }
 fn Workspace.dispatch_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
@@ -277,6 +279,10 @@ fn Workspace.dispatch_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="group.scroll" || a=="group.size" { w.group_position(e);return }
     if a=="syntax.request" { schedule("syntax.tick",e.start,e.token);return }
     if a=="syntax.tick" { post("syntaxTick",e.token);return }
+    if a=="draft.start" || a=="draft.stop" { w.draft_event(e);return }
+    if a=="draft.tick" || a=="done" && w.drafting.job.is_some() {
+        if w.draft_step(e) || a=="draft.tick" { return }
+    }
     if a.starts_with("ask.") { w.ask_event(e);return }
     if a=="done" && w.ask_result(e) { return }
     if a=="done" && w.connection_reply(e) { return }

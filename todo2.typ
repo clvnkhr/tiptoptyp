@@ -248,7 +248,7 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [x] Use native macOS scrollbars for the editor, sidebar and Problems.
 - [x] Show a draggable scrollbar in the file explorer when its rows overflow.
 - [x] Add shared AI providers, Keychain credentials and model discovery for inline edits and Git messages.
-- [ ] Auto suggest a commit desc if we have an AI provider hooked up
+- [x] Suggest a commit message on focus with the configured provider. Accept, edit and commit separately.
 - [x] Add an inline Cmd+I prompt, context choices, workspace attachments and editable review before applying.
 - [x] Do not underline matched brackets when highlighting the cursor pair.
 - [x] Review other highlights for unnecessary underlines.

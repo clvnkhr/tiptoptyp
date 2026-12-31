@@ -41,7 +41,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `folding` | Folding, sticky context, wrap and gutter | Port | [sticky](../blood/tests/sticky.py), [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py), [key_repeat](../blood/tests/key_repeat.py) |
 | `git_github` | GitHub setup and sign-in | Native | [github](../blood/tests/github.py), [github_fixture](../blood/tests/github_fixture.py) |
 | `git_hunks` | Git diff editor, hunks and undo comparisons | Port | [git_ui](../blood/tests/git_ui.py), [git_diff_ui](../blood/tests/git_diff_ui.py), [undo](../blood/tests/undo.py), [versions](../blood/tests/versions.py) |
-| `git_setup` | Git setup, status, history and remotes | Port | [git](../blood/tests/git.py), [git_ui](../blood/tests/git_ui.py), [repository](../blood/tests/repository.py), [packaged](../blood/tests/packaged.py) |
+| `git_setup` | Git setup, status, history and remotes | Port | [git](../blood/tests/git.py), [git_ui](../blood/tests/git_ui.py), [repository](../blood/tests/repository.py), [ai_commit](../blood/tests/ai_commit.py), [packaged](../blood/tests/packaged.py) |
 | `harper_math_prose` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
 | `harper_settings` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
 | `images` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |

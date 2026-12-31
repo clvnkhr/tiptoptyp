@@ -8,6 +8,7 @@ fn Layout.name(x: Layout) -> str {
 }
 
 struct Workspace {
+    drafting:CommitAssistant=CommitAssistant {}
     assistant:Option<AskSession>=.None
     connection:AIConnection=AIConnection {}
     groups:EditorGroups=EditorGroups {}

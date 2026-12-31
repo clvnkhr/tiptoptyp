@@ -110,7 +110,7 @@ fn Screen.field_press(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64,now:u64) -> bool {
         "panel.search"=>if list_panel(s.chrome.panel) is .Some(p) { Responder.PanelQuery(p) } else { return false },
         _=>return false,
     }
-    s.set_focus(to)
+    if to==.GitMessage { s.focus_commit() } else { s.set_focus(to) }
     let key=FocusKey { document:s.owner,focus:to }
     match to {
         .Assistant=>s.field_pointer.press(key,mut s.askbox.field,x,y,mods,now),

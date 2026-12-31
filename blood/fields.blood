@@ -65,7 +65,7 @@ fn Screen.edit_field(mut s:Screen,text:str,stamp:u64=0) {
     match s.focus {
         .Preview(part)=>s.viewer_text(s.reading_asset(),part,text),
         .Assistant=>{ s.ask_changed();s.askbox.field.replace(text,stamp) },
-        .GitMessage=>s.commit.field.replace(text,stamp),
+        .GitMessage=>{ s.dismiss_message();s.commit.field.replace(text,stamp) },
         .PanelQuery(panel)=>{
             let i=panel.index()
             s.lists[i].query.replace(text,stamp)
