@@ -39,17 +39,19 @@ fn literal(line: str) -> str {
 }
 fn index_line(s: str, lang: Language, offset: u64) -> Vec<Entry> {
     let rows: Vec<Entry> = []
-    let text = s.trim()
+    let text:view str = s.trim_view()
     if text.is_empty() || text.starts_with(lang.comment()) && lang != .Markdown { return rows }
     if lang is .Typst | .Markdown {
         let marker = if lang == .Typst { 61u8 } else { 35u8 }
+        // Plain prose cannot add a row to any of the source shelves.
+        if text.byte(0)!=marker && text.byte(0)!=35 && !text.contains("<") && !text.contains("@") { return rows }
         let n = 0u64
         while n < text.len() && text.byte(n) == marker { n += 1 }
         if n > 0 && n < text.len() && text.byte(n) == 32 {
             rows.push(Entry { kind: "Contents", label: text[n..text.len()].trim(), offset, level: n })
         }
         if text.starts_with("#let ") || text.starts_with("#show ") {
-            let name = text.split(" ").get(1) ?? ""
+            let name = text.to_owned().split(" ").get(1) ?? ""
             rows.push(Entry { kind: "Symbols", label: name.split("(").get(0) ?? "", offset })
         }
         if text.starts_with("#import") || text.starts_with("#include") || text.starts_with("#bibliography") {
@@ -64,7 +66,7 @@ fn index_line(s: str, lang: Language, offset: u64) -> Vec<Entry> {
                 rows.push(Entry { kind: "Labels", label: body.text(text), offset })
             }
         }
-        if text.contains("@") && !text.contains("\"@") { rows.push(Entry { kind: "References", label: text.clone(), offset }) }
+        if text.contains("@") && !text.contains("\"@") { rows.push(Entry { kind: "References", label: text.to_owned(), offset }) }
     } else if lang == .TeX {
         let sections: Vec<str> = ["\\part", "\\chapter", "\\section", "\\subsection", "\\subsubsection", "\\paragraph", "\\subparagraph"]
         for n in 0..sections.len() {
@@ -91,6 +93,22 @@ fn index_line(s: str, lang: Language, offset: u64) -> Vec<Entry> {
     }
     rows
 }
+// Line candidates alone cannot distinguish an indented equation such as
+// "= k x" from a heading. Use the same lexer as folds and the project
+// directory, and only inspect through the last candidate on this shelf.
+fn check_typst_headings(source:str,mut rows:Vec<Entry>) {
+    let last=0u64
+    for e in rows { if e.kind=="Contents" { last=e.offset } }
+    if last==0 { return }
+    let prior:view str=source[0..last]
+    if !prior.contains("$") && !prior.contains("`") && !prior.contains("/*") { return }
+    let part:view str=source[0..line_end(source,last)]
+    let allowed=Set.new<u64>()
+    for t in lex(part,.Typst,0,.Headings).tokens {
+        let _=allowed.insert(line_start(part,t.span.start))
+    }
+    rows.retain { e=>e.kind!="Contents" || allowed.contains(e.offset) }
+}
 fn outline(source: str, lang: Language) -> Vec<Entry> {
     let entries: Vec<Entry> = []
     let offset = 0u64
@@ -106,6 +124,7 @@ fn outline(source: str, lang: Language) -> Vec<Entry> {
         number += 1
         offset = end + 1
     }
+    if lang==.Typst { check_typst_headings(source,mut entries) }
     entries
 }
 fn Workspace.render_index(w: Workspace) needs { Native } {

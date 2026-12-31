@@ -12,3 +12,25 @@ test "outline keeps exact UTF8 offsets, nested arguments and package lists" {
     assert t[1].level == 2 && t[2].label == "foo"
     assert t[3].label == "other.typ"
 }
+
+test "Typst equation continuations agree across the outline, project, paint and pinned scope" {
+    let s="= Diffusion\n  == Flux\n$ u(x)\n  = k x. $ <flux>\nSee @flux.\n```\n= Raw\n```\n/*\n= Hidden\n*/\n== Energy\n"
+    let index=typst_keys(s)
+    assert index.headings.len()==3 && index.keys.len()==2
+    let titles:Vec<str>=[]
+    for e in outline(s,.Typst) {
+        if e.kind!="Contents" { continue }
+        let h=index.headings[titles.len()]
+        assert line_start(s,h.range.start)==e.offset && h.level==e.level
+        titles.push(e.label.clone())
+    }
+    assert titles==["Diffusion","Flux","Energy"]
+    for mode in [LexPurpose.Paint,LexPurpose.Inspect] {
+        let parsed=lex(s,.Typst,0,mode)
+        assert !parsed.math
+        assert parsed.tokens.any { t=>t.role=="math_operator" && t.span.text(s)=="=" }
+    }
+    let ink=sticky_index(s,.Typst)
+    let level=ink.near(Span.caret(s.find("See") ?? 0))
+    assert level.len()==2 && level[0].header==0 && level[1].header==line_start(s,index.headings[1].range.start)
+}

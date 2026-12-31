@@ -1214,6 +1214,14 @@ move together beneath their parents. Only their visible rectangles accept
 input. Scrolling, replacing the text or leaving a window cancels a press.
 Revealing a selection leaves room for the pinned lines above it.
 
+Typst headings share a lexical rule across the local Contents list, project
+directory, highlighting, folds and sticky scopes. A leading equals sign
+inside math continues the equation. It cannot replace the enclosing
+heading or displace a Git mark. When a delimiter may span lines, the
+local list verifies its heading candidates through the last candidate
+line. The project index can then replace that list without inventing a
+temporary section.
+
 Typing a backslash over a TeX math or environment closer records a provisional
 step with the owner, revision, full closer and current caret. Each matching
 character advances that step without history. A different character starts

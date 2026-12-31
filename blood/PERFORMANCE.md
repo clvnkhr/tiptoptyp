@@ -86,6 +86,29 @@ python3 -B blood/tests/scroll_bench.py --git --baseline blood/out/ttt-before-git
 
 Add `--interactive` for Tinymist.
 
+### Typst headings beside the map
+
+The 4,200-line outline workload contains a heading every 200 lines and a
+short inline formula on every fourth line starting at offset one. The
+other lines are plain prose. A 1280 × 820 PDFium session repeats the
+code-only command and waits for the next window inspection. This forces
+the Contents list to refresh while the document and viewport stay fixed.
+Each release runs twice, in baseline, candidate, candidate, baseline
+order. Each process discards five warm-ups and times 20 refreshes.
+
+| Release pair | Original median / p95 | Candidate median / p95 |
+| --- | ---: | ---: |
+| `88e3764030ca` → heading check `a91b9a4538a1` | 3.99 / 7.62 ms | 5.02 / 8.29 ms |
+| `88e3764030ca` → borrowed lines `7cc7589d328e` | 7.38 / 12.56 ms | 5.77 / 9.73 ms |
+
+The machine and toolchain were the same as in the scrolling runs. Other
+UI tests were active, and the baseline varied across runs. The timings
+do not establish a general speedup. The final pass borrows each trimmed
+line, skips plain prose and only checks the lexical context through the
+last candidate heading. The regression exercises a display equation whose
+second line begins with an equals sign, then drags to a later change and
+checks both pinned ancestors.
+
 ## Undo and redo
 
 ```sh

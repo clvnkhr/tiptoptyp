@@ -308,6 +308,7 @@ def ranges(opts):
     lines = [f"Line {i:03} in the report.\n" for i in range(400)]
     lines[0] = "= Analysis\n"
     lines[1] = "== Heat flow\n"
+    lines[38:40] = ["$ u(x)\n", "  = k x. $\n"]
     lines[100] = "= Further problems\n"
     lines[300] = "= Appendix\n"
     base = "".join(lines)
@@ -336,7 +337,7 @@ def ranges(opts):
             editor = s.post("editor")
             source = s.controls()["source"]
             pinned = editor["stickyRows"]
-            assert len(pinned) == 2 and s.controls()["git.map.2"] == tick
+            assert [p["line"] for p in pinned] == [1, 2] and s.controls()["git.map.2"] == tick
             assert hit["y"] - hit["height"]/2 >= source["y"] - source["height"]/2 + 2*h - .1
         if opts.capture:
             s.snapshot("git-map-sticky")

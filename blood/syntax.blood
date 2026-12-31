@@ -97,7 +97,7 @@ fn typst_keyword(name:str) -> bool {
 // Inspection sees through presentation runs. A heading, italic word or
 // bold phrase can itself contain labels, references or a formula.
 @derive(Copy,Eq)
-enum LexPurpose { Paint, Inspect, Directory }
+enum LexPurpose { Paint, Inspect, Directory, Headings }
 fn lex(s: str, lang: Language, depth:u64=0,purpose:LexPurpose=.Paint) -> Lexed {
     let result = Lexed { depth }
     if lang.asset() || lang == .Text { return result }
@@ -131,7 +131,7 @@ fn lex(s: str, lang: Language, depth:u64=0,purpose:LexPurpose=.Paint) -> Lexed {
         } else if typst && c == 47 && next == 42 {
             i = block_comment_end(s, i)
             role = "comment"
-        } else if first && line_marker(s, i, lang) > 0 {
+        } else if first && (!typst || !result.math) && line_marker(s, i, lang) > 0 {
             i = if purpose!=.Paint { i+line_marker(s,i,lang) } else { line_end(s,i) }
             role = "heading"
         } else if c == 92 {
@@ -203,7 +203,10 @@ fn lex(s: str, lang: Language, depth:u64=0,purpose:LexPurpose=.Paint) -> Lexed {
             } else if ":=+-*/,;^_&~!|".contains(s[begin..i]) { role=if result.math { "math_operator" } else { "operator" } }
         }
         first = false
-        if purpose==.Directory {
+        if purpose==.Headings {
+            if role!="heading" { continue }
+            if result.tokens.len()>=10000 { break }
+        } else if purpose==.Directory {
             if !(role is "heading" | "reference" | "keyword" | "function") && !(role=="label" && c==60) { continue }
             if result.tokens.len()>=65536 { break }
         }
