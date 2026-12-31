@@ -65,7 +65,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
         7u32=>{ let _=s.key(e.a,e.mods.to_u64(),mut clipboard) },
         8u32=>{ if e.b>0 { s.insert_text(std.text.from_scalar(e.b.to_u32())) } },
         _=>{
-            let .Some(event)=s.stage.host.event_input(e,s.stage.x,s.stage.y) else { return }
+            let .Some(event)=s.stage.event_input(e) else { return }
             match event {
                 .Resize { width,height }=>{ s.cancel_tab_drag();s.cancel_rail();s.cancel_scroll();s.dismiss_context();s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
                 .Commit { text,.. }=>s.commit_text(text),

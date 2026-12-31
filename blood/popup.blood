@@ -214,7 +214,7 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
         let text=std.text.from_scalar(event.b.to_u32())
         if !stage.menu_text(text) { d.text(text) }
     }
-    else if stage.host.event_input(event,stage.x,stage.y) is .Some(evt) {
+    else if stage.event_input(event) is .Some(evt) {
         match evt {
             .Commit { text,.. }=>if !stage.menu_text(text) { d.text(text) },
             .Preedit { text,cursor_start,.. }=>{ d.mark(mut stage,text,cursor_start.to_u64()) },

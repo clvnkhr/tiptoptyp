@@ -106,6 +106,7 @@ END
 | `button editor.sticky`, `button editor.sticky.N` | Jump to the innermost pinned line or an ancestor with one-based line number N. In `editor`, each sticky row includes its one-based `line`, zero-based visual `first` and `last`, UTF-16 `target`, unclipped `y`, visible top `clip` and visible `height`. Geometry is in points relative to the source pane |
 | `window down TARGET X Y`, `window move TARGET X Y`, `window up TARGET X Y` | Drag via separate Blood UI host events. Inspect the projected tab order before release with `controls` or `snapshot` |
 | `window click TARGET X Y [right\|middle\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
+| `window wheel TARGET X Y DX DY [N]` | Post 1 to 32 simultaneous precision samples in viewport points to an isolated Blood window. The host retains the location, phase and total distance. Positive Y scrolls down. |
 | `window key TARGET CHORD` | Post a key to the named host, even while a modal form has focus |
 | `window repeat TARGET CHORD [N]` | Post 1 to 32 native Blood key repeats to a private host. Each event goes through focus, shortcut, selection and menu handling |
 | `latency [begin / end]` | Start a fresh sample, read up to 128 input frames or clear timing data. Only available in private drive windows |

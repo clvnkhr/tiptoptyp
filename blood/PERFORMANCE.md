@@ -31,6 +31,29 @@ separately. The unchanged-layout test covers skipping a host submission.
 python3 -B blood/tests/scroll_bench.py --baseline blood/out/ttt-before-scrolling --binary blood/out/ttt
 ```
 
+### Precision wheel bursts
+
+The same machine and toolchain ran a split editor and preview with
+both renderers. The baseline (`4da46b63f70a`) used the same test driver
+as the optimized build (`08252fc06c1b`) with its injector replaying the
+earlier move and wheel messages separately. This isolates the delivery
+change. Four alternating runs measured 16 bursts after four warm-ups
+per condition. Each burst below queues four 4.125-point samples. Time
+runs from sending the command to the following inspection reply. Frame
+counts are median pane rebuilds.
+
+| Pane | Rebuilds before → after | PDFium median / p95 (ms) | Tinymist median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Editor | 4 → 1 | 15.71 / 30.01 → 3.26 / 6.53 | 11.82 / 16.03 → 1.99 / 5.28 |
+| Files | 8 → 1 | 31.87 / 52.40 → 3.40 / 7.72 | 26.22 / 41.76 → 2.36 / 5.92 |
+| Preview | 4 → 1 | 13.59 / 17.95 → 3.08 / 7.31 | 14.00 / 22.74 → 2.37 / 5.80 |
+
+Use `--burst` with the command above and two binaries that both support
+`window wheel`. Add `--interactive` for Tinymist. The harness also tests
+one, twelve and twenty-four samples. Only samples waiting in the same
+queue are combined. No timer delays a solitary sample. These measurements
+exclude the display and trackpad.
+
 ## Undo and redo
 
 ```sh

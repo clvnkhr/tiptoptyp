@@ -3170,6 +3170,14 @@ same target preserves its grip and an unchanged list skips publication.
 Release, window deactivation and control removal stop tracking. The
 dialog cut-off also applies to native scrollbar messages.
 
+The macOS overlay control retains an idle thumb using native knob geometry
+even when the system fades its own layer. The thumb passes input through
+to the scroller. A precision wheel event carries its own position paired
+with its delta in a single poll. The host admits the pair together and
+combines adjacent compatible samples only. Changing window, position,
+phase, modifiers, axis or direction begins a new delivery. A missing or
+stale half cannot turn into a hover or a wheel at the previous position.
+
 The offscreen driver uses the same point geometry and a local grip.
 Fixed headers stay outside the scrolling clip. Rows at either edge use
 the same crop for painting and clicks. A physical notch starts or retargets

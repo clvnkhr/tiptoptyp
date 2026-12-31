@@ -232,7 +232,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
         13u32=>win.focus=true,
         8u32=>if e.b>0 { input=.Some(std.text.from_scalar(e.b.to_u32())) },
         _=>{
-            if win.stage.host.event_input(e,win.stage.x,win.stage.y) is .Some(event) {
+            if win.stage.event_input(e) is .Some(event) {
                 match event {
                     .Resize { width,height }=>{
                         win.menu=.None

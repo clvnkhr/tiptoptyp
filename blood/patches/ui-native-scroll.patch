@@ -1,6 +1,77 @@
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -1534,6 +1534,8 @@
+@@ -713,6 +713,70 @@
+     return pushed;
+ }
+
++// A trackpad event carries its own location. Passing that to the app as
++// pointer motion used to re-run hover, selection and scene work between
++// samples. Publish a location-only anchor alongside its distance.
++// Only merge neighbours from this pump, never across a modal or user input.
++enum { UI_WHEEL_POINT = 210, UI_WHEEL_SAMPLE = 211 };
++
++static bool same_wheel_direction(int32_t a, int32_t b) {
++    return a == 0 || b == 0 || (a < 0) == (b < 0);
++}
++static bool inbox_wheel(MacShell *s, HostEvent point, HostEvent wheel, bool combine) {
++    point.kind = UI_WHEEL_POINT;
++    point.mods = wheel.mods;
++    wheel.kind = UI_WHEEL_SAMPLE;
++    pthread_mutex_lock(&s->mu);
++    const uint32_t tail = s->inbox_tail;
++    const uint32_t count = (tail + INBOX_CAP - s->inbox_head) % INBOX_CAP;
++    if (combine && count >= 2) {
++        HostEvent *origin = &s->inbox[(tail + INBOX_CAP - 2) % INBOX_CAP];
++        HostEvent *prev = &s->inbox[(tail + INBOX_CAP - 1) % INBOX_CAP];
++        if (prev->kind == UI_WHEEL_SAMPLE && prev->mods == wheel.mods && origin->kind == point.kind &&
++            origin->a == point.a && origin->b == point.b &&
++            (llabs(prev->a) > llabs(prev->b)) == (llabs(wheel.a) > llabs(wheel.b)) &&
++            same_wheel_direction(prev->a,wheel.a) && same_wheel_direction(prev->b,wheel.b)) {
++            int32_t dx, dy;
++            if (!__builtin_add_overflow(prev->a,wheel.a,&dx) && !__builtin_add_overflow(prev->b,wheel.b,&dy)) {
++                prev->a = dx;
++                prev->b = dy;
++                origin->t_ns = prev->t_ns = wheel.t_ns;
++                pthread_mutex_unlock(&s->mu);
++                return true;
++            }
++        }
++    }
++    bool room = count <= INBOX_CAP - 3;
++    if (room) {
++        (void)inbox_push_locked(s, point);
++        (void)inbox_push_locked(s, wheel);
++    }
++    pthread_mutex_unlock(&s->mu);
++    return room;
++}
++
++// Consume just the adjacent sample, under the same window and timestamp.
++// The app dispatches one transaction from a single native poll. Orphaned
++// halves are inert. Neither lookup can pull a key, switch focus or wait.
++uint64_t blood_ui_take_wheel(uint64_t host, uint64_t stamp, HostEvent *out, uint64_t n) {
++    if (!out || !n) return 0;
++    BORROW_SHELL(s, host);
++    if (!s) return 0;
++    pthread_mutex_lock(&s->mu);
++    bool present = s->inbox_head != s->inbox_tail;
++    if (present) {
++        HostEvent next = s->inbox[s->inbox_head];
++        present = next.kind == UI_WHEEL_SAMPLE && next.t_ns == stamp;
++        if (present) {
++            s->inbox_head = (s->inbox_head + 1u) % INBOX_CAP;
++            next.kind = 6u;
++            out[0] = next;
++        }
++    }
++    pthread_mutex_unlock(&s->mu);
++    return present ? 1u : 0u;
++}
++
+ static void inbox_push_quit_mods(MacShell *s, uint32_t mods) {
+     pthread_mutex_lock(&s->mu);
+     uint64_t ts = shell_now_ns(s);
+@@ -1534,6 +1598,8 @@
  }
  @property (nonatomic, assign) uint64_t shellHandle;
  @property (nonatomic) BOOL hasTabStrip;
@@ -9,7 +80,7 @@
  - (void)pushNonPanelMouseDown:(NSEvent *)e button:(uint32_t)button;
  @end
 
-@@ -3528,7 +3530,239 @@
+@@ -3528,7 +3594,313 @@
      return written;
  }
 
@@ -35,13 +106,52 @@
 +    return enabled == 1;
 +}
 +
-+// AppKit draws and exposes the scroller to Accessibility. Pointer tracking
++// Offscreen input uses exactly the same insertion, phase and merge rules.
++uint64_t blood_ui_post_wheel(uint64_t host, int32_t x, int32_t y, int32_t dx, int32_t dy, uint64_t samples) {
++    if (!samples || samples > 32 || (!dx && !dy)) return 0;
++    BORROW_SHELL(s, host);
++    if (!s || !s->headless) return 0;
++    for (uint64_t i = 0; i < samples; i++) {
++        uint64_t ns = shell_now_ns(s);
++        HostEvent point = { .a=x, .b=y, .t_ns=ns };
++        HostEvent wheel = { .mods=pack_wheel_mods(0,NSEventPhaseChanged,NSEventPhaseNone,true),
++                            .a=dx, .b=dy, .t_ns=ns };
++        if (!inbox_wheel(s,point,wheel,i!=0)) return 0;
++    }
++    return 1;
++}
++
++// An NSScroller outside an NSScrollView never receives the latter's
++// flash/hover protocol. AppKit fades an isolated overlay knob to zero,
++// even as doubleValue changes. Keep one visible grip on the native knob
++// rect. The scroller still owns geometry, accessibility and all input.
++@interface UiRailGrip : NSView
++@property BOOL pressed;
++@end
++@implementation UiRailGrip
++- (BOOL)isAccessibilityElement { return NO; }
++- (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
++- (void)drawRect:(NSRect)dirty {
++    (void)dirty;
++    CGFloat radius = NSWidth(self.bounds) * 0.5;
++    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.5,0.5)
++                                                        xRadius:radius yRadius:radius];
++    [[NSColor.labelColor colorWithAlphaComponent:self.pressed ? 0.82 : 0.57] setFill];
++    [path fill];
++    [[NSColor.windowBackgroundColor colorWithAlphaComponent:0.60] setStroke];
++    path.lineWidth = 0.75;
++    [path stroke];
++}
++@end
++
++// AppKit exposes the scroller to Accessibility. Pointer tracking
 +// stays in the normal event loop so the Blood document can repaint mid-drag.
 +@interface UiRailScroller : NSScroller
 +@property uint64_t shellHandle;
 +@property uint32_t ticket;
 +@property uint64_t update;
 +@property CGFloat rightEdge;
++@property(nonatomic,strong) UiRailGrip *thumbView;
 +@property BOOL tracking;
 +@property CGFloat grip, pagePoint;
 +@property NSInteger pageDirection;
@@ -53,6 +163,37 @@
 +
 +@implementation UiRailScroller
 ++ (BOOL)isCompatibleWithOverlayScrollers { return YES; }
++// Avoid a second, fading knob. Preserve the system's entire classic
++// control when the user selects Always in macOS settings.
++- (void)drawKnob {
++    if (self.scrollerStyle != NSScrollerStyleOverlay) [super drawKnob];
++}
++- (void)drawKnobSlotInRect:(NSRect)slot highlight:(BOOL)flag {
++    if (self.scrollerStyle != NSScrollerStyleOverlay) [super drawKnobSlotInRect:slot highlight:flag];
++}
++- (void)syncGrip {
++    if (self.scrollerStyle != NSScrollerStyleOverlay) {
++        [self.thumbView removeFromSuperview];
++        self.thumbView = nil;
++        return;
++    }
++    NSRect knob = [self rectForPart:NSScrollerKnob];
++    if (!self.thumbView) {
++        self.thumbView = [[UiRailGrip alloc] initWithFrame:NSZeroRect];
++        self.thumbView.wantsLayer = YES;
++        [self addSubview:self.thumbView];
++    }
++    UiRailGrip *grip = self.thumbView;
++    grip.hidden = NSIsEmptyRect(knob);
++    if (grip.hidden) return;
++    CGFloat width = self.tracking ? 9.0 : 7.0;
++    NSRect r = NSMakeRect(NSMaxX(self.bounds) - width - 2.0, NSMinY(knob), width, NSHeight(knob));
++    if (!NSEqualRects(grip.frame,r)) grip.frame = r;
++    if (grip.pressed != self.tracking) {
++        grip.pressed = self.tracking;
++        grip.needsDisplay = YES;
++    }
++}
 +// A standalone overlay scroller has no enclosing NSScrollView to wake
 +// its hover state. The entire reserved strip must remain a drag target.
 +- (NSView *)hitTest:(NSPoint)point {
@@ -75,6 +216,7 @@
 +    (void)note;
 +    self.scrollerStyle = NSScroller.preferredScrollerStyle;
 +    [self alignToRightEdge];
++    [self syncGrip];
 +}
 +- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
 +- (void)viewWillMoveToWindow:(NSWindow *)window {
@@ -96,6 +238,7 @@
 +    if (!self.ticket || !self.window || !self.superview || shell_dialog_blocks(self.window)) return;
 +    BORROW_SHELL(s, self.shellHandle);
 +    if (!s || s->window != self.window || !isfinite(self.doubleValue)) return;
++    [self syncGrip];
 +    double value = fmin(1, fmax(0, self.doubleValue));
 +    inbox_push(s, (HostEvent){ .kind = 209u, .mods = self.ticket,
 +        .a = (int32_t)lround(value * 1000000000), .t_ns = shell_now_ns(s) });
@@ -134,6 +277,7 @@
 +    CGFloat top = [self topOfPart:knob];
 +    [self stopTracking];
 +    self.tracking = YES;
++    [self syncGrip];
 +    self.pageDirection = 0;
 +    self.grip = point - top;
 +    if (point >= top && point <= top + NSHeight(knob)) return;
@@ -162,7 +306,7 @@
 +    if (travel > 0) [self moveTo:(point - [self topOfPart:slot] - self.grip) / travel];
 +}
 +- (void)stopTracking {
-+    self.tracking = NO;
++    if (self.tracking) { self.tracking = NO; [self syncGrip]; }
 +    self.pageDirection = 0;
 +    [self.repeatTimer invalidate];
 +    self.repeatTimer = nil;
@@ -220,6 +364,7 @@
 +            if (bar.knobProportion != b.fraction) bar.knobProportion = b.fraction;
 +            if (bar.doubleValue != b.position) bar.doubleValue = b.position;
 +        }
++        [bar syncGrip];
 +        static unsigned traceCount;
 +        if (traceCount < 1024 && scroll_trace() && (!bar.hasTrace ||
 +            !NSEqualRects(bar.frame,bar.lastTraceFrame) || fabs(bar.doubleValue - bar.lastTraceValue) > 0.0001)) {
@@ -250,7 +395,7 @@
      if (!s || s->headless || !s->window || !s->metal_view) return false;
      NSArray<NSView *> *subs = s->window.contentView.subviews;
      NSUInteger metal_ix = [subs indexOfObjectIdenticalTo:s->metal_view];
-@@ -3536,6 +3770,7 @@
+@@ -3536,6 +3908,7 @@
      for (NSUInteger i = metal_ix + 1; i < subs.count; i++) {
          NSView *sub = subs[i];
          if (sub == s->overlay_metal_view || sub.isHidden) continue;
@@ -258,7 +403,18 @@
          return true;
      }
      return false;
-@@ -3654,7 +3889,7 @@
+@@ -3617,7 +3990,10 @@
+             : [NSDate dateWithTimeIntervalSinceNow:(double)wait_ms / 1000.0];
+
+         NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
++        uint64_t last_wheel = 0;
+         while (e) {
++            uint64_t previous_wheel = last_wheel;
++            last_wheel = 0;
+             NSEventType t = e.type;
+             if (t != NSEventTypeApplicationDefined) {
+                 uint64_t dst_handle = 0uLL;
+@@ -3654,7 +4030,7 @@
                  } else {
                      uint64_t ts = shell_now_ns(dst);
                      double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
@@ -267,7 +423,7 @@
                      bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
                      bool is_middle_ev = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
                          && e.buttonNumber == 2;
-@@ -3666,7 +3901,33 @@
+@@ -3666,7 +4042,33 @@
                          || (is_middle_ev && t == NSEventTypeOtherMouseUp));
                      bool is_extra_mouse = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
                          && !is_middle_ev;
@@ -302,7 +458,7 @@
                          uint8_t *owner_ptr = NULL;
                          NSView *__strong *sib_ptr = NULL;
                          if (t == NSEventTypeMouseMoved) {
-@@ -3870,7 +4131,10 @@
+@@ -3870,36 +4272,35 @@
                              });
                          }
                      } else if (t == NSEventTypeScrollWheel) {
@@ -314,7 +470,49 @@
                              end_shell_borrow(dst);
                              dst = NULL;
                              tl_live_poll.in_appkit_send = true;
-@@ -4223,7 +4487,9 @@
+                             [NSApp sendEvent:e];
+                             tl_live_poll.in_appkit_send = false;
+                         } else {
+-                            // A wheel may be the first event over this window, or the first
+-                            // after a zoom. Route it at the event's actual logical position.
+-                            if (dst->metal_view) {
+-                                dst->pointer_on_sibling = false;
+-                                NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
+-                                inbox_push(dst, (HostEvent){
+-                                    .kind = 3u,
+-                                    .mods = translate_mods(e.modifierFlags),
+-                                    .a = (int32_t)lround(pt.x * inv_ui * 16.0),
+-                                    .b = (int32_t)lround(pt.y * inv_ui * 16.0),
+-                                    .t_ns = ts,
+-                                });
+-                            }
++                            dst->pointer_on_sibling = false;
++                            NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
+                             bool precise = e.hasPreciseScrollingDeltas;
+-                            // 640.0 (40 pt * 16) for discrete wheel steps (40 pt per notch at 1/16 pt fixed-point).
+                             double unit = precise ? 16.0 : 640.0;
+-                            inbox_push(dst, (HostEvent){
+-                                .kind = 6u,
++                            HostEvent point = {
++                                .a = (int32_t)lround(pt.x * inv_ui * 16.0),
++                                .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts,
++                            };
++                            HostEvent wheel = {
+                                 .mods = pack_wheel_mods(e.modifierFlags, e.phase, e.momentumPhase, precise),
+                                 .a = (int32_t)lround(e.scrollingDeltaX * unit),
+                                 .b = (int32_t)lround(e.scrollingDeltaY * unit),
+                                 .t_ns = ts,
+-                            });
++                            };
++                            bool steps = precise && !(wheel.mods & 9u) &&
++                                (e.phase == NSEventPhaseChanged || e.momentumPhase == NSEventPhaseChanged ||
++                                 (e.phase == NSEventPhaseNone && e.momentumPhase == NSEventPhaseNone));
++                            (void)inbox_wheel(dst, point, wheel, steps && previous_wheel == dst_handle);
++                            last_wheel = steps ? dst_handle : 0;
+                         }
+                     } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling, overlay_active)) {
+                         bool pass_close = dst->tabbed;
+@@ -4223,7 +4624,9 @@
      if (!offscreen_only && !s->headless) {
          if (on_main) {
              @autoreleasepool {

@@ -117,7 +117,7 @@ fn TablePane.live(mut p:TablePane,e:ui.engine.HostEvent,mut clipboard:str) needs
         return
     }
     if e.kind==8u32 && e.b>0 { p.text(std.text.from_scalar(e.b.to_u32()));return }
-    let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { p.stage.dirty=false;return }
+    let .Some(evt)=p.stage.event_input(e) else { p.stage.dirty=false;return }
     match evt {
         .Commit { text,.. }=>p.text(text),
         .Preedit { text,cursor_start,.. }=>p.mark(text,cursor_start.to_u64()),

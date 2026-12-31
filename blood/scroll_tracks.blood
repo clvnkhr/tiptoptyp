@@ -3,9 +3,20 @@ namespace tiptoptyp
 // The same logical track drives the native sibling and offscreen tests.
 // Only the host knows the system's knob style, physical scale and paging policy.
 const SCROLL_EVENT:u32=209u32
+const WHEEL_POINT:u32=210u32
+// The next native wheel owns this position. It is independent of hover,
+// caret dragging, tooltips, input effects and layout.
+fn Stage.event_input(mut stage:Stage,event:ui.engine.HostEvent) -> Option<ui.Input> needs { ui.WindowHost } {
+    if event.kind!=WHEEL_POINT { return stage.host.event_input(event,stage.x,stage.y) }
+    let sample=[empty_event();1]
+    if ui.WindowHost.take_wheel(stage.host.host_handle(),event.t_ns,mut sample)!=1 { return .None }
+    if sample[0].mods!=event.mods || sample[0].a==0 && sample[0].b==0 { return .None }
+    stage.x=event.a.to_f32()/16.0
+    stage.y=event.b.to_f32()/16.0
+    stage.host.event_input(sample[0],stage.x,stage.y)
+}
 @derive(Copy,Eq)
 enum PaneScrollTarget { Editor, Group(u64,u64), Rail(u64), Commit(DraftKey), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(bool), Link(bool), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
-@derive(Copy)
 struct ScrollTrack { box:ui.Rect, maximum:f32, visible:f32, thumb:f32, value:f32, target:PaneScrollTarget }
 @derive(Copy)
 struct ScrollChange { target:PaneScrollTarget,value:f32 }
@@ -39,7 +50,7 @@ fn Sheet.scroll_track(sh:Sheet,mut frame:Frame,local:ui.Rect,maximum:f32,value:f
     let box=rect(sh.bounds.x+local.x,sh.bounds.y+local.y,local.w,local.h)
     let track=ScrollTrack { box,maximum,visible,thumb,value,target }
     let index=frame.tracks.len()
-    frame.tracks.push(track)
+    frame.tracks.push(move track)
     frame.hit(box,"scroll.track","", "Scroll",index)
 }
 fn ScrollTrack.same(t:ScrollTrack,r:ScrollTrack) -> bool {
@@ -80,7 +91,7 @@ fn Stage.sync_tracks(mut st:Stage) -> bool needs { ui.WindowHost } {
         let ticket=st.bars.next(t.target)
         batch.push(ui.WindowScroller { ticket,x:t.box.x,y:t.box.y,w:t.box.w,h:t.box.h,
             fraction:t.visible/(t.visible+t.maximum),position:std.num.clamp(t.value/t.maximum,0.0,1.0) })
-        bindings.push(ScrollBinding { ticket,track:t })
+        bindings.push(ScrollBinding { ticket,track:t.clone() })
     }
     if ui.WindowHost.set_scrollers(st.host.host_handle(),batch.view_of())!=1 {
         st.bars.retire()
@@ -110,7 +121,7 @@ fn ScrollBars.decode(b:ScrollBars,event:ui.engine.HostEvent) -> Option<ScrollCha
     if event.kind!=SCROLL_EVENT || event.a<0 || event.a>1000000000 { return .None }
     for binding in b.live {
         if binding.ticket==event.mods {
-            let t=binding.track
+            let t:view ScrollTrack=binding.track
             return .Some(ScrollChange { target:t.target,value:event.a.to_f32()/1000000000.0*t.maximum })
         }
     }
@@ -130,14 +141,14 @@ fn Stage.track_pointer(mut st:Stage,kind:str,x:f32,y:f32) -> Option<ScrollChange
         let .Some(i)=st.frame.at(x,y) else { return .None }
         let hit:view Hot=st.frame.hits[i]
         if hit.name!="scroll.track" || hit.owner>=st.frame.tracks.len() { return .None }
-        let t=st.frame.tracks[hit.owner]
+        let t:view ScrollTrack=st.frame.tracks[hit.owner]
         st.down=.None
-        st.bars.hold=.Some(ScrollHold { grip:t.grip(y),track:t })
+        st.bars.hold=.Some(ScrollHold { grip:t.grip(y),track:t.to_owned() })
     }
     let .Some(hold)=std.mem.replace(mut st.bars.hold,.None) else { return .None }
-    let t=hold.track
-    if st.frame.tracks.find_index({ r=>r.target==t.target }).is_none() { return .None }
-    let change=ScrollChange { target:t.target,value:t.at(y,hold.grip) }
+    let target=hold.track.target
+    if st.frame.tracks.find_index({ r=>r.target==target }).is_none() { return .None }
+    let change=ScrollChange { target,value:hold.track.at(y,hold.grip) }
     if kind!="up" { st.bars.hold=.Some(move hold) }
     st.dirty=true
     let _=st.move_menu(change)
@@ -229,8 +240,8 @@ test "native requests follow the exact pane through redraw and expire on owner d
     ev.kind=SCROLL_EVENT
     ev.mods=b.next(t.target)
     ev.a=500000000
-    b.live.push(ScrollBinding { ticket:ev.mods,track:t })
-    assert b.unchanged([t]) && b.next(.Rail(2))==ev.mods
+    b.live.push(ScrollBinding { ticket:ev.mods,track:t.clone() })
+    assert b.unchanged([move t]) && b.next(.Rail(2))==ev.mods
     assert b.decode(ev) is .Some(c) && c.target==.Rail(2) && c.value==150.0
     ev.a=-1
     assert b.decode(ev).is_none()

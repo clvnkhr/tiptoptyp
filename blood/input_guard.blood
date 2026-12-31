@@ -6,7 +6,7 @@ namespace tiptoptyp
 fn blocked_input(event:ui.engine.HostEvent,through:u64) -> bool {
     if through==0 || event.t_ns>through { return false }
     let kind=event.kind
-    kind==SCROLL_EVENT || kind==MAGNIFY || (kind>=ui.engine.EV_MOVE && kind<=ui.engine.EV_HOTKEY) ||
+    kind==SCROLL_EVENT || kind==WHEEL_POINT || kind==MAGNIFY || (kind>=ui.engine.EV_MOVE && kind<=ui.engine.EV_HOTKEY) ||
         (kind>=ui.engine.EV_MODS && kind<=ui.engine.EV_KEY_UP)
 }
 fn Stage.poll_input(st:Stage,wait:u64,through:u64,mut events:[ui.engine.HostEvent]) -> bool needs { ui.WindowHost } {
@@ -63,7 +63,7 @@ test "a blocked press, its release and its composed text expire together" {
     let event=empty_event()
     for kind in [ui.engine.EV_MOVE,ui.engine.EV_DOWN,ui.engine.EV_UP,ui.engine.EV_SCROLL,ui.engine.EV_KEY,
             ui.engine.EV_TEXT,ui.engine.EV_KEY_UP,ui.engine.EV_MENU,ui.engine.EV_QUIT,ui.engine.EV_HOTKEY,
-            ui.engine.EV_PREEDIT,ui.engine.EV_COMMIT,ui.engine.EV_MODS,ui.engine.EV_A11Y_ACTION,MAGNIFY,SCROLL_EVENT] {
+            ui.engine.EV_PREEDIT,ui.engine.EV_COMMIT,ui.engine.EV_MODS,ui.engine.EV_A11Y_ACTION,MAGNIFY,SCROLL_EVENT,WHEEL_POINT] {
         event.kind=kind
         event.t_ns=84
         assert !blocked_input(event,0)

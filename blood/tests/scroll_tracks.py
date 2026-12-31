@@ -14,6 +14,10 @@ def tracks(s):
     return [c for c in s.post("controls")["controls"] if c["name"] == "scroll.track"]
 
 
+def pulse(s, track, dy, count=24, target="editor"):
+    s.post("window", "wheel", target, track["x"], track["y"], 0, dy, count)
+
+
 def drag(s, track, start, end):
     top = track["y"] - track["height"] / 2
     s.post(
@@ -53,6 +57,32 @@ def menu_and_browser(opts):
         ), (partial, row)
         s.post("wheel", 0, -10, rail["x"], rail["y"])
         assert files()[0]["height"] == row["height"]
+        # Send bursts directly to the host without moving the pointer.
+        # The last pointer remains in Files until the wheel brings its own origin.
+        s.post("window", "move", "editor", row["x"], row["y"])
+        selection = s.selection()
+        pulse(s, editor, 4.125)
+        assert abs(s.post("editor")["scroll"] - 99) < 0.01
+        pulse(s, rail, 0.3125)
+        assert abs(files()[0]["height"] - row["height"] + 7.5) < .1
+        pulse(s, preview, 4.125)
+        assert abs(s.post("geometry")["top"] - 99) < 0.1
+        assert abs(s.post("editor")["scroll"] - 99) < 0.01
+        pulse(s, editor, -4.125)
+        pulse(s, rail, -0.3125)
+        pulse(s, preview, -4.125)
+        assert files()[0]["height"] == row["height"]
+        assert s.post("editor")["scroll"] < 0.01 and s.post("geometry")["top"] < 1
+        assert s.selection() == selection and s.source() == source
+        for count in (0, 33):
+            try:
+                pulse(s, editor, 5, count)
+            except RuntimeError as error:
+                assert "valid point" in str(error), error
+            else:
+                raise AssertionError("Invalid wheel burst accepted")
+        assert s.post("editor")["scroll"] < .01
+        print("PASS precision bursts preserve position and distance across three panes")
         s.post("wheel", 0, 40, editor["x"] - 25, editor["y"], "notch")
         wait_for(
             "physical wheel settled",
@@ -70,6 +100,10 @@ def menu_and_browser(opts):
         s.trigger("window.theme")
         menu = lambda: s.post("menu")["menu"]
         (track,) = tracks(s)
+        assert menu()["first"] == 0
+        pulse(s, track, 4)
+        assert menu()["first"] > 0
+        pulse(s, track, -4)
         assert menu()["first"] == 0
         drag(s, track, 0.01, 0.80)
         assert menu()["first"] > 0
@@ -99,6 +133,10 @@ def menu_and_browser(opts):
             if c["name"] == "settings.item"
         ]
         initial = visible()
+        pulse(s, track, 7, target="settings")
+        assert visible() != initial
+        pulse(s, track, -7, target="settings")
+        assert visible() == initial
         drag(s, track, 0.0, 0.99)
         assert visible() != initial
         drag(s, track, 0.99, 0.0)
@@ -128,6 +166,10 @@ def menu_and_browser(opts):
                 "pointer", kind, track["x"], track["y"] + (frac - 0.5) * track["height"]
             )
 
+        pulse(s, track, 4.125, target="preview")
+        assert abs(view("geometry")["top"] - 99) < 0.1
+        pulse(s, track, -4.125, target="preview")
+        assert view("geometry")["top"] < 1
         held("down", 0.01)
         held("move", 0.7)
         wait_for("detached scrolled", lambda: view("geometry")["top"] > 40)

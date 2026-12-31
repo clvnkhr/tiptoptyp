@@ -604,7 +604,8 @@ Use [the offscreen journey runner](CLI.md#run-a-desktop-journey-without-the-mous
 to select desktop checks by name and get a report with the build hashes and logs.
 
 Run `make native-scroll-test` from `blood/` to exercise both macOS scrollbar styles,
-placement, event delivery, drag reversal and retirement in hidden windows. Run
+placement, idle and active thumb visibility, precision wheel bursts, drag
+reversal and retirement in hidden windows. Run
 `python3 -B tests/scroll_tracks.py --binary out/ttt` for the matching app journeys.
 Add `--interactive` for Tinymist. Neither check moves the pointer. The optional
 visible-window journey can also be run with

@@ -10,7 +10,7 @@ fn Screen.activity_report(s:Screen) -> str {
 fn ShellRoot.window_command(mut r:ShellRoot,args:Vec<str>) -> str needs { Platform,ui.WindowHost } {
     if !r.headless { return rejected("Window commands require drive") }
     let op=arg(args,1)
-    if matches_name(op,"click key repeat down move up pinch") { return r.post_input(args) }
+    if matches_name(op,"click key repeat down move up pinch wheel") { return r.post_input(args) }
     if op=="activate" && arg(args,2)=="settings" {
         let .Some(i)=r.windows.find_index({ s=>s.id==r.focused }) else { return rejected("Window closed") }
         if !(r.windows[i].settings is .Some(p) && p.stage.host.post_event(ui.engine.EV_FOCUS,0u32,0i32,0i32)) {
@@ -70,6 +70,15 @@ fn Stage.post_input(stage:Stage,args:Vec<str>) -> bool needs { ui.WindowHost } {
     if !x.is_finite() || !y.is_finite() || x<0.0 || y<0.0 || x>=stage.width.to_f32() || y>=stage.height.to_f32() { return false }
     let a=std.f32.round(x*16.0).to_i32()
     let b=std.f32.round(y*16.0).to_i32()
+    if arg(args,1)=="wheel" {
+        if args.len()!=7 && args.len()!=8 { return false }
+        let .Some(dx)=parse(arg(args,5)).as_f64() else { return false }
+        let .Some(dy)=parse(arg(args,6)).as_f64() else { return false }
+        if !dx.is_finite() || !dy.is_finite() || dx.abs()>65536.0 || dy.abs()>65536.0 { return false }
+        let n=if args.len()==7 { 1u64 } else { integer(args[7],0) }
+        return ui.WindowHost.post_wheel(stage.host.host_handle(),a,b,std.f64.round(-dx*16.0).to_i32(),
+            std.f64.round(-dy*16.0).to_i32(),n)==1
+    }
     if arg(args,1)=="pinch" {
         let factor=(parse(arg(args,5)).as_f64() ?? 0.0).to_f32()
         if !factor.is_finite() || factor<0.001 || factor>64.0 { return false }

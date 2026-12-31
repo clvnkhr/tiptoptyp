@@ -455,7 +455,7 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
     if e.kind==13u32 { p.focus=true;p.stage.dirty=true;return }
     if e.kind==7u32 { p.key(Chord { code:e.a,mods:e.mods.to_u64()&15u64 },mut clipboard);return }
     if e.kind==8u32 && e.b>0 { p.text(std.text.from_scalar(e.b.to_u32()));return }
-    let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { return }
+    let .Some(evt)=p.stage.event_input(e) else { return }
     match evt {
         .Commit { text,.. }=>p.text(text),
         .Preedit { text,cursor_start,.. }=>p.mark(text,cursor_start.to_u64()),

@@ -8,11 +8,48 @@
 // Feed one event at the AppKit queue boundary. A hidden, never-key
 // window cannot receive a click from the WindowServer.
 static NSEvent *queued;
+// Exercise the real queue at a higher sampling rate than one presentation.
+// No system event or cursor operation is sent outside this test process.
+@interface WheelSample : NSEvent
+@property(nonatomic,weak) NSWindow *owner;
+@property NSPoint point;
+@property CGFloat dx, dy;
+@property NSEventPhase part, momentum;
+@property NSEventModifierFlags flags;
+@property BOOL discrete;
+@end
+@implementation WheelSample
+- (NSEventType)type { return NSEventTypeScrollWheel; }
+- (NSWindow *)window { return self.owner; }
+- (NSPoint)locationInWindow { return self.point; }
+- (NSEventModifierFlags)modifierFlags { return self.flags; }
+- (CGFloat)scrollingDeltaX { return self.dx; }
+- (CGFloat)scrollingDeltaY { return self.dy; }
+- (BOOL)hasPreciseScrollingDeltas { return !self.discrete; }
+- (NSEventPhase)phase { return self.part; }
+- (NSEventPhase)momentumPhase { return self.momentum; }
+@end
+static NSMutableArray<WheelSample *> *burst;
+static WheelSample *wheel(NSView *surface, CGFloat x, CGFloat dx, CGFloat dy) {
+    WheelSample *event=[WheelSample new];
+    event.owner=surface.window;
+    event.point=[surface convertPoint:NSMakePoint(x,150.5) toView:nil];
+    event.dx=dx;
+    event.dy=dy;
+    event.part=NSEventPhaseChanged;
+    [burst addObject:event];
+    return event;
+}
 @interface ScrollProbe : NSApplication
 @end
 @implementation ScrollProbe
 - (NSEvent *)nextEventMatchingMask:(NSEventMask)mask untilDate:(NSDate *)date
                             inMode:(NSRunLoopMode)mode dequeue:(BOOL)dequeue {
+    if (burst.count && (mask & NSEventMaskScrollWheel)) {
+        NSEvent *event=burst.firstObject;
+        if (dequeue) [burst removeObjectAtIndex:0];
+        return event;
+    }
     if (queued && (mask & (1ULL << queued.type))) {
         NSEvent *e=queued;
         if (dequeue) queued=nil;
@@ -43,17 +80,108 @@ static int changes(uint64_t host, uint32_t ticket, double *value) {
     }
     return count;
 }
-static void inspectKnob(UiRailScroller *bar) {
+static void checkBurst(uint64_t host, UiMetalView *surface) {
+    HostEvent buffer[128];
+    for (int i=0;i<8 && blood_ui_poll(host,0,buffer,128);i++) {}
+    burst=[NSMutableArray array];
+    for (int i=0;i<24;i++) wheel(surface,164.625,0.25,-4.125);
+    int total=0,dx=0,dy=0,moves=0,origins=0,wheels=0;
+    for (int i=0;i<128;i++) {
+        if (!blood_ui_poll(host,0,buffer,1)) break;
+        HostEvent ev=buffer[0];
+        if (ev.kind==3) moves++;
+        if (ev.kind==UI_WHEEL_POINT) {
+            NSCAssert(ev.a==(int)(164.625*16) && ev.b==(int)(150.5*16),@"Lost wheel anchor");
+            origins++;
+            NSCAssert(!blood_ui_take_wheel(host,ev.t_ns+1,buffer,1),@"Stale wheel receipt");
+            NSCAssert(blood_ui_take_wheel(host,ev.t_ns,buffer,1),@"Missing wheel");
+            ev=buffer[0];
+            NSCAssert(!blood_ui_take_wheel(host,ev.t_ns,buffer,1),@"Repeated wheel");
+        }
+        if (ev.kind==6) {
+            dx+=ev.a;dy+=ev.b;wheels++;
+            NSCAssert(ev.mods==pack_wheel_mods(0,NSEventPhaseChanged,0,true),@"Lost precision or phase");
+        }
+        total++;
+    }
+    fprintf(stderr,"burst: %d polls, %d moves, %d anchors, %d wheels, delta %.2f %.2f\n",
+            total,moves,origins,wheels,dx/16.,dy/16.);
+    NSCAssert(dx==96 && dy==-1584 && !burst.count,@"Dropped distance");
+    NSCAssert(moves==0 && origins==1 && wheels==1,@"Redundant events");
+    wheel(surface,101,0,8);
+    wheel(surface,101,0,-8);
+    wheel(surface,102,0,-8);
+    wheel(surface,102,0,-8).momentum=NSEventPhaseChanged;
+    wheel(surface,102,0,-8).flags=NSEventModifierFlagCommand;
+    wheel(surface,102,0,-8).flags=NSEventModifierFlagCommand;
+    wheel(surface,102,0,-1).discrete=YES;
+    wheel(surface,102,0,-1).discrete=YES;
+    int points[8]={101,101,102,102,102,102,102,102};
+    int units[8]={128,-128,-128,-128,-128,-128,-640,-640};
+    int origin=0;
+    wheels=0;
+    while(blood_ui_poll(host,0,buffer,1)) {
+        if (buffer[0].kind==UI_WHEEL_POINT) {
+            origin=buffer[0].a;
+            NSCAssert(blood_ui_take_wheel(host,buffer[0].t_ns,buffer,1),@"Expected paired wheel");
+            NSCAssert(wheels<8 && origin==points[wheels]*16 && buffer[0].b==units[wheels],@"Crossed a gesture boundary");
+            wheels++;
+        } else {
+            NSCAssert(buffer[0].kind!=UI_WHEEL_SAMPLE,@"Orphaned sample");
+        }
+    }
+    NSCAssert(wheels==8 && !burst.count,@"Merged distinct controls or gestures");
+    NSCAssert(!blood_ui_post_wheel(host,1,1,1,-16,3),@"Driver can only post to private offscreen hosts");
+    burst=nil;
+}
+// Capture the settled native layer alone. cacheDisplayInRect: forces a
+// fresh draw and incorrectly shows a knob after the overlay has faded.
+static void inspectKnob(UiRailScroller *bar, NSString *phase) {
+    [CATransaction flush];
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:
+        [phase isEqual:@"rest"] && bar.scrollerStyle==NSScrollerStyleOverlay ? 1.5 : 0.08]];
+    NSCAssert(!bar.window.visible && !bar.window.keyWindow,@"The scroller probe must not take focus");
+    NSInteger w=lround(NSWidth(bar.bounds)*2),h=lround(NSHeight(bar.bounds)*2);
+    NSBitmapImageRep *image=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+        bytesPerRow:w*4 bitsPerPixel:32];
+    NSGraphicsContext *ctx=[NSGraphicsContext graphicsContextWithBitmapImageRep:image];
+    // The scroller's local coordinates run downwards in both appearances.
+    CGContextTranslateCTM(ctx.CGContext,0,h);
+    CGContextScaleCTM(ctx.CGContext,2,-2);
+    [bar.layer renderInContext:ctx.CGContext];
     const char *dir=getenv("TT_SCROLL_CAPTURE_DIR");
-    if (!dir) return;
-    NSBitmapImageRep *rep=[bar bitmapImageRepForCachingDisplayInRect:bar.bounds];
-    [bar cacheDisplayInRect:bar.bounds toBitmapImageRep:rep];
-    NSString *name=[NSString stringWithFormat:@"%s/scroll-%ld.png",dir,(long)bar.scrollerStyle];
-    NSCAssert([[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:name atomically:YES],@"Capture failed");
+    NSString *mode=bar.window.appearance.name;
+    if (dir) {
+        NSString *name=[NSString stringWithFormat:@"%s/scroll-%ld-%@-%@.png",dir,(long)bar.scrollerStyle,mode,phase];
+        NSCAssert([[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:name atomically:YES],@"Capture failed");
+    }
+    BOOL dark=[mode isEqual:NSAppearanceNameDarkAqua];
+    NSUInteger ink=0,correct=0;
+    NSInteger first=h,last=0;
+    for (NSInteger y=0;y<h;y++) {
+        NSInteger width=0;
+        for (NSInteger x=0;x<w;x++) {
+            unsigned char *p=image.bitmapData+y*image.bytesPerRow+4*x;
+            if (p[3]<90) continue;
+            ink++;
+            if (dark ? p[0]*2>p[3] : p[0]*2<p[3]) { correct++; width++; }
+        }
+        if (width>=6) {first=MIN(first,y);last=MAX(last,y);}
+    }
+    NSRect knob=[bar rectForPart:NSScrollerKnob];
+    CGFloat top=[bar topOfPart:knob];
+    fprintf(stderr,"bar: style=%ld dark=%d %s top=%.1f height=%.1f pixels=%lu contrast=%lu y=%ld..%ld\n",
+        bar.scrollerStyle,dark,phase.UTF8String,top,NSHeight(knob),ink,correct,first,last);
+    // The one-point contrasting rim works on arbitrary document colors.
+    // Require four points of actual knob ink for its entire straight span.
+    NSCAssert(last>first && correct>=8*(NSHeight(knob)-9)*2,@"No visible, contrasting grip at rest or during scroll");
+    NSCAssert(fabs((first+last+1)/4.-(top+NSHeight(knob)/2))<2,@"Visible thumb differs from its interactive knob");
 }
 static void live(uint64_t host, uint64_t peer) {
     BORROW_SHELL(s,host);
     NSCAssert(s && !s->window.visible && !s->window.keyWindow,@"A hidden window is required");
+    s->window.appearance=[NSAppearance appearanceNamed:host<peer ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     UiMetalView *view=(UiMetalView *)s->metal_view;
     UiRailSpec rows[]={{7,160,100,16,240,.18f,0},{8,576,42,16,437,.53f,.5f}};
     NSCAssert(blood_ui_set_scrollers(host, rows, 2),@"Publish failed");
@@ -62,10 +190,17 @@ static void live(uint64_t host, uint64_t peer) {
     NSCAssert(bar.scrollerStyle==NSScroller.preferredScrollerStyle,@"Preference");
     NSRect r=[view convertRect:bar.bounds fromView:bar];
     NSCAssert(fabs(NSMaxX(r)-176)<.1 && fabs(r.origin.y-100)<.1 && fabs(r.size.height-240)<.1,@"Geometry");
-    for (NSNumber *style in @[@(NSScrollerStyleLegacy),@(NSScrollerStyleOverlay)]) {
+    checkBurst(host,view);
+    for (NSNumber *style in @[@(NSScrollerStyleOverlay),@(NSScrollerStyleLegacy)]) {
         bar.scrollerStyle=style.integerValue;
         [bar alignToRightEdge];
-        inspectKnob(bar);
+        NSCAssert(blood_ui_set_scrollers(host,rows,2),@"Style switch");
+        inspectKnob(bar,@"rest");
+        rows[0].position=.55;
+        NSCAssert(blood_ui_set_scrollers(host,rows,2),@"Wheel change");
+        inspectKnob(bar,@"wheel");
+        rows[0].position=0;
+        NSCAssert(blood_ui_set_scrollers(host,rows,2),@"Return to top");
         NSRect knob=[bar rectForPart:NSScrollerKnob];
         CGFloat grip=[bar topOfPart:knob]+NSHeight(knob)/2;
         NSEvent *start=mouse(bar,NSEventTypeLeftMouseDown,grip);
@@ -79,6 +214,7 @@ static void live(uint64_t host, uint64_t peer) {
         NSCAssert(!changes(host,7,&dispatched) && bar.tracking,@"Dispatch press, owner %d, value %.2f, pending %d, app %@",s->left_drag_owner,dispatched,queued!=nil,NSApp.class);
         queued=mouse(bar,NSEventTypeLeftMouseDragged,grip+118);
         NSCAssert(changes(host,7,&dispatched)==1 && dispatched>.43 && dispatched<.85,@"Dispatch move %f",dispatched);
+        inspectKnob(bar,@"drag");
         queued=mouse(bar,NSEventTypeLeftMouseUp,grip+118);
         NSCAssert(!changes(host,7,&dispatched) && !bar.tracking,@"Dispatch release");
         NSCAssert(!s->window.visible && !s->window.keyWindow,@"Hidden probe stole focus");
@@ -114,6 +250,6 @@ int main(void) { @autoreleasepool {
     if (!a || !b) return 2;
     live(a,b); live(b,a);
     blood_ui_close(b); blood_ui_close(a);
-    puts("PASS native scrollers in two hidden Blood windows, overlay and legacy, placement, drag, reversal, inbox isolation, retirement");
+    puts("PASS native scrollers in two hidden Blood windows, both appearances, both styles, settled grip pixels, wheel batching, drag, reversal, isolation, retirement");
     return 0;
 } }
