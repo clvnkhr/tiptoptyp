@@ -152,6 +152,20 @@ def helpers(resources, cpu, node_override):
                             "".join(f"{k}={v}\n" for k, v in pin[cpu].items()))
 
 
+def blood_notices(resources):
+    manifest = (ROOT / "blood/package.blood").read_text()
+    match = re.search(r'^\s*toolchain:\s*"([0-9]+\.[0-9]+\.[0-9]+)"', manifest, re.M)
+    if not match:
+        raise ValueError("No pinned Blood release")
+    version = match[1]
+    source = ROOT / "blood/notices" / f"blood-{version}"
+    dest = resources / "toolchain/licenses/blood"
+    for name in ("LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"):
+        copy(source / name, dest / name)
+    record = resources / "toolchain/provenance/blood.txt"
+    record.write_text(f"tool=blood\nversion={version}\nsource=https://github.com/anomalyco/blood/releases/tag/v{version}\n")
+
+
 def services(resources):
     service = Path("blood/services")
     packages = json.loads((ROOT / service / "package-lock.json").read_text())["packages"]
@@ -235,9 +249,11 @@ def bundle(binary, node, output, intel=None, intel_node=None, *, development=Fal
             copy_tree(ROOT / path, resources / path)
         # Keep the shared license compilation intact and identify the active
         # Blood packages alongside the historical Rust build provenance.
+        blood_notices(resources)
         notices = resources / "THIRD_PARTY_NOTICES"
         notices.write_bytes(
             b"Tiptoptyp Blood edition\n"
+            b"See toolchain/licenses/blood for the Blood license, Unicode license and third-party notices.\n"
             b"See toolchain/provenance for the bundled macOS builds and toolchain/pdfium-notices "
             b"for their PDFium licenses. The modified LTeX+ classes, source and license are in "
             b"blood/services/ltex-lazy-19.0.0.jar. The shared notices below also cover Rust builds.\n\n"

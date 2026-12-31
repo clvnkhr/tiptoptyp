@@ -84,7 +84,10 @@ the target manifest and compressed files under
 licenses and the prepared macOS helpers. Packaging uses the pinned Node
 by default. Set `NODE_BINARY=/path/to/node/bin/node` for a self-contained
 Apple Silicon Node.js distribution (22 or newer, with its LICENSE).
-The packaging script itself runs offline.
+The packaging script itself runs offline. When updating the compiler, copy
+the release's `LICENSE`, `THIRD-PARTY-NOTICES.md` and `UNICODE-LICENSE.txt`
+into `notices/blood-<version>` beside the package manifest. The signed app
+includes them under `Contents/Resources/toolchain/licenses/blood`.
 The signed local build goes to `.tiptoptyp/standalone`. Its name includes
 a digest of the executable, resource inventory and app metadata. Existing
 builds and documents stay in place. The output targets arm64 macOS 14.4

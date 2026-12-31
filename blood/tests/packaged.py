@@ -36,6 +36,12 @@ def check_pins(resources, triple, cpu):
     assert (resources / "toolchain/pdfium-notices/licenses/pdfium.txt").is_file()
     assert (resources / "blood/services/ltex-lazy-19.0.0.jar").is_file()
     tools = resources / "toolchain"
+    assert b"toolchain/licenses/blood" in (resources / "THIRD_PARTY_NOTICES").read_bytes()
+    record = (tools / "provenance/blood.txt").read_text().splitlines()
+    release = dict(line.split("=", 1) for line in record)["version"]
+    source = Path(__file__).resolve().parents[1] / "notices" / f"blood-{release}"
+    for name in ("LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"):
+        assert (tools / "licenses/blood" / name).read_bytes() == (source / name).read_bytes()
     rows = [line.split() for line in (tools / "manifest.tsv").read_text().splitlines()
             if line and not line.startswith("#")]
     for name, pin in PINS.items():
