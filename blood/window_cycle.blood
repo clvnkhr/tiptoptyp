@@ -1,0 +1,91 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum WindowPart { Document, Preview, Settings, Table }
+@derive(Copy,Eq)
+priv struct WindowSeat { index:u64,part:WindowPart }
+
+fn Screen.focus_part(s:Screen) -> WindowPart {
+    if s.settings is .Some(p) && p.focus { return .Settings }
+    if s.table is .Some(t) && t.focus { return .Table }
+    if s.popout is .Some(w) && w.focus { return .Preview }
+    .Document
+}
+priv fn window_step(current:u64,count:u64,reverse:bool) -> u64 {
+    if count<=1 { return 0 }
+    if reverse { if current==0 { count-1 } else { current-1 } } else { (current+1)%count }
+}
+priv fn Stage.raise(mut stage:Stage) needs { ui.WindowHost } {
+    if !stage.headless { stage.host.set_visible(true) }
+    stage.dirty=true
+}
+priv fn Screen.leave_windows(mut s:Screen) {
+    s.focus_document()
+    if std.mem.replace(mut s.popout,.None) is .Some(w) {
+        if w.focus {
+            w.focus=false
+            w.menu=.None
+            w.stage.suspend_press()
+            w.gesture.clear()
+            s.paper.bar.leave()
+            let _=s.paper.links.dismiss()
+            w.stage.dirty=true
+        }
+        s.popout=.Some(move w)
+    }
+    s.window_focus(false)
+}
+priv fn Screen.raise(mut s:Screen,part:WindowPart) needs { ui.WindowHost } {
+    s.window_focus(part==.Document)
+    match part {
+        .Document=>s.stage.raise(),
+        .Preview=>if std.mem.replace(mut s.popout,.None) is .Some(win) {
+            win.focus=true
+            win.stage.raise()
+            s.popout=.Some(move win)
+        },
+        .Table=>if std.mem.replace(mut s.table,.None) is .Some(table) {
+            table.focus=true
+            table.stage.raise()
+            s.table=.Some(move table)
+        },
+        .Settings=>if std.mem.replace(mut s.settings,.None) is .Some(p) {
+            p.focus=true
+            p.stage.raise()
+            p.sync_field()
+            s.settings=.Some(move p)
+        },
+    }
+    s.stage.dirty=true
+}
+// Resolve against the live set on each press. An auxiliary window is a
+// destination in its own right and leaves its source document selected.
+fn ShellRoot.cycle_key(mut r:ShellRoot,i:u64,k:Chord,part:WindowPart) -> bool needs { Platform,ui.WindowHost } {
+    if k.code!=96 && k.code!=126 || (k.mods!=1 && k.mods!=3) || i>=r.windows.len() { return false }
+    let origin=WindowSeat { index:i,part }
+    let order:Vec<WindowSeat>=[]
+    for n in 0..r.windows.len() {
+        let window:view Screen=r.windows[n]
+        order.push(WindowSeat { index:n,part:.Document })
+        if window.popout.is_some() { order.push(WindowSeat { index:n,part:.Preview }) }
+        if window.settings.is_some() { order.push(WindowSeat { index:n,part:.Settings }) }
+        if window.table.is_some() { order.push(WindowSeat { index:n,part:.Table }) }
+    }
+    if order.len()<2 { return true }
+    let current=order.find_index({ seat=>seat==origin }) ?? 0
+    let next=order[window_step(current,order.len(),k.mods==3)]
+    r.windows[i].leave_windows()
+    r.focus(next.index)
+    r.windows[next.index].raise(next.part)
+    true
+}
+fn ShellRoot.cycle_event(mut r:ShellRoot,i:u64,part:WindowPart) -> bool needs { Platform,ui.WindowHost } {
+    let e=r.hosts[0]
+    if e.kind!=ui.engine.EV_KEY { return false }
+    r.cycle_key(i,Chord { code:if e.b==50 { 96 } else { e.a },mods:e.mods.to_u64()&15 },part)
+}
+test "window cycling wraps in either direction including when only one window remains" {
+    assert window_step(2,3,false)==0 && window_step(0,3,true)==2
+    assert window_step(1,3,true)==0 && window_step(0,3,false)==1
+    assert window_step(0,1,true)==0 && window_step(0,1,false)==0
+}

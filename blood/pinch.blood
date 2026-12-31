@@ -1,0 +1,49 @@
+namespace tiptoptyp
+
+// Blood UI's macOS host sends one event per magnification delta. Its point
+// uses the same 1/16 logical units as pointer events. Scale is in millionths.
+const MAGNIFY:u32=208u32
+
+fn Paper.magnify(mut p:Paper,factor:f32,x:f32,y:f32) {
+    if !factor.is_finite() || factor<=0.0 || factor==1.0 { return }
+    if p.renderer=="Image" && p.picture.fit {
+        p.zoom=std.num.clamp(p.geom.factor*2.0,0.1,8.0)
+        p.picture.fit=false
+    }
+    p.zoom_at(p.zoom*factor,x,y)
+}
+fn Screen.magnify(mut s:Screen,b:ui.Rect,asset:bool,x:f32,y:f32,factor:f32) -> bool {
+    if !factor.is_finite() || factor<=0.0 || factor>64.0 || b.w<=0.0 || b.h<=0.0 || !covers(b,x,y) { return false }
+    if factor==1.0 { return true }
+    if asset { s.asset.magnify(factor,x-b.x,y-b.y) }
+    else {
+        s.emit("preview.manual")
+        s.paper.magnify(factor,x-b.x,y-b.y)
+    }
+    s.stage.dirty=true
+    true
+}
+fn Screen.pinch(mut s:Screen,x:f32,y:f32,factor:f32) -> bool {
+    if s.stage.menu.is_some() || s.context_menu.is_some() { return false }
+    let asset=covers(s.layout.asset,x,y) && s.layout.asset.w>0.0
+    if !asset && s.popout.is_some() { return false }
+    let b=if asset { s.asset_area() } else { s.layout.paper }
+    if !s.magnify(b,asset,x,y,factor) { return false }
+    let _=s.cancel_tip()
+    s.parking.invalidate()
+    true
+}
+test "continuous magnification uses incremental factors, including tiny reversals, with zoom limits" {
+    let p=Paper {}
+    p.zoom=1.0
+    p.magnify(1.002,22.0,51.0)
+    assert (p.zoom-1.002).abs()<0.00001
+    p.magnify(0.5,22.0,51.0)
+    assert (p.zoom-0.501).abs()<0.00001
+    p.magnify(64.0,22.0,51.0)
+    assert p.zoom==8.0
+    p.magnify(0.001,22.0,51.0)
+    assert p.zoom==0.1
+    p.magnify(-2.0,22.0,51.0)
+    assert p.zoom==0.1
+}

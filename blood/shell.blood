@@ -8,7 +8,7 @@ service Native {
     fn watch(window: u64, owner: u64, fd: i32, mask: u64) -> u64
     fn paint(target: u64,width: u64,height: u64,pixels: [u8])
 }
-layer Native.Blood: Native needs { Platform,ui.WindowHost,std.sys.Fs } {
+layer Native.Blood: Native needs { Platform,ui.WindowHost,ui.desktop.Host,std.sys.Fs } {
     let root: u64 = std.hot.box_new(ShellRoot {})
     defer close_root(root)
     fn dispatch(op: str,json: str,body: str) -> str {
@@ -85,7 +85,7 @@ fn ShellRoot.focus(mut r:ShellRoot,index:u64) needs { Platform } {
     r.focused=r.windows[index].id
     if !r.headless { let _=platform("wake",std.json.encode(r.windows[index].stage.host.host_handle()),"") }
 }
-fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost,std.sys.Fs } {
+fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost,ui.desktop.Host,std.sys.Fs } {
     match op {
         "appearance" if r.headless && !r.system_appearance.is_empty()=>return r.system_appearance.clone(),
         "isolated" => return if r.headless { "yes" } else { "no" },
@@ -165,6 +165,9 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
     if op=="recentStatus" || op=="compilerOutput" {
         r.windows[i].recent_status(if op=="compilerOutput" { body.clone() } else { "" })
         return ""
+    }
+    if (op=="open" || op=="folder" || op=="saveAs") && !r.headless && !r.capture {
+        if r.choose_file(op,body) is .Some(path) { return path }
     }
     if op=="overleaf" || op=="overleaf.link" || op=="latexdiff" || op=="progress" || op.starts_with("citation.") || op=="define" || op=="review" || op=="disk.review" || op=="prompt" || op=="form" || op=="confirm" || op=="open" || op=="folder" || op=="saveAs" {
         let .Some(d)=dialog(op,json,body,r.windows[i].chrome.root) else { return "" }

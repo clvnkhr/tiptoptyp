@@ -19,10 +19,11 @@ fn FileBrowser.load(intent:FileIntent,directory:str,generation:u64=1) -> FileBro
     let available=if intent==.Folder { entries.find_index({ e=>!e.directory }) ?? entries.len() } else { entries.len() }
     FileBrowser { intent,directory:directory.clone(),entries:move entries,available,generation }
 }
+fn FileIntent.from_request(op:str,body:str) -> FileIntent {
+    match op { "saveAs"=>.Save,"folder"=>.Folder,_=>if body=="file" { .File } else { .Open } }
+}
 fn file_dialog(op:str,body:str,root:str) -> Dialog needs { Platform } {
-    let intent:FileIntent=match op {
-        "saveAs"=>FileIntent.Save,"folder"=>.Folder,_=>if body=="file" { .File } else { .Open },
-    }
+    let intent=FileIntent.from_request(op,body)
     let title=match intent { .Save=>"Save as",.Folder=>"Choose folder",.Open|.File=>"Open" }
     let start=if intent!=.Save && body.starts_with("/") { body.clone() }
         else if !root.is_empty() { root.clone() } else { platform("path","","~") }

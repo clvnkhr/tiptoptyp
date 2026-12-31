@@ -59,7 +59,7 @@ window-frame: out/window-frame
 window-input: out/window-input
 out/window-input: tests/window_input.m
 out/window-frame: tests/window_frame.m
-out/window-input out/window-frame: package.lock patches/ui-clear.patch | prepare-ui
+out/window-input out/window-frame: package.lock $(wildcard patches/ui-*.patch) | prepare-ui
 	xcrun clang -std=c23 -Wall -Wextra -Werror -fobjc-arc -Iout/mac-ui/pkg/ui/mac $(filter %.m,$^) \
 	    out/mac-ui/pkg/ui/mac/metal_mac.m out/mac-ui/pkg/ui/mac/a11y_mac.m \
 	    -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \

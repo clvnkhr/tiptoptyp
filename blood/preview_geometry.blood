@@ -66,12 +66,8 @@ fn Paper.zoom_at(mut p:Paper,value:f32,x:f32,y:f32) {
 fn Paper.scroll_input(mut p:Paper,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     p.links.hover=.Idle
     if mods&9u64!=0 && dy!=0.0 {
-        if p.renderer=="Image" && p.picture.fit {
-            p.zoom=std.num.clamp(p.geom.factor*2.0,0.1,8.0)
-            p.picture.fit=false
-        }
         let factor=1.0+std.num.min(0.5,std.num.max(0.015,dy.abs()*0.01))
-        p.zoom_at(if dy<0.0 { p.zoom*factor } else { p.zoom/factor },x,y)
+        p.magnify(if dy<0.0 { factor } else { 1.0/factor },x,y)
     } else {
         p.scroll=std.num.clamp(p.scroll+dy,0.0,p.max_scroll)
         p.pan+=dx

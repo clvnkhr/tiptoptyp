@@ -1,0 +1,110 @@
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -240,6 +240,22 @@
+ static bool            g_close_menu_tabbed = false;
+ static bool            g_close_menu_desired = false;
+ static bool            g_close_menu_syncing = false;
++
++// A synchronous Blood dialog owns key and pointer input across peer windows.
++// Weak references also release the gate if the dialog is destroyed early.
++static __weak NSWindow *g_dialog_window;
++static __weak NSWindow *g_dialog_parent;
++
++static bool shell_dialog_blocks(NSWindow *target) {
++    NSWindow *dialog = g_dialog_window;
++    return dialog && target && dialog != target;
++}
++
++static void shell_return_to_dialog(void) {
++    NSWindow *dialog = g_dialog_window;
++    if (NSApp.isActive && dialog.isVisible && !dialog.isKeyWindow && !dialog.attachedSheet)
++        [dialog makeKeyAndOrderFront:nil];
++}
+ static void sync_close_menu_item(bool tabbed);
+ static void sync_close_menu_for_key_window(NSWindow *ignoring);
+ static bool            g_app_inited = false;
+@@ -2430,7 +2446,11 @@
+     if (resync) sync_close_menu_for_key_window(win);
+ }
+ - (void)windowDidBecomeKey:(NSNotification *)n {
+-    (void)n;
++    if (shell_dialog_blocks(n.object)) {
++        // Do not re-enter makeKeyWindow from a key-change notification.
++        dispatch_async(dispatch_get_main_queue(), ^{ shell_return_to_dialog(); });
++        return;
++    }
+     bool have = false;
+     bool tabbed = false;
+     {
+@@ -2446,7 +2466,7 @@
+     if (have) sync_close_menu_item(tabbed);
+ }
+ - (BOOL)windowShouldClose:(NSWindow *)sender {
+-    (void)sender;
++    if (shell_dialog_blocks(sender)) { shell_return_to_dialog(); return NO; }
+     bool live = false;
+     bool wake = false;
+     {
+@@ -3146,6 +3166,27 @@
+     return handle;
+ }
+
++uint64_t blood_ui_set_modal(uint64_t host, uint64_t enabled) {
++    if (![NSThread isMainThread]) return 0;
++    BORROW_SHELL(s, host);
++    if (!s || !s->window || s->headless) return 0;
++    NSWindow *dialog = s->window;
++    if (enabled) {
++        if (shell_dialog_blocks(dialog)) return 0;
++        if (!g_dialog_window) g_dialog_parent = NSApp.keyWindow;
++        g_dialog_window = dialog;
++        dialog.hidesOnDeactivate = YES;
++        dialog.level = NSModalPanelWindowLevel;
++    } else if (dialog == g_dialog_window) {
++        NSWindow *parent = g_dialog_parent;
++        g_dialog_window = nil;
++        g_dialog_parent = nil;
++        if (parent.isVisible && NSApp.isActive && parent != dialog)
++            [parent makeKeyAndOrderFront:nil];
++    }
++    return 1;
++}
++
+ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
+     BORROW_SHELL(s, host);
+     if (!s) return 0;
+@@ -3585,7 +3626,11 @@
+                 if (!dst && e.window == nil && t == NSEventTypeFlagsChanged) {
+                     dst = borrow_shell_for_nswindow([NSApp keyWindow], &dst_handle);
+                 }
+-                if (!dst || (dst->window && dst->window.attachedSheet != nil)) {
++                if (dst && shell_dialog_blocks(dst->window)) {
++                    shell_clear_pointer_latch(dst);
++                    if (t == NSEventTypeLeftMouseDown || t == NSEventTypeRightMouseDown ||
++                        t == NSEventTypeKeyDown) shell_return_to_dialog();
++                } else if (!dst || (dst->window && dst->window.attachedSheet != nil)) {
+                     bool drop_repeat_enter = false;
+                     if (dst) {
+                         shell_clear_pointer_latch(dst);
+@@ -3809,6 +3854,21 @@
+                             [NSApp sendEvent:e];
+                             tl_live_poll.in_appkit_send = false;
+                         }
++                    } else if (t == NSEventTypeMagnify && dst->metal_view) {
++                        // Keep the focal point and the incremental scale in the same
++                        // event. No synthetic move or stale last-pointer coordinates.
++                        NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
++                        const double factor = 1.0 + e.magnification;
++                        if (isfinite(factor) && factor > 0 && factor != 1 &&
++                            !(has_sibling && hosted_sibling_for_view(dst, shell_hit_view(dst, e.locationInWindow)))) {
++                            inbox_push(dst, (HostEvent){
++                                .kind = 208u,
++                                .mods = (uint32_t)lround(fmin(64.0, fmax(0.001, factor)) * 1000000.0),
++                                .a = (int32_t)lround(pt.x * inv_ui * 16.0),
++                                .b = (int32_t)lround(pt.y * inv_ui * 16.0),
++                                .t_ns = ts,
++                            });
++                        }
+                     } else if (t == NSEventTypeScrollWheel) {
+                         if (has_sibling && hosted_sibling_for_view(dst, shell_hit_view(dst, e.locationInWindow))) {
+                             end_shell_borrow(dst);

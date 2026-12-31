@@ -246,6 +246,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     if r.windows[i].chrome.panel=="Activity" && r.windows[i].stage.dirty { r.windows[i].draw() }
     if !r.headless {
         if progress { let _=platform("wake",std.json.encode(stage.host.host_handle()),"") }
+        let _=ui.WindowHost.set_modal(stage.host.host_handle(),1)
         stage.host.set_visible(true)
     }
     let buffer:Vec<ui.engine.HostEvent>=[empty_event()]
@@ -290,6 +291,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
         }
     }
     if progress && !r.headless { let _=platform("wake",std.json.encode(r.windows[i].stage.host.host_handle()),"") }
+    if !r.headless { let _=ui.WindowHost.set_modal(stage.host.host_handle(),0) }
     stage.close()
     let _=platform("drag.suspend","false","")
     r.input_cutoff=ui.WindowHost.now_ns()

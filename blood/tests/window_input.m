@@ -9,9 +9,19 @@
 // Any delivery here from a tab is a native routing failure. The empty part
 // of the same title bar must still take this system route.
 static int forwarded;
+static NSEvent *gestureEvent;
 @interface InputProbe : NSApplication
 @end
 @implementation InputProbe
+- (NSEvent *)nextEventMatchingMask:(NSEventMask)mask untilDate:(NSDate *)date
+                            inMode:(NSRunLoopMode)mode dequeue:(BOOL)dequeue {
+    if (gestureEvent && (mask & NSEventMaskMagnify)) {
+        NSEvent *event=gestureEvent;
+        if (dequeue) gestureEvent=nil;
+        return event;
+    }
+    return [super nextEventMatchingMask:mask untilDate:date inMode:mode dequeue:dequeue];
+}
 - (void)sendEvent:(NSEvent *)event {
     if ((event.type==NSEventTypeLeftMouseDown || event.type==NSEventTypeLeftMouseDragged ||
          event.type==NSEventTypeLeftMouseUp) && event.eventNumber==31) {
@@ -84,6 +94,49 @@ static bool hidden(uint64_t host) {
     return s && s->window && !s->window.visible && !s->window.keyWindow;
 }
 
+// The native event queue runs in a private NSApplication. Supply a gesture
+// directly during its poll without posting anything to the display server.
+@interface TestMagnify : NSEvent
+@property(nonatomic,weak) NSWindow *target;
+@property NSPoint point;
+@end
+@implementation TestMagnify
+- (NSEventType)type { return NSEventTypeMagnify; }
+- (NSWindow *)window { return self.target; }
+- (NSPoint)locationInWindow { return self.point; }
+- (CGFloat)magnification { return .125; }
+- (NSEventModifierFlags)modifierFlags { return 0; }
+@end
+
+static bool gesture(uint64_t host, bool expect) {
+    BORROW_SHELL(s,host);
+    if (!s || !hidden(host)) return false;
+    HostEvent events[32];
+    for (int i=0;i<8 && blood_ui_poll(host,0,events,32);i++) {}
+    TestMagnify *pinch=[TestMagnify new];
+    pinch.target=s->window;
+    pinch.point=[s->metal_view convertPoint:NSMakePoint(170.5,222.25) toView:nil];
+    gestureEvent=pinch;
+    int count=0;
+    for (int i=0;i<8;i++) {
+        uint64_t n=blood_ui_poll(host,0,events,32);
+        if (!n) break;
+        for (unsigned j=0;j<n;j++) if (events[j].kind==208) {
+            if (events[j].mods!=1125000 || events[j].a!=2728 || events[j].b!=3556) return false;
+            count++;
+        }
+    }
+    return count==(expect ? 1 : 0);
+}
+static bool modal(uint64_t host) {
+    uint64_t child=blood_ui_open(430,290,NULL,0,UI_WINDOW_STANDARD|UI_WINDOW_START_HIDDEN);
+    if (!child) return false;
+    bool ok=blood_ui_set_modal(child,1) && !blood_ui_set_modal(host,1) &&
+        gesture(host,false) && gesture(child,true) && blood_ui_set_modal(child,0) && gesture(host,true);
+    blood_ui_close(child);
+    return ok;
+}
+
 // Exercise the native NSEvent -> Blood key path independently from CLI
 // chord parsing. Real arrow events also carry NumericPad and Function.
 static bool editing_keys(uint64_t host) {
@@ -95,6 +148,8 @@ static bool editing_keys(uint64_t host) {
     for (int i=0;i<8 && blood_ui_poll(host,0,buffer,32);i++) {}
     const NSEventModifierFlags nav=NSEventModifierFlagNumericPad|NSEventModifierFlagFunction;
     const struct { unsigned short key; NSEventModifierFlags flags; unichar c; uint32_t mods; } steps[]={
+        {50,NSEventModifierFlagCommand,'`',1},
+        {50,NSEventModifierFlagCommand|NSEventModifierFlagShift,'~',3},
         {123,nav|NSEventModifierFlagCommand,NSLeftArrowFunctionKey,1},
         {124,nav|NSEventModifierFlagCommand|NSEventModifierFlagShift,NSRightArrowFunctionKey,3},
         {126,nav|NSEventModifierFlagCommand,NSUpArrowFunctionKey,1},
@@ -122,7 +177,7 @@ static bool editing_keys(uint64_t host) {
                 HostEvent e=buffer[i];
                 if (e.kind==8u || e.kind==UI_EV_COMMIT) return false;
                 if (e.kind==7u) {
-                    if (e.mods!=steps[step].mods || e.a!=c || e.b!=steps[step].key) {
+                    if (e.mods!=steps[step].mods || e.a!=(c=='~' ? '`' : c) || e.b!=steps[step].key) {
                         fprintf(stderr,"mac key %zu translated as %d + %u (%d)\n",step,e.a,e.mods,e.b);
                         return false;
                     }
@@ -325,11 +380,12 @@ int main(int argc, const char **argv) { @autoreleasepool {
         uint64_t host=blood_ui_open(800,590,NULL,0,flags);
         if (!host) return 2;
         ClipRect tab={ .rect=(blood_f32x4){240,3,125,26} };
-        bool ok=marked_input(host) && editing_keys(host) && right_click(host) && file_drag(host,i!=0) &&
+        bool ok=modal(host) && marked_input(host) && editing_keys(host) && right_click(host) && file_drag(host,i!=0) &&
                 title_drag(host,&tab,1,420,501,false) && title_drag(host,&tab,1,301,501,true);
         blood_ui_close(host);
         if (!ok) return 3;
     }
+    puts("PASS macOS pinch scale and focal point, modal input isolation and recovery");
     puts("PASS macOS text shortcuts at the native Blood UI inbox, modifiers and physical keys");
     puts("PASS native marked text, UTF-16 and UTF-8, candidate anchor, replacement, commit, cancellation and focus handoff");
     puts("PASS title drag stays in Blood through release over content and empty chrome keeps native routing");

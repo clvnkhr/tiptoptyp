@@ -3116,3 +3116,22 @@ navigation IDs. The retained messages remain visible until the corresponding
 provider publishes a replacement. An independent provider's publication
 preserves those messages. A replacement with no diagnostics clears them.
 Fold changes may discard retained spans when their projection is unavailable.
+
+### Blood desktop input and preview zoom
+
+The sender of a cycle key identifies both the document and its window
+(document, detached preview, Settings or table). One press resolves the
+next live destination, cancels captures and leaves focus on that window.
+Closing a window removes it from the next traversal. Synchronous questions
+own a weak native focus gate until dismissal. Presses in peer windows are
+discarded. A monotonic cut-off drops any older queued input, including
+paired IME payloads and magnification, before normal dispatch resumes.
+
+Open, folder and save requests use the desktop service in live sessions.
+Cancellation is a completed request with no path. Only service failure or
+isolation selects the private browser. Both paths suspend pending drags.
+
+The host packages one magnification factor and a logical focal point per
+pinch event. The nearest visible page under the point supplies the anchor
+until the next layout pass consumes it. Zoom is clamped and manual zoom
+releases fit-to-image. Each preview owns its own scale and render requests.

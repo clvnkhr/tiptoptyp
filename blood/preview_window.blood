@@ -221,6 +221,9 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
     let marked=false
     let clause=0u64
     match e.kind {
+        MAGNIFY=>if win.menu.is_none() {
+            let _=s.magnify(win.bounds(),false,e.a.to_f32()/16.0,e.b.to_f32()/16.0,e.mods.to_f32()/1000000.0)
+        },
         10u32=>action="dock",
         12u32=>{ win.focus=false;win.menu=.None;win.stage.suspend_press();win.gesture.clear();s.paper.bar.leave();win.stage.dirty=true;let _=s.paper.links.dismiss() },
         13u32=>win.focus=true,
@@ -319,6 +322,14 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
                 s.stage.dirty=true
             }
         },
+        "pinch"=>{
+            let area=win.bounds()
+            x=(parse(b).as_f64() ?? (area.x+area.w*0.5).to_f64()).to_f32()
+            y=(parse(arg(args,4)).as_f64() ?? (area.y+area.h*0.5).to_f64()).to_f32()
+            if win.menu.is_some() || !s.magnify(area,false,x,y,(parse(a).as_f64() ?? 0.0).to_f32()) {
+                result=rejected("Pinch requires a positive scale and a point inside the preview")
+            } else { win.stage.dirty=true }
+        },
         "wheel"=>{
             let dx=(parse(a).as_f64() ?? 0.0).to_f32()
             let dy=(parse(b).as_f64() ?? 0.0).to_f32()
@@ -347,7 +358,7 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
             } else { result=rejected("No matching preview control") }
         },
         "close"=>action="dock",
-        _=>result=rejected("Use state, geometry, links, controls, click, hover, context, button, pointer, key, text, resize, wheel, snapshot or close"),
+        _=>result=rejected("Use state, geometry, links, controls, click, hover, context, button, pointer, key, text, resize, pinch, wheel, snapshot or close"),
     }
     s.popout=.Some(move win)
     if !action.is_empty() { s.preview_action(action,x,y,value,if op=="click" { wheel_flags(arg(args,4)) } else { 0u64 }) }

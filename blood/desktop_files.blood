@@ -1,0 +1,65 @@
+namespace tiptoptyp
+
+priv struct FileRequest {
+    intent:FileIntent
+    directory:Option<str>=.None
+    name:Option<str>=.None
+}
+priv fn FileRequest.new(op:str,body:str,root:str) -> FileRequest {
+    let intent=FileIntent.from_request(op,body)
+    let folder=if body.starts_with("/") {
+        if intent==.Save { dirname(body) } else { body.clone() }
+    } else { root.clone() }
+    let name:Option<str>=if intent==.Save && !body.is_empty() { .Some(basename(body)) } else { .None }
+    FileRequest { intent,name,directory:if folder.starts_with("/") { .Some(move folder) } else { .None } }
+}
+priv fn FileRequest.pick(q:FileRequest) -> str needs { ui.desktop.Host } fails { ui.desktop.Error } {
+    if q.intent==.Save {
+        let options=ui.desktop.SaveFileOptions { directory:q.directory.clone(),default_name:q.name.clone() }
+        return ui.desktop.save_file(options)? ?? ""
+    }
+    let folder=q.intent==.Folder
+    let options=ui.desktop.OpenFileOptions { directory:q.directory.clone(),can_choose_files:!folder,
+        can_choose_directories:q.intent!=.File,prompt:if folder { .Some("Choose") } else { .None } }
+    let .Some(paths)=ui.desktop.open_files(options)? else { return "" }
+    if paths.len()==1 { paths[0].clone() } else { "" }
+}
+// A cancelled system dialog completes the operation. Only an unavailable
+// host may fall back to the in-window browser used by isolated sessions.
+fn ShellRoot.choose_file(mut r:ShellRoot,op:str,body:str) -> Option<str> needs { Platform,ui.WindowHost,ui.desktop.Host } {
+    let q=FileRequest.new(op,body,r.windows[r.active].chrome.root)
+    r.suspend_presses()
+    let _=platform("drag.suspend","true","")
+    defer {
+        let _=platform("drag.suspend","false","")
+        r.input_cutoff=ui.WindowHost.now_ns()
+    }
+    match (try q.pick()) {
+        .Ok(path)=>.Some(move path),
+        .Err(_)=>.None,
+    }
+}
+
+test "use system file, folder or save dialogs with the correct directory and cancellation" {
+    provide { ui.desktop.Host.Memory } {
+        let root="/tmp/Three α"
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some([root.clone()]))
+        assert (FileRequest.new("open",root,"").pick() ?? "failed")==root
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.None)
+        assert (FileRequest.new("folder","",root).pick() ?? "failed")==""
+        assert (FileRequest.new("open","file",root).pick() ?? "failed")==""
+        let opens=ui.desktop.MemoryDesktopCtrl.open_calls()
+        assert opens.len()==3
+        for opt in opens { assert opt.directory==.Some(root.clone()) && !opt.allows_multiple }
+        assert opens[0].can_choose_files && opens[0].can_choose_directories
+        assert !opens[1].can_choose_files && opens[1].can_choose_directories
+        assert opens[2].can_choose_files && !opens[2].can_choose_directories
+        let target="/tmp/Reports/α.tex"
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some(target.clone()))
+        assert (FileRequest.new("saveAs",target,root).pick() ?? "failed")==target
+        let saves=ui.desktop.MemoryDesktopCtrl.save_calls()
+        assert saves.len()==1 && saves[0].directory==.Some("/tmp/Reports") && saves[0].default_name==.Some("α.tex")
+        ui.desktop.MemoryDesktopCtrl.set_next_error(.Some(.Unsupported))
+        assert (try FileRequest.new("open","",root).pick()).is_err()
+    }
+}

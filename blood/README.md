@@ -1,12 +1,12 @@
 # tiptoptyp in Blood
 
-This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide AppKit scrollbars, Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide AppKit scrollbars, Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
 
 [Feature parity audit](../docs/blood-parity.md) · [Rust and Blood inventories](../docs/blood-parity-inventory.md)
 
 ## Build and run
 
-Use [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) on Apple Silicon with recent Command Line Tools for Xcode, Homebrew LLVM and Zstandard (`brew install llvm zstd`). The wrapper links Zstandard statically. Set `ZSTD_PREFIX` to use an alternate installation. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
+Use [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on Apple Silicon with recent Command Line Tools for Xcode, Homebrew LLVM and Zstandard (`brew install llvm zstd`). The wrapper links Zstandard statically. Set `ZSTD_PREFIX` to use an alternate installation. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
 
 ```sh
 cd blood
@@ -17,7 +17,7 @@ out/tiptoptyp-dev --check-toolchain
 out/tiptoptyp-dev ../manual-tests/typst-preview.typ
 ```
 
-The build host needs the [Blood 0.0.26 toolchain](https://github.com/anomalyco/blood/blob/v0.0.26/docs/targets.md).
+The build host needs the [Blood 0.0.28 toolchain](https://github.com/anomalyco/blood/blob/v0.0.28/docs/targets.md).
 The app uses the compiler’s minimum supported override of macOS 14.4.
 The build checks the deployment metadata on the static Zstandard
 archive and the linked executable. If Homebrew’s current library
@@ -131,7 +131,7 @@ architecture and confirm that a custom Git on PATH still takes precedence.
 
 The build verifies the locked Blood packages, stages a local workspace under
 `out/mac-ui`, and applies [the clear-window fix](patches/ui-clear.patch) to
-Blood UI 0.0.26 there. The patch keeps the backing transparent, routes
+Blood UI 0.0.28 there. The patch keeps the backing transparent, routes
 secondary presses on the Metal surface, and clips glass or frost to the
 selected fade. A [terminal adjustment](patches/terminal-glyphs.patch) in
 the same generated workspace fits private-use symbols into the grid.
@@ -143,6 +143,14 @@ Symbols Nerd Font Mono for private-use glyphs. If no Nerd Font is available
 it keeps ordinary system fallback. The shared Blood color package handles theme hex parsing,
 including short RGBA colors. `make` leaves both the toolchain and the shared
 package cache untouched. Use `make dev` or `make` for runnable builds.
+
+Open, Choose Workspace and Save As use Blood’s `ui.desktop` system panels.
+A cancelled panel leaves the document alone. Isolated driver sessions use
+a private chooser. Use Command–grave accent to cycle document windows,
+detached previews, tables and Settings. Adding Shift reverses the order.
+A trackpad pinch anchors zoom at the gesture location, including on an
+image or a detached preview. In `drive`, use `pinch FACTOR [X Y]` or
+`window pinch TARGET X Y FACTOR` for an event at the Blood UI inbox.
 
 Use a document path or a workspace folder, or launch without a path. Command-Shift-P opens Commands. Command-R compiles to a PDF beside the document. Automatic previews use private output. For a single compilation use `out/tiptoptyp-dev --compile input.typ new-output.pdf`. The command refuses to replace an existing file.
 

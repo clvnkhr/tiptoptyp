@@ -13,11 +13,13 @@ fn ShellRoot.poll(mut r:ShellRoot,wait:bool=true) needs { Platform,ui.WindowHost
         if block && r.headless { r.host_input=false;return }
         let i=if block { primary } else { pass }
         if !block && r.windows[i].popout is .Some(win) && win.stage.poll_input(0,r.input_cutoff,mut r.hosts.view_of_mut()) {
+            if r.cycle_event(i,.Preview) { return }
             if r.hosts[0].kind==13u32 { r.focus(i) } else { r.target(i) }
             r.windows[i].preview_event(r.hosts[0],mut r.clipboard)
             return
         }
         if !block && r.windows[i].table is .Some(t) && t.stage.poll_input(0,r.input_cutoff,mut r.hosts.view_of_mut()) {
+            if r.cycle_event(i,.Table) { return }
             r.target(i)
             let old=std.mem.replace(mut r.windows[i].table,.None)
             let .Some(grid)=move old else { return }
@@ -27,6 +29,7 @@ fn ShellRoot.poll(mut r:ShellRoot,wait:bool=true) needs { Platform,ui.WindowHost
             return
         }
         if !block && r.windows[i].settings is .Some(panel) && panel.stage.poll_input(0,r.input_cutoff,mut r.hosts.view_of_mut()) {
+            if r.cycle_event(i,.Settings) { return }
             r.target(i)
             let previous=std.mem.replace(mut r.windows[i].settings,.None)
             let .Some(p)=move previous else { return }
@@ -36,6 +39,7 @@ fn ShellRoot.poll(mut r:ShellRoot,wait:bool=true) needs { Platform,ui.WindowHost
             return
         }
         if !r.windows[i].stage.poll_input(if block { 60000u64 } else { 0u64 },r.input_cutoff,mut r.hosts.view_of_mut()) { continue }
+        if r.cycle_event(i,.Document) { return }
         r.target(i)
         let event=r.hosts[0]
         if event.kind==13u32 {
@@ -50,6 +54,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
     if s.stage.window_event(e) { s.cancel_tab_drag();s.cancel_rail();s.cancel_scroll();s.reflow();return }
     if s.blurred && (e.kind==7u32 || e.kind==8u32) { s.window_focus(true) }
     match e.kind {
+        MAGNIFY=>{ let _=s.pinch(e.a.to_f32()/16.0,e.b.to_f32()/16.0,e.mods.to_f32()/1000000.0) },
         10u32=>s.emit("window.close"),
         12u32=>s.window_focus(false),
         13u32=>s.window_focus(true),

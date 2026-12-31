@@ -10,7 +10,7 @@ fn Screen.activity_report(s:Screen) -> str {
 fn ShellRoot.window_command(mut r:ShellRoot,args:Vec<str>) -> str needs { Platform,ui.WindowHost } {
     if !r.headless { return rejected("Window commands require drive") }
     let op=arg(args,1)
-    if matches_name(op,"click key repeat down move up") { return r.post_input(args) }
+    if matches_name(op,"click key repeat down move up pinch") { return r.post_input(args) }
     if op=="activate" && arg(args,2)=="settings" {
         let .Some(i)=r.windows.find_index({ s=>s.id==r.focused }) else { return rejected("Window closed") }
         if !(r.windows[i].settings is .Some(p) && p.stage.host.post_event(ui.engine.EV_FOCUS,0u32,0i32,0i32)) {
@@ -70,6 +70,11 @@ fn Stage.post_input(stage:Stage,args:Vec<str>) -> bool needs { ui.WindowHost } {
     if !x.is_finite() || !y.is_finite() || x<0.0 || y<0.0 || x>=stage.width.to_f32() || y>=stage.height.to_f32() { return false }
     let a=std.f32.round(x*16.0).to_i32()
     let b=std.f32.round(y*16.0).to_i32()
+    if arg(args,1)=="pinch" {
+        let factor=(parse(arg(args,5)).as_f64() ?? 0.0).to_f32()
+        if !factor.is_finite() || factor<0.001 || factor>64.0 { return false }
+        return stage.host.post_event(MAGNIFY,std.f32.round(factor*1000000.0).to_u32(),a,b)
+    }
     let mods=match arg(args,5) { "right"=>1u32<<ui.engine.BUTTON_SHIFT,"middle"=>2u32<<ui.engine.BUTTON_SHIFT,"ctrl"=>8u32,""=>0u32,_=>return false }
     let kind=match arg(args,1) {
         "down"=>ui.engine.EV_DOWN,"move"=>ui.engine.EV_MOVE,"up"=>ui.engine.EV_UP,

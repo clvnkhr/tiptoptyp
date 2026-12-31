@@ -443,5 +443,9 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
     interactive(path,move run,autosave,move prefs,move storage)
 }
 pub fn main() -> u8 {
-    provide { std.sys.Host, Platform, ui.WindowHost, pty.PtySys, std.os.Libc } { provide { Native.Blood } { run(std.os.args()) } }
+    provide { std.sys.Host, Platform, ui.WindowHost, ui.desktop.DesktopSys, pty.PtySys, std.os.Libc } {
+        provide { ui.desktop.Host.Live } {
+            provide { Native.Blood } { run(std.os.args()) }
+        }
+    }
 }
