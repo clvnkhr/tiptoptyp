@@ -5,6 +5,32 @@ for the direct Metal upload, page release and bundled LTeX+ results.
 
 Measured on 27 December 2026 on an Apple M2 Max with 32 GiB of memory, macOS 27.3.1, Blood 0.0.23 and the existing Rust optimized test profile. These are local results on the same Mac. Use the commands below from the repository root.
 
+## Scrolling · 31 December 2026
+
+On an M2 Max with 32 GiB and macOS 27.3.1 (26C91), Blood 0.0.28
+arm64 release builds ran in alternating order on the same Mac. The
+baseline was `af01edd0` (`812cb7d92ce5`) and the updated build was
+`d3935f778957`. Each process loaded the same 600 lines and 140 sibling
+files, waited for PDFium, then switched to a 1280 × 820 code-only
+viewport. Each area received 24 warm-up and 72 measured 38-point wheel
+updates per run, reversing every 12 events. Four runs gave 288 samples
+per build and area.
+
+| CLI round trip | Baseline median / p95 | Typed tracks median / p95 |
+| --- | ---: | ---: |
+| Editor | 1.48 / 4.10 ms | 1.46 / 3.80 ms |
+| Files | 1.56 / 3.91 ms | 1.38 / 3.47 ms |
+
+These numbers include the CLI and offscreen render path. They exclude
+physical input latency, the window server, and the live macOS controls.
+Small differences are within the range seen across repeated runs. The
+native probe checks event delivery, both scrollbar styles and retirement
+separately. The unchanged-layout test covers skipping a host submission.
+
+```sh
+python3 -B blood/tests/scroll_bench.py --baseline blood/out/ttt-before-scrolling --binary blood/out/ttt
+```
+
 ## Undo and redo
 
 ```sh

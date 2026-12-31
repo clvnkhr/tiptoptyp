@@ -218,7 +218,7 @@ fn TextArea.visible(a:TextArea,h:f32) -> Span {
     Span { start:a.lines[a.first()].offset,end:last.offset+units(a.value[last.span.start..last.span.end]) }
 }
 fn TextArea.limit(mut a:TextArea,h:f32) {
-    a.scroll=std.num.clamp(a.scroll,0.0,std.num.max(0.0,a.height*(a.lines.len()+1).to_f32()-h))
+    a.scroll=std.num.clamp(a.scroll,0.0,a.scroll_max(h))
 }
 fn line_number_width(digits:u64,pt:f32,fonts:FontBindings) -> f32 {
     let cell=1.0f32

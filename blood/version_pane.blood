@@ -113,7 +113,7 @@ fn VersionPane.dropdown(mut v:VersionPane,mut frame:Frame,b:ui.Rect,p:Swatches) 
         sh.text(rect(12.0,y,width-24.0,26.0),title,p.ink,12.0,ui.FACE_MEDIUM)
         frame.hit(rect(sh.bounds.x+row.x,sh.bounds.y+row.y,row.w,row.h),"versions.choice.${version_name(side)}.$i","$i",title)
     }
-    if n>v.shown { sh.fill(rect(width-5.0,4.0+v.skip.to_f32()*(h-8.0)/n.to_f32(),3.0,(h-8.0)*v.shown.to_f32()/n.to_f32()),p.muted) }
+    sh.rows_track(mut frame,rect(0.0,4.0,width,h-8.0),n,v.skip,v.shown,.Versions(true))
     frame.sheets.push(move sh)
 }
 fn VersionPane.seek(mut v:VersionPane,forward:bool) {
@@ -158,6 +158,7 @@ fn Screen.draw_versions(mut s:Screen,b:ui.Rect) {
     sh.button(mut s.stage.frame,rect(b.w-64.0,6.0,58.0,24.0),"versions.close","Close",p)
     for side in 0..2 { v.side(mut sh,mut s.stage.frame,side,b.w/2.0,p) }
     v.view.draw_rows(mut sh,p,box,v.first,v.visible)
+    if v.menu.is_none() { sh.rows_track(mut s.stage.frame,box,v.view.rows.len(),v.first,v.visible,.Versions(false)) }
     s.stage.frame.sheets.push(move sh)
     v.dropdown(mut s.stage.frame,b,p)
     s.versions=.Some(move v)

@@ -45,9 +45,9 @@ def run(binary, mouse_binary=None):
                     return [tuple(map(float, row)) for row in BOUNDS.findall(log.read_text())]
 
                 rows = wait_for("native editor and sidebar bounds", lambda: tracks() if len({r[1] for r in tracks()}) >= 2 else None)
-                # The editor is rightmost and the sidebar leftmost in this layout.
-                for name, x_position in (("editor", max(r[1] for r in rows)),
-                                         ("sidebar", min(r[1] for r in rows))):
+                # The editor and sidebar appear before the optional preview.
+                left, middle = sorted({r[1] for r in rows})[:2]
+                for name, x_position in (("editor", middle), ("sidebar", left)):
                     ticket, x, _, top, width, height, _, knob, knob_height, _ = next(
                         row for row in reversed(tracks()) if row[1] == x_position)
                     result = subprocess.run([str(mouse), str(app.pid), str(x + width / 2),

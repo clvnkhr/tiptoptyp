@@ -48,8 +48,7 @@ out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock deployment.py
 mouse-tools: out/tab-mouse out/desktop-ui-driver
 native-scroll-test: out/native-scroll-test
 	out/native-scroll-test
-out/native-scroll-test: tests/native_scroll.m native/scroll.m native/host.h | out
-	xcrun clang -fobjc-arc -I native $(filter %.m,$^) -framework Cocoa -o $@
+out/native-scroll-test: tests/native_scroll.m
 out/tab-mouse: tests/tab_mouse.swift
 out/desktop-ui-driver: ../scripts/desktop-ui-driver.swift
 out/tab-mouse out/desktop-ui-driver: | out
@@ -59,7 +58,7 @@ window-frame: out/window-frame
 window-input: out/window-input
 out/window-input: tests/window_input.m
 out/window-frame: tests/window_frame.m
-out/window-input out/window-frame: package.lock $(wildcard patches/ui-*.patch) | prepare-ui
+out/window-input out/window-frame out/native-scroll-test: package.lock $(wildcard patches/ui-*.patch) | prepare-ui
 	xcrun clang -std=c23 -Wall -Wextra -Werror -fobjc-arc -Iout/mac-ui/pkg/ui/mac $(filter %.m,$^) \
 	    out/mac-ui/pkg/ui/mac/metal_mac.m out/mac-ui/pkg/ui/mac/a11y_mac.m \
 	    -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \

@@ -7,6 +7,10 @@ extern uint64_t ttt_invoke(const uint8_t *, size_t, const uint8_t *, size_t, con
 extern void ttt_read(uint8_t *, size_t);
 uint64_t blood_ui_post_event(uint64_t a, uint64_t b, uint64_t c, int64_t d, int64_t e) { return 0; }
 
+typedef void (*PostPass)(void *,void *,void *,void *,uint32_t,uint32_t,float);
+void blood_mac_set_post_pass(uint64_t host, PostPass render, void *ctx) { abort(); }
+uint64_t blood_ui_image(uint64_t host,uint64_t id,const uint8_t *data,uint64_t len,uint64_t w,uint64_t h) { abort(); }
+
 static NSString *run(const char *op, const char *data) {
     size_t n = ttt_invoke((const uint8_t *)op,strlen(op),(const uint8_t *)data,strlen(data),NULL,0);
     NSMutableData *reply = [NSMutableData dataWithLength:n];

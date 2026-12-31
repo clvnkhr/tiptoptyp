@@ -87,12 +87,7 @@ fn FileBrowser.rows(b:FileBrowser,mut sh:Sheet,mut frame:Frame,layout:ChooserLay
         }
         if !dim { frame.hit(row,"file",entry.name,entry.name,b.generation) }
     }
-    if n>layout.capacity {
-        let h=r.h-12.0
-        let thumb=std.num.min(h,std.num.max(15.0,h*layout.capacity.to_f32()/n.to_f32()))
-        let top=r.y+6.0+(h-thumb)*first.to_f32()/(n-layout.capacity).to_f32()
-        sh.fill(rect(r.right()-5.0,top,3.0,thumb),p.muted.with_alpha(0.45),1.5)
-    }
+    sh.rows_track(mut frame,r,n,first,layout.capacity,.Dialog(b.generation))
 }
 fn Dialog.files_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,font:FieldMetrics,w:f32,h:f32) needs { ui.WindowHost } {
     let layout=chooser_layout(w,h)

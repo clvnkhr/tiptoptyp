@@ -2,6 +2,10 @@ namespace tiptoptyp
 
 enum SearchInventory { Closed, Reading(u64), Ready(FileCatalog), Failed }
 struct RailPane {
+    partial:f32=0.0
+    row:u64=0
+    maximum:f32=0.0
+    area:ui.Rect=rect(0.0,0.0,0.0,0.0)
     filter:FieldEdit=FieldEdit {}
     items:Vec<Choice>=[]
     hits:Vec<Choice>=[]
@@ -69,6 +73,7 @@ fn Screen.inventory_message(s:Screen) -> str {
 fn Screen.update_filter(mut s:Screen,id:u64) {
     let names=shelf_names()
     s.rail[id].cursor=.None
+    s.rail[id].partial=0.0
     s.shelves.scroll.insert(names[id].clone(),0)
     s.stage.dirty=true
     if id==0 {
@@ -214,6 +219,7 @@ fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
         } else if s.rail[id].first is .Some(first) && scroll==0 { index=std.num.min(first,count-1) }
         s.rail[id].cursor=.Some(index)
         if id==0 { s.choose_tree(s.rail[id].visible()[index].value.clone()) }
+        s.rail[id].partial=0.0
         if index<scroll { s.shelves.scroll.insert(name.clone(),index) }
         else if index>=scroll+page { s.shelves.scroll.insert(name.clone(),index-page+1) }
         s.stage.dirty=true

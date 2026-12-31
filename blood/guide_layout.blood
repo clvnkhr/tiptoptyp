@@ -139,6 +139,6 @@ fn GuidePage.draw(mut page:GuidePage,mut frame:Frame,w:f32,h:f32,c:Swatches,cust
         sh.text(line_box(rect(x+22.0,r.y,width-24.0,r.h),12.7),item.name,ink,12.7,ui.FACE_MEDIUM)
         frame.setting_hit(b,r,"reference.link","$i","Open ${item.name}",i)
     }
-    sh.syntax_scrollbar(l.total,page.scroll,c)
+    sh.page_track(mut frame,l.total,page.scroll,.Guide)
     frame.sheets.push(move sh)
 }

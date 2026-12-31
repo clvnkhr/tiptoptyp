@@ -96,11 +96,7 @@ fn NoticeReader.draw(mut r:NoticeReader,mut frame:Frame,mut sh:Sheet,p:Swatches,
             let color=if line.starts_with("error:") { r.error } else { p.ink }
             sh.text(rect(16.0,56.0+(index-r.start).to_f32()*18.0,w-34.0,18.0),line,color,12.3,ui.FACE_MONO)
         }
-        if r.page<r.lines {
-            let size=std.num.max(12.0f32,(h-66.0)*r.page.to_f32()/r.lines.to_f32())
-            let y=56.0+(h-66.0-size)*r.start.to_f32()/(r.lines-r.page).to_f32()
-            sh.fill(rect(w-8.0,y,3.0,size),p.muted.with_alpha(0.6),1.5)
-        }
+        sh.rows_track(mut frame,rect(0.0,56.0,w-3.0,h-66.0),r.lines,r.start,r.page,.Status(true))
         return
     }
     sh.symbol(rect(16.0,12.0,22.0,22.0),"clock.arrow.circlepath",p.accent,15.0,1u8)
@@ -128,6 +124,7 @@ fn NoticeReader.draw(mut r:NoticeReader,mut frame:Frame,mut sh:Sheet,p:Swatches,
         sh.text(rect(86.0,y,width-82.0,27.0),n.label(true),if n.error { r.error } else { p.ink },12.0)
         frame.hit(rect(sh.bounds.x+bounds.x,sh.bounds.y+bounds.y,bounds.w,bounds.h),"status.item.$i","","Select status",i)
     }
+    sh.rows_track(mut frame,rect(11.0,58.0,width,height),r.rows.len(),r.first,r.visible,.Status(false))
     if wide { sh.fill(rect(w*0.5,56.0,1.0,available),p.line) }
     else { sh.fill(rect(11.0,61.0+height,w-22.0,1.0),p.line) }
     let b=if wide { rect(w*0.5+15.0,58.0,w*0.5-32.0,available) } else { rect(17.0,65.0+height,w-34.0,available-height) }
@@ -139,6 +136,7 @@ fn NoticeReader.draw(mut r:NoticeReader,mut frame:Frame,mut sh:Sheet,p:Swatches,
     r.lines=rows.len()
     r.page=std.num.max(1u64,(ui.nonneg_f32(b.h-23.0)/19.0).to_u64())
     r.start=std.num.min(r.start,r.lines-std.num.min(r.page,r.lines))
+    sh.rows_track(mut frame,rect(b.x,b.y+23.0,b.w,b.h-23.0),r.lines,r.start,r.page,.Status(true))
     for index in r.start..std.num.min(r.lines,r.start+r.page) {
         let bline=rect(b.x,b.y+23.0+(index-r.start).to_f32()*19.0,b.w,19.0)
         sh.text(bline,rows[index].span.text(n.text),if n.error { r.error } else { p.ink },13.0)

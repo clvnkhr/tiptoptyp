@@ -139,11 +139,7 @@ fn Screen.draw_suggestions(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
         }
         s.stage.frame.hit(rect(x+4.0,y+top,w-8.0,step),"completion.item.$i","$i",row.label,m.list.token)
     }
-    if n>m.visible {
-        let thumb=std.num.max(8.0,(h-8.0)*m.visible.to_f32()/n.to_f32())
-        let top=4.0+(h-8.0-thumb)*m.first.to_f32()/(n-m.visible).to_f32()
-        sheet.fill(rect(w-4.0,top,2.0,thumb),p.muted,1.0)
-    }
+    sheet.rows_track(mut s.stage.frame,rect(0.0,4.0,w-3.0,h-8.0),n,m.first,m.visible,.Suggestions(m.list.token))
     s.stage.frame.sheets.push(move sheet)
     s.suggestions=.Some(move m)
 }

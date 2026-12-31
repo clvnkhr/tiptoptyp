@@ -325,7 +325,6 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         return @"";
     }
     if ([op isEqual:@"target"]) { current = windows[data]; return @""; }
-    if ([op isEqual:@"scroll.sync"]) return TTScrollSync(current,data) ? @"ok" : @"unavailable";
     if ([op isEqual:@"owner"]) {
         if (current.owner != [data unsignedIntegerValue]) TTCancelThumbnail(current,0);
         current.owner = [data unsignedIntegerValue];
@@ -344,7 +343,6 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     }
     if ([op isEqual:@"appearance"]) return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqual:@"Dark"] ? @"Dark" : @"Light";
     if ([op isEqual:@"close"]) {
-        TTScrollClear(current);
         for (NSTimer *timer in current.timers.allValues) [timer invalidate];
         [current watchAppearance:nil];
         TTDisconnect(current);

@@ -35,6 +35,10 @@ fn TablePane.editable(p:TablePane,hit:Hot) -> bool {
 fn TablePane.point_input(mut p:TablePane,kind:str,x:f32,y:f32,mods:u64=0) needs { Platform } {
     p.stage.x=x
     p.stage.y=y
+    if p.stage.track_pointer(kind,x,y) is .Some(change) {
+        if change.target==.Table { p.scroll=change.value;p.reveal=false }
+        return
+    }
     if p.stage.menu.is_some() {
         let answer=p.stage.menu_pointer(kind,x,y,mods)
         p.format_result(move answer)

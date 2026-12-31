@@ -94,9 +94,6 @@ fn ServicePage.draw(mut page:ServicePage,mut frame:Frame,w:f32,h:f32,c:Swatches)
         sh.service_path(mut frame,rect(x+13.0,top+25.0,width-13.0,22.0),"services.path.${t.id}",t.path,t.id,c)
         sh.fill(rect(x,top+row-1.0,width,0.5),c.muted.with_alpha(0.16))
     }
-    if page.limit>0.0 {
-        let thumb=std.num.max(20.0,b.h*b.h/(b.h+page.limit))
-        sh.fill(rect(w-6.0,(b.h-thumb)*page.offset/page.limit,3.5,thumb),c.muted.with_alpha(0.5),1.75)
-    }
+    sh.page_track(mut frame,b.h+page.limit,page.offset,.Services)
     frame.sheets.push(move sh)
 }

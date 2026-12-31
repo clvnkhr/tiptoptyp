@@ -26,15 +26,10 @@ fn PanelList.wrap_services(mut l:PanelList,width:f32) {
     }
     l.start=l.band(anchor)
 }
-fn PanelList.draw_activity(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swatches,k:f32,top:f32) {
+fn PanelList.draw_activity(l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swatches,k:f32,end:u64) {
     let b=sh.bounds
-    let step=19.0*k
-    let available=ui.nonneg_f32(b.h-top-2.0)
-    l.visible=(available/step).to_u64()
-    l.wrap_services(b.w/k-24.0)
-    l.limit()
-    let end=std.num.min(l.bands.len(),l.start+std.f32.ceil(available/step).to_u64())
-    let y=top+2.0
+    let step=l.pitch
+    let y= -l.partial
     for offset in l.start..end {
         let band:view ActivityBand=l.bands[offset]
         let x=(12.0+band.indent)*k
@@ -62,11 +57,6 @@ fn PanelList.draw_activity(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Th
             x+=width
         }
         y+=step
-    }
-    let last=l.last()
-    if last>0 && l.visible>0 {
-        let h=std.num.max(10.0,available*l.visible.to_f32()/l.bands.len().to_f32())
-        sh.fill(rect(b.w-5.0,top+(available-h)*l.start.to_f32()/last.to_f32(),3.0,h),p.muted,1.5)
     }
 }
 fn service_role(name:str) -> str {

@@ -3096,18 +3096,21 @@ writing inherited values to the profile.
 
 ### Blood pane scrollbar gestures
 
-A press owns a snapshot of the track geometry, thumb grip, target and
-document or workspace identity. Moving the pointer maps the grip to a
-clamped offset. Release consumes the hold. Window blur, resize and wheel
-input cancel it. Editor and sidebar updates check their original owner
-before applying a position. Tracks are rebuilt with the presented frame.
+Each stage publishes one typed list of tracks after layout. The Blood UI
+host owns each macOS control and its page-repeat timer. Input carries a
+ticket in the owning window's inbox. A change of document, workspace,
+menu, geometry owner or window retires the old ticket. Repainting the
+same target preserves its grip and an unchanged list skips publication.
+Release, window deactivation and control removal stop tracking. The
+dialog cut-off also applies to native scrollbar messages.
 
-On macOS, live windows publish these tracks to AppKit `NSScroller` controls.
-Each control keeps a ticket for its pane and document or workspace. The
-window admits a position only while that ticket still belongs to it.
-Removing a track or closing its window removes the native control and stops
-its repeat timer. Offscreen hosts paint the same track geometry for tests.
-The native view bounds and input are available in the opt-in UI trace.
+The offscreen driver uses the same point geometry and a local grip.
+Fixed headers stay outside the scrolling clip. Rows at either edge use
+the same crop for painting and clicks. A physical notch starts or retargets
+a Blood `WheelEase` owned by the current document and viewport. The
+motion clock stops at the destination or on a new caret action, thumb
+drag, precision scroll, geometry change or departure. Trackpad momentum
+and Reduce Motion go directly to the requested offset.
 
 ### Blood inline diagnostics
 

@@ -30,6 +30,7 @@ struct Dialog {
     focused:bool=true
     active:u64 = 0
     selected:u64 = 0
+    partial:f32=0.0
     first:u64 = 0
     visible:u64 = 1
     width:u64 = 600

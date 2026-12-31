@@ -112,7 +112,7 @@ END
 | `preview-window ime`, `preview-window preedit TEXT BYTES`, `preview-window commit TEXT` | Inspect the detached field's candidate position and selection, mark text with a UTF-8 caret offset and commit a replacement |
 | `preview-window menu` | Inspect the detached preview’s context menu or read `null` after dismissal |
 | `preview-window context X Y` | Open the detached preview menu. Choose `preview-window button context.preview.reveal_source` or dismiss with Escape |
-| `wheel DX DY [X Y [cmd\|ctrl]]` | Scroll at the point or in the active editor or preview. Hold Command or Control to zoom at the point |
+| `wheel DX DY [X Y [cmd\|ctrl\|notch]]` | Scroll at the point or in the active editor or preview. Hold Command or Control to zoom at the point. `notch` drives the discrete wheel animation |
 | `geometry`, `geometry asset`, `preview-window geometry` | Read the displayed source revision, mapped page point, automatic navigation flag, visible page rectangles relative to the viewport in points, scale, scroll, held divider and zoom state, pending requests, texture admissions, feedback counts, Tinymist source density in ppi and the number of higher-resolution exports accepted for this edition |
 | `preedit TEXT [BYTE]`, `commit TEXT`, `ime` | Set marked text and its UTF-8 clause offset, commit it, or inspect composition state and candidate placement. In Find, the command palette, Explorer filters, Problems and Activity, `selection` holds the UTF-16 start and end of the original replacement range. `x` follows the provisional caret |
 | `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |

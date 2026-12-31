@@ -64,12 +64,7 @@ fn Sheet.viewer_outline(mut sh:Sheet,mut frame:Frame,p:Paper,t:ReaderStyle,g:Vie
             }
             frame.hit(ui_box(g.bounds,row),"preview.destination",item.value,item.label)
         }
-        if items.len()>g.marks {
-            let h=g.pitch*g.marks.to_f32()
-            let length=std.num.max(12.0*k,h*g.marks.to_f32()/items.len().to_f32())
-            let y=107.0*k+(h-length)*start.to_f32()/(items.len()-g.marks).to_f32()
-            sh.fill(rect(w-5.0*k,y,2.5*k,length),c.muted.with_alpha(0.54),1.5*k)
-        }
+        sh.rows_track(mut frame,rect(0.0,107.0*k,w-4.0,g.pitch*g.marks.to_f32()),items.len(),start,g.marks,.Outline(p.asset))
     } else {
         let message=if p.bar.outline is .Loading { "Loading outline…" } else { "No document outline" }
         sh.text(line_box(rect(10.0*k,107.0*k,w-20.0*k,g.pitch),12.0*k),message,c.muted,12.0*k,ui.FACE_REGULAR,.Center)
@@ -80,7 +75,7 @@ fn Paper.controls(mut p:Paper,mut stage:Stage,area:ui.Rect,theme:Theme,focus:Pre
     let c=theme.swatches()
     if !p.bar.open {
         let k=std.num.min(scale,area.h/32.0)
-        let pill=Sheet { bounds:rect(area.right()-40.0*k,area.y+std.num.min(9.0*k,area.h-25.0*k),29.0*k,24.0*k) }
+        let pill=Sheet { bounds:rect(area.right()-std.num.max(40.0*k,29.0*k+17.0),area.y+std.num.min(9.0*k,area.h-25.0*k),29.0*k,24.0*k) }
         let t=ReaderStyle { color:c,k,x:stage.x-pill.bounds.x,y:stage.y-pill.bounds.y }
         let r=rect(0.0,0.0,pill.bounds.w,pill.bounds.h)
         pill.fill(r,c.bg.with_alpha(0.88),8.0*k)
@@ -91,6 +86,7 @@ fn Paper.controls(mut p:Paper,mut stage:Stage,area:ui.Rect,theme:Theme,focus:Pre
     }
     let g=ViewerLayout.make(p.bar,area,scale,focus)
     let origin=g.bounds
+    if p.max_scroll>0.0 && origin.right()>area.right()-16.0 { origin.x=std.num.max(area.x,area.right()-16.0-origin.w);g.bounds=origin }
     let w=origin.w
     let h=origin.h
     let k=g.k

@@ -1,14 +1,25 @@
 namespace tiptoptyp
 
+// The same logical track drives the native sibling and offscreen tests.
+// Only the host knows the system's knob style, physical scale and paging policy.
+const SCROLL_EVENT:u32=209u32
 @derive(Copy,Eq)
-enum PaneScrollTarget { Editor, Rail(u64), Panel(u64) }
+enum PaneScrollTarget { Editor, Rail(u64), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(bool), Link(bool), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
+@derive(Copy)
 struct ScrollTrack { box:ui.Rect, maximum:f32, visible:f32, thumb:f32, value:f32, target:PaneScrollTarget }
-struct ScrollHold { track:ScrollTrack, grip:f32, owner:u64, root:str }
-struct ScrollBinding { ticket:u64,owner:u64,root:str,track:ScrollTrack }
-@derive(std.Json)
-struct NativeScrollTrack { id:u64,x:f32,y:f32,w:f32,h:f32,maximum:f32,visible:f32,value:f32 }
-@derive(std.Json)
-struct NativeScrolls { host:u64,scale:f32,tracks:Vec<NativeScrollTrack> }
+@derive(Copy)
+struct ScrollChange { target:PaneScrollTarget,value:f32 }
+struct ScrollHold { track:ScrollTrack,grip:f32 }
+struct ScrollBinding { ticket:u32,track:ScrollTrack }
+struct ScrollBars {
+    live:Vec<ScrollBinding>=[]
+    serial:u32=0u32
+    pending:bool=false
+    hold:Option<ScrollHold>=.None
+    document:u64=0
+    root:str=""
+    tint:ui.Color=ui.Color.clear()
+}
 fn ScrollTrack.top(t:ScrollTrack) -> f32 {
     t.box.y+(t.box.h-t.thumb)*std.num.clamp(t.value,0.0,t.maximum)/t.maximum
 }
@@ -31,92 +42,169 @@ fn Sheet.scroll_track(sh:Sheet,mut frame:Frame,local:ui.Rect,maximum:f32,value:f
     frame.tracks.push(track)
     frame.hit(box,"scroll.track","", "Scroll",index)
 }
-fn Screen.cancel_scroll(mut s:Screen) {
-    if s.scroll_hold.is_some() {
-        s.scroll_hold=.None
-        s.stage.dirty=true
-    }
+fn ScrollTrack.same(t:ScrollTrack,r:ScrollTrack) -> bool {
+    t.target==r.target && t.value==r.value && t.maximum==r.maximum && t.visible==r.visible &&
+        t.box.x==r.box.x && t.box.y==r.box.y && t.box.w==r.box.w && t.box.h==r.box.h
 }
-fn Screen.scroll_set(mut s:Screen,hold:ScrollHold,value:f32) {
-    match hold.track.target {
-        .Editor=>if s.owner==hold.owner { s.code.scroll=value },
-        .Rail(i)=>if s.chrome.root==hold.root {
-            let names=shelf_names()
-            if i<names.len() { s.shelves.scroll.insert(names[i].clone(),std.f32.round(value).to_u64()) }
+fn ScrollBars.unchanged(b:ScrollBars,tracks:Vec<ScrollTrack>) -> bool {
+    if b.pending || b.live.len()!=tracks.len() { return false }
+    for i in 0..tracks.len() { if !b.live[i].track.same(tracks[i]) { return false } }
+    true
+}
+fn ScrollBars.retire(mut b:ScrollBars) {
+    b.hold=.None
+    if !b.live.is_empty() { b.pending=true;b.live.clear() }
+}
+fn ScrollBars.bind(mut b:ScrollBars,document:u64,root:str) {
+    if b.document==document && b.root==root { return }
+    b.retire()
+    b.document=document
+    b.root=root.clone()
+}
+fn ScrollBars.next(mut b:ScrollBars,target:PaneScrollTarget) -> u32 {
+    for binding in b.live { if binding.track.target==target { return binding.ticket } }
+    b.serial=if b.serial==4294967295u32 { 1u32 } else { b.serial+1u32 }
+    b.serial
+}
+fn Frame.hide_tracks(mut f:Frame) {
+    if f.tracks.is_empty() { return }
+    f.tracks.clear()
+    f.hits.retain { h=>h.name!="scroll.track" }
+}
+fn Stage.sync_tracks(mut st:Stage) -> bool needs { ui.WindowHost } {
+    if st.headless { return false }
+    if st.bars.unchanged(st.frame.tracks) { return true }
+    let bindings:Vec<ScrollBinding>=[]
+    let batch:Vec<ui.WindowScroller>=[]
+    for t in st.frame.tracks {
+        let ticket=st.bars.next(t.target)
+        batch.push(ui.WindowScroller { ticket,x:t.box.x,y:t.box.y,w:t.box.w,h:t.box.h,
+            fraction:t.visible/(t.visible+t.maximum),position:std.num.clamp(t.value/t.maximum,0.0,1.0) })
+        bindings.push(ScrollBinding { ticket,track:t })
+    }
+    if ui.WindowHost.set_scrollers(st.host.host_handle(),batch.view_of())!=1 {
+        st.bars.retire()
+        return false
+    }
+    st.bars.live=move bindings
+    st.bars.pending=false
+    true
+}
+fn Stage.tracks_overlay(mut st:Stage) needs { ui.WindowHost } {
+    if st.sync_tracks() { return }
+    if st.frame.tracks.is_empty() { return }
+    // Batch ordinary guides into one non-interactive plane. Popup overlays
+    // receive events over their entire clip, so bound each to its strip.
+    let base=Sheet { bounds:rect(0.0,0.0,st.width.to_f32(),st.height.to_f32()) }
+    let ink=st.bars.tint.with_alpha(0.52)
+    for t in st.frame.tracks {
+        if t.target is .Menu | .Import | .Status(_) | .Context | .Versions(true) | .Chunk(_) | .Suggestions(_) {
+            let sh=Sheet { overlay:true,bounds:t.box }
+            sh.fill(rect(t.box.w-6.0,t.top()-t.box.y,4.0,t.thumb),ink,2.0)
+            st.frame.sheets.push(move sh)
+        } else { base.fill(rect(t.box.right()-6.0,t.top(),4.0,t.thumb),ink,2.0) }
+    }
+    if !base.fills.is_empty() { st.frame.sheets.push(move base) }
+}
+fn ScrollBars.decode(b:ScrollBars,event:ui.engine.HostEvent) -> Option<ScrollChange> {
+    if event.kind!=SCROLL_EVENT || event.a<0 || event.a>1000000000 { return .None }
+    for binding in b.live {
+        if binding.ticket==event.mods {
+            let t=binding.track
+            return .Some(ScrollChange { target:t.target,value:event.a.to_f32()/1000000000.0*t.maximum })
+        }
+    }
+    .None
+}
+fn Stage.track_input(mut st:Stage,event:ui.engine.HostEvent) -> Option<ScrollChange> needs { Platform } {
+    let .Some(change)=st.bars.decode(event) else { return .None }
+    let _=platform("trace","","scroll.applied id=${event.mods}")
+    st.down=.None
+    st.dirty=true
+    if st.move_menu(change) { return .None }
+    .Some(change)
+}
+fn Stage.track_pointer(mut st:Stage,kind:str,x:f32,y:f32) -> Option<ScrollChange> {
+    if kind=="down" {
+        st.bars.hold=.None
+        let .Some(i)=st.frame.at(x,y) else { return .None }
+        let hit:view Hot=st.frame.hits[i]
+        if hit.name!="scroll.track" || hit.owner>=st.frame.tracks.len() { return .None }
+        let t=st.frame.tracks[hit.owner]
+        st.down=.None
+        st.bars.hold=.Some(ScrollHold { grip:t.grip(y),track:t })
+    }
+    let .Some(hold)=std.mem.replace(mut st.bars.hold,.None) else { return .None }
+    let t=hold.track
+    if st.frame.tracks.find_index({ r=>r.target==t.target }).is_none() { return .None }
+    let change=ScrollChange { target:t.target,value:t.at(y,hold.grip) }
+    if kind!="up" { st.bars.hold=.Some(move hold) }
+    st.dirty=true
+    let _=st.move_menu(change)
+    .Some(change)
+}
+fn Stage.move_menu(mut st:Stage,change:ScrollChange) -> bool {
+    if std.mem.replace(mut st.menu,.None) is .Some(d) {
+        let row=std.f32.round(change.value).to_u64()
+        match change.target {
+            .Menu=>d.seek(change.value),
+            .Import=>if std.mem.replace(mut d.legacy,.None) is .Some(v) {
+                v.first=row;v.press="";d.legacy=.Some(move v)
+            },
+            .Status(detail)=>if std.mem.replace(mut d.reader,.None) is .Some(r) {
+                if detail { r.start=row } else { r.first=row }
+                r.press=""
+                d.reader=.Some(move r)
+            },
+            _=>{},
+        }
+        st.menu=.Some(move d)
+        return true
+    }
+    false
+}
+fn Screen.cancel_scroll(mut s:Screen) { s.stage.bars.hold=.None }
+fn Screen.scroll_set(mut s:Screen,change:ScrollChange) {
+    let value=change.value
+    match change.target {
+        .Editor=>{ s.notches=.None;s.code.scroll=value },
+        .Versions(menu)=>if std.mem.replace(mut s.versions,.None) is .Some(v) {
+            let row=std.f32.round(value).to_u64()
+            if menu { v.skip=row } else { v.first=row }
+            s.versions=.Some(move v)
         },
+        .Chunk(token)=>if std.mem.replace(mut s.chunk,.None) is .Some(c) {
+            if c.owner.ticket==token { c.first=std.f32.round(value).to_u64() }
+            s.chunk=.Some(move c)
+        },
+        .Outline(asset)=>{
+            let row=std.f32.round(value).to_u64()
+            if asset { s.asset.bar.first=row } else { s.paper.bar.first=row }
+        },
+        .Paper(asset)=>{
+            if asset { s.asset.scroll_input(0.0,0.0,0.0,value-s.asset.scroll,0) }
+            else { s.emit("preview.manual");s.paper.scroll_input(0.0,0.0,0.0,value-s.paper.scroll,0) }
+        },
+        .Context=>if std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
+            menu.seek(std.f32.round(value).to_u64(),s.stage,s.scale)
+            s.context_menu=.Some(move menu)
+        },
+        .Suggestions(id)=>if std.mem.replace(mut s.suggestions,.None) is .Some(m) {
+            if m.list.token==id {
+                m.first=std.f32.round(value).to_u64()
+                m.index=std.num.clamp(m.index,m.first,m.first+m.visible-1)
+            }
+            s.suggestions=.Some(move m)
+        },
+        .Rail(i)=>s.position_shelf(i,value),
         .Panel(i)=>if i<s.lists.len() && s.panel_index()==i {
-            s.lists[i].start=std.f32.round(value).to_u64()
+            s.lists[i].position(value)
             s.lists[i].selected=.None
         },
+        _=>return,
     }
+    s.parking.invalidate()
     s.stage.dirty=true
-}
-fn Screen.scroll_apply(mut s:Screen,hold:ScrollHold,y:f32) {
-    let value=hold.track.at(y,hold.grip)
-    s.scroll_set(hold,value)
-}
-fn Screen.native_scroll(mut s:Screen,ticket:u64,value:str) needs { Platform } {
-    let .Some(i)=s.scroll_bindings.find_index({ b=>b.ticket==ticket }) else { return }
-    let b=s.scroll_bindings[i]
-    let ratio=(parse(value).as_f64() ?? -1.0).to_f32()
-    if !ratio.is_finite() || ratio<0.0 || ratio>1.0 || b.owner!=s.owner || b.root!=s.chrome.root { return }
-    let position=ratio*b.track.maximum
-    s.scroll_set(ScrollHold { track:b.track,grip:0.0,owner:b.owner,root:b.root.clone() },position)
-    let _=platform("trace","","scroll.applied id=$ticket")
-}
-// Native controls keep their identity across frames and retire when their
-// pane or document changes. Offscreen hosts use the same geometry for paint.
-fn Screen.publish_scroll(mut s:Screen,p:Swatches) needs { Platform,ui.WindowHost } {
-    if s.stage.headless {
-        if s.stage.frame.tracks.is_empty() { return }
-        let sheet=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
-        for track in s.stage.frame.tracks {
-            sheet.fill(rect(track.box.right()-5.0,track.top(),4.0,track.thumb),p.muted.with_alpha(0.50),2.0)
-        }
-        s.stage.frame.sheets.push(move sheet)
-        return
-    }
-    let bindings:Vec<ScrollBinding>=[]
-    let wire:Vec<NativeScrollTrack>=[]
-    if s.stage.menu.is_none() && s.context_menu.is_none() && s.suggestions.is_none() && s.chunk.is_none() {
-        for track in s.stage.frame.tracks {
-            let ticket=if s.scroll_bindings.find_index({ b=>b.track.target==track.target && b.owner==s.owner && b.root==s.chrome.root }) is .Some(i) {
-                s.scroll_bindings[i].ticket
-            } else { s.scroll_serial+=1;s.scroll_serial }
-            wire.push(NativeScrollTrack { id:ticket,x:track.box.x,y:track.box.y,w:track.box.w,h:track.box.h,
-                maximum:track.maximum,visible:track.visible,value:track.value })
-            bindings.push(ScrollBinding { ticket,owner:s.owner,root:s.chrome.root.clone(),track })
-        }
-    }
-    s.scroll_bindings=move bindings
-    let host=s.stage.host.host_handle()
-    let packet=NativeScrolls { host,scale:ui.WindowHost.ui_scale(host),tracks:move wire }
-    let json=std.json.encode(packet)
-    if json!=s.scroll_wire {
-        if platform("scroll.sync",json,"")=="ok" { s.scroll_wire=move json }
-        else {
-            let sheet=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
-            for track in s.stage.frame.tracks {
-                sheet.fill(rect(track.box.right()-5.0,track.top(),4.0,track.thumb),p.muted.with_alpha(0.50),2.0)
-            }
-            s.stage.frame.sheets.push(move sheet)
-        }
-    }
-}
-fn Screen.scroll_motion(mut s:Screen,kind:str,y:f32) -> bool {
-    let .Some(hold)=std.mem.replace(mut s.scroll_hold,.None) else { return false }
-    if kind=="down" { return false }
-    s.scroll_apply(hold,y)
-    if kind=="move" { s.scroll_hold=.Some(move hold) }
-    true
-}
-fn Screen.scroll_press(mut s:Screen,h:Hot,y:f32) -> bool {
-    if h.name!="scroll.track" || h.owner>=s.stage.frame.tracks.len() { return false }
-    let track=s.stage.frame.tracks[h.owner]
-    let hold=ScrollHold { grip:track.grip(y),track,owner:s.owner,root:s.chrome.root.clone() }
-    s.scroll_apply(hold,y)
-    s.scroll_hold=.Some(move hold)
-    true
 }
 test "scroll tracks preserve grip and clamp both endpoints" {
     let t=ScrollTrack { box:rect(10.0,100.0,10.0,200.0),maximum:800.0,visible:200.0,thumb:40.0,value:400.0,target:.Editor }
@@ -124,4 +212,108 @@ test "scroll tracks preserve grip and clamp both endpoints" {
     assert t.at(190.0,10.0)==400.0
     assert t.at(0.0,10.0)==0.0 && t.at(500.0,10.0)==800.0
     assert t.grip(120.0)==20.0
+}
+
+test "native requests follow the exact pane through redraw and expire on owner departure" {
+    let b=ScrollBars {}
+    b.bind(1,"/one")
+    let t=ScrollTrack { box:rect(10.0,50.0,16.0,200.0),maximum:300.0,visible:200.0,thumb:80.0,value:0.0,target:.Rail(2) }
+    let ev=empty_event()
+    ev.kind=SCROLL_EVENT
+    ev.mods=b.next(t.target)
+    ev.a=500000000
+    b.live.push(ScrollBinding { ticket:ev.mods,track:t })
+    assert b.unchanged([t]) && b.next(.Rail(2))==ev.mods
+    assert b.decode(ev) is .Some(c) && c.target==.Rail(2) && c.value==150.0
+    ev.a=-1
+    assert b.decode(ev).is_none()
+    ev.a=1000000001
+    assert b.decode(ev).is_none()
+    ev.a=0
+    b.bind(2,"/one")
+    assert b.decode(ev).is_none() && !b.unchanged([])
+    assert b.next(.Rail(2))!=ev.mods
+}
+
+fn RailPane.offset(p:RailPane,row:u64,pitch:f32) -> f32 {
+    row.to_f32()*pitch+if row==p.row { p.partial } else { 0.0 }
+}
+fn Screen.position_shelf(mut s:Screen,i:u64,value:f32) {
+    let names=shelf_names()
+    if i>=s.rail.len() || i>=names.len() { return }
+    let pitch=rail_pitch(s.scale)
+    let pos=std.num.clamp(value,0.0,s.rail[i].maximum)
+    let row=(pos/pitch).to_u64()
+    s.rail[i].row=row
+    s.rail[i].partial=ui.nonneg_f32(pos-row.to_f32()*pitch)
+    if row!=(s.shelves.scroll.get(names[i]) ?? 0u64) { s.shelves.scroll.insert(names[i].clone(),row) }
+    s.tree_hover=.Idle
+}
+// The fixed filter / commit field and the scrolling items use separate
+// clips. Hit boxes get the identical crop, including both partial rows.
+fn Screen.rail_rows(mut s:Screen,mut sh:Sheet,i:u64,name:str,y:f32,pitch:f32,count:u64) -> u64 {
+    let b=sh.bounds
+    let h=ui.nonneg_f32(b.h-y)
+    s.rail[i].page=std.num.max(1u64,(h/pitch).to_u64())
+    s.rail[i].area=b
+    s.rail[i].maximum=ui.nonneg_f32(count.to_f32()*pitch-h)
+    let row=s.shelves.scroll.get(name) ?? 0u64
+    let pos=s.rail[i].offset(row,pitch)
+    if row!=s.rail[i].row || pos>s.rail[i].maximum { s.position_shelf(i,pos) }
+    if y>0.0 {
+        let header=std.mem.replace(mut sh,Sheet { bounds:rect(b.x,b.y+y,b.w,h) })
+        s.stage.frame.finish_form(move header)
+    }
+    s.rail[i].row
+}
+fn Screen.rail_end(mut s:Screen,sh:Sheet,from:u64,i:u64,pitch:f32) {
+    let b=sh.bounds
+    s.stage.frame.clip_hits(from,b)
+    let pane:view RailPane=s.rail[i]
+    sh.scroll_track(mut s.stage.frame,rect(b.w-16.0,0.0,16.0,b.h),pane.maximum,pane.offset(pane.row,pitch),b.h,.Rail(i))
+}
+
+fn Sheet.page_track(sh:Sheet,mut frame:Frame,total:f32,value:f32,target:PaneScrollTarget) {
+    let b=sh.bounds
+    if b.w<16.0 { return }
+    sh.scroll_track(mut frame,rect(b.w-16.0,0.0,16.0,b.h),ui.nonneg_f32(total-b.h),value,b.h,target)
+}
+fn Sheet.rows_track(sh:Sheet,mut frame:Frame,b:ui.Rect,n:u64,first:u64,count:u64,target:PaneScrollTarget=.Dialog(0)) {
+    if count>=n || count==0 { return }
+    sh.scroll_track(mut frame,rect(b.right()-16.0,b.y,16.0,b.h),(n-count).to_f32(),first.to_f32(),count.to_f32(),target)
+}
+fn SettingsPane.move_track(mut p:SettingsPane,change:ScrollChange) {
+    let y=change.value
+    match change.target {
+        .Settings=>{ p.fx.demo.stop();p.offset=y },
+        .SyntaxList|.SyntaxBody=>if std.mem.replace(mut p.syntax,.None) is .Some(e) {
+            if change.target==.SyntaxList { e.top=y } else { e.scroll=y }
+            p.syntax=.Some(move e)
+        },
+        .Guide=>if std.mem.replace(mut p.reference,.None) is .Some(page) { page.scroll=y;p.reference=.Some(move page) },
+        .Packages=>if std.mem.replace(mut p.packages,.None) is .Some(page) { page.scroll=y;p.packages=.Some(move page) },
+        .Downloads=>if std.mem.replace(mut p.downloads,.None) is .Some(page) { page.offset=y;p.downloads=.Some(move page) },
+        .Services=>if std.mem.replace(mut p.services,.None) is .Some(page) { page.offset=y;p.services=.Some(move page) },
+        .Tool=>if std.mem.replace(mut p.tool,.None) is .Some(editor) { editor.scroll=y;editor.reveal=false;p.tool=.Some(move editor) },
+        _=>return,
+    }
+    p.hide_help()
+    p.capture.clear()
+    p.stage.dirty=true
+}
+fn Dialog.move_track(mut d:Dialog,change:ScrollChange) {
+    if change.target is .Link(detail) && d.kind is .Link(v) && v.state is .Choosing(_) {
+        let .Link(review)=std.mem.replace(mut d.kind,.Confirm) else { return }
+        let .Choosing(c)=std.mem.replace(mut review.state,.Reading("")) else { return }
+        let row=std.f32.round(change.value).to_u64()
+        if detail { c.offset=row } else { c.first=row }
+        review.state=.Choosing(move c)
+        d.kind=.Link(move review)
+        return
+    }
+    let .Dialog(owner)=change.target else { return }
+    if d.kind is .Files(b) && b.generation!=owner { return }
+    d.pointer.clear()
+    d.first=std.f32.round(change.value).to_u64()
+    d.partial=0.0
 }

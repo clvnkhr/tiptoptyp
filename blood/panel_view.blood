@@ -44,16 +44,33 @@ fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swa
     frame.hit(b,"panel.body")
     let top=l.bar(mut sh,mut frame,p,focused,k)
     if l.activity && l.memory is .Some(sample) { top+=sample.draw(mut sh,mut frame,theme,p,k,top) }
-    let step=18.0*k
+    let step=if l.activity { 19.0*k } else { 18.0*k }
+    if l.activity { top+=2.0;l.wrap_services(b.w/k-24.0) }
     let available=ui.nonneg_f32(b.h-top)
-    if l.activity && !l.lines.is_empty() {
-        l.draw_activity(mut sh,mut frame,theme,p,k,top)
-        return
+    if top>0.0 {
+        let header=std.mem.replace(mut sh,Sheet { bounds:rect(b.x,b.y+top,b.w,available) })
+        frame.sheets.push(move header)
     }
+    b=sh.bounds
+    let from=frame.hits.len()
+    let size=if l.activity { l.bands.len() } else { l.lines.len() }
     l.visible=(available/step).to_u64()
-    l.limit()
-    let end=std.num.min(l.lines.len(),l.start+std.f32.ceil(available/step).to_u64())
-    let y=top
+    l.maximum=ui.nonneg_f32(size.to_f32()*step-available)
+    l.pitch=step
+    l.position(l.offset())
+    let end=std.num.min(size,l.start+std.f32.ceil((available+l.partial)/step).to_u64())
+    if l.activity && !l.lines.is_empty() {
+        l.draw_activity(mut sh,mut frame,theme,p,k,end)
+    } else {
+        l.draw_issues(mut sh,mut frame,theme,p,k,end)
+    }
+    frame.clip_hits(from,b)
+    sh.scroll_track(mut frame,rect(b.w-16.0,0.0,16.0,available),l.maximum,l.offset(),available,.Panel(index))
+}
+fn PanelList.draw_issues(l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swatches,k:f32,end:u64) {
+    let b=sh.bounds
+    let step=l.pitch
+    let y= -l.partial
     if l.lines.is_empty() {
         let message=if l.filtered() { "No matches" } else if l.activity { "No services" } else { "No problems" }
         sh.text(rect(14.0,y,b.w-28.0,step+6.0),message,p.muted,12.0*k)
@@ -93,9 +110,5 @@ fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swa
         sh.text(rect(right-detail,y,detail-6.0*k,step),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
         frame.hit(rect(b.x,b.y+y,right,step),"event",row.value,row.label,i)
         y+=step
-    }
-    let last=l.last()
-    if last>0 && l.visible>0 {
-        sh.scroll_track(mut frame,rect(b.w-16.0,top,16.0,available),last.to_f32(),l.start.to_f32(),l.visible.to_f32(),.Panel(index))
     }
 }

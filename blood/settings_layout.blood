@@ -166,6 +166,8 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
     p.sync_field()
     let owner=p.input_owner()
     p.stage.begin_form()
+    p.stage.bars.tint=c.muted
+    p.stage.bars.bind(0,p.group)
     if p.recording is .Some(r) {
         r.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
         p.present(c)
@@ -298,11 +300,8 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         }
         if p.dictionary() { let top=p.word_block()-p.offset;p.draw_words(mut sh,top,c) }
         if p.filtered.is_empty() { sh.text(rect(10.0,47.0,b.w-20.0,22.0),"No matching settings",c.muted,13.0) }
-        if p.max_offset>0.0 {
-            let thumb=std.num.max(20.0,b.h*b.h/total)
-            sh.fill(rect(b.w-3.0,p.offset/p.max_offset*(b.h-thumb),3.0,thumb),c.muted.with_alpha(0.45),1.5)
-        }
     }
+    sh.page_track(mut p.stage.frame,b.h+p.max_offset,p.offset,.Settings)
     p.stage.frame.finish_form(move sh)
     p.paint_help(c)
     p.stage.preview_font()

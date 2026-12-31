@@ -98,10 +98,7 @@ fn DownloadPage.draw(mut page:DownloadPage,mut frame:Frame,w:f32,h:f32,c:Swatche
         }
         top+=if compact { 96.0 } else { 65.0 }
     }
-    if page.limit>0.0 {
-        let thumb=std.num.max(20.0,b.h*b.h/(b.h+page.limit))
-        sh.fill(rect(w-6.0,(b.h-thumb)*page.offset/page.limit,3.5,thumb),c.muted.with_alpha(0.5),1.75)
-    }
+    sh.page_track(mut frame,b.h+page.limit,page.offset,.Downloads)
     frame.sheets.push(move sh)
 }
 test "resource sizes use decimal megabytes and retain a visible small payload" {

@@ -1,6 +1,6 @@
 # tiptoptyp in Blood
 
-This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide AppKit scrollbars, Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. Blood UI’s macOS host owns native scrollbars and file panels. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
 
 [Feature parity audit](../docs/blood-parity.md) · [Rust and Blood inventories](../docs/blood-parity-inventory.md)
 
@@ -523,8 +523,11 @@ Run `python3 tests/parity.py` to check the feature inventory against the Rust re
 Use [the offscreen journey runner](CLI.md#run-a-desktop-journey-without-the-mouse)
 to select desktop checks by name and get a report with the build hashes and logs.
 
-Run `make native-scroll-test` from `blood/` to exercise AppKit scroller placement,
-dragging and retirement. The visible-window journey can also be run with
+Run `make native-scroll-test` from `blood/` to exercise both macOS scrollbar styles,
+placement, event delivery, drag reversal and retirement in hidden windows. Run
+`python3 -B tests/scroll_tracks.py --binary out/ttt` for the matching app journeys.
+Add `--interactive` for Tinymist. Neither check moves the pointer. The optional
+visible-window journey can also be run with
 `python3 -B tests/native_scroll.py --binary out/tiptoptyp-dev`. It requires
 macOS input-posting permission and the test window to remain foreground.
 Blood viewport captures omit native sibling views, so use the opt-in

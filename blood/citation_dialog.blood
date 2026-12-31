@@ -127,6 +127,7 @@ fn Dialog.cite_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
                 sh.button(mut frame,rect(w-77.0,y+8.0,60.0,33.0),"citation.paper_link.$i","Open ↗",p)
             }
         }
+        sh.rows_track(mut frame,rect(0.0,124.0,w,shown.to_f32()*56.0),results.len(),d.first,shown)
         let hint=if d.hint.is_empty() {
             if results.is_empty() { "Open a .bib, .bibtex or .ris file to review downloaded metadata offline." }
             else { "${results.len()} results   ·   Select a paper to review its BibTeX." }

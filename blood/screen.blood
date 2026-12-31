@@ -5,6 +5,7 @@ fn empty_chrome() -> Chrome {
 }
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
+    notches:Option<WheelRun>=.None
     grammars:GrammarBook=GrammarBook {}
     grammar_timer:GrammarTimer=GrammarTimer {}
     effects:Effects=Effects {}
@@ -72,10 +73,6 @@ struct Screen {
     shelf_order:Vec<u64>=default_shelves()
     files:FileDrag=FileDrag {}
     rail_press:Option<RailPress>=.None
-    scroll_hold:Option<ScrollHold>=.None
-    scroll_bindings:Vec<ScrollBinding>=[]
-    scroll_serial:u64=0
-    scroll_wire:str=""
     strip:TabStrip=TabStrip {}
     shelves:ShelfLayout=ShelfLayout {}
     alternate:ShelfLayout=ShelfLayout { open:["Files","Git"] }

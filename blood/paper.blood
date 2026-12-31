@@ -445,14 +445,11 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
         }
         if !drawn { p.cue.stop() }
     }
-    if p.max_scroll>0.0 {
-        let h=std.num.max(25.0,box.h*box.h/(box.h+p.max_scroll))
-        overlay.fill(rect(box.w-7.0,(box.h-h)*p.scroll/p.max_scroll,4.0,h),theme.ink("muted").with_alpha(0.75),2.0)
-    }
     overlay.stroke(rect(0.0,0.0,box.w,box.h),theme.ink("accent").with_alpha(if focused { 1.0 } else { 0.85 }))
-    frame.sheets.push(move overlay)
     p.index_links(box,mut frame,mut sequence)
     frame.hit(box,if p.asset { "asset" } else { "preview" })
+    overlay.scroll_track(mut frame,rect(box.w-16.0,0.0,16.0,box.h),p.max_scroll,p.scroll,box.h,.Paper(p.asset))
+    frame.sheets.push(move overlay)
     p.draw_link(mut frame,theme,bg,fg,mut host,refs,source)
 }
 fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {

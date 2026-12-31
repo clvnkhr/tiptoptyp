@@ -135,6 +135,6 @@ fn PackagePage.draw(mut page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,
             row.installation(mut sh,mut frame,top,i,!page.loading() && page.local.state==.Ready,c)
         }
     }
-    sh.syntax_scrollbar(page.height,page.scroll,c)
+    sh.page_track(mut frame,page.height,page.scroll,.Packages)
     frame.sheets.push(move sh)
 }

@@ -1,15 +1,327 @@
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -7107,2 +7107,12 @@
- uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
- uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : mac_mono_ns(); }
+@@ -1534,6 +1534,8 @@
+ }
+ @property (nonatomic, assign) uint64_t shellHandle;
+ @property (nonatomic) BOOL hasTabStrip;
++@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSScroller *> *liveScrollers;
++@property (nonatomic) uint64_t scrollerGeneration;
+ - (void)pushNonPanelMouseDown:(NSEvent *)e button:(uint32_t)button;
+ @end
+
+@@ -3528,7 +3530,239 @@
+     return written;
+ }
+
+-static bool shell_has_sibling_above_metal(const MacShell *s) {
++// Typed sibling controls belong to the UI host, not the application's
++// service transport. The caller provides one immutable batch per layout.
++typedef struct UiRailSpec {
++    uint32_t ticket;
++    float x, y, w, h, fraction, position;
++} UiRailSpec;
++_Static_assert(sizeof(UiRailSpec)==28, "UiRailSpec ABI");
 +
-+
-+// Tiptoptyp hosts AppKit controls above the Metal view. The returned view
-+// belongs to the live shell and is used only on the main thread.
-+void *blood_ui_scroll_parent(uint64_t host) {
-+    if (![NSThread isMainThread]) return NULL;
-+    BORROW_SHELL(s, host);
-+    if (!s || s->headless || !s->metal_view) return NULL;
-+    return (__bridge void *)s->metal_view.superview;
++uint64_t blood_ui_reduce_motion(void) {
++    return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 1 : 0;
 +}
++
++static bool scroll_trace(void) {
++    static int enabled = -1;
++    if (enabled < 0) {
++        const char *value = getenv("TIPTOPTYP_UI_TRACE");
++        enabled = value && !strcmp(value, "1");
++    }
++    return enabled == 1;
++}
++
++// AppKit draws and exposes the scroller to Accessibility. Pointer tracking
++// stays in the normal event loop so the Blood document can repaint mid-drag.
++@interface UiRailScroller : NSScroller
++@property uint64_t shellHandle;
++@property uint32_t ticket;
++@property uint64_t update;
++@property CGFloat rightEdge;
++@property BOOL tracking;
++@property CGFloat grip, pagePoint;
++@property NSInteger pageDirection;
++@property NSTimer *repeatTimer;
++@property NSRect lastTraceFrame;
++@property CGFloat lastTraceValue;
++@property BOOL hasTrace;
++@end
++
++@implementation UiRailScroller
+++ (BOOL)isCompatibleWithOverlayScrollers { return YES; }
++// A standalone overlay scroller has no enclosing NSScrollView to wake
++// its hover state. The entire reserved strip must remain a drag target.
++- (NSView *)hitTest:(NSPoint)point {
++    return !self.hidden && self.enabled && NSPointInRect(point, self.frame) ? self : nil;
++}
++- (BOOL)acceptsFirstResponder { return NO; }
++- (void)alignToRightEdge {
++    NSRect frame = self.frame;
++    frame.size.width = [NSScroller scrollerWidthForControlSize:self.controlSize scrollerStyle:self.scrollerStyle];
++    frame.origin.x = self.rightEdge - frame.size.width;
++    if (!NSEqualRects(self.frame, frame)) self.frame = frame;
++}
++- (instancetype)initWithFrame:(NSRect)frame {
++    if (!(self = [super initWithFrame:frame])) return nil;
++    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(styleChanged:)
++                                               name:NSPreferredScrollerStyleDidChangeNotification object:nil];
++    return self;
++}
++- (void)styleChanged:(NSNotification *)note {
++    (void)note;
++    self.scrollerStyle = NSScroller.preferredScrollerStyle;
++    [self alignToRightEdge];
++}
++- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
++- (void)viewWillMoveToWindow:(NSWindow *)window {
++    if (self.window) [NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidResignKeyNotification object:self.window];
++    [super viewWillMoveToWindow:window];
++    if (window) [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowResigned:)
++                                                          name:NSWindowDidResignKeyNotification object:window];
++}
++- (void)windowResigned:(NSNotification *)note { (void)note; [self stopTracking]; }
++- (CGFloat)verticalPoint:(NSEvent *)event {
++    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
++    return self.isFlipped ? p.y : NSMaxY(self.bounds) - p.y;
++}
++- (CGFloat)topOfPart:(NSRect)r {
++    return self.isFlipped ? NSMinY(r) : NSMaxY(self.bounds) - NSMaxY(r);
++}
++- (void)changed:(id)sender {
++    (void)sender;
++    if (!self.ticket || !self.window || !self.superview || shell_dialog_blocks(self.window)) return;
++    BORROW_SHELL(s, self.shellHandle);
++    if (!s || s->window != self.window || !isfinite(self.doubleValue)) return;
++    double value = fmin(1, fmax(0, self.doubleValue));
++    inbox_push(s, (HostEvent){ .kind = 209u, .mods = self.ticket,
++        .a = (int32_t)lround(value * 1000000000), .t_ns = shell_now_ns(s) });
++    if (!tl_live_poll.in_appkit_send) post_wakeup_event();
++    static unsigned traceCount;
++    if (traceCount < 1024 && scroll_trace()) {
++        ++traceCount;
++        fprintf(stderr, "ui.scroll.input window=%llu id=%u value=%.6f\n",
++            self.shellHandle, self.ticket, value);
++    }
++}
++- (void)moveTo:(CGFloat)value {
++    CGFloat next = fmax(0, fmin(1, value));
++    if (fabs(next - self.doubleValue) < 0.0000001) return;
++    self.doubleValue = next;
++    [self changed:self];
++}
++- (void)page:(NSTimer *)timer {
++    (void)timer;
++    if (!self.tracking || !self.pageDirection || shell_dialog_blocks(self.window)) {
++        [self stopTracking];
++        return;
++    }
++    NSRect knob = [self rectForPart:NSScrollerKnob];
++    CGFloat top = [self topOfPart:knob];
++    if ((self.pageDirection < 0 && self.pagePoint >= top) ||
++        (self.pageDirection > 0 && self.pagePoint <= top + NSHeight(knob))) return;
++    CGFloat proportion = self.knobProportion;
++    CGFloat step = proportion < 1 ? proportion / (1 - proportion) : 1;
++    [self moveTo:self.doubleValue + self.pageDirection * step];
++}
++- (void)mouseDown:(NSEvent *)event {
++    NSRect slot = [self rectForPart:NSScrollerKnobSlot];
++    NSRect knob = [self rectForPart:NSScrollerKnob];
++    CGFloat point = [self verticalPoint:event];
++    CGFloat top = [self topOfPart:knob];
++    [self stopTracking];
++    self.tracking = YES;
++    self.pageDirection = 0;
++    self.grip = point - top;
++    if (point >= top && point <= top + NSHeight(knob)) return;
++    BOOL jump = [NSUserDefaults.standardUserDefaults boolForKey:@"AppleScrollerPagingBehavior"];
++    if (event.modifierFlags & NSEventModifierFlagOption) jump = !jump;
++    if (jump) {
++        self.grip = NSHeight(knob) / 2;
++        CGFloat travel = NSHeight(slot) - NSHeight(knob);
++        if (travel > 0) [self moveTo:(point - [self topOfPart:slot] - self.grip) / travel];
++    } else {
++        self.pagePoint = point;
++        self.pageDirection = point < top ? -1 : 1;
++        [self page:nil];
++        self.repeatTimer = [NSTimer timerWithTimeInterval:0.08 target:self selector:@selector(page:) userInfo:nil repeats:YES];
++        self.repeatTimer.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.45];
++        [NSRunLoop.mainRunLoop addTimer:self.repeatTimer forMode:NSRunLoopCommonModes];
++    }
++}
++- (void)mouseDragged:(NSEvent *)event {
++    if (!self.tracking) return;
++    CGFloat point = [self verticalPoint:event];
++    if (self.pageDirection) { self.pagePoint = point; return; }
++    NSRect slot = [self rectForPart:NSScrollerKnobSlot];
++    NSRect knob = [self rectForPart:NSScrollerKnob];
++    CGFloat travel = NSHeight(slot) - NSHeight(knob);
++    if (travel > 0) [self moveTo:(point - [self topOfPart:slot] - self.grip) / travel];
++}
++- (void)stopTracking {
++    self.tracking = NO;
++    self.pageDirection = 0;
++    [self.repeatTimer invalidate];
++    self.repeatTimer = nil;
++}
++- (void)mouseUp:(NSEvent *)event { (void)event; [self stopTracking]; }
++- (void)viewWillMoveToSuperview:(NSView *)view {
++    if (!view) { [self stopTracking]; self.ticket = 0; }
++    [super viewWillMoveToSuperview:view];
++}
++@end
++
++uint64_t blood_ui_set_scrollers(uint64_t host, const UiRailSpec *bars, uint64_t count) {
++    if (![NSThread isMainThread] || count > 128 || (!bars && count)) return 0;
++    BORROW_SHELL(s, host);
++    if (!s || s->headless || !s->metal_view || !s->window) return 0;
++    UiMetalView *metal = (UiMetalView *)s->metal_view;
++    NSView *parent = metal.superview;
++    if (!parent) return 0;
++    for (uint64_t i = 0; i < count; ++i) {
++        UiRailSpec b = bars[i];
++        if (!b.ticket || !isfinite(b.x) || !isfinite(b.y) ||
++            !isfinite(b.h) || !isfinite(b.w) || b.w <= 0 || b.h <= 0 ||
++            !(b.fraction > 0 && b.fraction <= 1) || !(b.position >= 0 && b.position <= 1)) return 0;
++    }
++    if (!metal.liveScrollers && !count) return 1;
++    if (!metal.liveScrollers) metal.liveScrollers = [NSMutableDictionary dictionary];
++    uint64_t generation = ++metal.scrollerGeneration;
++    const CGFloat scale = s->ui_scale > 0 ? s->ui_scale : 1;
++    for (uint64_t i = 0; i < count; ++i) {
++        UiRailSpec b = bars[i];
++        NSNumber *key = @(b.ticket);
++        UiRailScroller *bar = (UiRailScroller *)metal.liveScrollers[key];
++        if (!bar) {
++            bar = [[UiRailScroller alloc] initWithFrame:NSMakeRect(0,0,10,100)];
++            bar.shellHandle = host;
++            bar.ticket = b.ticket;
++            bar.controlSize = NSControlSizeSmall;
++            bar.scrollerStyle = NSScroller.preferredScrollerStyle;
++            bar.enabled = YES;
++            bar.target = bar;
++            bar.action = @selector(changed:);
++            [parent addSubview:bar];
++            metal.liveScrollers[key] = bar;
++        }
++        bar.update = generation;
++        NSRect area = [metal convertRect:NSMakeRect(b.x * scale, b.y * scale,
++            b.w * scale, b.h * scale) toView:parent];
++        bar.rightEdge = NSMaxX(area);
++        NSRect frame = bar.frame;
++        frame.origin.y = area.origin.y;
++        frame.size.height = area.size.height;
++        if (!NSEqualRects(frame,bar.frame)) bar.frame = frame;
++        [bar alignToRightEdge];
++        if (!bar.tracking) {
++            if (bar.knobProportion != b.fraction) bar.knobProportion = b.fraction;
++            if (bar.doubleValue != b.position) bar.doubleValue = b.position;
++        }
++        static unsigned traceCount;
++        if (traceCount < 1024 && scroll_trace() && (!bar.hasTrace ||
++            !NSEqualRects(bar.frame,bar.lastTraceFrame) || fabs(bar.doubleValue - bar.lastTraceValue) > 0.0001)) {
++            bar.hasTrace = YES;
++            bar.lastTraceFrame = bar.frame;
++            bar.lastTraceValue = bar.doubleValue;
++            NSRect knob = [bar rectForPart:NSScrollerKnob];
++            ++traceCount;
++            fprintf(stderr, "ui.scroll.bounds window=%llu id=%u x=%.1f y=%.1f top=%.1f w=%.1f h=%.1f style=%ld knob=%.1f kh=%.1f value=%.6f\n",
++                    host, b.ticket, bar.frame.origin.x, bar.frame.origin.y, b.y * scale,
++                    bar.frame.size.width, bar.frame.size.height, (long)bar.scrollerStyle,
++                    b.y * scale + [bar topOfPart:knob], NSHeight(knob), bar.doubleValue);
++        }
++    }
++    if (metal.liveScrollers.count > count) {
++        for (NSNumber *key in metal.liveScrollers.allKeys) {
++            UiRailScroller *bar = (UiRailScroller *)metal.liveScrollers[key];
++            if (bar.update != generation) {
++                [bar removeFromSuperview];
++                [metal.liveScrollers removeObjectForKey:key];
++            }
++        }
++    }
++    return 1;
++}
++
++static bool shell_has_sibling_above_metal(const MacShell *s, bool include_scrollers) {
+     if (!s || s->headless || !s->window || !s->metal_view) return false;
+     NSArray<NSView *> *subs = s->window.contentView.subviews;
+     NSUInteger metal_ix = [subs indexOfObjectIdenticalTo:s->metal_view];
+@@ -3536,6 +3770,7 @@
+     for (NSUInteger i = metal_ix + 1; i < subs.count; i++) {
+         NSView *sub = subs[i];
+         if (sub == s->overlay_metal_view || sub.isHidden) continue;
++        if (!include_scrollers && [sub isKindOfClass:UiRailScroller.class]) continue;
+         return true;
+     }
+     return false;
+@@ -3654,7 +3889,7 @@
+                 } else {
+                     uint64_t ts = shell_now_ns(dst);
+                     double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
+-                    bool has_sibling = shell_has_sibling_above_metal(dst);
++                    bool has_sibling = shell_has_sibling_above_metal(dst, true);
+                     bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
+                     bool is_middle_ev = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
+                         && e.buttonNumber == 2;
+@@ -3666,7 +3901,33 @@
+                         || (is_middle_ev && t == NSEventTypeOtherMouseUp));
+                     bool is_extra_mouse = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
+                         && !is_middle_ev;
+-                    if (t == NSEventTypeMouseMoved || is_btn_drag) {
++                    // NSWindow normally delivers a drag through its modal
++                    // tracking loop. Our thumb pumps updates between frames.
++                    NSView *track = nil;
++                    if (t == NSEventTypeLeftMouseDown && has_sibling)
++                        track = shell_hit_view(dst, e.locationInWindow);
++                    else if ((t == NSEventTypeLeftMouseDragged || t == NSEventTypeLeftMouseUp) && dst->left_drag_owner == 2u)
++                        track = dst->left_drag_sibling;
++                    if ([track isKindOfClass:UiRailScroller.class]) {
++                        UiRailScroller *bar = (UiRailScroller *)track;
++                        NSWindow *window = dst->window;
++                        if (is_btn_down) {
++                            dst->left_drag_owner = 2u;
++                            dst->left_drag_sibling = bar;
++                        } else if (is_btn_up) {
++                            dst->left_drag_owner = 0u;
++                            dst->left_drag_sibling = nil;
++                        }
++                        end_shell_borrow(dst);
++                        dst = NULL;
++                        if (is_btn_down && window.visible && !window.keyWindow)
++                            [window makeKeyAndOrderFront:nil];
++                        if (bar.ticket && bar.window == window) {
++                            if (is_btn_down) [bar mouseDown:e];
++                            else if (is_btn_drag) [bar mouseDragged:e];
++                            else [bar mouseUp:e];
++                        }
++                    } else if (t == NSEventTypeMouseMoved || is_btn_drag) {
+                         uint8_t *owner_ptr = NULL;
+                         NSView *__strong *sib_ptr = NULL;
+                         if (t == NSEventTypeMouseMoved) {
+@@ -3870,7 +4131,10 @@
+                             });
+                         }
+                     } else if (t == NSEventTypeScrollWheel) {
+-                        if (has_sibling && hosted_sibling_for_view(dst, shell_hit_view(dst, e.locationInWindow))) {
++                        // The full wheel event, including momentum and axis, belongs
++                        // to the underlying scroll area even over its scroller.
++                        NSView *wheel_view = has_sibling ? shell_hit_view(dst, e.locationInWindow) : nil;
++                        if (wheel_view && ![wheel_view isKindOfClass:UiRailScroller.class] && hosted_sibling_for_view(dst, wheel_view)) {
+                             end_shell_borrow(dst);
+                             dst = NULL;
+                             tl_live_poll.in_appkit_send = true;
+@@ -4223,7 +4487,9 @@
+     if (!offscreen_only && !s->headless) {
+         if (on_main) {
+             @autoreleasepool {
+-                bool has_sib = shell_has_sibling_above_metal(s);
++                // Scrollers for obscured content are already retired in this
++                // frame. Keep the menu and its own active scroller together.
++                bool has_sib = shell_has_sibling_above_metal(s, false);
+                 bool want_ov = has_sib && (shell_overlay_has_hits(s)
+                     || frame_has_overlay(quads, qn, tris, tn, icons, ic_n, runs, rn, strokes, sn, images, img_n));
+                 ov_toggled = sync_overlay_metal_view(s, want_ov);

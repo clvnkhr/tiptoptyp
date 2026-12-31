@@ -101,6 +101,10 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
 }
 fn TablePane.live(mut p:TablePane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if p.stage.window_event(e) { return }
+    if e.kind==SCROLL_EVENT {
+        if p.stage.track_input(e) is .Some(change) && change.target==.Table { p.scroll=change.value;p.reveal=false }
+        return
+    }
     if secondary_event(e) { p.interrupt_pointer();p.stage.dismiss_menu();return }
     p.stage.dirty=true
     if e.kind==10u32 { p.result=.Some(.Cancel);return }

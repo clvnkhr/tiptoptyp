@@ -69,9 +69,6 @@ fn Screen.reference_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f
     let labels=name=="Labels"
     let n=s.refs.count(name)
     let extra=if !labels && !s.refs.query.is_empty() { pitch } else { 0.0f32 }
-    let max_rows=(ui.nonneg_f32(bottom-top-extra)/pitch).to_u64()
-    s.rail[shelf].page=std.num.max(1u64,max_rows)
-    let skip=std.num.min(s.shelves.scroll.get(name) ?? 0u64,n-std.num.min(n,s.rail[shelf].page))
     if n==0 && y+extra<bottom {
         let text=if s.rail[shelf].searching() { "No matches" } else if labels { "No labels" } else { "No references" }
         sheet.text(rect(13.0,y+extra,b.w-22.0,pitch),text,p.muted,11.5*k)
@@ -82,8 +79,12 @@ fn Screen.reference_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f
         sheet.text(rect(b.w-28.0,y,18.0,pitch),"×",p.ink,13.0*k)
         y+=pitch
     }
+    let skip=s.rail_rows(mut sheet,shelf,name,y,pitch,n)
+    b=sheet.bounds
+    y= -s.rail[shelf].partial
+    let from=s.stage.frame.hits.len()
     for i in skip..n {
-        if y>=bottom { break }
+        if y>=b.h { break }
         s.rail_selection(mut sheet,shelf,i,y,pitch,p)
         let row=if labels { s.refs.labels[i] } else { s.refs.references[i] }
         let label:view ProjectLabel=s.refs.data.labels[row.target]
@@ -114,6 +115,7 @@ fn Screen.reference_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f
         }
         y+=pitch
     }
+    s.rail_end(sheet,from,shelf,pitch)
 }
 fn Screen.reference_activate(mut s:Screen,h:Hot) {
     if s.refs.provisional { return }

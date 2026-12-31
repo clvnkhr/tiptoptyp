@@ -375,6 +375,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
 fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
     p.hide_help()
     p.capture.clear()
+    if p.stage.menu_wheel(dy,x,y) { return }
     if p.recording.is_some() { p.stage.down=.None;return }
     if p.stage.under(x,y) is .Some(h) && h.name=="settings.value" && std.mem.replace(mut p.draft,.None) is .Some(d) {
         let consumed=d.area() && d.field.wheel(h.box,dy)
@@ -396,7 +397,6 @@ fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
         p.packages=.Some(move page)
         return
     }
-    if p.stage.menu_wheel(dy) { return }
     if p.syntax.is_some() { p.syntax_scroll(x,y,dy);return }
     p.fx.demo.stop()
     if y>=p.settings_box().y && p.stage.under(x,y) is .Some(hit) && hit.name=="settings.markdown.preamble" && p.markdown.field.wheel(hit.box,dy) { return }
@@ -404,6 +404,7 @@ fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
 }
 fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32,mods:u64=0) -> bool needs { Platform } {
     p.stage.x=x;p.stage.y=y
+    if p.stage.track_pointer(kind,x,y) is .Some(change) { p.move_track(change);return true }
     if kind=="move" { p.help_hover(x,y) } else { p.hide_help() }
     if p.stage.menu.is_some() {
         let answer=p.stage.menu_pointer(kind,x,y,mods)
@@ -441,6 +442,10 @@ fn SettingsPane.resize(mut p:SettingsPane,w:u64,h:u64) needs { ui.WindowHost } {
 }
 fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if p.stage.window_event(e) { return }
+    if e.kind==SCROLL_EVENT {
+        if p.stage.track_input(e) is .Some(change) { p.move_track(change) }
+        return
+    }
     if secondary_event(e) { p.capture.clear();p.stage.dismiss_menu();p.stage.down=.None;return }
     if e.kind==10u32 { p.action=.Some(.Close);return }
     if e.kind==12u32 { p.resign();return }
@@ -489,6 +494,16 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
         "wheel"=>p.wheel((parse(arg(args,3)).as_f64() ?? 0.0).to_f32(),(parse(arg(args,4)).as_f64() ?? 0.0).to_f32(),(parse(arg(args,2)).as_f64() ?? 0.0).to_f32()),
         "controls"=>return "{\"controls\":${std.json.encode(p.stage.frame.report())}}",
         "frame"|"snapshot"=>return p.stage.inspect(cmd),
+        "drag" if args.len()==5=>{
+            let x=(parse(value).as_f64() ?? -1.0).to_f32()
+            let y=(parse(arg(args,2)).as_f64() ?? -1.0).to_f32()
+            let tx=(parse(arg(args,3)).as_f64() ?? -1.0).to_f32()
+            let ty=(parse(arg(args,4)).as_f64() ?? -1.0).to_f32()
+            if !x.is_finite() || !y.is_finite() || !tx.is_finite() || !ty.is_finite() || p.stage.under(x,y).is_none() { return rejected("Invalid drag") }
+            let _=p.settings_pointer("down",x,y)
+            let _=p.settings_pointer("move",tx,ty)
+            let _=p.settings_pointer("up",tx,ty)
+        },
         "pointer" if args.len()==4 && (value=="down" || value=="move" || value=="up")=>{
             let x=(parse(arg(args,2)).as_f64() ?? -1.0).to_f32()
             let y=(parse(arg(args,3)).as_f64() ?? -1.0).to_f32()

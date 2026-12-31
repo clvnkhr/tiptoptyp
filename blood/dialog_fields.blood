@@ -42,6 +42,7 @@ fn Dialog.field_point(mut d:Dialog,hit:Hot,x:f32,y:f32,kind:str,mods:u64=0) -> b
 fn Dialog.point_input(mut d:Dialog,mut stage:Stage,kind:str,x:f32,y:f32,mods:u64=0) needs { Platform } {
     stage.x=x
     stage.y=y
+    if stage.track_pointer(kind,x,y) is .Some(c) { d.move_track(c);return }
     if d.menu_pointer(mut stage,kind,x,y) { return }
     match kind {
         "down"=>{

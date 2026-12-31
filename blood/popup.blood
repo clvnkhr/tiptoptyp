@@ -155,7 +155,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
             let x=(parse(value).as_f64() ?? -1.0).to_f32()
             let y=(parse(third).as_f64() ?? -1.0).to_f32()
             let .Some(hit)=stage.under(x,y) else { return rejected("Drag from a field") }
-            if hit.name!="field" { return rejected("Drag from a field") }
+            if hit.name!="field" && hit.name!="scroll.track" { return rejected("Drag from a field or scrollbar") }
             d.point_input(mut stage,"down",x,y)
             d.point_input(mut stage,"up",(parse(args[3]).as_f64() ?? 0.0).to_f32(),(parse(args[4]).as_f64() ?? 0.0).to_f32())
         },
@@ -193,6 +193,10 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
 }
 fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if stage.window_event(event) { return }
+    if event.kind==SCROLL_EVENT {
+        if stage.track_input(event) is .Some(change) { d.move_track(change) }
+        return
+    }
     if secondary_event(event) { stage.dismiss_menu();stage.down=.None;return }
     if event.kind==12u32 { d.focused=false;stage.dismiss_menu();stage.down=.None;d.blur_input();stage.dirty=true;return }
     if event.kind==13u32 { d.focused=true;stage.dirty=true;return }

@@ -237,7 +237,7 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [x] add rangle/langle to the our bracket detecting stuff for detecting orphaned delimiters. Also impl the bra-ket style brackets, we are currently highlighting them wrongly.
 
 - [x] Review https://pdf-arena.com/panorama/ against PDFium. Keep PDFium for now; see docs/pdf-renderer-review.md.
-- [ ] many windows scroll without using the native mac scroll. why? for example when choosing a workspace. Or clicking the ttt on top left and choosing a window specific theme. Or the file explorer subpanel. Git subpanel. etc. fix
+- [x] Use native macOS scrollbars in workspace and theme menus, Files, Git, settings and other scrolling views.
 - [x] Give Typst and TeX distinct t and TeX file marks in tabs and file lists.
 - [x] similar to the above - why arent we using the default mac os file opening window, when choosing a workspace etc? is it not exposed by blood ui? it should be. if not, please open a github issue, and work around it for now.
 - [x] there are some unnecessary popups still around. For example when i choose the Editor Font Weight it opens a popup when it could just turn the number i clicked into an editable display. Audit all such popups and remove as many as possible. If we must have them, then make sure the popup keeps focus, as when other windows take the focus they cannot take any keypresses
@@ -245,7 +245,7 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [ ] Support splitting the editor pane into multiple views, which each manage their own set of tabs.
 - [ ] soft blur does not blur the background at all. Im not sure what it does, but at high effect level text underneath is still very legible which is not at all right.
 - [ ] I noticed that the comfy background colour does not match the transparent window colour at all. And this is only visible on my screen, not in the normal mac os screenshot. Mac OS is adding some HDR adjustment to the colours. I added a HDR screenshot. can you colour-match the comfy background? the amount differs based on the type of window effect (soft blur / window) + the amount of window opacity.
-- [x] Use native macOS scrollbars for the editor, sidebar and Problems. Other dialogs retain their existing scroll controls.
+- [x] Use native macOS scrollbars for the editor, sidebar and Problems.
 - [x] Show a draggable scrollbar in the file explorer when its rows overflow.
 - [ ] impl generic AI/LMM integration for use in later features (see below and also consider other uses)
 - [ ] Auto suggest a commit desc if we have an AI provider hooked up

@@ -92,6 +92,7 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
     let composer=s.prepare_commit(b.w)
     if scope==.Document { s.fit_rail(composer) }
     if s.focus==.GitMessage { s.rail_layout.reserve_commit() }
+    for pane in mut s.rail { pane.area=blank() }
     for i in order {
         let name=sections[i].clone()
         if maximized && !s.shelves.open.contains(name) { continue }
@@ -135,8 +136,9 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
         let gap=s.rail_layout.gap(i)
         let body=Sheet { bounds:rect(b.x,b.y+y,b.w,bottom-y-gap) }
         let first=s.stage.frame.hits.len()
+        let bounds=body.bounds
         s.rail_body(mut body,i,name,p)
-        s.stage.frame.clip_hits(first,body.bounds)
+        s.stage.frame.clip_hits(first,bounds)
         s.stage.frame.finish_form(move body)
         if s.focus==.ShelfQuery(i) || !s.rail[i].filter.value().is_empty() {
             for j in first..s.stage.frame.hits.len() {
@@ -180,17 +182,18 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
             y+=pitch
         }
     }
-    s.rail[i].page=std.num.max(1u64,(ui.nonneg_f32(bottom-y)/pitch).to_u64())
     if s.refs.data.ticket!=0 && (name=="Labels" || name=="References") {
         s.reference_rows(mut sheet,y,bottom,pitch,i,name,p)
         return
     }
-    let at=y
+    let size=s.rail[i].visible().len()
+    let skip=s.rail_rows(mut sheet,i,name,y,pitch,size)
+    b=sheet.bounds
+    bottom=b.h
+    y= -s.rail[i].partial
+    let from=s.stage.frame.hits.len()
     let headings=name=="Contents" && s.refs.data.ticket!=0
     let hover_files=i==0 && s.tree_hover!=.Idle && covers(b,s.stage.x,s.stage.y)
-    let size=s.rail[i].visible().len()
-    let skip=std.num.min(s.shelves.scroll.get(name) ?? 0u64,size-std.num.min(size,s.rail[i].page))
-    if skip!=(s.shelves.scroll.get(name) ?? 0u64) { s.shelves.scroll.insert(name.clone(),skip) }
     if size==0 && s.rail[i].searching() && y<bottom && (i!=0 || s.inventory_message().is_empty()) {
         sheet.text(rect(13.0,y,b.w-22.0,pitch),"No matches",p.muted,11.5*k)
     }
@@ -230,11 +233,8 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
         s.stage.frame.hit(rect(b.x+inset-5.0,b.y+y,ui.nonneg_f32(b.w-inset-2.0),pitch),if headings { "tex.heading.${row.value}" } else { "explore" },row.value,row.label,i)
         y+=pitch
     }
-    if size>s.rail[i].page && bottom>at {
-        sheet.scroll_track(mut s.stage.frame,rect(b.w-16.0,at,16.0,bottom-at),
-            (size-s.rail[i].page).to_f32(),skip.to_f32(),s.rail[i].page.to_f32(),.Rail(i))
-    }
-    if name=="Git" && size==0 { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
+    s.rail_end(sheet,from,i,pitch)
+    if name=="Git" && size==0 { sheet.text(rect(12.0,0.0,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
 }
 
 fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
@@ -334,7 +334,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
             let i=s.panel_index()
             let first=s.stage.frame.hits.len()
             s.lists[i].draw(mut panel,mut s.stage.frame,s.theme,p,s.focus is .PanelQuery(_),k,i)
-            s.stage.frame.clip_hits(first,panel.bounds)
+            s.stage.frame.clip_hits(first,b)
         }
         s.stage.frame.sheets.push(move panel)
         if s.stage.frame.hits.find_index({ h=>h.name=="panel.search" }) is .Some(j) {
@@ -359,7 +359,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.parking.reuse(mut s.stage.frame) {
         if s.stage.headless { s.frames.reused+=1 }
     } else { s.draw_panes() }
-    s.publish_scroll(s.theme.swatches())
+    s.stage.bars.bind(s.owner,s.chrome.root)
     let retained=s.effects.turn!=.Ready && s.effects.last.is_some()
     if retained { s.stage.frame.effect_ink=move held }
     let p=s.theme.swatches()
@@ -404,6 +404,10 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         banner.stroke(rect(0.0,0.0,width,50.0*k),s.theme.ink("warning"),7.0*k)
         banner.paragraph(s.chrome.rejection,rect(12.0*k,8.0*k,width-24.0*k,36.0*k),p.ink,12.5*k)
         s.stage.frame.sheets.push(move banner)
+    }
+    if s.chunk.is_some() || s.suggestions.is_some() || s.context_menu.is_some() || s.stage.menu.is_some() {
+        s.parking.invalidate()
+        s.stage.frame.hide_tracks()
     }
     if s.chunk.is_some() { s.paint_chunk(p) }
     if s.suggestions.is_some() { s.draw_suggestions(p) }

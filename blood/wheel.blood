@@ -1,0 +1,59 @@
+namespace tiptoptyp
+
+// Only detented mouse wheels need interpolation. Trackpad events (including
+// their native momentum), keys, thumb drags and explicit seeks are direct.
+@derive(Copy)
+struct WheelRun {
+    ease:motion.WheelEase
+    owner:u64
+    applied:f32
+    maximum:f32
+    tick:u64
+}
+fn TextArea.scroll_max(a:TextArea,h:f32) -> f32 { ui.nonneg_f32(a.height*(a.lines.len()+1).to_f32()-h) }
+fn WheelRun.matches(run:WheelRun,owner:u64,at:f32,maximum:f32) -> bool {
+    run.owner==owner && run.applied==at && run.maximum==maximum
+}
+fn WheelRun.aim(mut run:WheelRun,delta:f32,scale:f32) {
+    let dest=std.num.clamp(run.ease.target()+delta.to_f64(),0.0,run.maximum.to_f64())
+    let _=run.ease.retarget(dest,scale.to_f64())
+}
+fn WheelRun.step(mut run:WheelRun,now:u64) -> f32 {
+    if now<=run.tick { return run.applied }
+    run.ease.advance((now-run.tick).to_f64()/1000000000.0,false)
+    run.tick=now
+    run.applied=std.num.clamp(run.ease.value().to_f32(),0.0,run.maximum)
+    run.applied
+}
+fn Screen.add_notch(mut s:Screen,delta:f32,now:u64) {
+    let at=s.code.scroll
+    let maximum=s.code.scroll_max(s.layout.code.h)
+    let run=if s.notches is .Some(v) && v.matches(s.owner,at,maximum) { v }
+        else { WheelRun { ease:motion.WheelEase.still(at.to_f64(),.FastStart),owner:s.owner,applied:at,maximum,tick:now } }
+    run.aim(delta,s.scale)
+    if run.ease.is_fresh() { run.tick=now-std.num.min(now,8333333u64) }
+    s.code.scroll=run.step(now)
+    s.notches=if run.ease.done() { .None } else { .Some(run) }
+}
+fn Screen.wheel_frame(mut s:Screen,now:u64) {
+    let .Some(run)=std.mem.replace(mut s.notches,.None) else { return }
+    if !run.matches(s.owner,s.code.scroll,s.code.scroll_max(s.layout.code.h)) || s.stage.menu.is_some() { return }
+    s.code.scroll=run.step(now)
+    s.parking.invalidate()
+    s.stage.dirty=true
+    if !run.ease.done() { s.notches=.Some(run) }
+}
+test "notches accumulate, reverse and settle within the original viewport" {
+    let run=WheelRun { ease:motion.WheelEase.still(0.0,.FastStart),owner:3,applied:0.0,maximum:70.0,tick:1000 }
+    run.aim(40.0,1.0)
+    let a=run.step(16666666)
+    assert a>0.0 && a<40.0
+    assert run.step(16666666)==a
+    assert !run.matches(2,a,70.0) && !run.matches(3,0.0,70.0) && !run.matches(3,a,50.0)
+    run.aim(40.0,1.0)
+    assert run.ease.target()==70.0
+    let b=run.step(33333333)
+    assert b>a && b<70.0
+    run.aim(-100.0,1.0)
+    assert run.step(999999999)==0.0 && run.ease.done()
+}

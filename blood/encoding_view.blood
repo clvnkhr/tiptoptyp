@@ -46,11 +46,7 @@ fn LegacyImport.preview(v:LegacyImport,mut frame:Frame,b:ui.Rect,theme:Theme,p:S
             if row.first { sh.text(rect(1.0,y,26.0,19.0),"${row.line+1}",p.muted,10.5,ui.FACE_MONO,.Right) }
             a.paint_line(mut sh,row,y,theme,12.8,a.styles.marks)
         }
-        if count>v.visible {
-            let knob=std.num.max(16.0,b.h*v.visible.to_f32()/count.to_f32())
-            let y=(b.h-knob)*v.first.to_f32()/(count-v.visible).to_f32()
-            sh.fill(rect(b.w-4.0,y,3.0,knob),p.muted.with_alpha(0.5),1.5)
-        }
+        sh.rows_track(mut frame,rect(0.0,0.0,b.w,b.h),count,v.first,v.visible,.Import)
     }
     frame.sheets.push(move sh)
 }

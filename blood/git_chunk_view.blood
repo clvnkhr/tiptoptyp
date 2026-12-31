@@ -125,7 +125,9 @@ fn Screen.paint_chunk(mut s:Screen,p:Swatches) {
         s.stage.chunk_button(mut sh,b,toolbar[i].0,toolbar[i].1,"",toolbar[i].2,token,p)
     }
     sh.fill(rect(10.0,36.0,w-20.0,0.5),p.line)
-    c.review.draw_rows(mut sh,p,rect(8.0,39.0,w-16.0,c.visible.to_f32()*19.0),c.first,c.visible)
+    let body=rect(8.0,39.0,w-16.0,c.visible.to_f32()*19.0)
+    c.review.draw_rows(mut sh,p,body,c.first,c.visible)
+    sh.rows_track(mut s.stage.frame,body,n,c.first,c.visible,.Chunk(token))
     sh.fill(rect(10.0,h-44.0,w-20.0,0.5),p.line)
     let narrow=w<440.0
     let actions=[("stage","plus","Stage",72.0f32),("unstage","minus","Unstage",86.0f32),

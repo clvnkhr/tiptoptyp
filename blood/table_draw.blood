@@ -191,10 +191,7 @@ fn TablePane.draw_grid(mut p:TablePane,mut head:Sheet,top:f32,theme:Theme) needs
         }
     }
     p.stage.frame.finish_form(move sheet)
-    if p.max_scroll>0.0 {
-        let length=std.num.max(16.0,box.h*box.h/(p.max_scroll+box.h))
-        head.fill(rect(box.right()+4.0,box.y+p.scroll*(box.h-length)/p.max_scroll,4.0,length),colors.muted,2.0)
-    }
+    head.scroll_track(mut p.stage.frame,rect(box.right(),box.y,16.0,box.h),p.max_scroll,p.scroll,box.h,.Table)
     if p.max_pan>0.0 {
         let length=std.num.max(16.0,box.w*box.w/(p.max_pan+box.w))
         head.fill(rect(box.x+p.pan*(box.w-length)/p.max_pan,box.bottom()+4.0,length,4.0),colors.muted,2.0)

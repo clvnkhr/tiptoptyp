@@ -116,6 +116,6 @@ fn ToolEditor.draw(mut d:ToolEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,focus
         frame.setting_hit(b,r,tool_field(i),"",name,i)
     }
     sh.paragraph(d.spec.guidance(),rect(x,y+206.0,width,20.0+extra),c.muted,11.5)
-    sh.syntax_scrollbar(total,d.scroll,c)
+    sh.page_track(mut frame,total,d.scroll,.Tool)
     frame.finish_form(move sh)
 }

@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 struct EditorMenu {
+    offset:u64=0
     undo:Option<UndoTarget>=.None
     x:f32,y:f32,rows:Vec<Choice>,index:u64=0
     path:str="",facet:str="",panel:str=""
@@ -270,13 +271,20 @@ struct ContextLayout {
 fn EditorMenu.branch(m:EditorMenu,i:u64) -> bool {
     !m.destinations.is_empty() && i<m.rows.len() && m.rows[i].value=="editor.convert_math"
 }
+fn EditorMenu.seek(mut m:EditorMenu,offset:u64,stage:Stage,scale:f32) {
+    let pos=m.layout(stage.width.to_f32(),stage.height.to_f32(),scale)
+    m.offset=std.num.min(offset,m.rows.len()-std.num.min(pos.count,m.rows.len()))
+    m.index=std.num.clamp(m.index,m.offset,m.offset+pos.count-1)
+    m.child=.None
+}
 fn EditorMenu.layout(menu:EditorMenu,w:f32,h:f32,scale:f32) -> ContextLayout {
     let n=std.num.max(1u64,menu.rows.len())
     let available=ui.nonneg_f32(h-58.0)
     let k=std.num.clamp(std.num.min(scale,available/(n.to_f32()*28.0)),0.90f32,1.50f32)
     let pitch=28.0*k
     let count=std.num.min(n,std.num.max(1u64,(available/pitch).to_u64()))
-    let first=if menu.index>=count { menu.index+1-count } else { 0u64 }
+    let top=std.num.min(menu.offset,n-count)
+    let first=if menu.index>=top+count { menu.index+1-count } else { std.num.min(top,menu.index) }
     let width=std.num.min(w-16.0,324.0*k)
     let height=count.to_f32()*pitch+12.0
     let x=std.num.clamp(menu.x,8.0,w-width-8.0)
@@ -348,12 +356,7 @@ fn Frame.draw_context(mut frame:Frame,menu:EditorMenu,p:Swatches,w:f32,h:f32,sca
         let at=rect(6.0,top,b.w-12.0,pos.pitch)
         frame.context_row(mut sheet,at,p,menu.rows[i],i==menu.index,i,menu.branch(i),false,pos.scale)
     }
-    if pos.count<menu.rows.len() {
-        let rail=b.h-12.0
-        let thumb=rail*pos.count.to_f32()/menu.rows.len().to_f32()
-        let y=6.0+rail*pos.first.to_f32()/menu.rows.len().to_f32()
-        sheet.fill(rect(b.w-5.0,y,2.8,thumb),p.muted.with_alpha(0.55),1.4)
-    }
+    sheet.rows_track(mut frame,rect(0.0,6.0,b.w-3.0,b.h-12.0),menu.rows.len(),pos.first,pos.count,.Context)
     frame.sheets.push(move sheet)
     if menu.child is .Some(child) && menu.branch(menu.index) {
         let pop=frame.menu_sheet(pos.submenu,p)

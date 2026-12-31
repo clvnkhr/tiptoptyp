@@ -257,6 +257,7 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 }
 
 struct Stage {
+    bars:ScrollBars=ScrollBars {}
     published:InputLocation=InputLocation {}
     captures:CapturePolicy=CapturePolicy {}
     capture_name:str="main"
@@ -325,6 +326,11 @@ fn Stage.open(width:u64,height:u64,role:WindowRole,headless:bool,theme:ui.tokens
     .Some(Stage { host:move host,scene:move scene,width,height,headless,tabbed:main,unified,capture_name:spec.capture.clone() })
 }
 fn Stage.close(mut stage:Stage) needs { ui.WindowHost } {
+    if !stage.headless && (stage.bars.pending || !stage.bars.live.is_empty()) {
+        let empty:Vec<ui.WindowScroller>=[]
+        let _=ui.WindowHost.set_scrollers(stage.host.host_handle(),empty.view_of())
+        stage.bars.retire()
+    }
     stage.scene.close()
     stage.host.close()
 }
@@ -334,6 +340,7 @@ fn Stage.input(mut stage:Stage,move evt:ui.Input) {
 }
 fn Stage.resize(mut stage:Stage,w:u64,h:u64) needs { ui.WindowHost } {
     if w==0 || h==0 || (w==stage.width && h==stage.height) { return }
+    stage.bars.retire()
     stage.width=w
     if stage.menu is .Some(menu) && menu.legacy.is_some() { stage.resize_import(w,h) }
     else { stage.dismiss_menu() }
@@ -343,9 +350,12 @@ fn Stage.resize(mut stage:Stage,w:u64,h:u64) needs { ui.WindowHost } {
     stage.dirty=true
 }
 fn Stage.present(mut stage:Stage,capture:bool) needs { ui.WindowHost } {
+    let layers=stage.frame.sheets.len()
+    stage.tracks_overlay()
     stage.scene.invalidate()
     let kind=stage.scene.step_host_with(stage.frame,mut stage.host,paint_frame)
     stage.submit(kind,capture)
+    stage.frame.sheets.truncate(layers)
     stage.frame.collect(stage.scene)
     stage.publish_input()
     stage.dirty=false

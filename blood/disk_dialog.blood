@@ -148,6 +148,7 @@ fn Dialog.disk_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
             sh.button(mut frame,rect(x-66.0,top,30.0,23.0),"review.previous","↑",p)
             sh.text(rect(x-164.0,top,90.0,23.0),"${d.selected+1} of ${v.view.blocks.len()}",p.muted,12.0,ui.FACE_USER,.Right)
         }
+        sh.rows_track(mut frame,box,count,d.first,d.visible)
         if box.h>=19.0 { v.view.draw_rows(mut sh,p,box,d.first,d.visible) }
     }
     let y=h-43.0

@@ -23,12 +23,6 @@ fn SettingsPane.syntax_scroll(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
     p.stage.dirty=true
     p.syntax=.Some(move e)
 }
-fn Sheet.syntax_scrollbar(mut sh:Sheet,total:f32,offset:f32,c:Swatches) {
-    let h=sh.bounds.h
-    if total<=h { return }
-    let bar=std.num.max(20.0,h*h/total)
-    sh.fill(rect(sh.bounds.w-3.5,(h-bar)*offset/(total-h),3.0,bar),c.muted.with_alpha(0.36),1.5)
-}
 fn Sheet.syntax_button(mut sh:Sheet,mut frame:Frame,r:ui.Rect,name:str,title:str,c:Swatches,primary:bool=false,enabled:bool=true) {
     let selected=primary && enabled
     let ink=if !enabled { c.muted.with_alpha(0.65) } else if selected { c.bg } else { c.ink }
@@ -96,7 +90,7 @@ fn SyntaxEditor.navigation(e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,b:SyntaxLa
         if value.len()>0 { list.fill(rect(b.rail.w-21.0,y+13.0,4.0,4.0),c.accent,2.0) }
         frame.setting_hit(b.rail,r,"syntax.role.${role.key}",role.key,role.label,i)
     }
-    list.syntax_scrollbar(e.roles.len().to_f32()*32.0,e.top,c)
+    list.page_track(mut frame,e.roles.len().to_f32()*32.0,e.top,.SyntaxList)
     frame.sheets.push(move list)
 }
 fn style_over(ink:ui.Color,base:color.Rgb) -> color.Rgb {
@@ -288,7 +282,7 @@ fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,s
     let y= -e.scroll
     if e.highlights() {
         e.draw_highlight(mut sh,mut frame,y,c,style)
-        sh.syntax_scrollbar(e.extent(),e.scroll,c)
+        sh.page_track(mut frame,e.extent(),e.scroll,.SyntaxBody)
         frame.finish_form(move sh)
         return
     }
@@ -310,7 +304,7 @@ fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches,s
             sh.syntax_button(mut frame,rect(width-100.0,y+211.0,96.0,31.0),"syntax.confirm","Reset all",c,true)
         },
     }
-    sh.syntax_scrollbar(e.extent(),e.scroll,c)
+    sh.page_track(mut frame,e.extent(),e.scroll,.SyntaxBody)
     frame.finish_form(move sh)
 }
 fn SyntaxEditor.draw_draft(mut e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f32,c:Swatches,style:FieldPresentation) needs { ui.WindowHost } {

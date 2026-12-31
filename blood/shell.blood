@@ -212,10 +212,6 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
         let id=if control { r.focused } else { note.event.window }
         let .Some(index)=r.windows.find_index({ s=>s.id==id }) else { continue }
         r.target(index)
-        if note.event.action=="scroll.native" {
-            r.windows[index].native_scroll(note.event.token,note.event.value)
-            continue
-        }
         if control {
             if note.event.action=="control.end" {
                 let dirty=r.windows.any { s=>s.table.is_some() || s.chrome.tabs.any { d=>d.dirty } }

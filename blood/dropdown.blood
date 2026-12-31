@@ -34,6 +34,7 @@ struct Dropdown {
     results:Vec<u64>=[]
     selected:u64=0
     first:u64=0
+    inset:f32=0.0
     press:Option<u64>=.None
     gesture:FieldPointer<u64>=FieldPointer.new<u64>()
 }
@@ -90,6 +91,7 @@ fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
     rect(std.num.clamp(x,8.0,d.width-width-8.0),std.num.clamp(y,36.0,d.height-h-8.0),width,h)
 }
 fn Dropdown.track(mut d:Dropdown) {
+    d.inset=0.0
     let n=d.results.len()
     let visible=d.capacity()
     if n==0 { d.selected=0;d.first=0;return }
@@ -274,16 +276,23 @@ fn Hot.menu_navigation(h:Hot) -> bool {
         h.name.starts_with("menu.") || h.name=="build.options" || h.name=="build.compile" || h.name=="view.layout" || h.name=="window.color" ||
         h.name=="application.command_palette" || h.name=="application.settings"
 }
-fn Dropdown.scroll(mut d:Dropdown,dy:f32) {
+fn Dropdown.offset(d:Dropdown) -> f32 { (d.first/d.columns()).to_f32()*d.pitch()+d.inset }
+fn Dropdown.seek(mut d:Dropdown,position:f32) {
     let n=d.results.len()
     let count=d.capacity()
-    if dy==0.0 || n<=count { return }
+    let cols=d.columns()
+    if n<=count { d.first=0;d.inset=0.0;return }
     d.press=.None
     d.repeat=.Idle
-    let amount=d.columns()*std.num.max(1u64,std.f32.round(std.f32.abs(dy)/d.pitch()).to_u64())
-    if dy<0.0 { d.first-=std.num.min(amount,d.first) }
-    else { d.first=std.num.min(d.padded()-count,d.first+amount) }
-    d.selected=std.num.clamp(d.selected,d.first,std.num.min(n,d.first+count)-1)
+    let y=std.num.clamp(position,0.0,((d.padded()-count)/cols).to_f32()*d.pitch())
+    let row=(y/d.pitch()).to_u64()
+    d.first=cols*row
+    d.inset=y-row.to_f32()*d.pitch()
+    let nearest=d.first+if d.inset>d.pitch()*0.5 { cols } else { 0u64 }
+    d.selected=std.num.clamp(d.selected,nearest,std.num.min(n,nearest+count)-1)
+}
+fn Dropdown.scroll(mut d:Dropdown,dy:f32) {
+    if dy!=0.0 { d.seek(d.offset()+dy) }
 }
 fn Frame.menu_sheet(mut frame:Frame,b:ui.Rect,c:Swatches,interactive:bool=true) -> Sheet {
     let backdrop=Sheet { bounds:rect(b.x-7.0,b.y-4.0,b.w+14.0,b.h+13.0),overlay:true }
@@ -332,31 +341,35 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) n
     let pitch=d.pitch()
     let top=6.0+d.header()
     if n==0 { sh.text(rect(12.0,top,b.w-24.0,pitch),if d.model.keys && !d.prompt() { "No matching fixes" } else { "No matches" },c.muted,13.0,ui.FACE_REGULAR,.Center) }
-    for pos in d.first..std.num.min(n,d.first+count) {
+    let cols=d.columns()
+    let rail=(count/cols).to_f32()*pitch
+    let cells=Sheet { overlay:true,bounds:rect(b.x,b.y+top,b.w,std.num.min(rail,b.h-top-5.0)) }
+    let from=frame.hits.len()
+    let extra=if d.inset>0.0 { cols } else { 0u64 }
+    for pos in d.first..std.num.min(n,d.first+count+extra) {
         let i=d.results[pos]
         let item:view Choice=d.model.items[i]
         let r=d.cell(b,pos)
+        r.y-=top+d.inset
         let row=d.model.items[i].clone()
         if item.value==d.model.checked { row.detail="✓" }
         else if d.model.keys || row.detail.contains("+") && !row.detail.contains("/") {
             row.detail=menu_shortcut(row.detail)
         }
         if !row.group.is_empty() && !d.palette() && !row.sample.is_empty() { row.group="" }
-        if d.commands() { sh.command_row(row,r,pos==d.selected,d.enabled(pos),c) }
-        else if d.model.build.is_some() { sh.build_row(row,r,pos==d.selected,c) }
-        else if d.model.effect_grid() { sh.effect_cell(row,r,pos==d.selected,c) }
-        else { sh.choice_row(row,r,pos==d.selected,c,d.model.keys) }
-        frame.hit(rect(b.x+r.x,b.y+r.y,r.w,r.h),"menu.item.${item.value}",item.value,item.label,pos)
+        if d.commands() { cells.command_row(row,r,pos==d.selected,d.enabled(pos),c) }
+        else if d.model.build.is_some() { cells.build_row(row,r,pos==d.selected,c) }
+        else if d.model.effect_grid() { cells.effect_cell(row,r,pos==d.selected,c) }
+        else { cells.choice_row(row,r,pos==d.selected,c,d.model.keys) }
+        frame.hit(rect(b.x+r.x,b.y+top+r.y,r.w,r.h),"menu.item.${item.value}",item.value,item.label,pos)
     }
+    frame.clip_hits(from,cells.bounds)
     if d.commands() { d.command_footer(mut sh,c) }
     if count<n {
-        let total=d.padded()
-        let rail=(count/d.columns()).to_f32()*pitch
-        let length=std.num.max(22.0,rail*count.to_f32()/total.to_f32())
-        let y=top+(rail-length)*d.first.to_f32()/(total-count).to_f32()
-        sh.fill(rect(b.w-5.0,y,2.8,length),c.muted.with_alpha(0.53),1.4)
+        sh.scroll_track(mut frame,rect(b.w-19.0,top,16.0,rail),((d.padded()-count)/cols).to_f32()*pitch,d.offset(),rail,.Menu)
     }
     frame.sheets.push(move sh)
+    frame.sheets.push(move cells)
     if d.prompt() {
         let bar=rect(b.x+9.0,b.y+9.0,b.w-18.0,31.0)
         let hint=if d.model.action=="application.command_palette" { "Search commands and settings" } else { "Search ${d.model.title.ascii_lower_str()}" }
@@ -366,6 +379,7 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) n
 fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect,move repeat:GitRepeat=.Idle) {
     if model.items.is_empty() && !model.keys { return }
     st.dismiss_menu()
+    st.bars.retire()
     st.down=.None
     let d=open_dropdown(move model,owner,anchor,st.width.to_f32(),st.height.to_f32())
     d.repeat=move repeat
@@ -375,6 +389,7 @@ fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect,
 }
 fn Stage.dismiss_menu(mut st:Stage) {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return }
+    st.bars.retire()
     if d.model.ticket!=0 { st.dismissed=d.model.ticket }
     st.down=.None
     st.dirty=true
@@ -392,6 +407,7 @@ fn Stage.menu_text(mut st:Stage,value:str,marked:bool=false,clause:u64=0) -> boo
 fn Stage.menu_event(mut st:Stage,move d:Dropdown,move answer:MenuInput) -> MenuInput {
     if answer is .Keep | .Copy(_) { st.menu=.Some(move d) }
     else {
+        st.bars.retire()
         if d.model.ticket!=0 && !(answer is .Commit(_)) { st.dismissed=d.model.ticket }
         st.down=.None
     }
@@ -426,7 +442,9 @@ fn Stage.menu_wheel(mut st:Stage,dy:f32,x:f32=0.0,y:f32=0.0) -> bool {
     true
 }
 fn Stage.draw_menu(mut st:Stage,c:Swatches) needs { ui.WindowHost } {
+    st.bars.tint=c.muted
     if std.mem.replace(mut st.menu,.None) is .Some(d) {
+        st.frame.hide_tracks()
         st.frame.input=InputLocation {}
         let font=st.field_metrics(13.5)
         d.paint(mut st.frame,c,font)

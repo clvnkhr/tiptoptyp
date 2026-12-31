@@ -89,11 +89,7 @@ fn ReviewView.draw_rows(v:ReviewView,mut sheet:Sheet,p:Swatches,box:ui.Rect,firs
         if line.old is .Some(a) { review_part(mut sheet,p,rect(box.x,y,pane,unit),a,v.text.original,true,line.changed) }
         if line.new is .Some(b) { review_part(mut sheet,p,rect(if v.split { box.x+pane } else { box.x },y,pane,unit),b,v.text.proposal,false,line.changed) }
     }
-    if count>visible {
-        let knob=std.num.max(16.0,box.h*visible.to_f32()/count.to_f32())
-        let y=box.y+(box.h-knob)*first.to_f32()/(count-visible).to_f32()
-        sheet.fill(rect(box.right()-5.0,y,4.0,knob),p.muted.with_alpha(0.6),2.0)
-    }
+
 }
 fn Dialog.review_draw(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:f32,h:f32) {
     let .Review(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
@@ -113,6 +109,7 @@ fn Dialog.review_draw(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:
         sheet.fill(rect(box.x+pane,box.y,1.0,box.h),p.line)
     }
     v.draw_rows(mut sheet,p,box,d.first,d.visible)
+    sheet.rows_track(mut frame,box,count,d.first,d.visible)
     if w>500.0 && v.blocks.len()>1 {
         sheet.button(mut frame,rect(18.0,h-45.0,38.0,28.0),"review.previous","↑",p,false)
         sheet.button(mut frame,rect(62.0,h-45.0,38.0,28.0),"review.next","↓",p,false)
@@ -150,8 +147,9 @@ fn Dialog.review_pick(mut d:Dialog,action:str) {
 }
 fn Dialog.scroll_rows(mut d:Dialog,dy:f32) {
     let n=match d.kind { .CiteSearch { results,.. }=>results.len(),.Files(b)=>b.entries.len(),.Review(v)=>v.rows.len(),.Disk(v)=>v.view.rows.len(),_=>0u64 }
-    let shift=std.num.max(1u64,(dy.abs()/25.0).to_u64())
-    d.first=if dy>0.0 { std.num.min(d.first+shift,n-std.num.min(n,d.visible)) } else { d.first-std.num.min(d.first,shift) }
+    let pos=std.num.clamp(d.first.to_f32()+(d.partial+dy)/25.0,0.0,(n-std.num.min(n,d.visible)).to_f32())
+    d.first=pos.to_u64()
+    d.partial=(pos-d.first.to_f32())*25.0
 }
 fn Workspace.review_changes(mut w:Workspace,key:Key,caption:str,edits:Vec<Replacement>,selection:Option<Span>=.None) -> bool needs { Native } {
     if w.current()!=.Some(key) || edits.is_empty() { return false }

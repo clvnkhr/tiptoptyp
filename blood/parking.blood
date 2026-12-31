@@ -5,6 +5,7 @@ namespace tiptoptyp
 // associated hit targets in the window that owns the document.
 @derive(Copy)
 struct FrozenPanes {
+    tracks:u64=0
     sheets:u64,hits:u64
     source:bool,explorer:bool,terminal:bool
 }
@@ -37,9 +38,10 @@ fn Parking.invalidate(mut p:Parking) {
 }
 fn Parking.reuse(mut p:Parking,mut f:Frame) -> bool {
     let .Retained(mark)=p.phase else { return false }
-    if f.sheets.len()<mark.sheets || f.hits.len()<mark.hits { p.invalidate();return false }
+    if f.sheets.len()<mark.sheets || f.hits.len()<mark.hits || f.tracks.len()<mark.tracks { p.invalidate();return false }
     f.sheets.truncate(mark.sheets)
     f.hits.truncate(mark.hits)
+    f.tracks.truncate(mark.tracks)
     true
 }
 fn Screen.park_after_focus(mut s:Screen) {
@@ -57,6 +59,8 @@ fn Screen.window_focus(mut s:Screen,focused:bool) {
         s.cancel_tab_drag()
         s.cancel_rail()
         s.cancel_scroll()
+        s.stage.bars.retire()
+        s.notches=.None
         s.stage.dismiss_menu()
         s.effects.stop()
         let _=s.cancel_tip()
@@ -78,7 +82,7 @@ fn Screen.window_focus(mut s:Screen,focused:bool) {
 fn Screen.retain_panes(mut s:Screen) {
     if !(s.parking.phase is .Capture) { return }
     s.parking.phase=.Retained(FrozenPanes {
-        sheets:s.stage.frame.sheets.len(),hits:s.stage.frame.hits.len(),
+        tracks:s.stage.frame.tracks.len(),sheets:s.stage.frame.sheets.len(),hits:s.stage.frame.hits.len(),
         source:s.owner!=0 && s.layout.code.w>0.0 && s.versions.is_none(),
         explorer:s.layout.sidebar.w>0.0,
         terminal:s.terminal_visible && s.terminal!=0 && s.layout.bottom.h>0.0,

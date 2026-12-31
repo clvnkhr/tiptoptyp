@@ -36,6 +36,9 @@ struct PanelGroup { label:str,rows:Vec<u64>=[] }
 @derive(std.Json)
 struct PanelLine { index:u64=0,heading:str="",count:u64=0,closed:bool=false }
 struct PanelList {
+    partial:f32=0.0
+    maximum:f32=0.0
+    pitch:f32=18.0
     memory:Option<MemorySnapshot>=.None
     activity:bool=false
     items:Vec<PanelItem>=[]
@@ -69,7 +72,7 @@ fn PanelList.replace(mut l:PanelList,move items:Vec<PanelItem>) {
 }
 fn PanelList.refilter(mut l:PanelList,reset:bool=true) {
     l.selected=.None
-    if reset { l.start=0 }
+    if reset { l.start=0;l.partial=0.0 }
     l.layout_width=0.0
     l.bands.clear()
     l.lines.clear()
@@ -135,15 +138,21 @@ fn PanelList.band(l:PanelList,id:u64) -> u64 {
     l.bands.find_index({ band=>id>=band.first && id<band.end }) ?? 0
 }
 fn PanelList.limit(mut l:PanelList) { l.start=std.num.min(l.last(),l.start) }
-fn PanelList.scroll(mut l:PanelList,delta:ScrollRows,search:bool) {
-    match delta {
-        .Down(_)=>if l.revealed && !l.filtered() && !search { l.revealed=false },
-        .Up(by)=>if by>l.start { l.revealed=true },
-    }
-    l.start=delta.index(l.start,l.last())
+fn PanelList.position(mut l:PanelList,value:f32) {
+    let pos=std.num.clamp(value,0.0,l.maximum)
+    l.start=(pos/l.pitch).to_u64()
+    l.partial=ui.nonneg_f32(pos-l.start.to_f32()*l.pitch)
+}
+fn PanelList.offset(l:PanelList) -> f32 { l.start.to_f32()*l.pitch+l.partial }
+fn PanelList.slide(mut l:PanelList,dy:f32,search:bool) {
+    let y=l.offset()+dy
+    if y<0.0 { l.revealed=true }
+    if dy>0.0 && !l.filtered() && !search { l.revealed=false }
+    l.position(y)
     l.selected=.None
 }
 fn PanelList.step(mut l:PanelList,m:ListMove) {
+    l.partial=0.0
     if l.lines.is_empty() { return }
     let last=l.lines.len()-1
     let at=if l.selected.is_none() && m!=.Home && m!=.End { std.num.min(l.first_line(),last) }
@@ -157,7 +166,10 @@ fn PanelList.step(mut l:PanelList,m:ListMove) {
 fn PanelList.report(l:PanelList,focused:bool) -> str {
     let show=l.revealed || l.filtered() || focused
     let rows=std.json.encode(l.items)
-    "{\"panel\":${quote(if l.activity { "Activity" } else { "Problems" })},\"filters\":$show,\"query\":${quote(l.query.value())},\"source\":${quote(l.source)},\"state\":${quote(l.state)},\"category\":${quote(l.category)},\"sources\":${std.json.encode(l.sources)},\"states\":${std.json.encode(l.states)},\"categories\":${std.json.encode(l.categories)},\"grouped\":${l.grouped},\"total\":${l.items.len()},\"found\":${l.found},\"first\":${l.start},\"visible\":${l.visible},\"selected\":${std.json.encode(l.selected)},\"lines\":${std.json.encode(l.lines)},\"rows\":$rows,\"memory\":${std.json.encode(l.memory)}}"
+    // Preserve the public first-complete-row index. The pixel offset
+    // also locates the clipped row above it on a precision scroll.
+    let first=l.start+if l.partial>0.001 && l.start<l.last() { 1u64 } else { 0u64 }
+    "{\"panel\":${quote(if l.activity { "Activity" } else { "Problems" })},\"filters\":$show,\"query\":${quote(l.query.value())},\"source\":${quote(l.source)},\"state\":${quote(l.state)},\"category\":${quote(l.category)},\"sources\":${std.json.encode(l.sources)},\"states\":${std.json.encode(l.states)},\"categories\":${std.json.encode(l.categories)},\"grouped\":${l.grouped},\"total\":${l.items.len()},\"found\":${l.found},\"first\":$first,\"offset\":${l.offset()},\"visible\":${l.visible},\"selected\":${std.json.encode(l.selected)},\"lines\":${std.json.encode(l.lines)},\"rows\":$rows,\"memory\":${std.json.encode(l.memory)}}"
 }
 test "Problems filters preserve publication indexes, facet counts and grouping across updates" {
     let p=PanelList { visible:2 }
@@ -167,12 +179,16 @@ test "Problems filters preserve publication indexes, facet counts and grouping a
         PanelItem { row:item("Related warning","issue:72"),state:"Error",source:"Editor",category:"Style" },
     ]
     p.replace(rows.clone())
-    p.scroll(.Down(2),false)
+    p.maximum=18.0
+    p.slide(0.125,false)
+    assert p.start==0 && p.partial==0.125
+    p.slide(36.0,false)
     assert p.start==1
-    p.scroll(.Up(1),false)
+    p.slide(-18.0,false)
     assert p.start==0 && !p.revealed
-    p.scroll(.Up(1),false)
-    p.scroll(.Down(1),false)
+    p.slide(-18.0,false)
+    assert p.revealed
+    p.slide(18.0,false)
     assert !p.revealed && p.start==1
     p.query.reset("WaRning")
     p.source="Editor"

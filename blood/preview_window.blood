@@ -123,6 +123,8 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         if !win.stage.dirty { s.popout=.Some(move win);return }
         let box=win.bounds()
         let p=s.theme.swatches()
+        win.stage.bars.bind(s.owner,s.chrome.root)
+        win.stage.bars.tint=p.muted
         win.stage.frame.clear_sheets()
         win.stage.frame.hits.clear()
         let bar=Sheet { bounds:rect(0.0,0.0,box.w,title_height()) }
@@ -138,7 +140,7 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         s.paper.draw(box,s.theme,s.prefs,mut win.stage.host,mut win.stage.frame,mut s.link_serial,s.refs,win.focus,false,mapping)
         s.paper.controls(mut win.stage,box,s.theme,win.responder,true,s.scale)
         if win.menu is .Some(m) {
-            if m.location is .Some(at) && at.current(s.paper) { win.stage.frame.draw_context(m,p,box.w,box.h+box.y,s.scale) }
+            if m.location is .Some(at) && at.current(s.paper) { win.stage.frame.hide_tracks();win.stage.frame.draw_context(m,p,box.w,box.h+box.y,s.scale) }
             else { win.menu=.None }
         }
         if win.menu.is_some() || !win.focus && !win.stage.headless { win.stage.frame.input=InputLocation {} }
@@ -221,6 +223,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
     let marked=false
     let clause=0u64
     match e.kind {
+        SCROLL_EVENT=>if win.stage.track_input(e) is .Some(c) { s.detached_track(mut win,c) },
         MAGNIFY=>if win.menu.is_none() {
             let _=s.magnify(win.bounds(),false,e.a.to_f32()/16.0,e.b.to_f32()/16.0,e.mods.to_f32()/1000000.0)
         },
@@ -364,11 +367,21 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
     if !action.is_empty() { s.preview_action(action,x,y,value,if op=="click" { wheel_flags(arg(args,4)) } else { 0u64 }) }
     move result
 }
+fn Screen.detached_track(mut s:Screen,mut win:PreviewWindow,c:ScrollChange) {
+    if c.target==.Paper(false) || c.target==.Outline(false) { s.scroll_set(c) }
+    if c.target==.Context && std.mem.replace(mut win.menu,.None) is .Some(menu) {
+        menu.seek(std.f32.round(c.value).to_u64(),win.stage,s.scale)
+        win.menu=.Some(move menu)
+    }
+    win.stage.dirty=true
+    s.stage.dirty=true
+}
 fn Screen.detached_pointer(mut s:Screen,mut win:PreviewWindow,kind:str,x:f32,y:f32,context:bool,mods:u64=0) -> Option<Hot> needs { Platform } {
     win.stage.x=x
     win.stage.y=y
     win.stage.dirty=true
     s.stage.dirty=true
+    if !context && win.stage.track_pointer(kind,x,y) is .Some(c) { s.detached_track(mut win,c);return .None }
     if win.gesture.held.is_some() && s.paper.move_input(mut win.gesture,win.responder,kind,x) { return .None }
     let target=win.stage.under(x,y)
     if kind=="down" && context {
