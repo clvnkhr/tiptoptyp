@@ -35,11 +35,12 @@ fn tex_title(s:str) -> u64 {
         "\\subsubsection"=>5, "\\paragraph"=>6, "\\subparagraph"=>7, _=>0,
     }
 }
-fn nearest_pair(pairs:Vec<DelimiterPair>,at:u64) -> Option<DelimiterPair> {
+fn nearest_pair(pairs:Vec<DelimiterPair>,at:u64,viewport:Option<Span>=.None) -> Option<DelimiterPair> {
     let result:Option<DelimiterPair>=.None
     let previous:Option<DelimiterPair>=.None
     for pair in pairs {
         if pair.left.start>at || pair.right.end<at { continue }
+        if viewport is .Some(v) && (pair.right.end<v.start || pair.left.start>v.end) { continue }
         // Between two endpoints prefer the character at the caret. At the
         // end of a token the preceding character still outranks a container.
         if at<pair.left.end || at>=pair.right.start && at<pair.right.end { return .Some(pair) }
@@ -66,13 +67,15 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>,task:StructureTask=.Pair
     let brackets: Vec<Opening> = []
     let skip=0u64
     let tex=lang==.TeX
+    let row=0u64
     for token in tokens {
         if token.span.start<skip { continue }
         let at = token.span.start
         if check && tex && !brackets.is_empty() && (paragraph_break(source,prior,at) ||
                 starts_at(source,at,"\\par") && token.span.end==at+4) { close_inline(mut brackets,mut orphans) }
         prior=token.span.end
-        let row = line_for(lines,at)
+        // The lexer emits tokens in source order. Cross each line at most once.
+        while row<lines.len() && lines[row].end<at { row+=1 }
         if token.role == "heading" {
             if check { continue }
             let level = if tex { tex_title(token.span.text(source)) } else { line_marker(source,at,lang) }

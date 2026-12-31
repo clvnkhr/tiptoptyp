@@ -82,7 +82,7 @@ fn Workspace.bind_save(mut w:Workspace,i:u64,path:str,durable:bool,move text:str
             let buffer=w.tabs[i].canonical().to_owned()
             w.tabs[i].swap_representation(move buffer,next,.None)
         } else {
-            w.tabs[i].revision += 1
+            w.tabs[i].path_changed()
             if w.tabs[i].mitex.is_none() { w.tabs[i].configure_mitex(w.prefs,false) }
         }
         if w.root.is_empty() { w.root = dirname(path) }
@@ -272,7 +272,7 @@ fn Workspace.repath(mut w:Workspace,old:str,new:str) {
             let suffix = d.path[old.len()..d.path.len()].clone()
             d.path = "$new$suffix"
             d.lang = language(d.path)
-            d.revision += 1
+            d.path_changed()
         }
     }
     w.repair_preview()

@@ -14,7 +14,7 @@ struct ScreenRow {
 }
 struct TextArea {
     grammar:SourceSyntax=SourceSyntax {}
-    examples:Vec<SourceExample>=[]
+    examples:ExampleIndex=ExampleIndex {}
     hints:Vec<EditorHint>=[]
     value:str = ""
     selection:Span = Span {}
@@ -66,15 +66,17 @@ fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindin
         edit=row_edit(a.value,text,a.selection,caret)
     }
     let retain=a.value.len()>=131072 && a.islands.is_empty()
+    let lang=if a.sticky.index is .Some(i) { i.lang } else if a.delimiters is .Some(d) { d.lang } else { Language.Text }
+    let shift:Option<(u64,u64)>=if lang!=.Text && a.islands.is_empty() { plain_change(a.value,text,guess,lang,edit) } else { .None }
     if a.islands.is_empty() && std.mem.replace(mut a.sticky.index,.None) is .Some(index) {
-        if index.rebase(a.value,text,guess) { sticky.index=.Some(move index) }
+        if shift is .Some((old,end)) { index.shift(old,end);sticky.index=.Some(move index) }
         else if retain && edit is .Some(change) { sticky.index=.Some(index.retain_context(change)) }
     }
     if std.mem.replace(mut a.delimiters,.None) is .Some(d) && a.islands.is_empty() && a.folds.is_empty() {
-        if d.rebase(a.value,text,guess) { a.delimiters=.Some(move d) }
+        if lang==d.lang && shift is .Some((old,end)) && d.shift(old,end) { a.delimiters=.Some(move d) }
         else if retain && edit is .Some(change) { d.retain_context(change);a.delimiters=.Some(move d) }
     }
-    a.examples.clear()
+    a.examples.invalidate(a.value,text,edit)
     a.changes=.None
     a.grammar.cache.rebase(a.value,text)
     if !a.edit_rows(text,edit,fonts,hints,errors) { a.lines.clear() }
@@ -98,11 +100,6 @@ fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindin
     a.errors.clear()
     a.islands.clear()
     a.marked=.None
-}
-fn TextArea.select(mut a:TextArea,r:Span,reveal:bool) {
-    if r.end<r.start { return }
-    let .Some(range)=native_span(a.value,r.start,r.end-r.start) else { return }
-    a.select_bytes(range,reveal)
 }
 fn TextArea.select_bytes(mut a:TextArea,range:Span,reveal:bool) {
     if !range.valid(a.value) { return }
@@ -382,7 +379,7 @@ fn TextArea.page(mut a:TextArea,op:str,h:f32) -> str {
     let at=a.point(0.0,y-a.scroll+delta)
     a.scroll+=delta
     a.limit(h)
-    "${units(a.value[0..at])}"
+    "$at"
 }
 test "display rows preserve CRLF, combining marks, UTF-16 offsets and final line" {
     let rows=visual_rows("AB 🍎e\u{301}\r\nC\n",4,2)

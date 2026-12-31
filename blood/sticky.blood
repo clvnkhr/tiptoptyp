@@ -220,6 +220,27 @@ fn TextArea.plan_sticky(mut a:TextArea,lang:Language,h:f32,options:Preferences) 
     a.sticky.rows=move rows
     !reuse
 }
+// Just after passing a header, the previous viewport often contains its
+// exact painted text. Copy its runs before the next viewport replaces them.
+fn TextArea.reuse_headers(mut a:TextArea,options:Preferences) -> bool {
+    if a.sticky.rows.is_empty() { a.sticky.marks.clear();a.sticky.folds.clear();return true }
+    let .Some(zone)=a.seen else { return false }
+    if a.styled_at!=a.selection.start && options.enabled("highlight_local_uses",false) { return false }
+    let first=a.lines[a.sticky.rows[0].first]
+    let last=a.lines[a.sticky.rows[a.sticky.rows.len()-1].last]
+    if first.span.start<zone.start || last.span.end>zone.end { return false }
+    let end=last.offset+units(a.value[last.span.start..last.span.end])
+    if a.styles.range.start>first.offset || a.styles.range.end<end { return false }
+    a.sticky.marks.clear()
+    a.sticky.folds.clear()
+    for m in a.styles.marks {
+        if m.end>first.offset && m.start<end { a.sticky.marks.push(m.clone()) }
+    }
+    for at in a.styles.syntax.folds {
+        if at>=first.offset && at<end { a.sticky.folds.push(at) }
+    }
+    true
+}
 fn TextArea.style_sticky(mut a:TextArea,lang:Language,options:Preferences,dark:bool,colors:Vec<StyledToken>=[],tints:TypstTints=TypstTints {}) {
     a.sticky.marks.clear()
     a.sticky.folds.clear()
@@ -247,9 +268,6 @@ fn StickyState.bottom(s:StickyState) -> f32 {
     let last=s.rows[s.rows.len()-1]
     last.clip+last.height
 }
-// A prose line can move a region's byte offsets without opening or closing
-// anything. Rebase only when both complete lines are plain nonempty text,
-// the untouched suffix is identical and embedded syntax cannot be involved.
 fn ordinary_line(line:str) -> bool {
     if line.is_empty() || line.len()>4096 || line.trim().is_empty() || line.contains("let") { return false }
     for i in 0..line.len() {
@@ -258,16 +276,48 @@ fn ordinary_line(line:str) -> bool {
     }
     true
 }
-fn plain_change(before:str,after:str,caret:u64,lang:Language) -> Option<(u64,u64)> {
-    let n=std.num.min(before.len(),after.len())
-    let guess=before.floor_char_boundary(std.num.min(caret,n))
-    let pos=if guess>0 && after.starts_with(before[0..guess]) { guess } else { 0u64 }
-    while pos<n && before.byte(pos)==after.byte(pos) { pos+=1 }
-    let start=line_start(before,pos)
-    let old=line_end(before,pos)
-    let end=line_end(after,pos)
-    if !ordinary_line(before[start..old]) || !ordinary_line(after[start..end]) ||
-        before[old..before.len()]!=after[end..after.len()] { return .None }
+// A word between spaces can share a line with math. Keep a letter of
+// that word and forbid control sequences, directives and code bindings.
+// The two endpoints mark the unchanged suffix, including same-line orphans.
+fn word_change(before:str,after:str,e:RowEdit,lang:Language) -> bool {
+    if !(lang is .Typst | .TeX) || e.old_end-e.start>512 || e.new_end-e.start>512 { return false }
+    let line:view str=before[e.start..e.old_end]
+    if line.contains("\n") || line.contains("\\") || line.contains("/") || line.contains("#") || line.contains("%") { return false }
+    // A TeX group may start or end on this same line but have its
+    // command on a different one. Leave those to the full scanner.
+    if lang==.TeX && (line.contains("{") || line.contains("}")) { return false }
+    let from=e.cut.start
+    let to=e.new_end-(e.old_end-e.cut.end)
+    for i in from..e.cut.end { if !is_alpha(before.byte(i)) { return false } }
+    for i in from..to { if !is_alpha(after.byte(i)) { return false } }
+    let left=from
+    let right=e.cut.end
+    while left>e.start && is_alpha(before.byte(left-1)) { left-=1 }
+    while right<e.old_end && is_alpha(before.byte(right)) { right+=1 }
+    if left==from && right==e.cut.end { return false }
+    if left>e.start && !grid_space(before.byte(left-1)) || right<e.old_end && !grid_space(before.byte(right)) { return false }
+    let old:view str=before[left..right]
+    let new:view str=after[left..to+(right-e.cut.end)]
+    !typst_keyword(old) && !typst_keyword(new)
+}
+fn plain_change(before:str,after:str,caret:u64,lang:Language,edit:Option<RowEdit>=.None) -> Option<(u64,u64)> {
+    let start=0u64
+    let old=0u64
+    let end=0u64
+    if edit is .Some(e) {
+        start=e.start
+        old=e.old_end
+        end=e.new_end
+    } else {
+        let n=std.num.min(before.len(),after.len())
+        let guess=before.floor_char_boundary(std.num.min(caret,n))
+        let pos=if guess>0 && after.starts_with(before[0..guess]) { guess } else { 0u64 }
+        while pos<n && before.byte(pos)==after.byte(pos) { pos+=1 }
+        start=line_start(before,pos)
+        old=line_end(before,pos)
+        end=line_end(after,pos)
+        if before[old..before.len()]!=after[end..after.len()] { return .None }
+    }
     // A TeX environment name may itself span lines. The scanner accepts
     // names up to 128 bytes inside braces.
     if lang==.TeX {
@@ -275,16 +325,15 @@ fn plain_change(before:str,after:str,caret:u64,lang:Language) -> Option<(u64,u64
         let to=before.floor_char_boundary(std.num.min(before.len(),old+130))
         if before[from..start].contains("{") && before[old..to].contains("}") { return .None }
     }
-    .Some((old,end))
+    if ordinary_line(before[start..old]) && ordinary_line(after[start..end]) { return .Some((old,end)) }
+    if edit is .Some(e) && word_change(before,after,e,lang) { return .Some((e.cut.end,end-(old-e.cut.end))) }
+    .None
 }
-fn StickyIndex.rebase(mut index:StickyIndex,before:str,after:str,caret:u64=0) -> bool {
-    let .Some((old,end))=plain_change(before,after,caret,index.lang) else { return false }
-    if old!=end {
-        for entry in mut index.scopes {
-            if entry.fold.header>old { entry.fold.header=entry.fold.header-old+end }
-            if entry.fold.body.start>=old { entry.fold.body.start=entry.fold.body.start-old+end }
-            if entry.fold.body.end>=old { entry.fold.body.end=entry.fold.body.end-old+end }
-        }
+fn StickyIndex.shift(mut index:StickyIndex,old:u64,end:u64) {
+    if old==end { return }
+    for entry in mut index.scopes {
+        if entry.fold.header>old { entry.fold.header=entry.fold.header-old+end }
+        if entry.fold.body.start>=old { entry.fold.body.start=entry.fold.body.start-old+end }
+        if entry.fold.body.end>=old { entry.fold.body.end=entry.fold.body.end-old+end }
     }
-    true
 }

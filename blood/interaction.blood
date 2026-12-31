@@ -170,7 +170,7 @@ fn Screen.selected(mut s:Screen,action:str,value:str="",erase_from:Option<EraseF
     if s.code.folds.is_empty() && matches_name(action,"selection typed backspace paste newline indent outdent editor.open_line editor.transpose") {
         s.emit(action,value,0,0,0,.Some(s.code.selection),erase_from)
     } else {
-        let r=s.code.selection.utf16(s.code.value)
+        let r=s.code.display_selection()
         s.emit(action,value,r.start,r.end-r.start,0,.None,erase_from)
     }
     s.effects.prioritize()

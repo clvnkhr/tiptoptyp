@@ -8,6 +8,7 @@ struct MiIsland { span:Span,code:bool,block:bool,closed:bool=true }
 @derive(Copy)
 struct MiCall { span:Span,content:Span,block:bool,raw:bool }
 struct MiParse {
+    boundary:u64=0
     islands:Vec<MiIsland>=[]
     calls:Vec<MiCall>=[]
     imported:bool=false
@@ -136,8 +137,16 @@ fn mi_simple_call(s:str,start:u64,paren:u64,block:bool) -> Option<MiCall> {
 @derive(Copy)
 struct MiContext { open:u8=0,statement:bool=false,binding:bool=false }
 fn mi_parse(s:str,version:str,projected:bool) -> MiParse {
+    if !mi_version(version) { return MiParse { error:"Choose a numeric miTeX version such as 0.2.7." } }
+    let p=mi_scan(s,version,projected,0)
+    if p.islands.is_empty() && (p.inline_used && !p.imported || p.block_used && !p.imported_block) { p.conflict() }
+    move p
+}
+// A zero target runs the full converter. Eligibility checks may stop after
+// an ordinary newline at top level. Imports and calls are reconciled across
+// the whole file, including calls that precede an import.
+fn mi_scan(s:str,version:str,projected:bool,target:u64) -> MiParse {
     let p=MiParse {}
-    if !mi_version(version) { p.error="Choose a numeric miTeX version such as 0.2.7.";return move p }
     let stack:Vec<MiContext>=[]
     let scope=MiContext {}
     let i=0u64
@@ -180,12 +189,16 @@ fn mi_parse(s:str,version:str,projected:bool) -> MiParse {
             i=end
             continue
         }
+        if b==10 && target!=0 && i+1>=target && stack.is_empty() {
+            p.boundary=i+1
+            break
+        }
         if b==10 || b==59 { scope.statement=false;scope.binding=false }
         if b==61 && next!=61 { scope.binding=false }
         if b==35 && is_ident(next) || code && is_ident(b) {
             let at=if b==35 { i+1 } else { i }
             let stop=mi_name_end(s,at)
-            let name=s[at..stop].clone()
+            let name:view str=s[at..stop]
             if name=="import" {
                 i=p.read_import(s,stop,b==35 && stack.is_empty() && !code,version)
                 continue
@@ -224,6 +237,5 @@ fn mi_parse(s:str,version:str,projected:bool) -> MiParse {
         i+=1
     }
     if !stack.is_empty() && p.error.is_empty() { p.error="Close the unfinished Typst expression before using miTeX." }
-    if p.islands.is_empty() && (p.inline_used && !p.imported || p.block_used && !p.imported_block) { p.conflict() }
     move p
 }

@@ -141,7 +141,8 @@ fn Workspace.add(mut w: Workspace, path: str, lang: Language, move text: str) {
     if !path.is_empty() && w.root.is_empty() { w.root = dirname(path) }
     if w.preview_choice is .Awaiting && lang.compiles() { w.preview_choice=.Initial(owner) }
     let idx=w.tabs.len()
-    w.tabs.push(Document { owner, path: path.clone(), lang, source: move text, saved: move saved })
+    let counts=source_totals(text,Key {owner,revision:1},lang)
+    w.tabs.push(Document { owner, path: path.clone(), lang, source: move text, saved: move saved, counts:.Some(counts) })
     w.activate_doc(idx)
     w.tabs[w.active].configure_mitex(w.prefs,w.prefs.enabled("mitex_auto_enable",false))
 }
@@ -197,13 +198,14 @@ struct Chrome {
 fn Document.info(d: Document) -> str {
     if d.lang.asset() { return d.lang.name() }
     let offset = d.selection.start
-    let row = line_index(d.source, offset) + 1
+    let counts=d.totals()
+    let row = counts.line(d.source,offset) + 1
     let col = d.source[line_start(d.source, offset)..offset].char_count() + 1
     let suffix = if d.selection.empty() { "" } else {
         "   ${d.source[offset..d.selection.end].char_count()} selected"
     }
-    let lines = d.source.count("\n") + 1
-    "Ln $row, Col $col$suffix   │   $lines lines · ${d.source.char_count()} chars"
+    let lines = counts.breaks + 1
+    "Ln $row, Col $col$suffix   │   $lines lines · ${counts.chars} chars"
 }
 fn Workspace.visible_layout(w:Workspace) -> Layout {
     if !w.tabs.is_empty() && w.display_index().is_none() { return .Code }
@@ -289,10 +291,11 @@ fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
     w.tabs[w.active].selection = r
     w.find.track(w.tabs[w.active])
     if w.tabs[w.active].uncover(r) { w.show(true); return }
-    if w.tabs[w.active].folds.is_empty() { post("select", r.utf16(w.tabs[w.active].source)) }
+    // Both ends of this internal message use UTF-8, including projections.
+    if w.tabs[w.active].folds.is_empty() { post("selectBytes",r) }
     else {
         let p = project(w.tabs[w.active].source,w.tabs[w.active].folds)
-        post("select",p.visible(r).utf16(p.text))
+        post("selectBytes",p.visible(r))
     }
     tell("info", w.tabs[w.active].info())
 }

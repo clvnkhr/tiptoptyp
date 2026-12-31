@@ -118,14 +118,77 @@ test "moving region offsets after prose edits agrees with a full index across in
 test "structural and embedded edits always invalidate the sticky index" {
     let plain="= Title\nword\nMore"
     for next in ["= Title\nx\ny\nMore","= Title\n#let a\nMore","= Title\n\nMore","= Title\n/*\nMore","= Title\nalpha\nAfter"] {
-        let index=sticky_index(plain,.Typst)
-        assert !index.rebase(plain,next)
+        assert plain_change(plain,next,0,.Typst).is_none()
     }
     let tex="\\begin{\nabc\n}\ntext\n\\end{\nabc\n}"
-    let index=sticky_index(tex,.TeX)
-    assert !index.rebase(tex,"\\begin{\nxyz\n}\ntext\n\\end{\nabc\n}")
+    assert plain_change(tex,"\\begin{\nxyz\n}\ntext\n\\end{\nabc\n}",0,.TeX).is_none()
     let a=TextArea { value:plain.clone(),islands:[Span { start:8,end:12 }] }
     a.sticky.index=.Some(sticky_index(plain,.Typst,a.islands))
     a.set("= Title\nchanged\nMore")
     assert a.sticky.index.is_none()
+}
+
+test "smooth scrolling retains only a bounded style range and invalidates on source change" {
+    let src="= Heading\n"
+    src.push("Text and $$x^2$$.\n".repeat(800))
+    let a=sticky_area(src)
+    let prefs=Preferences {}
+    let .Some(initial)=a.style_range(.Typst,200.0,prefs) else { assert false;return }
+    assert initial.start==0 && initial.end==a.lines[11].span.end
+    let requests=0u64
+    for i in 1..91 {
+        a.scroll=i.to_f32()*20.0
+        if a.style_range(.Typst,200.0,prefs).is_some() { requests+=1 }
+        let .Some(zone)=a.seen else { assert false;return }
+        assert zone.start<=a.lines[i].span.start && zone.end>=a.lines[i+11].span.end
+        assert zone.start>=a.lines[i-std.num.min(i,16u64)].span.start && zone.end<=a.lines[i+19].span.end
+    }
+    assert requests==10
+    for i in 0..8 {
+        a.scroll=(90u64-i).to_f32()*20.0
+        assert a.style_range(.Typst,200.0,prefs).is_none()
+    }
+    a.set("new source")
+    assert a.seen.is_none()
+}
+test "a just-pinned header reuses the exact heading ink, fold and annotation" {
+    let src="= Outer 🦆\n"
+    src.push("text\n".repeat(120))
+    let a=sticky_area(src)
+    let prefs=Preferences {}
+    let .Some(zone)=a.style_range(.Typst,180.0,prefs) else { assert false;return }
+    a.styles=highlight_source(src,.Typst,zone,a.seen_offset,prefs,Span {})
+    a.annotations=[Token {span:Span {start:2,end:7},role:"warning"}]
+    a.mark_annotations()
+    a.scroll=17.5
+    assert a.plan_sticky(.Typst,180.0,prefs) && a.reuse_headers(prefs)
+    assert a.sticky.folds==[0u64] && a.sticky.marks.len()==2
+    assert a.sticky.marks[0].role=="heading" && a.sticky.marks[0].end==10
+    assert a.sticky.marks[1].role=="warning" && a.sticky.marks[1].start==2
+    a.seen=.None
+    assert !a.reuse_headers(prefs)
+}
+test "newly styled rows include nearby pinned headings but skip long or distant gaps" {
+    let prefs=Preferences {}
+    for lang in [Language.Typst,.TeX] {
+        let title=if lang==.Typst { "= Heading 🦆\n" } else { "\\section{Heading 🦆}\n" }
+        let body="Some text and $$x$$.\n".repeat(110)
+        let src="$title$body"
+        for top in [1u64,5,8,9,55] {
+            let a=sticky_area(src)
+            a.scroll=top.to_f32()*a.height
+            assert a.plan_sticky(lang,240.0,prefs) && a.sticky.rows.len()==1
+            let .Some(zone)=a.style_range(lang,240.0,prefs) else { assert false;return }
+            assert zone.start==if top<=8 { 0u64 } else { a.lines[top].span.start }
+            a.styles=highlight_source(src,lang,zone,a.seen_offset,prefs,Span {})
+            assert a.reuse_headers(prefs)==(top<=8)
+            if top>8 { a.style_sticky(lang,prefs,false) }
+            assert !a.sticky.marks.is_empty() && a.sticky.marks[0].role=="heading"
+        }
+        let wide="x".repeat(2800)
+        let a=sticky_area("$title$wide\n$body",4000)
+        a.scroll=a.height*2.0
+        assert a.plan_sticky(lang,240.0,prefs) && a.sticky.rows.len()==1
+        assert a.style_range(lang,240.0,prefs) is .Some(zone) && zone.start==a.lines[2].span.start
+    }
 }

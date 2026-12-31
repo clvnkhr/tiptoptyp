@@ -1,0 +1,333 @@
+namespace tiptoptyp
+
+test "line spans accept raw byte offsets even inside scalars and beyond the end" {
+    for source in ["","\n","🍎\n\nα\r\nβ","a\n","abc\r","🍎".repeat(80)] {
+        for at in 0..source.len()+3 {
+            let start=std.num.min(at,source.len())
+            let end=start
+            while start>0 && source.byte(start-1)!=10 { start-=1 }
+            while end<source.len() && source.byte(end)!=10 { end+=1 }
+            assert line_start(source,at)==start && line_end(source,at)==end
+        }
+    }
+}
+
+test "ordinary paper edits recheck one top-level part and preserve distant imports" {
+    let lead="#import \"@preview/mitex:0.2.7\": mi, mitex\n"
+    let body="= Section\n#let n = (x: 2, y: 4)\nSample β.\n".repeat(2400)
+    let tail="#mi(\"x\")\n#mitex(\"y\")"
+    let s="$lead$body$tail"
+    let key=Key {owner:7,revision:10}
+    let c=MiCheck {}
+    assert c.refresh(s,"0.2.7",key,.None) && c.parts.len()>10
+    let i=c.parts.len()/2
+    let at=0u64
+    for k in 0..i { at+=c.parts[k].size }
+    let before=c.parts.clone()
+    let next=splice(s,Span.caret(at),"edited ")
+    let change=SourceEdit {base:key,at,removed:0,added:7}
+    assert c.recheck(next,change)
+    assert c.possible() && c.parts.len()==before.len()
+    for j in 0..c.parts.len() {
+        if j==i { assert c.parts[j].size==before[j].size+7 && c.parts[j].size<=MI_PART_BYTES+100 }
+        else { assert c.parts[j]==before[j] }
+    }
+    assert !c.recheck(next,SourceEdit {base:Key {owner:8,revision:10},..change})
+    assert !c.recheck(next,SourceEdit {base:Key {owner:7,revision:9},..change})
+    assert !c.recheck(next,SourceEdit {removed:MI_PART_BYTES*2,..change})
+    assert !c.refresh(next,"0.2.6",Key {owner:7,revision:11},.Some(change))
+    assert !c.refresh(next,"bad",key,.None)
+    let d=Document { owner:47,lang:.Typst,source:s.clone() }
+    d.refresh_mitex()
+    assert d.mi_possible
+    assert d.edit(Span {start:0,end:lead.len()},"",Span {}) && !d.mi_possible
+    assert d.undo() && d.mi_possible && d.source==s
+}
+
+test "miTeX availability agrees with conversion across changed lexical boundaries" {
+    let run="Line α and β.\n".repeat(720)
+    let d=Document { owner:6,lang:.Typst,source:"$run$run$run" }
+    d.refresh_mitex()
+    let first=d.mi_check.parts[0].size
+    for pos in [0u64,first-1,first,first+1,run.len()+1,d.source.len()] {
+        for text in ["x","$$","\\","[","#let mi = 1\n","/*","*/","// $$", "#import\n","\"","#(\"","`","🦆\n"] {
+            assert d.edit(Span.caret(pos),text,Span.caret(pos+text.len()))
+            assert d.mi_possible==mi_parse(d.source,d.mi_version,false).error.is_empty()
+            assert d.undo() && d.mi_possible && d.source=="$run$run$run"
+        }
+    }
+    let start=first-4
+    let end=first+7
+    assert d.edit(Span {start,end},"#let x = ",Span.caret(start))
+    assert d.mi_possible==mi_parse(d.source,d.mi_version,false).error.is_empty()
+}
+
+test "edits forming fences and multiline calls update the example scan bound" {
+    let index=ExampleIndex {}
+    let lead="plain\n".repeat(6000)
+    let start=lead.len()
+    let old="\u{60}\u{60}x\u{60}py\nprint(1)\n"
+    let src="$lead$old"
+    index.refresh(src,.Typst,[])
+    assert index.bound is .Some(b) && b.limit==0
+    let caret=Span.caret(start+2)
+    let changed=splice(src,caret,"z")
+    index.invalidate(src,changed,row_edit(src,changed,caret,Span.caret(start+3)))
+    assert index.bound is .Some(a) && a.limit==0
+    let cut=Span {start:start+2,end:start+4}
+    let fence=splice(changed,cut,"")
+    index.invalidate(changed,fence,row_edit(changed,fence,cut,caret))
+    index.refresh(fence,.Typst,[])
+    assert index.bound is .Some(c) && c.limit==start+3 && index.items.is_empty()
+    let full="$fence\u{60}\u{60}\u{60}"
+    index.invalidate(fence,full,row_edit(fence,full,Span.caret(fence.len()),Span.caret(full.len())))
+    index.refresh(full,.Typst,[])
+    assert index.items.len()==1 && index.items[0].tag=="py"
+    index.invalidate(full,"#mi\n",.None)
+    index.refresh("#mi\n",.Typst,[])
+    assert index.bound is .Some(d) && d.limit==3 && index.items.is_empty()
+    let call="#mi\n(\"x\")"
+    index.invalidate("#mi\n",call,row_edit("#mi\n",call,Span.caret(4),Span.caret(call.len())))
+    index.refresh(call,.Typst,[])
+    assert index.items.len()==1 && index.items[0].tag=="tex"
+    index.invalidate(call,"~~~py\nx\n~~~",.None)
+    index.refresh("~~~py\nx\n~~~",.Typst,[])
+    assert index.items.is_empty()
+    index.refresh("~~~py\nx\n~~~",.Markdown,[])
+    assert index.items.len()==1 && index.items[0].tag=="py"
+}
+test "example scanning ends after the last candidate regardless of a long untouched tail" {
+    let first="\u{60}\u{60}\u{60}rust\ncode\n\u{60}\u{60}\u{60}"
+    let tail="A phrase about the minimum.\n".repeat(32000)
+    let value="$first\n$tail"
+    let index=ExampleIndex {}
+    index.refresh(value,.Typst,[])
+    assert index.bound is .Some(b) && b.limit==first.len()
+    for at in [value.len(),0u64,first.len()+1,first.len()-1] {
+        let span=Span.caret(at)
+        let next=splice(value,span,"editing")
+        let range=Span {start:at,end:at+7}
+        index.invalidate(value,next,row_edit(value,next,span,Span.caret(at+7)))
+        index.refresh(next,.Typst,[])
+        assert index.bound is .Some(c) && c.limit<=first.len()+7
+        assert index.items==source_examples(next,.Typst,[],next.len())
+        index.invalidate(next,value,row_edit(next,value,range,span))
+        index.refresh(value,.Typst,[])
+        assert index.bound is .Some(d) && d.limit==first.len()
+        assert index.items.len()==1 && index.items[0].tag=="rust"
+    }
+}
+test "rewriting the last possible marker restores an earlier bound across syntax contexts" {
+    for lang in [Language.Typst,.Markdown] {
+        let value="\u{60}\u{60}\u{60}py\nx\n\u{60}\u{60}\u{60}\n// #mi\n#cmarker.render\n(\"x\")\n\n~~~py\nx\n~~~\n#mitext\n(\"end\")"
+        let index=ExampleIndex {}
+        index.refresh(value,lang,[])
+        for i in 0..value.len() {
+            let r=Span {start:i,end:i+1}
+            let next=splice(value,r,"")
+            let caret=Span.caret(i)
+            index.invalidate(value,next,row_edit(value,next,r,caret))
+            index.refresh(next,lang,[])
+            assert index.bound is .Some(b) && b.limit==example_limit(next,lang)
+            assert index.items==source_examples(next,lang,[],next.len())
+            index.invalidate(next,value,row_edit(next,value,caret,Span.caret(i+1)))
+            index.refresh(value,lang,[])
+            assert index.items==source_examples(value,lang,[],value.len())
+        }
+    }
+}
+
+fn received_change(open:OpenSource,d:Document,kind:TextSync,embedded:bool=false) -> std.json.Value {
+    let data=parse(change_params(open,d,embedded,kind))
+    assert field(field(data,"textDocument"),"version").as_u64()==.Some(d.revision)
+    field(data,"contentChanges").at(0) ?? .Null
+}
+
+test "incremental sync is negotiated and UTF-16 changes apply only to the exact preceding document" {
+    for raw in ["null","false","1","{}","{\"change\":1}","{\"openClose\":true}"] {
+        assert text_sync(parse(raw)) is .Full
+    }
+    for raw in ["2","{\"change\":2}"] { assert text_sync(parse(raw)) is .Incremental }
+    for lang in [Language.Typst,.TeX,.Bib] {
+        let old="one\n猫😀abc\nδz"
+        let d=Document {owner:12,lang,source:old.clone()}
+        let open=OpenSource {uri:"file:///sample",path:"/sample",key:d.key()}
+        let edit=Span {start:11,end:17}
+        let value="\n🦆\""
+        assert d.edit(edit,value,after_edit(edit,value))
+        let step=received_change(open,d,.Incremental)
+        assert string(step,"text")==value
+        assert object_range(field(step,"range"),old)==.Some(edit)
+        assert field(field(field(step,"range"),"start"),"character").as_u64()==.Some(3)
+        for message in [received_change(open,d,.Full),received_change(open,d,.Incremental,true),
+                        received_change(OpenSource {key:Key {owner:14,revision:1},..open.clone()},d,.Incremental)] {
+            assert field(message,"range").is_null() && string(message,"text")==d.source
+        }
+        let previous=OpenSource {uri:"file:///sample",path:"/sample",key:d.key()}
+        let changed=d.source.clone()
+        assert d.undo() && d.source==old
+        let undo=received_change(previous,d,.Incremental)
+        let span=object_range(field(undo,"range"),changed) ?? Span {}
+        assert splice(changed,span,string(undo,"text"))==old
+        let skip=received_change(open,d,.Incremental)
+        assert field(skip,"range").is_null() && string(skip,"text")==old
+    }
+}
+
+test "a one-character change in a large file has a bounded packet and splitting CRLF requires resync" {
+    let d=Document {owner:7,lang:.Typst,source:"Example α\n".repeat(30000)}
+    let open=OpenSource {uri:"file:///a.typ",path:"/a.typ",key:d.key()}
+    let at=Span.caret(d.source.len())
+    assert d.edit(at,"x",Span.caret(at.start+1))
+    let packet=change_params(open,d,false,.Incremental)
+    assert packet.len()<256 && string(received_change(open,d,.Incremental),"text")=="x"
+    assert change_params(open,d,false,.Full).len()>300000
+    let prior=OpenSource {uri:"file:///a.typ",path:"/a.typ",key:d.key()}
+    assert d.edit(Span {},"\r\n",Span.caret(2))
+    assert !field(received_change(prior,d,.Incremental),"range").is_null()
+    assert change_params(prior,d,false,.Incremental).len()<256
+    let old=OpenSource {uri:"file:///a.typ",path:"/a.typ",key:d.key()}
+    assert d.edit(Span {start:1,end:2},"",Span.caret(1)) && d.service_edit.is_none()
+    assert field(received_change(old,d,.Incremental),"range").is_null()
+    assert d.undo() && d.service_edit.is_none()
+    assert d.edit(Span.caret(2),"文",Span.caret(5))
+    assert d.service_edit is .Some(e) && e.prior.start==Position {line:1,character:0}
+}
+
+test "word edits beside an equation shift every same-line orphan and later heading exactly" {
+    for lang in [Language.Typst,.TeX] {
+        let heading=if lang==.Typst { "= First" } else { "\\section{First}" }
+        let pad="A line of text.\n".repeat(12)
+        let lead="$heading\n${pad}We st"
+        let rest="dy $$x^2 + y$$ $$unfinished\n$pad$heading\nMore\n"
+        let old="${lead}u$rest"
+        for replacement in ["uX","","Abc"] {
+            let cut=Span {start:lead.len(),end:lead.len()+1}
+            let next=splice(old,cut,replacement)
+            let d=DelimiterIndex {lang,spans:orphan_spans(old,lang,Preferences {})}
+            assert d.spans.len()==1
+            let a=TextArea {value:old.clone(),selection:cut,delimiters:.Some(move d)}
+            a.sticky.index=.Some(sticky_index(old,lang))
+            a.set(next,.Some(after_edit(cut,replacement)))
+            assert a.sticky.index is .Some(i) && !i.provisional && i.scopes==sticky_index(next,lang).scopes
+            assert a.delimiters is .Some(j) && !j.provisional && j.spans==orphan_spans(next,lang,Preferences {})
+        }
+    }
+}
+test "structural tokens, commands, directives and names cannot pass the word fast path" {
+    for head in ["#le","$$le","// le","% le","\\le","We le","We @le","We <le","We ftp://le"] {
+        let old="${head}tt $$x$$"
+        let r=Span {start:head.len(),end:head.len()+1}
+        let next=splice(old,r,"")
+        let edit=row_edit(old,next,r,Span.caret(r.start))
+        assert edit.is_some() && plain_change(old,next,r.start,.Typst,edit).is_none()
+    }
+    let src="We study $$y$$."
+    let cut=Span.caret(5)
+    for text in ["#","[","/*","$$","\n"," ","\\","π"] {
+        let next=splice(src,cut,text)
+        assert plain_change(src,next,5,.Typst,row_edit(src,next,cut,after_edit(cut,text))).is_none()
+    }
+}
+
+test "UTF-16 pages preserve every byte offset inside a scalar and across boundaries" {
+    for text in ["","ascii","é","∂","🍎","👩‍🔬é","αβ🍎汉字".repeat(29)] {
+        for n in [0u64,1,UNIT_PAGE-3,UNIT_PAGE-2,UNIT_PAGE-1,UNIT_PAGE,UNIT_PAGE+1] {
+            let lead="x".repeat(n)
+            let trail=".".repeat(399)
+            let value="$lead$text$trail"
+            let index=unit_index(value,187)
+            let at=0u64
+            let column=187u64
+            while at<value.len() {
+                let c=value.decode_char(at)
+                for i in at..at+c.len { assert index.offset(i)==column }
+                column+=if c.c>65535 { 2u64 } else { 1u64 }
+                at+=c.len
+            }
+            assert index.offset(at)==column && index.end==column
+            assert index.range(Span {start:n,end:n+text.len()})==Span {start:187+n,end:187+n+units(text)}
+        }
+    }
+}
+test "only mixed UTF-16 pages allocate offsets in a near-ASCII megabyte" {
+    let run="a".repeat(524287)
+    let plain=unit_index(run,0)
+    assert plain.pages.is_empty() && plain.local.is_empty()
+    let value="$run🍎$run"
+    let index=unit_index(value,0)
+    assert index.pages.len()==8193 && index.local.len()==2*UNIT_PAGE
+    assert index.offset(run.len()+1)==run.len() && index.offset(value.len())==1048576
+}
+
+test "directory discovery follows every byte boundary of a split, removed or restored marker" {
+    for marker in ["<","@","import","include","#image("] {
+        for head in ["🐈 abcdefgh","@first 笔记 abcdefgh"] {
+            for i in 0..marker.len()+1 {
+                let source="$head$marker hello 🐈"
+                let d=Document {owner:11,lang:.Typst,source:source.clone()}
+                let pos=head.len()+i
+                assert d.edit(Span.caret(pos),"字",Span.caret(pos+3))
+                assert d.totals().targets==typst_has_targets(d.source)
+                assert d.undo() && d.totals().targets
+                assert d.edit(Span {start:head.len(),end:head.len()+marker.len()},"",Span.caret(head.len()))
+                assert d.totals().targets==typst_has_targets(d.source)
+                assert d.undo() && d.totals().targets
+            }
+        }
+    }
+}
+
+test "CRLF edits match the exact server source, including split pairs, lone CR and recovery" {
+    for before in ["","abc","\r","\n","\r\n","\n\r","α\r\n🍎\r\nb","x\r\ny\rz\n","\r\r\n\r\n"] {
+        for start in 0..before.len()+1 {
+            for end in start..before.len()+1 {
+                let span=Span {start,end}
+                if !span.valid(before) { continue }
+                for value in ["","x","\n","\r","\r\n","α\r\n🍎"] {
+                    let d=Document {owner:55,lang:.TeX,source:before.clone(),selection:span}
+                    if !d.edit(span,value,after_edit(span,value)) { continue }
+                    let old=lone_returns(before,0,before.len())
+                    let new=d.source.count("\r")-d.source.count("\r\n")
+                    assert d.totals().lone_cr==new
+                    if d.service_edit is .Some(step) {
+                        assert old==0 && new==0
+                        let .Some(r)=step.prior.span(before) else { assert false;return }
+                        assert splice(before,r,step.inserted.text(d.source))==d.source
+                    }
+                    assert d.undo() && d.source==before && d.totals().lone_cr==old
+                }
+            }
+        }
+    }
+}
+
+test "fence-only edits reuse exact spans until syntax, islands or the language changes" {
+    for lang in [Language.Markdown,.Typst] {
+        let ticks="\u{60}\u{60}\u{60}"
+        let text="intro\n${ticks}py\nprint(1)\n$ticks\nother\n${ticks}js\nx\n$ticks\ntail"
+        let index=ExampleIndex {}
+        index.refresh(text,lang,[])
+        assert index.fences_current && index.items.len()==2
+        for at in [0u64,text.find("print") ?? 0,text.find("other") ?? 0,text.len()] {
+            for extra in ["x","猫","/*","\"","\u{60}","\\","#mi","~","\n"] {
+                let span=Span.caret(at)
+                let after=splice(text,span,extra)
+                let added=Span {start:at,end:at+extra.len()}
+                index.invalidate(text,after,row_edit(text,after,span,Span.caret(added.end)))
+                if extra=="x" || extra=="猫" { assert index.fences_current }
+                index.refresh(after,lang,[])
+                assert index.items==source_examples(after,lang,[],after.len())
+                index.invalidate(after,text,row_edit(after,text,added,span))
+                index.refresh(text,lang,[])
+                assert index.items==source_examples(text,lang,[],text.len())
+            }
+        }
+        index.refresh(text,lang,[Span {start:0,end:text.len()}])
+        assert !index.fences_current && index.items.is_empty()
+        index.refresh(text,lang,[])
+        assert index.fences_current && index.items.len()==2
+        index.refresh(text,.TeX,[])
+        assert !index.fences_current && index.items.is_empty()
+    }
+}

@@ -20,7 +20,7 @@ fn Workspace.directory_identity(w:Workspace) -> Option<DirectoryEdition> {
     let i=w.preview_index() ?? w.active
     if w.tabs[i].lang!=d.lang || w.tabs[i].path.is_empty() || !project_source(d.path,w.build_root(w.tabs[i].path)) { i=w.active }
     if d.lang==.Typst && w.directory_jobs.retained.is_none() &&
-        !typst_has_targets(d.source) && (i==w.active || !typst_has_targets(w.tabs[i].source)) { return .None }
+        !d.totals().targets && (i==w.active || !w.tabs[i].totals().targets) { return .None }
     let entry=w.tabs[i].key()
     let inputs=w.build_inputs(i)
     let aux=""

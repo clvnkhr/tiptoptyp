@@ -31,20 +31,24 @@ fn Document.island(d:Document,at:u64) -> bool {
     }
     false
 }
-fn Document.refresh_mitex(mut d:Document) {
+fn Document.refresh_mitex(mut d:Document,change:Option<SourceEdit>=.None) {
     if d.mitex.is_some() {
+        d.mi_check=MiCheck {}
         let .Some(m)=std.mem.replace(mut d.mitex,.None) else { return }
         m.snapshot=m.encode(d.source)
         d.mitex=.Some(move m)
+    } else if d.lang==.Typst {
+        let key=d.key()
+        d.mi_possible=d.mi_check.refresh(d.source,d.mi_version,key,change)
     } else {
-        d.mi_possible=d.lang==.Typst && mi_parse(d.source,d.mi_version,false).error.is_empty()
+        d.mi_possible=false
+        d.mi_check=MiCheck {}
     }
 }
 fn Document.swap_representation(mut d:Document,move text:str,next:Span,move mode:Option<MiDocument>) {
-    d.source=move text
+    d.install_text(move text,.None)
     d.mitex=move mode
     d.selection=if next.valid(d.source) { next } else { Span {} }
-    d.revision+=1
     d.history=History {}
     d.archive_seen=false
     d.folds.clear()
@@ -52,7 +56,8 @@ fn Document.swap_representation(mut d:Document,move text:str,next:Span,move mode
     d.session=.None
     d.autosave=.None
     d.scroll=0
-    d.mi_possible=d.mitex.is_some() || d.lang==.Typst && mi_parse(d.source,d.mi_version,false).error.is_empty()
+    d.mi_check=MiCheck {}
+    if d.mitex.is_some() { d.mi_possible=true } else { d.refresh_mitex() }
 }
 fn Document.toggle_mitex(mut d:Document) -> str {
     if d.lang!=.Typst { return "miTeX is available in Typst documents." }

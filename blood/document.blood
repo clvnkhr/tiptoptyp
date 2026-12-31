@@ -3,6 +3,14 @@ namespace tiptoptyp
 @derive(Copy, Eq, std.Json)
 struct Key { owner: u64, revision: u64 }
 
+// A single exact splice between successive revisions. Keep offsets, not a
+// second copy of either source. Undo can cross several history nodes at once.
+@derive(Copy,Eq)
+struct SourceEdit { base:Key,at:u64,removed:u64,added:u64 }
+fn Patch.edit_span(p:Patch,base:Key) -> SourceEdit {
+    SourceEdit { base,at:p.at,removed:p.removed.len(),added:p.added.len() }
+}
+
 @derive(std.Json)
 struct Patch {
     sequence:u64=0
@@ -18,19 +26,22 @@ struct Patch {
 }
 
 fn difference(old: str, new: str, before: Span, after: Span, parent: u64) -> Patch {
-    let prefix = 0u64
-    let n = std.num.min(old.len(), new.len())
-    // Check the likely equal ranges in bulk. Still extend to the
-    // canonical longest prefix for repeated bytes and ambiguous edits.
-    let guess=std.num.min(before.start,after.start)
-    if guess>0 && guess<=n && old.is_char_boundary(guess) && new.is_char_boundary(guess) && new.starts_with(old[0..guess]) { prefix=guess }
-    while prefix < n && old.byte(prefix) == new.byte(prefix) { prefix += 1 }
-    prefix = old.floor_char_boundary(prefix)
+    // Whole replacements and mirrored fields need an independent comparison.
     let suffix = 0u64
     if before.end<=old.len() && after.end<=new.len() {
-        let tail=std.num.min(n-prefix,std.num.min(old.len()-before.end,new.len()-after.end))
+        let tail=std.num.min(old.len()-before.end,new.len()-after.end)
         if tail>0 && old.is_char_boundary(old.len()-tail) && new.ends_with(old[old.len()-tail..old.len()]) { suffix=tail }
     }
+    difference_within(old,new,before,after,parent,Span {start:0,end:old.len()-suffix})
+}
+// The bytes outside cut were either copied verbatim by splice or checked
+// above. Still prefer the longest prefix when repeated text makes several
+// patch locations equivalent. Keep the history representation canonical.
+priv fn difference_within(old:str,new:str,before:Span,after:Span,parent:u64,cut:Span) -> Patch {
+    let n=std.num.min(old.len(),new.len())
+    let common=std.bytes.common_prefix_len(old[cut.start..old.len()],new[cut.start..new.len()])
+    let prefix=old.floor_char_boundary(cut.start+common)
+    let suffix=std.num.min(n-prefix,old.len()-cut.end)
     while suffix < n - prefix && old.byte(old.len() - 1 - suffix) == new.byte(new.len() - 1 - suffix) {
         suffix += 1
     }
@@ -56,9 +67,12 @@ struct History {
 }
 
 fn History.record(mut h: History, old: str, new: str, before: Span, after: Span) {
+    h.append_patch(difference(old,new,before,after,h.cursor))
+}
+priv fn History.append_patch(mut h:History,move delta:Patch) {
     if h.nodes.len() >= 20000 || h.bytes >= 32000000 || h.next_sequence>=18446744073709551614 { h = History {} }
-    h.remember_cursor(before)
-    let delta = difference(old, new, before, after, h.cursor)
+    h.remember_cursor(delta.before)
+    delta.parent=h.cursor
     delta.group = h.group
     delta.sequence=h.next_sequence
     h.next_sequence+=1
@@ -83,9 +97,19 @@ fn History.redo_target(h: History, alternate: bool) -> Option<u64> {
 fn History.materialize(h: History, current: str, target: u64) -> Option<str> {
     h.between(current,h.cursor,target)
 }
+enum HistoryStep { Undo, Redo }
+fn Patch.replay(p:Patch,s:str,step:HistoryStep) -> Option<str> {
+    let prior:view str=if step is .Undo { p.added } else { p.removed }
+    if p.at>s.len() || prior.len()>s.len()-p.at { return .None }
+    let r=Span { start:p.at,end:p.at+prior.len() }
+    if !r.valid(s) || s[r.start..r.end]!=prior { return .None }
+    if step is .Undo { .Some(splice(s,r,p.removed)) } else { .Some(splice(s,r,p.added)) }
+}
 fn History.between(h:History,current:str,origin:u64,target:u64) -> Option<str> {
     if target > h.nodes.len() || origin>h.nodes.len() { return .None }
-    let base = current.clone()
+    if target==origin { return .Some(current.clone()) }
+    // Borrow the current source until the first patch produces an owner.
+    let base = ""
     let at = origin
     let goal = target
     let branch: Vec<u64> = []
@@ -96,20 +120,16 @@ fn History.between(h:History,current:str,origin:u64,target:u64) -> Option<str> {
             goal = h.nodes[goal - 1].parent
         } else {
             let p:view Patch = h.nodes[at - 1]
-            if p.parent>=at || p.at>base.len() || p.added.len()>base.len()-p.at { return .None }
-            let r=Span { start:p.at,end:p.at+p.added.len() }
-            if !r.valid(base) || base[r.start..r.end]!=p.added { return .None }
-            base = splice(base, r, p.removed)
+            if p.parent>=at { return .None }
+            base=if at==origin { p.replay(current,.Undo)? } else { p.replay(base,.Undo)? }
             at = p.parent
         }
     }
     branch.reverse()
     for node in branch {
         let p:view Patch = h.nodes[node - 1]
-        if p.at>base.len() || p.removed.len()>base.len()-p.at { return .None }
-        let r=Span { start:p.at,end:p.at+p.removed.len() }
-        if !r.valid(base) || base[r.start..r.end]!=p.removed { return .None }
-        base = splice(base, r, p.added)
+        base=if at==origin { p.replay(current,.Redo)? } else { p.replay(base,.Redo)? }
+        at=node
     }
     .Some(move base)
 }
@@ -128,6 +148,9 @@ struct Document {
     mitex:Option<MiDocument>=.None
     mi_version:str="0.2.7"
     mi_possible:bool=false
+    mi_check:MiCheck=MiCheck {}
+    service_edit:Option<ServiceEdit>=.None
+    counts:Option<SourceTotals>=.None
     history: History = History {}
     typing:Option<TypingRun>=.None
     archive_seen:bool=false
@@ -144,7 +167,11 @@ fn Document.name(d: Document) -> str {
     if d.path.is_empty() { "Untitled-${d.owner}.${d.lang.ext()}" } else { basename(d.path) }
 }
 fn Document.update(mut d: Document, move text: str, next: Span) -> bool {
+    d.accept_update(move text,next,.None)
+}
+priv fn Document.accept_update(mut d:Document,move text:str,next:Span,cut:Option<Span>) -> bool {
     let selection = next
+    let exact=cut
     if d.lang.asset() || !selection.valid(text) { return false }
     if d.source == text { d.selection = selection; return false }
     if d.session.is_some() {
@@ -152,24 +179,27 @@ fn Document.update(mut d: Document, move text: str, next: Span) -> bool {
             text = change.source.clone()
             selection = change.selection
             d.session = .Some(change.session.clone())
+            exact=.None
         } else { d.session = .None }
     }
-    d.history.record(d.source, text, d.selection, selection)
+    if exact is .Some(r) {
+        d.history.append_patch(difference_within(d.source,text,d.selection,selection,d.history.cursor,r))
+    } else { d.history.record(d.source,text,d.selection,selection) }
+    let change=d.history.nodes[d.history.cursor-1].edit_span(d.key())
     d.remap_folds()
     d.positions.rebase(d.history.nodes[d.history.cursor-1],text,d.revision)
     if !d.views.is_empty() { shift_views(mut d.views,d.history.nodes[d.history.cursor-1],text) }
-    d.source = move text
+    d.install_text(move text,.Some(change))
     d.selection = selection
     d.autosave = .None
     d.closer = .None
-    d.revision += 1
-    d.refresh_mitex()
+    d.refresh_mitex(.Some(change))
     true
 }
 fn Document.edit(mut d: Document, r: Span, replacement: str, selection: Span) -> bool {
     if !r.valid(d.source) { return false }
     let new = splice(d.source, r, replacement)
-    d.update(move new, selection)
+    d.accept_update(move new,selection,.Some(r))
 }
 fn History.remember_cursor(mut h:History,selection:Span) {
     if h.cursor==0 { h.root_cursor=selection }
@@ -203,19 +233,28 @@ fn Document.restore(mut d: Document, target: u64) -> bool {
     let .Some(s) = d.history.materialize(d.source, target) else { return false }
     let before=d.selection
     d.selection=d.history.jump(target,d.selection)
+    let change:Option<SourceEdit>=.None
     if !d.positions.positions.is_empty() || !d.views.is_empty() {
         let patch=difference(d.source,s,before,d.selection,0)
+        change=.Some(patch.edit_span(d.key()))
         d.positions.rebase(patch,s,d.revision)
         shift_views(mut d.views,patch,s)
+    } else if cur>0 && d.history.nodes[cur-1].parent==target {
+        let undo=d.history.nodes[cur-1].edit_span(d.key())
+        change=.Some(SourceEdit {removed:undo.added,added:undo.removed,..undo})
+    } else if target>0 && d.history.nodes[target-1].parent==cur {
+        change=.Some(d.history.nodes[target-1].edit_span(d.key()))
+    } else if !d.mi_check.parts.is_empty() {
+        // A grouped undo or branch jump can span several patches.
+        change=.Some(difference(d.source,s,before,d.selection,0).edit_span(d.key()))
     }
     d.history.group = 0
-    d.source = move s
+    d.install_text(move s,change)
     d.folds.clear()
     d.session = .None
     d.autosave = .None
     d.closer = .None
-    d.revision += 1
-    d.refresh_mitex()
+    d.refresh_mitex(change)
     true
 }
 fn Document.undo(mut d: Document) -> bool {

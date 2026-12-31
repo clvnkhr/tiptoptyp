@@ -26,7 +26,7 @@ fn units(s: str) -> u64 {
 }
 fn byte_at(s: str, offset: u64) -> Option<u64> {
     if offset > s.len() { return .None }
-    if offset == 0 { return .Some(0) }
+    if offset==0 || s.is_char_boundary(offset) && s[0..offset].is_ascii() { return .Some(offset) }
     let bytes = 0u64
     let n = 0u64
     while n < offset && bytes < s.len() {
@@ -43,14 +43,11 @@ fn native_span(s: str, start: u64, length: u64) -> Option<Span> {
 }
 
 fn line_start(s: str, pos: u64) -> u64 {
-    let i = std.num.min(pos, s.len())
-    while i > 0 && s.byte(i - 1) != 10 { i -= 1 }
-    i
+    let bytes:[u8]=s
+    if std.bytes.rfind_byte(bytes[0..std.num.min(pos,s.len())],10) is .Some(i) { i+1 } else { 0 }
 }
 fn line_end(s: str, pos: u64) -> u64 {
-    let i = std.num.min(pos, s.len())
-    while i < s.len() && s.byte(i) != 10 { i += 1 }
-    i
+    std.bytes.find_byte(s,std.num.min(pos,s.len()),s.len(),10)
 }
 fn line_offset(s: str, index: u64) -> u64 {
     let i = 0u64

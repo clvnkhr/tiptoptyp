@@ -27,7 +27,7 @@ fn Screen.details(s:Screen,focused:bool) -> WindowReport {
     WindowReport { menu:move menu,title:move title,focused,size:[s.stage.width,s.stage.height],responder:if visible { "menu" } else { s.focus.id() },hidden:s.stage.headless }
 }
 fn Screen.state(s:Screen,window:WindowReport,modal:bool) -> str needs { Platform } {
-    let sel=s.code.selection.utf16(s.code.value)
+    let sel=s.code.display_selection()
     let jobs=integer(platform("jobs","",""),0)
     "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.shown_report()},\"documentPreview\":${s.paper.report()},\"assetPreview\":${s.asset.report()},\"detached\":${s.popout.is_some()},\"compare\":${s.diff.open()},\"pane\":${quote(s.focus.id())},\"pageDark\":${page_dark(s.theme,s.prefs)!=s.paper.inverted},\"modal\":$modal,\"jobs\":$jobs}"
 }
@@ -185,15 +185,22 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "groups"=>return s.group_report(),
         "editor"=>{
             let code:view TextArea=s.code
+            // The styled range can include spare rows for wheel movement.
+            // Keep CLI coordinates tied to the displayed editor.
+            let viewport=code.visible(code.viewport_height)
             let pairs=code.matching()
             let style:view SyntaxView=code.styles.syntax
+            let headers:Vec<u64>=[]
+            for at in style.folds { if at>=viewport.start && at<=viewport.end { headers.push(at) } }
             let orphans:Vec<Span>=[]
-            for m in code.styles.marks { if m.ink.orphan { orphans.push(Span { start:m.start,end:m.end }) } }
+            for m in code.styles.marks {
+                if m.ink.orphan && m.start<viewport.end && m.end>viewport.start { orphans.push(Span { start:m.start,end:m.end }) }
+            }
             let thumb:Option<Vec<f32>>=.None
             for t in s.stage.frame.tracks {
                 if t.target is .Editor { thumb=.Some([t.box.x,t.top(),t.box.w,t.thumb]);break }
             }
-            return "{\"scrollThumb\":${std.json.encode(thumb)},\"collaborators\":${std.json.encode(s.stage.frame.collaborators)},\"language\":${quote(s.lang)},\"syntax\":${quote(code.syntax_name(s.lang))},\"syntaxLines\":${code.grammar.cache.parsed},\"syntaxPending\":${code.grammar.cache.target()!=0},\"structurePending\":${code.provisional_structure()},\"syntaxLimited\":${code.grammar.cache.limited},\"pair\":${std.json.encode(pairs)},\"orphans\":${std.json.encode(orphans)},\"lineErrors\":${std.json.encode(code.errors)},\"headers\":${std.json.encode(style.folds)},\"folds\":${std.json.encode(code.folds)},\"rainbow\":${!style.palettes.is_empty()},\"sticky\":${!code.sticky.rows.is_empty()},\"stickyRows\":${std.json.encode(code.sticky.rows)},\"scroll\":${code.scroll},\"pan\":${code.pan},\"lineHeight\":${code.height},\"cellWidth\":${code.width},\"gutter\":${code.gutter},\"proportional\":${code.proportional},\"guides\":${!style.guide.is_empty()}}"
+            return "{\"scrollThumb\":${std.json.encode(thumb)},\"collaborators\":${std.json.encode(s.stage.frame.collaborators)},\"language\":${quote(s.lang)},\"syntax\":${quote(code.syntax_name(s.lang))},\"syntaxLines\":${code.grammar.cache.parsed},\"syntaxPending\":${code.grammar.cache.target()!=0},\"structurePending\":${code.provisional_structure()},\"syntaxLimited\":${code.grammar.cache.limited},\"pair\":${std.json.encode(pairs)},\"orphans\":${std.json.encode(orphans)},\"lineErrors\":${std.json.encode(code.errors)},\"headers\":${std.json.encode(headers)},\"folds\":${std.json.encode(code.folds)},\"rainbow\":${!style.palettes.is_empty()},\"sticky\":${!code.sticky.rows.is_empty()},\"stickyRows\":${std.json.encode(code.sticky.rows)},\"scroll\":${code.scroll},\"pan\":${code.pan},\"lineHeight\":${code.height},\"cellWidth\":${code.width},\"gutter\":${code.gutter},\"proportional\":${code.proportional},\"guides\":${!style.guide.is_empty()}}"
         },
         "display"=>return "{\"display\":${quote(s.code.value)}}",
         "frame"|"snapshot"=>return s.stage.inspect(cmd),
@@ -204,7 +211,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             if s.versions.is_some() { return rejected("Local versions are read-only") }
             let start=integer(value,s.code.value.len()+1)
             let length=integer(third,s.code.value.len()+1)
-            let .Some(range)=native_span(s.code.value,start,length) else { return rejected("Invalid UTF-16 range or split character") }
+            let .Some(range)=s.code.source_range(start,length) else { return rejected("Invalid UTF-16 range or split character") }
             s.set_focus(.Source)
             s.code.anchor=range.start;s.code.selection=range;s.code.reveal=true
             s.selected("selection")

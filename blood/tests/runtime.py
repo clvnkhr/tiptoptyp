@@ -1,6 +1,7 @@
 """Opt-in isolated measurement of the optimized Blood app and its own children."""
 
 import argparse
+from collections import Counter
 import ctypes
 import errno
 import hashlib
@@ -55,6 +56,26 @@ def usage(pid):
     return [size for _, size in process_footprints(pid)]
 
 
+def tree_sample(pid):
+    """Observe the same five snapshots for the total and per-executable medians."""
+    rows, counts = [], []
+    for _ in range(5):
+        time.sleep(.2)
+        by_role = Counter()
+        processes = list(process_footprints(pid, names=True))
+        counts.append(len(processes))
+        for name, size in processes:
+            by_role[name] += size
+        rows.append(dict(by_role))
+    roles = sorted(set().union(*rows))
+    return {
+        "tree_mib": statistics.median(sum(row.values()) for row in rows) / 2**20,
+        "roles_mib": {role: statistics.median(row.get(role, 0) for row in rows) / 2**20 for role in roles},
+        "bytes": rows,
+        "processes": counts,
+    }
+
+
 def measure(binary, renderer, grammar):
     with tempfile.TemporaryDirectory(prefix="ttt runtime ") as folder:
         path = Path(folder).resolve() / "fixture.typ"
@@ -84,11 +105,10 @@ def measure(binary, renderer, grammar):
                 writing = s.post("wait", "writing", 60000)
                 settled = time.perf_counter_ns()
                 assert writing["ltex"] == grammar and not writing["harper"]
-                # Five readings of the settled owner and all its descendants.
-                samples = []
-                for _ in range(5):
-                    time.sleep(0.2)
-                    samples.append(usage(app.pid))
+                if grammar:
+                    status = s.post("writing")["writing"]
+                    assert status["server"] == "ready" and status["phase"] == "finished" and not status["error"]
+                samples = tree_sample(app.pid)
                 s.post("select", 0, 0)
                 edits = []
                 for i in range(48):
@@ -108,9 +128,10 @@ def measure(binary, renderer, grammar):
                     "first_preview_ms": (rendered - t0) / 1e6,
                     "ltex": grammar,
                     "writing_ms": (settled - t0) / 1e6 if grammar else None,
-                    "main_mib": statistics.median(row[0] for row in samples) / 2**20,
-                    "tree_mib": statistics.median(map(sum, samples)) / 2**20,
-                    "processes": list(map(len, samples)),
+                    "main_mib": samples["roles_mib"]["editor"],
+                    "tree_mib": samples["tree_mib"],
+                    "roles_mib": samples["roles_mib"],
+                    "processes": samples["processes"],
                     "edit_roundtrip_p50_ms": statistics.median(edits),
                     "edit_roundtrip_p95_ms": sorted(edits)[45],
                 }

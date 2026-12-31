@@ -169,8 +169,41 @@ fn open_params(uri: str, d: Document, embedded:bool=false) -> str {
     let doc = OpenedText { uri: uri.clone(), languageId: move name, version: d.revision, text: d.service_source(embedded).to_owned() }
     "{\"textDocument\":${std.json.encode(doc)}}"
 }
-fn change_params(uri: str, d: Document, embedded:bool=false) -> str {
-    "{\"textDocument\":{\"uri\":${quote(uri)},\"version\":${d.revision}},\"contentChanges\":[{\"text\":${quote(d.service_source(embedded))}}]}"
+enum TextSync { Full, Incremental }
+fn text_sync(v:std.json.Value) -> TextSync {
+    if v.as_u64()==.Some(2) || field(v,"change").as_u64()==.Some(2) { .Incremental } else { .Full }
+}
+
+// The range refers to the server's previous text. Only byte offsets into
+// the new revision survive the edit, and no source snapshot is retained.
+@derive(Copy)
+struct ServiceEdit { base:Key,prior:LspRange,inserted:Span }
+// LSP addresses a CRLF as a single line ending. A splice that splits
+// one of these pairs needs a complete snapshot to recover.
+fn inside_crlf(s:str,at:u64) -> bool {
+    at>0 && at<s.len() && s.byte(at-1)==13 && s.byte(at)==10
+}
+fn SourceEdit.for_service(e:SourceEdit,d:Document,next:str,row:u64,removed_lines:u64) -> Option<ServiceEdit> {
+    if d.mitex.is_some() || !(d.lang is .Typst | .TeX | .Bib) || e.base!=d.key() { return .None }
+    if inside_crlf(d.source,e.at) || inside_crlf(d.source,e.at+e.removed) ||
+        inside_crlf(next,e.at) || inside_crlf(next,e.at+e.added) { return .None }
+    let start=Position {line:row,character:units(d.source[line_start(d.source,e.at)..e.at])}
+    let end=start
+    let stop=e.at+e.removed
+    if removed_lines>0 {
+        end=Position {line:row+removed_lines,character:units(d.source[line_start(d.source,stop)..stop])}
+    } else if e.removed>0 { end.character+=units(d.source[e.at..stop]) }
+    .Some(ServiceEdit {base:e.base,prior:LspRange {start,end},inserted:Span {start:e.at,end:e.at+e.added}})
+}
+fn change_params(open:OpenSource,d:Document,embedded:bool,kind:TextSync) -> str {
+    let header="{\"textDocument\":{\"uri\":${quote(open.uri)},\"version\":${d.revision}},\"contentChanges\":[{"
+    if kind is .Incremental && !embedded && d.mitex.is_none() && d.service_edit is .Some(edit) &&
+        edit.base==open.key && edit.base.owner==d.owner && edit.base.revision+1==d.revision && edit.inserted.valid(d.source) {
+        let range=std.json.encode(edit.prior)
+        let text=quote(d.source[edit.inserted.start..edit.inserted.end])
+        return "${header}\"range\":$range,\"text\":$text}]}"
+    }
+    "${header}\"text\":${quote(d.service_source(embedded))}}]}"
 }
 fn at_params(uri: str, d: Document) -> str {
     let pos = position(d.canonical(), d.mapped(d.selection).end)

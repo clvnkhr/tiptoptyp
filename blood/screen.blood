@@ -209,7 +209,8 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     if !s.code.folds.is_empty() { s.code.delimiters=.Some(DelimiterIndex { lang:s.source_kind(),spans:move model.folded_orphans }) }
     if s.code.islands!=model.islands { s.code.seen=.None;s.code.sticky=StickyState {} }
     if switched || new_view || language_changed || s.code.islands!=model.islands {
-        s.code.examples=source_examples(body,s.source_kind(),model.islands)
+        let lang=s.source_kind()
+        s.code.examples.refresh(body,lang,model.islands)
     }
     s.code.islands=move model.islands
     if !s.code.folds.is_empty() { let _=platform("trace","","editor.folded count=${s.code.folds.len()}") }
@@ -514,7 +515,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if batch.key.owner==s.owner && batch.key.revision==s.source_revision { s.code.accept_annotations(move batch) }
             }
         },
-        "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { let _=s.cancel_tip();s.code.select(r,true);s.ink_context() } },
+        "selectBytes"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { let _=s.cancel_tip();s.code.select_bytes(r,true);s.ink_context() } },
         "git.chunk"=>if (try std.json.decode<HunkPreview>(json)) is .Ok(data) { s.open_chunk(move data) },
         "git.clear"=>{
             s.chunk=.None
@@ -541,7 +542,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.before.set(body)
             if s.lang=="Text" { s.before.identify(mut s.grammars,s.code.grammar.suffix) }
             if !json.is_empty() { s.before.islands=std.json.decode<Vec<Span>>(json) ?? [] }
-            s.before.examples=source_examples(body,s.source_kind(),s.before.islands)
+            let lang=s.source_kind()
+            s.before.examples.refresh(body,lang,s.before.islands)
             s.reflow()
         },
         "compare.close"=>{

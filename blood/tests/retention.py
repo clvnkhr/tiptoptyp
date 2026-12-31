@@ -1,13 +1,29 @@
 """Hold LSP publications across edits and folds, then deliver replacements in reverse order."""
 
 import argparse
+import hashlib
 from pathlib import Path
 import json
 import sys
 
 
-def server():
+def offset(text, pos):
+    rows = text.split("\n")
+    row = rows[pos["line"]]
+    units = pos["character"] * 2
+    encoded = row.encode("utf-16-le")
+    assert units <= len(encoded)
+    return sum(len(s)+1 for s in rows[:pos["line"]]) + len(encoded[:units].decode("utf-16-le"))
+
+
+def receipt(kind, text):
+    return kind + " " + hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def server(incremental):
     inp = sys.stdin.buffer
+    docs = {}
+    sync = {"openClose": True, "change": 2} if incremental else 1
 
     def send(**event):
         body = json.dumps({"jsonrpc": "2.0", **event}).encode()
@@ -30,16 +46,33 @@ def server():
         if "id" in msg:
             send(
                 id=msg["id"],
-                result={"capabilities": {"textDocumentSync": 1}}
+                result={"capabilities": {"textDocumentSync": sync}}
                 if name == "initialize"
                 else None,
             )
+        if name == "textDocument/didClose":
+            docs.pop(msg["params"]["textDocument"]["uri"], None)
         if name not in ("textDocument/didOpen", "textDocument/didChange"):
             continue
         params = msg["params"]
         doc = params["textDocument"]
-        text = doc["text"] if "text" in doc else params["contentChanges"][0]["text"]
         version = doc["version"]
+        if name.endswith("Open"):
+            kind, text = "open", doc["text"]
+        else:
+            old_version, old = docs[doc["uri"]]
+            assert old_version < version
+            change, = params["contentChanges"]
+            if "range" in change:
+                assert incremental and old_version + 1 == version
+                start = offset(old, change["range"]["start"])
+                end = offset(old, change["range"]["end"])
+                assert start <= end
+                kind = "range"
+                text = old[:start] + change["text"] + old[end:]
+            else:
+                kind, text = "full", change["text"]
+        docs[doc["uri"]] = version, text
         line = next((i for i, t in enumerate(text.splitlines()) if "example" in t), 2)
         col = text.splitlines()[line].find("example")
 
@@ -59,7 +92,9 @@ def server():
                 params=dict(uri=doc["uri"], version=version, diagnostics=items),
             )
 
-        if name.endswith("Open"):
+        if incremental:
+            publish(version, [issue(receipt(kind, text))])
+        elif name.endswith("Open"):
             publish(version, [issue("Original finding")])
         elif "PUBLISH" in text:
             publish(version, [issue("Replacement finding")])
@@ -158,10 +193,60 @@ def check(opts):
             flush=True,
         )
 
+    profile["tex"]["texlab"]["command"]["argv"] += " --incremental"
+    source = "% 🦆measured Δ\n% αβ\n" + source
+    with workspace("Incremental.tex", source, opts, profile=profile) as s:
+        s.renderer("PDFium")
+
+        def received(kind):
+            expected = receipt(kind, s.source())
+            wait_for("server reconstructed " + expected, lambda: any(
+                item["provider"] == "texlab" and item["text"] == expected and item["link"] != "Waiting"
+                for item in s.post("editor")["lineErrors"]
+            ))
+
+        received("open")
+        s.select(units("% 🦆"))
+        s.post("commit", "猫")
+        received("range")
+        s.key("backspace")
+        received("range")
+        s.select(units("% 🦆"), units("measured Δ\n% α"))
+        s.post("paste", "one\n% two")
+        received("range")
+        s.key("cmd+z")
+        received("range")
+        assert s.source() == source
+        s.key("cmd+shift+z")
+        received("range")
+        assert s.source() == source.replace("measured Δ\n% α", "one\n% two")
+        s.restore()
+        received("range")
+        # Converting the final newline leaves an endpoint between CR and LF.
+        # After a full replacement the next edit can use ranges immediately.
+        crlf = source.replace("\n", "\r\n")
+        s.replace(crlf)
+        received("full")
+        s.select(units("% 🦆measured Δ\r\n% α"))
+        s.post("commit", "🍎")
+        received("range")
+        s.key("backspace")
+        received("range")
+        assert s.source() == crlf
+        s.select(units("% 🦆"), units("measured Δ\r\n% α"))
+        s.post("paste", "one\r\n% two")
+        received("range")
+        s.key("cmd+z")
+        received("range")
+        assert s.source() == crlf
+        s.restore()
+        received("full")
+        print("PASS incremental LSP reconstruction across emoji, CRLF, multiline replacement, undo, redo and resync", flush=True)
+
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--server"]:
-        server()
+    if sys.argv[1:2] == ["--server"]:
+        server("--incremental" in sys.argv)
     else:
         from document import configure
 

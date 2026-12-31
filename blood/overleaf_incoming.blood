@@ -130,7 +130,7 @@ fn Workspace.incoming(mut w:Workspace,v:std.json.Value) needs { Native } {
         if w.leaf.choice is .Some(choice) && choice.owner==w.tabs[i].owner { w.leaf.choice=.None }
         w.tabs[i].path=to.clone()
         w.tabs[i].lang=language(to)
-        w.tabs[i].revision+=1
+        w.tabs[i].path_changed()
         if dirname(to)!=w.root { let _=w.expanded.insert(dirname(to)) }
         affected.push(i)
     }

@@ -3,6 +3,19 @@ namespace tiptoptyp
 fn typst_has_targets(s:str) -> bool {
     s.contains("<") || s.contains("@") || s.contains("include") || s.contains("import") || s.contains("#image(")
 }
+// An edit can only create or remove a target where it touches the
+// longest marker. A deletion of a known marker may reveal an earlier one.
+fn local_targets(s:str,at:u64,n:u64) -> bool {
+    let radius="include".len()-1
+    let start=s.floor_char_boundary(at-std.num.min(at,radius))
+    let end=s.floor_char_boundary(std.num.min(s.len(),at+n+radius))
+    typst_has_targets(s[start..end])
+}
+fn SourceEdit.targets(e:SourceEdit,old:str,next:str,present:bool) -> bool {
+    if local_targets(next,e.at,e.added) { return true }
+    if !present { return false }
+    !local_targets(old,e.at,e.removed) || typst_has_targets(next)
+}
 fn typst_space(s:str,start:u64) -> u64 {
     let i=start
     while i<s.len() && grid_space(s.byte(i)) { i+=1 }

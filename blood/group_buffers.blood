@@ -44,7 +44,7 @@ fn Screen.copy_area(mut s:Screen,model:Surface,text:str,mark:PaneMark) needs { P
     let changed=fresh || area.value!=text
     if changed {
         area.set(text,.Some(mark.selection),s.stage.fonts,[],model.batch.errors)
-        area.examples=source_examples(text,lang,model.islands)
+        area.examples.refresh(text,lang,model.islands)
         if lang==.Text { area.identify(mut s.grammars,extension(model.path)) }
     }
     if area.folds.is_empty()!=model.folds.is_empty() || area.islands!=model.islands { area.delimiters=.None }

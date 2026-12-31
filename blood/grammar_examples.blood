@@ -1,5 +1,6 @@
 namespace tiptoptyp
 
+@derive(Eq)
 struct SourceExample {
     tag:str
     body:Span
@@ -21,12 +22,15 @@ fn fence_example(s:str,start:u64,stop:u64,markdown:bool) -> Option<SourceExample
     if i>=end { return .None }
     .Some(SourceExample { tag:move tag,body:Span { start:i,end } })
 }
+fn tex_example_name(name:str) -> bool {
+    name is "mi" | "mitex" | "mimath" | "mitex-convert" | "mitext"
+}
 fn example_call(s:str,start:u64,end:u64) -> Option<SourceExample> {
     let name:view str=s[start..end]
     let md=name=="render" || name=="render-with-metadata"
     if md {
         if start<8 || !s[0..start].ends_with("cmarker.") || start>8 && is_ident(s.byte(start-9)) { return .None }
-    } else if !matches_name(name,"mi mitex mimath mitex-convert mitext") { return .None }
+    } else if !tex_example_name(name) { return .None }
     let open=mi_skip(s,end,true)
     if open<s.len() && s.byte(open)==41 { open=mi_skip(s,open+1,true) }
     if open>=s.len() || s.byte(open)!=40 { return .None }
@@ -34,33 +38,87 @@ fn example_call(s:str,start:u64,end:u64) -> Option<SourceExample> {
     if lit.span.end>=s.len() || lit.span.end<=lit.span.start { return .None }
     .Some(SourceExample { tag:if md { "markdown" } else { "tex" },body:lit.span,quoted:lit.quoted,math:lit.math })
 }
-// Most papers contain words such as 'limit' and 'minimum'. Check for an
-// actual candidate name before walking every byte and nesting delimiter.
-fn has_example_call(s:str) -> bool {
-    if !s.contains("(") { return false }
-    if s.contains("cmarker.render") { return true }
-    let at=0u64
+// No possible example starts beyond this byte. The parser still sees
+// the whole source, so a name here may take an argument many lines later.
+@derive(Copy,Eq)
+struct ExampleBound { lang:Language,limit:u64 }
+struct ExampleIndex {
+    bound:Option<ExampleBound>=.None
+    fences_current:bool=false
+    items:Vec<SourceExample>=[]
+}
+fn last_marker(s:str,marker:str) -> u64 {
+    if !s.contains(marker) { return 0 }
+    let .Ok(at)=try s.rfind(marker) else { return 0 }
+    at+marker.len()
+}
+fn example_limit(s:str,lang:Language) -> u64 {
+    if lang==.Markdown { return std.num.max(last_marker(s,"```"),last_marker(s,"~~~")) }
+    if lang!=.Typst { return 0 }
+    std.num.max(last_marker(s,"```"),example_call_limit(s))
+}
+fn example_call_limit(s:str) -> u64 {
+    let limit=last_marker(s,"cmarker.render")
+    let at=limit
     while at<s.len() {
-        let .Ok(i)=try s.find_from("mi",at) else { return false }
-        at=i+2
-        if i>0 && is_ident(s.byte(i-1)) { continue }
+        let .Ok(i)=try s.find_from("mi",at) else { break }
         let end=mi_name_end(s,i)
-        if matches_name(s[i..end],"mi mitex mimath mitex-convert mitext") { return true }
+        if tex_example_name(s[i..end]) { limit=end }
         at=end
     }
-    false
+    limit
 }
-fn source_examples(s:str,lang:Language,islands:Vec<Span>) -> Vec<SourceExample> {
+// With fences alone, an edit that cannot change a marker, escape, quote
+// or multiline comment merely translates the later byte offsets. Actual
+// example styling always uses the current text, including edits in a body.
+fn neutral_fence_line(s:str,lang:Language) -> bool {
+    if s.contains("\n") || s.contains("\u{60}") { return false }
+    if lang==.Markdown { return !s.contains("~") }
+    !s.contains("\\") && !s.contains("\"") && !s.contains("/*") && !s.contains("*/")
+}
+fn ExampleIndex.invalidate(mut index:ExampleIndex,old:str,text:str,edit:Option<RowEdit>) {
+    if index.fences_current && index.bound is .Some(b) && edit is .Some(e) &&
+        neutral_fence_line(old[e.start..e.old_end],b.lang) && neutral_fence_line(text[e.start..e.new_end],b.lang) &&
+        (b.lang==.Markdown || example_call_limit(text[e.start..e.new_end])==0) {
+        if e.old_end==e.new_end || b.limit<=e.start { return }
+        for item in mut index.items {
+            if item.body.end<=e.start { continue }
+            if item.body.start>=e.old_end { item.body.start=item.body.start-e.old_end+e.new_end }
+            item.body.end=item.body.end-e.old_end+e.new_end
+        }
+        index.bound=.Some(ExampleBound {lang:b.lang,limit:b.limit-e.old_end+e.new_end})
+        return
+    }
+    index.fences_current=false
+    index.items.clear()
+    let .Some(b)=index.bound else { return }
+    let .Some(e)=edit else { index.bound=.None;return }
+    // Complete logical lines cover split identifiers, newly joined fences
+    // and delimiters formed by deleting a newline.
+    if b.limit>e.old_end { b.limit=b.limit-e.old_end+e.new_end }
+    else {
+        let local=example_limit(text[e.start..e.new_end],b.lang)
+        if local>0 { b.limit=e.start+local }
+        else if b.limit>e.start { b.limit=example_limit(text[0..e.start],b.lang) }
+    }
+    index.bound=.Some(b)
+}
+fn ExampleIndex.refresh(mut index:ExampleIndex,s:str,lang:Language,islands:Vec<Span>) {
+    if index.fences_current && index.bound is .Some(current) && current.lang==lang && islands.is_empty() { return }
+    let limit=if index.bound is .Some(b) && b.lang==lang { b.limit } else { example_limit(s,lang) }
+    index.bound=.Some(ExampleBound {lang,limit})
+    index.fences_current=limit>0 && islands.is_empty() && (lang==.Markdown || example_call_limit(s)==0)
+    index.items=source_examples(s,lang,islands,limit)
+}
+fn source_examples(s:str,lang:Language,islands:Vec<Span>,limit:u64) -> Vec<SourceExample> {
     let md=lang==.Markdown
     if !md && lang!=.Typst { return [] }
-    if !s.contains("```") && !(md && s.contains("~~~")) &&
-        !(!md && has_example_call(s)) { return [] }
     let result:Vec<SourceExample>=[]
     let code=false
     let scopes:Vec<bool>=[]
     let island=0u64
     let i=0u64
-    while i<s.len() && result.len()<4096 {
+    while i<limit && i<s.len() && result.len()<4096 {
         while island<islands.len() && islands[island].end<=i { island+=1 }
         if island<islands.len() && islands[island].start<=i { i=islands[island].end;continue }
         let c=s.byte(i)
@@ -146,11 +204,12 @@ fn GrammarBook.example_tokens(mut b:GrammarBook,text:str,examples:Vec<SourceExam
 
 test "embedded code skips comments, unclosed examples and unrecognized call positions" {
     let code="// ```js\n```py\nprint(1)\n```\n#mi(\"\\\\alpha\")\n#cmarker.render(markdown: `# Title`)\n#render(\"no\")\nmi(\"no\")\n```js\nx"
-    let items=source_examples(code,.Typst,[])
+    let items=source_examples(code,.Typst,[],example_limit(code,.Typst))
     assert items.len()==3 && items[0].tag=="py" && items[0].body.text(code)=="\nprint(1)\n"
     assert items[1].math && items[1].quoted && decoded_literal(code,items[1].body).source=="\\alpha"
     assert items[2].tag=="markdown" && items[2].body.text(code)=="# Title" && !items[2].quoted
-    let md=source_examples("~~~ rust title\nfn main() {}\n~~~",.Markdown,[])
+    let markdown="~~~ rust title\nfn main() {}\n~~~"
+    let md=source_examples(markdown,.Markdown,[],example_limit(markdown,.Markdown))
     assert md.len()==1 && md[0].tag=="rust"
 }
 fn Decorations.examples(mut d:Decorations,colors:Vec<StyledToken>,index:UnitIndex,first:u64,visible:Span) {
@@ -181,7 +240,7 @@ fn Decorations.examples(mut d:Decorations,colors:Vec<StyledToken>,index:UnitInde
 
 test "a colored raw example keeps UTF-16 boundaries and leaves the delimiter style intact" {
     let s="猫😀```py\nreturn 5\n```"
-    let items=source_examples(s,.Typst,[])
+    let items=source_examples(s,.Typst,[],example_limit(s,.Typst))
     let b=items[0].body.start+1
     let tags:Vec<StyledToken>=[StyledToken {span:Span { start:b,end:b+6 },role:"keyword"}]
     let result=highlight_source(s,.Typst,Span {start:0,end:s.len()},0,Preferences {},Span {},[],false,tags)
@@ -190,8 +249,8 @@ test "a colored raw example keeps UTF-16 boundaries and leaves the delimiter sty
     assert result.marks.any({ m=>m.start==15 && m.end==units(s) && m.role=="raw" })
 }
 test "a word containing mi does not enable the Typst example scanner" {
-    assert !has_example_call("A minimal upper limit (the Smith estimate).")
-    assert has_example_call("#mitex-convert (input: \"a\")")
-    assert has_example_call("#(mi)(\"x\")")
-    assert has_example_call("#cmarker.render-with-metadata(\"text\")")
+    assert example_limit("A minimal upper limit (the Smith estimate).",.Typst)==0
+    assert example_limit("#mitex-convert (input: \"a\")",.Typst)>0
+    assert example_limit("#(mi)(\"x\")",.Typst)>0
+    assert example_limit("#cmarker.render-with-metadata(\"text\")",.Typst)>0
 }

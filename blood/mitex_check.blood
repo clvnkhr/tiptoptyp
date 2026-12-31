@@ -1,0 +1,73 @@
+namespace tiptoptyp
+
+// Each part starts in top-level markup and can be checked independently.
+// Store lengths so a splice never has to shift the untouched suffix.
+const MI_PART_BYTES:u64=8192
+@derive(Copy,Eq)
+struct MiPart {
+    size:u64, valid:bool, inline_used:bool, block_used:bool, imported:bool, imported_block:bool
+}
+fn mi_part(rest:str,version:str,target:u64) -> MiPart {
+    let p=mi_scan(rest,version,false,target)
+    MiPart { size:if p.boundary==0 { rest.len() } else { p.boundary },
+        valid:p.error.is_empty(),inline_used:p.inline_used,block_used:p.block_used,
+        imported:p.imported,imported_block:p.imported_block }
+}
+struct MiCheck {
+    key:Key=Key {owner:0,revision:0}
+    version:str=""
+    parts:Vec<MiPart>=[]
+}
+fn MiCheck.possible(c:MiCheck) -> bool {
+    let inline_used=false
+    let block_used=false
+    let imported=false
+    let imported_block=false
+    for p in c.parts {
+        if !p.valid { return false }
+        inline_used=inline_used || p.inline_used
+        block_used=block_used || p.block_used
+        imported=imported || p.imported
+        imported_block=imported_block || p.imported_block
+    }
+    (!inline_used || imported) && (!block_used || imported_block)
+}
+fn MiCheck.recheck(mut c:MiCheck,s:str,edit:SourceEdit) -> bool {
+    if edit.base!=c.key || c.parts.is_empty() || edit.added>MI_PART_BYTES { return false }
+    let at=0u64
+    for i in 0..c.parts.len() {
+        let n=c.parts[i].size
+        if edit.at>=at+n && i+1<c.parts.len() { at+=n;continue }
+        if edit.at<at || edit.at+edit.removed>at+n { return false }
+        let size=n-edit.removed+edit.added
+        if size==0 || at+size>s.len() || !s.is_char_boundary(at) { return false }
+        // Pass the remainder to the real lexer. A string, import, raw
+        // literal or scope can swallow the old boundary after this edit.
+        // An early error such as native math can own the entire remaining
+        // suffix. A repair must split it again at the first safe boundary.
+        let target=if size>MI_PART_BYTES*2 { MI_PART_BYTES } else { size }
+        let part=mi_part(s[at..s.len()],c.version,target)
+        if part.size!=size { return false }
+        c.parts[i]=part
+        return true
+    }
+    false
+}
+fn MiCheck.refresh(mut c:MiCheck,s:str,version:str,key:Key,change:Option<SourceEdit>) -> bool {
+    if c.version==version && change is .Some(edit) && key.owner==edit.base.owner &&
+        key.revision==edit.base.revision+1 && c.recheck(s,edit) {
+        c.key=key
+        return c.possible()
+    }
+    c.parts.clear()
+    c.key=key
+    c.version=version.clone()
+    if !mi_version(version) { return false }
+    let at=0u64
+    while at<s.len() {
+        let part=mi_part(s[at..s.len()],version,MI_PART_BYTES)
+        c.parts.push(part)
+        at+=part.size
+    }
+    c.possible()
+}

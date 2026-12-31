@@ -13,6 +13,27 @@ fn TextArea.display_selection(a:TextArea) -> Span {
     let start=a.display_offset(a.selection.start)
     Span {start,end:if a.selection.empty() { start } else { a.display_offset(a.selection.end) }}
 }
+// The inverse lookup for external UTF-16 ranges. Use the last visual row
+// starting at or before the requested offset, including its line ending.
+fn TextArea.source_offset(a:TextArea,offset:u64) -> Option<u64> {
+    if offset>a.value.len() { return .None }
+    let lo=0u64
+    let hi=a.lines.len()
+    while lo<hi {
+        let mid=lo+(hi-lo)/2
+        if a.lines[mid].offset>offset { hi=mid } else { lo=mid+1 }
+    }
+    if lo==0 || a.lines[lo-1].spacer { return byte_at(a.value,offset) }
+    let row=a.lines[lo-1]
+    let delta=byte_at(a.value[row.span.start..a.value.len()],offset-row.offset)?
+    .Some(row.span.start+delta)
+}
+fn TextArea.source_range(a:TextArea,start:u64,length:u64) -> Option<Span> {
+    if start>a.value.len() || length>a.value.len()-start { return .None }
+    let at=a.source_offset(start)?
+    if length==0 { return .Some(Span.caret(at)) }
+    .Some(Span {start:at,end:a.source_offset(start+length)?})
+}
 test "wrapped row origins map both ends of an IME and painted selection to UTF-16" {
     let value="é👩‍🔬  a\tβ\r\n\nא 1x\nbb\r"
     let a=TextArea {value:value.clone(),lines:visual_rows(value,4,2)}
@@ -22,6 +43,25 @@ test "wrapped row origins map both ends of an IME and painted selection to UTF-1
             if !value.is_char_boundary(j) { continue }
             a.selection=Span {start:i,end:j}
             assert a.display_selection()==a.selection.utf16(value)
+        }
+    }
+}
+test "native selections round trip through wraps, CRLF gaps, surrogate pairs and an unwrapped buffer" {
+    for value in ["","a\r\n\r\n📔 x\t y","🍎 é\r\né👩‍🔬  a\tβ\r\n\nא 1x\nbb\r"] {
+        let a=TextArea {value:value.clone()}
+        for columns in [0u64,1,4,200] {
+            if columns>0 { a.lines=visual_rows(value,columns,2) }
+            for i in 0..units(value)+2 {
+                for j in i..units(value)+2 {
+                    let actual=a.source_range(i,j-i)
+                    assert actual==native_span(value,i,j-i)
+                    if actual is .Some(span) {
+                        a.select_bytes(span,false)
+                        assert a.display_selection()==Span {start:i,end:j}
+                    }
+                }
+            }
+            assert a.source_range(2,18446744073709551615).is_none()
         }
     }
 }

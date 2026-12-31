@@ -125,7 +125,13 @@ fn Workspace.vim_action(mut w: Workspace, op: str) needs { Native } {
         _ if op.starts_with("vim.") => {
             let dest = send("vimScroll",op)
             if !dest.is_empty() {
-                if w.tabs[w.active].from_native(integer(dest,0),0) is .Some(r) { w.select(r) }
+                let d:view Document=w.tabs[w.active]
+                let at=Span.caret(integer(dest,d.source.len()+1))
+                if d.folds.is_empty() { w.select(at) }
+                else {
+                    let p=project(d.source,d.folds)
+                    if at.valid(p.text) { w.select(p.original(at)) }
+                }
             }
         },
         _ => tell("command",op),

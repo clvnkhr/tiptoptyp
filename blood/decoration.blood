@@ -58,11 +58,36 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
 
 fn TextArea.style_range(mut a:TextArea,lang:Language,h:f32,options:Preferences) -> Option<Span> {
     if a.lines.is_empty() || a.first()>=a.lines.len() || h<1.0 { return .None }
-    let first=a.lines[a.first()]
-    let last=a.lines[a.last(h)-1]
-    let visible=Span { start:first.span.start,end:last.span.end }
-    let local=(lang==.TeX || lang==.Typst) && options.enabled("highlight_local_uses",false)
-    if a.seen==.Some(visible) && (a.styled_at==a.selection.start || !local) { return .None }
+    let top=a.first()
+    let bottom=a.last(h)
+    let first=a.lines[top]
+    let visible=Span { start:first.span.start,end:a.lines[bottom-1].span.end }
+    let paper=lang==.TeX || lang==.Typst
+    let local=paper && options.enabled("highlight_local_uses",false)
+    if a.seen is .Some(zone) && (a.styled_at==a.selection.start || !local) {
+        if zone==visible { return .None }
+        // Retain a few rows for wheel reversals.
+        if paper && !a.paired && a.folds.is_empty() && visible.end-visible.start<=65536 {
+            if zone.start<=visible.start && zone.end>=visible.end { return .None }
+            let lo=top-std.num.min(top,8u64)
+            let hi=std.num.min(a.lines.len(),bottom+8)
+            if visible.start-a.lines[lo].span.start<=2048 {
+                first=a.lines[lo]
+                visible.start=first.span.start
+            }
+            if a.lines[hi-1].span.end-visible.end<=2048 { visible.end=a.lines[hi-1].span.end }
+        }
+    }
+    // An edit clears the style range. A nearby pinned heading can share
+    // the new pass instead of lexing two almost identical source windows.
+    if a.seen.is_none() && paper && !a.paired && a.folds.is_empty() && !a.sticky.rows.is_empty() &&
+        visible.end-visible.start<=65536 {
+        let pin=a.sticky.rows[0].first
+        if pin<top && top-pin<=8 && visible.start-a.lines[pin].span.start<=2048 {
+            first=a.lines[pin]
+            visible.start=first.span.start
+        }
+    }
     a.seen=.Some(visible)
     a.seen_offset=first.offset
     a.styled_at=a.selection.start
@@ -72,25 +97,28 @@ fn TextArea.style_document(mut a:TextArea,mut book:GrammarBook,lang:Language,h:f
     if (lang==.Typst || lang==.TeX) && (a.delimiters.is_none() || a.delimiters is .Some(d) && d.lang!=lang) {
         a.delimiters=.Some(DelimiterIndex { lang,spans:orphan_spans(a.value,lang,options,a.islands) })
     }
-    if !a.paired && a.plan_sticky(lang,h,options) {
+    let headers=!a.paired && a.plan_sticky(lang,h,options) && !a.reuse_headers(options)
+    if a.style_range(lang,h,options) is .Some(visible) {
+        if lang==.Text && a.grammar.entry!=0 {
+            a.styles=a.grammar.paint(mut book,a.value,visible,a.seen_offset,options,dark)
+        } else {
+            let colors=book.example_tokens(a.value,a.examples.items,visible)
+            a.styles=highlight_source(a.value,lang,visible,a.seen_offset,options,a.selection,a.islands,dark,colors,book.tints,a.delimiters)
+        }
+        a.mark_annotations()
+        if headers && a.reuse_headers(options) { return }
+    }
+    if headers {
         let colors:Vec<StyledToken>=[]
-        if !a.examples.is_empty() {
+        if !a.examples.items.is_empty() {
             for row in a.sticky.rows {
                 let span=Span { start:a.lines[row.first].span.start,end:a.lines[row.last].span.end }
-                let runs=book.example_tokens(a.value,a.examples,span)
+                let runs=book.example_tokens(a.value,a.examples.items,span)
                 colors.append_move(move runs)
             }
         }
         a.style_sticky(lang,options,dark,colors,book.tints)
     }
-    let .Some(visible)=a.style_range(lang,h,options) else { return }
-    if lang==.Text && a.grammar.entry!=0 {
-        a.styles=a.grammar.paint(mut book,a.value,visible,a.seen_offset,options,dark)
-    } else {
-        let colors=book.example_tokens(a.value,a.examples,visible)
-        a.styles=highlight_source(a.value,lang,visible,a.seen_offset,options,a.selection,a.islands,dark,colors,book.tints,a.delimiters)
-    }
-    a.mark_annotations()
 }
 fn TextArea.mark_annotations(mut a:TextArea) {
     if a.seen.is_none() { return }

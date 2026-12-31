@@ -119,7 +119,7 @@ fn Screen.diff_report(s:Screen) -> str {
         let kind=match band.kind { 1=>"added",2=>"deleted",_=>"modified" }
         bands.push(BandReport {first:band.rows.start,end:band.rows.end,kind:move kind,y:b.y+mark.y+mark.h*0.5})
     }
-    let sel=s.before.selection.utf16(s.before.value)
+    let sel=s.before.display_selection()
     let rows=s.before.compare_rows(b.h)
     let right=s.code.compare_rows(b.h)
     "{\"comparison\":{\"git\":${s.diff.git()},\"left\":${std.json.encode(rows)},\"right\":${std.json.encode(right)},\"bands\":${std.json.encode(bands)},\"count\":$n,\"first\":${s.code.first()},\"totalLeft\":${s.before.lines.len()},\"selection\":[${sel.start},${sel.end-sel.start}],\"scroll\":${s.code.scroll},\"scrollLeft\":${s.before.scroll},\"layouts\":${s.diff.layouts},\"lineHeight\":${s.code.height},\"leftGutter\":${s.before.gutter},\"rightGutter\":${s.code.gutter}}}"

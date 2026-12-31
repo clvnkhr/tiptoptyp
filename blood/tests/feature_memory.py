@@ -1,31 +1,22 @@
 """Opt-in matched memory samples for Blood UI and its private helper processes."""
 import argparse
-from collections import Counter
 import hashlib
 import json
 import platform
-from statistics import median
 import time
 
 from document import configure, EVIDENCE, ROOT, workspace
 from footprint import fixture
 from handwriting import draw, recognized, TRIANGLE
-from runtime import process_footprints
+from runtime import tree_sample
 
 
 def observe(pid, lane, phase):
-    rows = []
-    for _ in range(5):
-        time.sleep(.2)
-        by_role = Counter()
-        for name, size in process_footprints(pid, names=True):
-            by_role[name] += size
-        rows.append(dict(by_role))
-    helpers = sorted(set().union(*rows))
-    values = {name: round(median(row.get(name, 0) for row in rows)/2**20, 1) for name in helpers}
-    total = round(median(sum(row.values()) for row in rows)/2**20, 1)
+    sample = tree_sample(pid)
+    values = {name: round(size, 1) for name, size in sample["roles_mib"].items()}
+    total = round(sample["tree_mib"], 1)
     print(lane, phase, total, "MiB", values, flush=True)
-    return {"phase": phase, "tree_mib": total, "roles_mib": values, "bytes": rows}
+    return {"phase": phase, "tree_mib": total, "roles_mib": values, "bytes": sample["bytes"]}
 
 
 def measure(opts, kind, renderer, setting):

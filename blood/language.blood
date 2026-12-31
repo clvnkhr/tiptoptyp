@@ -26,6 +26,7 @@ struct Server {
     viewer: str
     settings: str
     phase: Connection = .Initializing
+    sync_kind:TextSync=.Full
     pages: LivePages = LivePages {}
     documents: Vec<OpenSource> = []
     pending: Vec<Request> = []
@@ -89,7 +90,7 @@ fn Server.sync(mut s: Server, d: Document) needs { Native } {
         if s.documents[i].key == d.key() && s.documents[i].path == path { return }
         if s.documents[i].path == path {
             s.pages.generation+=1
-            s.send("textDocument/didChange", change_params(s.documents[i].uri, d, embedded), 0)
+            s.send("textDocument/didChange", change_params(s.documents[i], d, embedded, s.sync_kind), 0)
             s.documents[i].key = d.key()
             return
         }
@@ -265,6 +266,7 @@ fn Workspace.server_initialized(mut w: Workspace, i: u64, result: std.json.Value
     if !result.is_object() || !encoding.is_empty() && encoding != "utf-16" {
         w.server_error(i, "Server did not negotiate UTF-16"); return
     }
+    w.servers[i].sync_kind=text_sync(field(field(result,"capabilities"),"textDocumentSync"))
     w.servers[i].phase = .Open
     tell("trace", "language.open ${w.servers[i].name}")
     w.servers[i].send("initialized", "{}", 0)

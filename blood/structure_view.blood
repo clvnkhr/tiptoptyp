@@ -1,25 +1,44 @@
 namespace tiptoptyp
 
-// Convert each source offset once. Repeatedly scanning a Unicode prefix for
-// each delimiter is quadratic for a long line of nested expressions.
-struct UnitIndex { base:u64, offsets:Vec<u64>=[] }
+// Absolute UTF-16 positions used to require one u64 per source byte as
+// soon as one character was non-ASCII. ASCII pages need just their origin.
+// A mixed page stores a byte per offset relative to that origin. A scalar
+// straddling two pages contributes its width only after its final byte.
+const UNIT_PAGE:u64=128
+@derive(Copy)
+struct UnitPage { base:u64,table:u64=0 }
+struct UnitIndex { base:u64,length:u64,end:u64,pages:Vec<UnitPage>=[],local:Vec<u8>=[] }
 fn unit_index(s:str,base:u64) -> UnitIndex {
-    let index=UnitIndex { base }
-    if !s.is_ascii() {
-        let pos=0u64
-        let at=base
-        while pos<s.len() {
-            let c=s.decode_char(pos)
-            for _ in 0..c.len { index.offsets.push(at) }
-            at+=if c.c>65535 { 2u64 } else { 1u64 }
-            pos+=c.len
+    let index=UnitIndex { base,length:s.len(),end:base+s.len() }
+    if s.is_ascii() { return move index }
+    index.end=base
+    let pos=0u64
+    let width=1u64
+    while pos<s.len() {
+        let end=std.num.min(pos+UNIT_PAGE,s.len())
+        let origin=index.end
+        if s.is_char_boundary(pos) && s.is_char_boundary(end) && s[pos..end].is_ascii() {
+            index.pages.push(UnitPage { base:origin })
+            index.end+=end-pos
+            pos=end
+            continue
         }
-        index.offsets.push(at)
+        index.pages.push(UnitPage { base:origin,table:index.local.len()+1 })
+        while pos<end {
+            index.local.push((index.end-origin).to_u8())
+            if s.byte(pos)>=240 { width=2 }
+            pos+=1
+            if s.is_char_boundary(pos) { index.end+=width;width=1 }
+        }
     }
     move index
 }
 fn UnitIndex.offset(index:UnitIndex,at:u64) -> u64 {
-    if index.offsets.is_empty() { index.base+at } else { index.offsets[at] }
+    if index.pages.is_empty() { return index.base+at }
+    if at==index.length { return index.end }
+    let page=index.pages[at/UNIT_PAGE]
+    let pos=at%UNIT_PAGE
+    if page.table==0 { page.base+pos } else { page.base+index.local[page.table-1+pos].to_u64() }
 }
 fn UnitIndex.range(index:UnitIndex,r:Span) -> Span {
     Span { start:index.offset(r.start),end:index.offset(r.end) }
@@ -100,9 +119,14 @@ fn Decorations.structure(mut style:Decorations,detail:Structure,options:Preferen
 }
 fn TextArea.matching(a:TextArea) -> Option<DelimiterPair> {
     if !a.selection.empty() || a.lines.is_empty() { return .None }
-    let row=a.lines[a.caret_row()]
+    let i=a.caret_row()
+    let row=a.lines[i]
     if row.span.start>a.caret() { return .None }
-    nearest_pair(a.styles.syntax.pairs,row.offset+units(a.value[row.span.start..a.caret()]))
+    let viewport:Option<Span>=.None
+    if a.viewport_height>0.0 && (i<a.first() || i>=a.last(a.viewport_height)) {
+        viewport=.Some(a.visible(a.viewport_height))
+    }
+    nearest_pair(a.styles.syntax.pairs,row.offset+units(a.value[row.span.start..a.caret()]),viewport)
 }
 fn TextArea.guides(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,p:Swatches,pt:f32) {
     if !row.first || a.styles.syntax.guide.is_empty() || row.span.empty() { return }

@@ -20,11 +20,11 @@ test "source selection echoes preserve direction and consecutive vertical moves 
     a.highlight(5,false)
     assert a.move_key(63233,0) && a.caret()==8
     let echo=a.selection
-    a.select(echo,false)
+    a.select_bytes(echo,false)
     assert a.move_key(63233,0) && a.caret()==14
     assert a.move_key(63232,2) && a.caret()==8 && a.anchor==14
     echo=a.selection
-    a.select(echo,false)
+    a.select_bytes(echo,false)
     assert a.move_key(63232,2) && a.caret()==5 && a.anchor==14
     assert a.move_key(63232,2) && a.caret()==0
     assert a.move_key(63233,2) && a.caret()==8 && a.anchor==14

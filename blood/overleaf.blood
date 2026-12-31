@@ -413,7 +413,7 @@ fn Workspace.leaf_created(mut w:Workspace,v:std.json.Value) needs { Native } {
                 if w.tabs[i].dirty() {
                     w.tabs[i].path=""
                     w.tabs[i].saved=""
-                    w.tabs[i].revision+=1
+                    w.tabs[i].path_changed()
                     w.tabs[i].autosave=.None
                 } else { let _=w.retire(w.tabs[i].key()) }
             }

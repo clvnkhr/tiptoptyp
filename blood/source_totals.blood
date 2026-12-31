@@ -1,0 +1,100 @@
+namespace tiptoptyp
+
+// The readout and language service use the same line count. Keep only
+// totals and a single known row near the most recent edit.
+@derive(Copy,Eq)
+struct SourceTotals {
+    key:Key
+    origin:u64=0
+    row:u64=0
+    breaks:u64
+    lone_cr:u64
+    chars:u64
+    targets:bool
+}
+// A splice can pair or unpair the CR immediately to its left. Include
+// that byte in both counts and let a trailing CR see the following LF.
+fn lone_returns(s:str,at:u64,count:u64) -> u64 {
+    let left=if at>0 && s.byte(at-1)==13 { at-1 } else { at }
+    let right=at+count
+    if right<s.len() && s.byte(right)==10 { right+=1 }
+    let part:view str=s[left..right]
+    let cr=part.count("\r")
+    if cr==0 { return 0 }
+    cr-part.count("\r\n")
+}
+fn source_totals(s:str,key:Key,lang:Language) -> SourceTotals {
+    SourceTotals { key,breaks:s.count("\n"),lone_cr:lone_returns(s,0,s.len()),chars:s.char_count(),
+        targets:lang==.Typst && typst_has_targets(s) }
+}
+fn Document.totals(d:Document) -> SourceTotals {
+    if d.counts is .Some(c) && c.key==d.key() { return c }
+    source_totals(d.source,d.key(),d.lang)
+}
+// Renaming or detaching a buffer advances the service revision without
+// installing text. Rebuild once for the new language, even before typing.
+fn Document.path_changed(mut d:Document) {
+    d.revision+=1
+    d.service_edit=.None
+    d.counts=.Some(source_totals(d.source,d.key(),d.lang))
+}
+fn SourceTotals.line(c:SourceTotals,s:str,at:u64) -> u64 {
+    if at==c.origin { return c.row }
+    if at<c.origin && c.origin-at<at { return c.row-s[at..c.origin].count("\n") }
+    if at>c.origin && at-c.origin<s.len()-at { return c.row+s[c.origin..at].count("\n") }
+    if at<=s.len()-at { s[0..at].count("\n") } else { c.breaks-s[at..s.len()].count("\n") }
+}
+fn Document.install_text(mut d:Document,move text:str,change:Option<SourceEdit>) {
+    let key=Key {owner:d.owner,revision:d.revision+1}
+    d.service_edit=.None
+    if change is .Some(e) && e.base==d.key() {
+        let old=d.totals()
+        let cut:view str=d.source[e.at..e.at+e.removed]
+        let added:view str=text[e.at..e.at+e.added]
+        let row=old.line(d.source,e.at)
+        let rows=cut.count("\n")
+        let lines=added.count("\n")
+        let lone_cr=old.lone_cr-lone_returns(d.source,e.at,e.removed)+lone_returns(text,e.at,e.added)
+        if old.lone_cr==0 && lone_cr==0 { d.service_edit=e.for_service(d,text,row,rows) }
+        d.counts=.Some(SourceTotals {key,origin:e.at+e.added,row:row+lines,
+            breaks:old.breaks-rows+lines,lone_cr,
+            chars:old.chars-cut.char_count()+added.char_count(),
+            targets:d.lang==.Typst && e.targets(d.source,text,old.targets)})
+    } else { d.counts=.Some(source_totals(text,key,d.lang)) }
+    d.source=move text
+    d.revision=key.revision
+}
+
+test "footer counts and rows follow the exact source through typing, undo, branching and replacement" {
+    let d=Document {owner:62,lang:.Typst,source:"A\nX🍎\r\nBéta\nC"}
+    let old=d.totals()
+    for i in 0..8 {
+        if i==0 { assert d.edit(Span {start:2,end:10},"👩‍🔬\n中\n",Span.caret(2)) }
+        if i==1 { assert d.undo() }
+        if i==2 { assert d.redo(false) }
+        if i==3 { assert d.undo() }
+        if i==4 { assert d.edit(Span.caret(1),"↵\r",Span.caret(1)) }
+        if i==5 { assert d.restore(1) }
+        if i==6 { d.swap_representation("next\n🍎",Span.caret(5),.None) }
+        if i==7 { d.counts=.Some(old) }
+        let counts=d.totals()
+        assert counts.key==d.key() && counts.chars==d.source.char_count()
+        assert counts.breaks==d.source.count("\n") && counts.lone_cr==d.source.count("\r")-d.source.count("\r\n")
+        for pos in 0..d.source.len()+1 {
+            if d.source.is_char_boundary(pos) { assert counts.line(d.source,pos)==line_index(d.source,pos) }
+        }
+    }
+    assert d.info()=="Ln 2, Col 1   │   2 lines · 6 chars"
+}
+test "renames invalidate pending sync and rebind counts before the next edit" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.add("/folder/a.typ",.Typst,"A <word>\n")
+    assert w.tabs[0].edit(Span.caret(1),"β",Span.caret(3))
+    assert w.tabs[0].service_edit.is_some() && w.tabs[0].totals().targets
+    w.repath("/folder/a.typ","/folder/a.txt")
+    assert w.tabs[0].service_edit.is_none() && w.tabs[0].counts is .Some(first) &&
+        first.key==w.tabs[0].key() && !first.targets && first.chars==10
+    assert w.saved(w.tabs[0].key(),"/folder/b.typ",true)
+    assert w.tabs[0].counts is .Some(next) && next.key==w.tabs[0].key() && next.targets && next.chars==10
+    assert w.tabs[0].undo() && w.tabs[0].totals().chars==9
+}

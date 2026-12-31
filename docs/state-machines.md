@@ -2727,11 +2727,71 @@ explicit selection retains both ends. Repeated deletes can therefore
 amend the same unbranched history node until the ordinary typing timeout,
 selection change, owner change or a different history operation.
 
+Internal selection messages use UTF-8 byte offsets in the displayed
+source. Folded views project the span before sending it and convert
+page movement back to source bytes before navigation. External UTF-16
+selections locate a visual row by its display origin, then validate the
+offset within the row. Unwrapped views without rows use the full source.
+Both paths reject split surrogate pairs. Syntax coloring stores absolute
+origins per 128-byte page in mixed text and relative offsets only for
+non-ASCII pages.
+
+Direct edits compare only the affected part of the splice, extending
+the common prefix and suffix for repeated text. Mirrored fields and
+whole replacements derive the patch from the complete documents.
+After linked fields resolve, the history patch supplies a splice against
+the preceding document key. Text installation updates the line, character
+and lone CR counts, and remembers the row at the end of the edit. Moving
+the caret counts newlines from the closest known boundary. The same key
+records whether Typst navigation targets are possible. Check both sides
+of the splice for a split marker and search the full text only if the
+last known match may have disappeared. A different key or source
+representation requires new counts. Save As, rename and remote detach
+rebind them once and clear the previous service edit. Adjacent undo and redo use
+the stored patch in the appropriate direction. A jump across branches
+uses the overall difference if needed, or replaces the snapshot.
+
+Each language server negotiates sync independently. A server requesting
+incremental sync can receive a UTF-16 range in the old source and the
+inserted text from the current revision. The open path, owner and exact
+base revision must match. Reopening sends the complete document. Skipped
+revisions, lone CRs, transformed miTeX sources and full-sync servers get
+complete replacements. CRLF documents can use ranges unless either end
+of the splice splits a CRLF in the previous or current source. A subsequent
+contiguous safe edit can resume range updates. No additional document copy
+lives in the change record.
+
+miTeX eligibility uses the conversion scanner with checkpoints at safe
+top-level newlines. Each part records its length, validity, imported
+names and uses. An edit within one part may reuse the others only if
+the version and base key match and scanning reaches the expected end.
+Losing a boundary or crossing one rebuilds the parts. Actual conversion
+always reads the full source.
+
 Local rewrap verifies a common prefix and suffix and matches all inline
 hint cell widths and positions outside the changed logical lines. Only
 those lines need remeasurement. Each remaining row moves once, with its
 byte, logical line and UTF-16 origins adjusted together. A changed font,
 gutter width, comparison, fold or unsafe edit falls back to full layout.
+Each area bounds embedded example discovery by the last possible marker
+in its current language. A verified edit shifts a later bound, checks
+the complete changed lines or searches for the previous marker if the
+last one disappeared. Parsing still sees multiline arguments beyond the
+bound. For fences alone, edits that cannot change the lexical context
+shift later spans and keep the current payload. Islands, a language
+change or an ambiguous edit force rediscovery. A plain word edit beside
+math can shift pinned headers and orphan spans immediately, including
+delimiters to its right on the same line.
+
+After an edit, style the visible rows and include a nearby pinned heading
+if it fits within eight rows and 2,048 bytes. During scrolling, a plain
+Typst or TeX view can include up to eight extra rows and 2,048 bytes per
+side. Reuse the previous runs for newly pinned headings only when they
+cover every header and any selection-dependent styling still applies.
+The CLI reports the visible folds, bracket match and orphan spans even
+when the styled region extends past the viewport. Text changes discard
+that region. Folded and comparison views use their own exact ranges.
+
 Language service writes keep the original UTF-8 byte length and copy the
 framed packet into the same serial writer before returning to Blood.
 

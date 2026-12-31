@@ -181,8 +181,43 @@ def sticky(opts):
         print("PASS sticky context, jump and restore", flush=True)
 
 
+def selection(opts):
+    prefix = "= 🦆 First\n" + "猫 🦆 é.\n" * 90
+    body = "= Second\n" + "A line with αβ 🦆.\n" * 160
+    src = prefix + body
+    profile = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+    with workspace("Selection.typ", src, opts, profile=profile) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.post("resize", 980, 650)
+        for folded in (False, True):
+            s.select(0)
+            if folded:
+                s.trigger("editor.toggle_fold")
+            shown = s.post("display")["display"]
+            assert ("…" in shown) == folded and shown.endswith(body)
+            start = units(shown[:shown.index("A line")])
+            s.select(start)
+            s.trigger("editor.toggle_vim_mode")
+            for key, delta in (("l", 1), ("h", 0), ("w", 2), ("b", 0)):
+                s.post("text", key)
+                assert s.selection() == [start + delta, 0], (folded, key, s.selection())
+            s.key("ctrl+d")
+            advanced, length = s.selection()
+            line = units("A line with αβ 🦆.\n")
+            assert advanced > start and length == 0 and (advanced - start) % line == 0
+            s.key("ctrl+u")
+            assert s.selection()[0] < advanced
+            s.trigger("editor.toggle_vim_mode")
+            s.select(start + 99 * line, line)
+            assert s.selection() == [start + 99 * line, line]
+            assert s.source() == src
+        s.trigger("editor.expand_all")
+        assert s.selection() == [units(prefix + "= Second\n") + 99 * line, line]
+        print("PASS UTF-16 and Vim movements across folded and expanded Unicode text", flush=True)
+
+
 if __name__ == "__main__":
-    methods = dict(editing=editing, enclosing=enclosing, sticky=sticky)
+    methods = dict(editing=editing, enclosing=enclosing, sticky=sticky, selection=selection)
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", action="append", choices=methods)
     args = configure(ap)

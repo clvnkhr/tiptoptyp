@@ -1,5 +1,37 @@
 namespace tiptoptyp
 
+test "direct edits and untrusted replacements record the same canonical history" {
+    for old in ["","aaaaa","abababab","a😀😀😀b","élève\r\nββ","किताब\n猫🐾"] {
+        for i in 0..old.len()+1 {
+            for j in i..old.len()+1 {
+                let cut=Span {start:i,end:j}
+                if !cut.valid(old) { continue }
+                for value in ["","a","aa","ab","é","😁","β","猫\r\n"] {
+                    let next=splice(old,cut,value)
+                    let after=after_edit(cut,value)
+                    let expected=difference(old,next,cut,after,0)
+                    let prefix=0u64
+                    while prefix<old.len() && prefix<next.len() && old.byte(prefix)==next.byte(prefix) { prefix+=1 }
+                    assert expected.at==old.floor_char_boundary(prefix)
+                    let d=Document {owner:19,lang:.Typst,source:old.clone(),selection:cut}
+                    if !d.edit(cut,value,after) { assert next==old;continue }
+                    let p:view Patch=d.history.nodes[0]
+                    assert p.at==expected.at && p.removed==expected.removed && p.added==expected.added
+                    assert d.source==next && d.undo() && d.source==old && d.redo(false) && d.source==next
+                }
+            }
+        }
+    }
+}
+test "history capacity reset detaches the incoming patch from the discarded tree" {
+    let d=Document {owner:9,lang:.Typst,source:"abc"}
+    assert d.edit(Span.caret(3),"X",Span.caret(4))
+    d.history.bytes=32000000
+    assert d.edit(Span.caret(4),"Y",Span.caret(5))
+    assert d.history.nodes.len()==1 && d.history.nodes[0].parent==0
+    assert d.undo() && d.source=="abcX" && d.redo(false) && d.source=="abcXY"
+}
+
 test "native selection never splits a surrogate or a UTF-8 codepoint" {
     let s = "a🍎水é\nz"
     assert byte_at(s, 2).is_none()
@@ -39,4 +71,19 @@ test "language and path admission" {
     assert !inside("/p2/b", "/p")
     assert !inside("/p/../b", "/p")
     assert inside("/p/note.typ", "/p")
+}
+
+test "history replay borrows the first source across jumps and rejects invalid intermediate text" {
+    let d=Document {owner:1,lang:.Typst,source:"🎼"}
+    assert d.update("α",Span {}) && d.update("",Span {}) && d.update("dog",Span {})
+    assert d.restore(1) && d.update("β",Span {}) && d.update("πβ",Span {})
+    let text=["🎼","α","","dog","β","πβ"]
+    for i in 0..text.len() {
+        for j in 0..text.len() { assert d.history.between(text[i],i,j)==.Some(text[j].clone()) }
+    }
+    assert d.history.between("cat",3,2).is_none()
+    d.history.nodes[3].removed="incorrect"
+    assert d.history.between("dog",3,5).is_none()
+    d.history.nodes[2].at=18446744073709551615u64
+    assert d.history.between("dog",3,1).is_none()
 }
