@@ -116,7 +116,7 @@ fn Workspace.annotations(w:Workspace,resolved:str="") needs { Native } {
     let projection=if d.folds.is_empty() { Projection {} } else { project(d.source,d.folds) }
     let displayed:view str=if d.folds.is_empty() { d.source } else { projection.text }
     for issue in w.issues {
-        if issue.key!=d.key() || !w.issue_link(issue) || !issue.span.valid(d.source) { continue }
+        if issue.key!=d.key() || !w.issue_current(issue) || !issue.span.valid(d.source) { continue }
         let role=if issue.provider=="Unicode" { "unicode" } else if issue.severity==1 { "error" } else if issue.severity==2 { "warning" } else { "info" }
         let range=if role=="error" { error_span(d.source,issue.span) } else { issue.span }
         let span=projection.visible(range)

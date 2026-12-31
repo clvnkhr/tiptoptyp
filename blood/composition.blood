@@ -91,6 +91,7 @@ fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
 struct InputLocation { cursor:ui.ImeCursor=ui.ImeCursor.inactive(),composing:bool=false }
 fn Frame.clear_sheets(mut frame:Frame) {
     frame.sheets.clear()
+    frame.tracks.clear()
     frame.shifted=false
     frame.effect_ink=.None
     frame.input=InputLocation {}

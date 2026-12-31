@@ -1,5 +1,7 @@
 # tiptoptyp
 
+[Feature inventory](docs/blood-parity-inventory.md) · [Blood parity assessment](docs/blood-parity.md)
+
 A native desktop editor for **Typst and LaTeX**, written in Rust. Source editing,
 interactive previews, local spelling and grammar checks, Git comparisons and an
 optional Overleaf connection share one workspace. macOS is the primary tested

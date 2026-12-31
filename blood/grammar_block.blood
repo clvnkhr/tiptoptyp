@@ -30,6 +30,10 @@ fn GrammarBook.block_tokens(mut b:GrammarBook,language:str,source:str) -> Option
             let ink=b.tints.mapped.get(key) ?? Brush { underline:key=="link" }
             result.push(StyledToken { span:token.span,role:move key,ink })
         }
+    } else if tag is "tex" | "latex" {
+        for token in lex(source,.TeX).tokens {
+            result.push(StyledToken { span:token.span,role:token.role.clone() })
+        }
     } else {
         b.load()
         let id=b.table.fence_id(tag)?
@@ -53,8 +57,15 @@ fn GrammarBook.block_tokens(mut b:GrammarBook,language:str,source:str) -> Option
 // the line wraps of the small documentation window.
 fn GrammarBook.tip_colors(mut b:GrammarBook,mut rows:Vec<TipRow>) needs { Platform } {
     let i=0u64
+    let inline=false
     while i<rows.len() {
-        if rows[i].kind!="code" || rows[i].tag.is_empty() { i+=1;continue }
+        if rows[i].kind=="text" && rows[i].tag=="inline" {
+            if !rows[i].continued { inline=false }
+            inline=b.inline_tip(mut rows[i],inline)
+            i+=1
+            continue
+        }
+        if rows[i].kind!="code" { i+=1;continue }
         let first=i
         let text=""
         while i<rows.len() && rows[i].kind=="code" && rows[i].block==rows[first].block {
@@ -62,7 +73,9 @@ fn GrammarBook.tip_colors(mut b:GrammarBook,mut rows:Vec<TipRow>) needs { Platfo
             text.push(rows[i].text)
             i+=1
         }
-        let .Some(tokens)=b.block_tokens(rows[first].tag,text) else { continue }
+        let tag=if !rows[first].tag.is_empty() { rows[first].tag.clone() }
+            else if text.contains("\\") { "tex" } else if text.contains("#") { "typst" } else { "" }
+        let .Some(tokens)=b.block_tokens(tag,text) else { continue }
         let pos=0u64
         for j in first..i {
             if j>first && !rows[j].continued { pos+=1 }
@@ -76,6 +89,57 @@ fn GrammarBook.tip_colors(mut b:GrammarBook,mut rows:Vec<TipRow>) needs { Platfo
             pos=end
         }
     }
+}
+// Inline code can wrap across rows. Delimiters are removed from the
+// displayed text while token spans stay in its UTF-8 coordinate space.
+fn GrammarBook.inline_tip(mut b:GrammarBook,mut row:TipRow,active:bool) -> bool needs { Platform } {
+    let text=row.text.clone()
+    let clean=""
+    let code=active
+    let at=0u64
+    while at<text.len() {
+        let end=at
+        while end<text.len() && (text.byte(end)!=96 || escaped_at(text,end)) { end+=1 }
+        let piece=text[at..end].clone()
+        let offset=clean.len()
+        clean.push(piece)
+        if code && !piece.is_empty() {
+            let tag=if piece.contains("\\") { "tex" } else if piece.contains("#") { "typst" } else { "" }
+            if !tag.is_empty() && b.block_tokens(tag,piece) is .Some(tokens) && !tokens.is_empty() {
+                for token in tokens {
+                    row.colors.push(StyledToken { span:Span { start:offset+token.span.start,end:offset+token.span.end },role:token.role.clone(),ink:token.ink })
+                }
+            } else {
+                row.colors.push(StyledToken { span:Span { start:offset,end:clean.len() },role:"interpolated" })
+            }
+        }
+        if end==text.len() { break }
+        code= !code
+        at=end+1
+    }
+    row.text=move clean
+    code
+}
+fn Sheet.tip_prose(mut sh:Sheet,row:TipRow,box:ui.Rect,theme:Theme,font:FieldMetrics,normal:ui.Color) needs { ui.WindowHost } {
+    let at=0u64
+    let x=box.x
+    for token in row.colors {
+        if token.span.start<at || token.span.end>row.text.len() { continue }
+        let plain=row.text[at..token.span.start].clone()
+        let width=font.label_width(plain)
+        sh.text(rect(x,box.y,width+2.0,box.h),plain,normal,13.0,ui.FACE_REGULAR)
+        x+=width
+        let piece=token.span.text(row.text)
+        let mono=font
+        mono.face=ui.FACE_MONO
+        let size=mono.label_width(piece)
+        sh.fill(rect(x,box.y+1.0,size,box.h-2.0),theme.ink("muted").with_alpha(0.09),2.0)
+        sh.text(rect(x,box.y,size+2.0,box.h),piece,token.ink.fg ?? theme.ink(style_palette(token.role)),13.0,ui.FACE_MONO)
+        x+=size
+        at=token.span.end
+    }
+    let tail=row.text[at..row.text.len()].clone()
+    sh.text(rect(x,box.y,box.right()-x,box.h),tail,normal,13.0,ui.FACE_REGULAR)
 }
 fn Sheet.tip_code(mut sh:Sheet,row:TipRow,box:ui.Rect,theme:Theme) {
     let pos=0u64
@@ -106,4 +170,14 @@ test "embedded colors have bounded, exact payload ownership" {
     for i in 0..36 { cache.store("rs","code $i",[]) }
     assert cache.items.len()==32 && cache.items[0].source=="code 4"
     assert cache.items[31].source=="code 35" && cache.bytes<2048
+}
+test "hover inline code keeps prose and colors TeX across wrapped rows" {
+    provide { Platform } {
+    let book=GrammarBook {}
+    let first=TipRow { kind:"text",text:"Use `\\frac{" }
+    let open=book.inline_tip(mut first,false)
+    assert open && first.text=="Use \\frac{" && !first.colors.is_empty()
+    let next=TipRow { kind:"text",text:"x}` here",continued:true }
+    assert !book.inline_tip(mut next,open) && next.text=="x} here" && !next.colors.is_empty()
+    }
 }

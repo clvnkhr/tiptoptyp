@@ -3093,3 +3093,19 @@ can intern up to 32,768 paths. At the limit, additional scopes inherit
 the parent style. Typst tags use the same scheme with per-property user
 overrides applied last. Settings uses these defaults for drafts without
 writing inherited values to the profile.
+
+### Blood pane scrollbar gestures
+
+A press owns a snapshot of the track geometry, thumb grip, target and
+document or workspace identity. Moving the pointer maps the grip to a
+clamped offset. Release consumes the hold. Window blur, resize and wheel
+input cancel it. Editor and sidebar updates check their original owner
+before applying a position. Tracks are rebuilt with the presented frame.
+
+### Blood inline diagnostics
+
+Editing maps visible diagnostic spans through the change and retires their
+navigation IDs. The retained messages remain visible until the corresponding
+provider publishes a replacement. An independent provider's publication
+preserves those messages. A replacement with no diagnostics clears them.
+Fold changes may discard retained spans when their projection is unavailable.

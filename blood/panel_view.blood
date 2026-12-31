@@ -39,7 +39,7 @@ fn PanelList.bar(l:PanelList,mut sh:Sheet,mut frame:Frame,p:Swatches,focused:boo
     sh.text(rect(x,0.0,count,height),"${l.found} / ${l.items.len()}",p.muted,11.5*k,ui.FACE_MEDIUM,.Right)
     height
 }
-fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swatches,focused:bool,k:f32) {
+fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swatches,focused:bool,k:f32,index:u64) {
     let b=sh.bounds
     frame.hit(b,"panel.body")
     let top=l.bar(mut sh,mut frame,p,focused,k)
@@ -96,7 +96,6 @@ fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swa
     }
     let last=l.last()
     if last>0 && l.visible>0 {
-        let h=std.num.max(10.0,available*l.visible.to_f32()/l.lines.len().to_f32())
-        sh.fill(rect(b.w-5.0,top+(available-h)*l.start.to_f32()/last.to_f32(),3.0,h),p.muted,1.5)
+        sh.scroll_track(mut frame,rect(b.w-10.0,top,10.0,available),last.to_f32(),l.start.to_f32(),l.visible.to_f32(),.Panel(index),p.muted)
     }
 }

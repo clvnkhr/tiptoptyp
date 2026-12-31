@@ -230,6 +230,10 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
         s.stage.frame.hit(rect(b.x+inset-5.0,b.y+y,ui.nonneg_f32(b.w-inset-2.0),pitch),if headings { "tex.heading.${row.value}" } else { "explore" },row.value,row.label,i)
         y+=pitch
     }
+    if size>s.rail[i].page && bottom>at {
+        sheet.scroll_track(mut s.stage.frame,rect(b.w-10.0,at,10.0,bottom-at),
+            (size-s.rail[i].page).to_f32(),skip.to_f32(),s.rail[i].page.to_f32(),.Rail(i),p.muted)
+    }
     if name=="Git" && size==0 { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
 }
 
@@ -329,7 +333,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
         } else {
             let i=s.panel_index()
             let first=s.stage.frame.hits.len()
-            s.lists[i].draw(mut panel,mut s.stage.frame,s.theme,p,s.focus is .PanelQuery(_),k)
+            s.lists[i].draw(mut panel,mut s.stage.frame,s.theme,p,s.focus is .PanelQuery(_),k,i)
             s.stage.frame.clip_hits(first,panel.bounds)
         }
         s.stage.frame.sheets.push(move panel)

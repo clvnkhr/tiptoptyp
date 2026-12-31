@@ -91,6 +91,7 @@ fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindin
     a.sticky=move sticky
     a.seen=.None
     a.annotations.clear()
+    for e in a.errors { a.annotations.push(Token { span:e.span,role:"error" }) }
     a.islands.clear()
     a.marked=.None
 }

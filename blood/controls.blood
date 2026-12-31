@@ -170,7 +170,10 @@ fn paint_cell(mut v:ui.View<ViewEvent>,b:Controls,i:u64,c:Control,faces:Interfac
                 let small=c.action=="tabs.close" || c.symbol=="chevron.down"
                 let pt = (if small { 12.0 } else if c.action=="tabs.pin" { 14.0 } else { 15.0 })*scale
                 let side=std.num.min(w,pt+4.0*scale)
-                v.icon_styled("icon",c.symbol,ui.Size { w:side,h:side },ui.IconSpec { pt_size:pt,weight:1u8 },body)
+                if c.symbol=="tiptop.tex" || c.symbol=="tiptop.typst" {
+                    let mark=v.style(ui.Style { color:.Some(ink),font:ui.Font { face:ui.FACE_BOLD,explicit_face:true,size_pt:pt*0.86 } })
+                    v.text("icon",if c.symbol=="tiptop.tex" { "TeX" } else { "t" },mark)
+                } else { v.icon_styled("icon",c.symbol,ui.Size { w:side,h:side },ui.IconSpec { pt_size:pt,weight:1u8 },body) }
             }
             if !c.label.is_empty() {
                 let text=if save && p.primary.is_none() && !c.symbol.is_empty() { v.style(ui.Style { color:.Some(p.ink),font }) } else { body }
@@ -246,7 +249,7 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32,anchor:u64) {
             let look: Treatment = if i == w.active { .Selected } else { .Flat }
             let name = tab_display(d.name(),width-buttons-27.0,d.dirty())
             let hint = if d.path.is_empty() { d.name() } else { d.path.clone() }
-            let symbol = match d.lang { .Typst => "textformat", .TeX => "function", .Markdown => "text.alignleft", _ => "doc" }
+            let symbol = match d.lang { .Typst => "tiptop.typst", .TeX => "tiptop.tex", .Markdown => "text.alignleft", _ => "doc" }
             b.add(control("tabs.select",name,symbol,width-buttons,hint).styled(look).owner_id(d.owner))
             if d.lang.compiles() {
                 let eye=tab_eye(d.owner,preview,pinned)

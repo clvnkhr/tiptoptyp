@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 fn file_symbol(path:str) -> str {
     match language(path) {
-        .Typst|.TeX=>"doc.text",.Markdown=>"doc.plaintext",.Image=>"photo",.Pdf=>"doc.richtext",
+        .Typst=>"tiptop.typst",.TeX=>"tiptop.tex",.Markdown=>"doc.plaintext",.Image=>"photo",.Pdf=>"doc.richtext",
         .Bib=>"books.vertical",.Json=>"curlybraces",
         .Text=>match extension(path) {
             "csv"|"tsv"=>"tablecells",
@@ -209,4 +209,10 @@ fn Screen.badge_hint(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
     sh.text(line_box(body,pt),note,p.ink,pt,ui.FACE_REGULAR,.Center)
     s.stage.frame.sheets.push(move sh)
     s.hint=move note
+}
+
+test "TeX and Typst use distinct file marks" {
+    assert file_symbol("paper.tex")=="tiptop.tex"
+    assert file_symbol("chapter.typ")=="tiptop.typst"
+    assert file_symbol("notes.md")!="tiptop.tex"
 }

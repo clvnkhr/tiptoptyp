@@ -1,0 +1,73 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum PaneScrollTarget { Editor, Rail(u64), Panel(u64) }
+struct ScrollTrack { box:ui.Rect, maximum:f32, thumb:f32, value:f32, target:PaneScrollTarget }
+struct ScrollHold { track:ScrollTrack, grip:f32, owner:u64, root:str }
+fn ScrollTrack.top(t:ScrollTrack) -> f32 {
+    t.box.y+(t.box.h-t.thumb)*std.num.clamp(t.value,0.0,t.maximum)/t.maximum
+}
+fn ScrollTrack.at(t:ScrollTrack,y:f32,grip:f32) -> f32 {
+    let travel=t.box.h-t.thumb
+    if travel<=0.0 { return 0.0 }
+    std.num.clamp((y-t.box.y-grip)/travel,0.0,1.0)*t.maximum
+}
+fn ScrollTrack.grip(t:ScrollTrack,y:f32) -> f32 {
+    let top=t.top()
+    if y>=top && y<top+t.thumb { y-top } else { t.thumb*0.5 }
+}
+fn Sheet.scroll_track(mut sh:Sheet,mut frame:Frame,local:ui.Rect,maximum:f32,value:f32,visible:f32,target:PaneScrollTarget,ink:ui.Color) {
+    if maximum<=0.0 || local.h<=0.0 || visible<=0.0 { return }
+    let thumb=std.num.min(local.h,std.num.max(20.0,local.h*visible/(maximum+visible)))
+    if thumb>=local.h { return }
+    let box=rect(sh.bounds.x+local.x,sh.bounds.y+local.y,local.w,local.h)
+    let track=ScrollTrack { box,maximum,thumb,value,target }
+    let top=track.top()-sh.bounds.y
+    sh.fill(rect(local.right()-5.0,top,4.0,thumb),ink.with_alpha(0.50),2.0)
+    let index=frame.tracks.len()
+    frame.tracks.push(track)
+    frame.hit(box,"scroll.track","", "Scroll",index)
+}
+fn Screen.cancel_scroll(mut s:Screen) {
+    if s.scroll_hold.is_some() {
+        s.scroll_hold=.None
+        s.stage.dirty=true
+    }
+}
+fn Screen.scroll_apply(mut s:Screen,hold:ScrollHold,y:f32) {
+    let value=hold.track.at(y,hold.grip)
+    match hold.track.target {
+        .Editor=>if s.owner==hold.owner { s.code.scroll=value },
+        .Rail(i)=>if s.chrome.root==hold.root {
+            let names=shelf_names()
+            if i<names.len() { s.shelves.scroll.insert(names[i].clone(),std.f32.round(value).to_u64()) }
+        },
+        .Panel(i)=>if i<s.lists.len() && s.panel_index()==i {
+            s.lists[i].start=std.f32.round(value).to_u64()
+            s.lists[i].selected=.None
+        },
+    }
+    s.stage.dirty=true
+}
+fn Screen.scroll_motion(mut s:Screen,kind:str,y:f32) -> bool {
+    let .Some(hold)=std.mem.replace(mut s.scroll_hold,.None) else { return false }
+    if kind=="down" { return false }
+    s.scroll_apply(hold,y)
+    if kind=="move" { s.scroll_hold=.Some(move hold) }
+    true
+}
+fn Screen.scroll_press(mut s:Screen,h:Hot,y:f32) -> bool {
+    if h.name!="scroll.track" || h.owner>=s.stage.frame.tracks.len() { return false }
+    let track=s.stage.frame.tracks[h.owner]
+    let hold=ScrollHold { grip:track.grip(y),track,owner:s.owner,root:s.chrome.root.clone() }
+    s.scroll_apply(hold,y)
+    s.scroll_hold=.Some(move hold)
+    true
+}
+test "scroll tracks preserve grip and clamp both endpoints" {
+    let t=ScrollTrack { box:rect(10.0,100.0,10.0,200.0),maximum:800.0,thumb:40.0,value:400.0,target:.Editor }
+    assert t.top()==180.0 && t.grip(190.0)==10.0
+    assert t.at(190.0,10.0)==400.0
+    assert t.at(0.0,10.0)==0.0 && t.at(500.0,10.0)==800.0
+    assert t.grip(120.0)==20.0
+}

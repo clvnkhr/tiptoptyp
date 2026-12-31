@@ -72,6 +72,7 @@ struct Screen {
     shelf_order:Vec<u64>=default_shelves()
     files:FileDrag=FileDrag {}
     rail_press:Option<RailPress>=.None
+    scroll_hold:Option<ScrollHold>=.None
     strip:TabStrip=TabStrip {}
     shelves:ShelfLayout=ShelfLayout {}
     alternate:ShelfLayout=ShelfLayout { open:["Files","Git"] }

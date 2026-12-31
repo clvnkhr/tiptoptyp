@@ -188,7 +188,7 @@ fn Screen.show_tip(mut s:Screen,move detail:TipContent) needs { Platform } {
     s.tip=.Shown(SourceCard { target:t,box:rect(x,y,width,height),detail:move detail,lines:move lines })
     s.stage.dirty=true
 }
-fn Screen.paint_tip(mut s:Screen,p:Swatches) {
+fn Screen.paint_tip(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
     // Wait for the image's real aspect ratio before drawing the first card.
     let .Shown(card)=s.tip else { return }
     let r=card.box
@@ -226,7 +226,9 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) {
             else {
                 if line.kind=="code" { sheet.fill(rect(6.0,y,r.w-12.0,17.0),p.muted.with_alpha(0.07)) }
                 let tint=if card.detail.kind=="Diagnostic" && line.text.starts_with("Hint: ") { p.ink } else { ink }
-                if line.colors.is_empty() { sheet.text(box,line.text,tint,13.0,ui.FACE_USER) }
+                if line.kind=="text" && !line.colors.is_empty() {
+                    sheet.tip_prose(line,box,s.theme,s.stage.field_metrics(13.0),tint)
+                } else if line.colors.is_empty() { sheet.text(box,line.text,tint,13.0,ui.FACE_USER) }
                 else { sheet.tip_code(line,box,s.theme) }
             }
             y+=17.0
@@ -354,7 +356,7 @@ fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
                 while start<line.len() && line.byte(start)==35 { start+=1 }
                 if start<line.len() && line.byte(start)==32 { kind="heading";value=line[start..line.len()].trim() }
             } else if line.trim()=="---" { kind="rule" }
-            else { value=value.replace("`","").replace("**","") }
+            else { value=value.replace("**","") }
             if !fenced && value.is_empty() { blank=true;continue }
             if blank && !result.is_empty() && kind=="text" && result[result.len()-1].kind=="text" {
                 result.push(TipRow { kind:"text",text:"" })
@@ -364,7 +366,8 @@ fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
         if value.is_empty() { result.push(TipRow { kind:move kind,text:"",tag:tag.clone(),block }) }
         else {
             for row in visual_rows(value,columns,2) {
-                result.push(TipRow { kind:kind.clone(),text:row.span.text(value),tag:tag.clone(),block,continued:row.span.start>0 })
+                result.push(TipRow { kind:kind.clone(),text:row.span.text(value),
+                    tag:if (markdown || d.kind=="Diagnostic") && !fenced && kind=="text" { "inline" } else { tag.clone() },block,continued:row.span.start>0 })
                 if result.len()>=15 { break }
             }
         }
@@ -381,6 +384,11 @@ test "the hover card formats Tinymist markup and keeps literal TeX excerpts" {
     assert rows[3].text=="42pt" && rows[0].tag=="typc" && rows[0].block!=rows[3].block
     tip.title="source.tex:1"
     assert tip.rows(68)[0].text=="```typc"
+}
+test "diagnostic hover rows preserve inline code delimiters for coloring" {
+    let card=TipContent { token:1,kind:"Diagnostic",title:"Typst",text:"The `#` character is invalid" }
+    let rows=card.rows(68)
+    assert rows.len()==1 && rows[0].tag=="inline" && rows[0].text==card.text
 }
 test "large function signatures leave room for documentation and preserve expansion" {
     let text="```typc\nlet example(\n  value: int,\n  a,\n  b,\n  c,\n  d,\n  e,\n  f,\n  g,\n  h,\n);\n```\n\n---\n\nComputes a result.\n\nFull documentation"

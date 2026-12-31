@@ -56,6 +56,7 @@ fn Screen.window_focus(mut s:Screen,focused:bool) {
         s.tree_hover=.Idle
         s.cancel_tab_drag()
         s.cancel_rail()
+        s.cancel_scroll()
         s.stage.dismiss_menu()
         s.effects.stop()
         let _=s.cancel_tip()

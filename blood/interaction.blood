@@ -47,7 +47,7 @@ fn ShellRoot.poll(mut r:ShellRoot,wait:bool=true) needs { Platform,ui.WindowHost
     }
 }
 fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Platform,ui.WindowHost } {
-    if s.stage.window_event(e) { s.cancel_tab_drag();s.cancel_rail();s.reflow();return }
+    if s.stage.window_event(e) { s.cancel_tab_drag();s.cancel_rail();s.cancel_scroll();s.reflow();return }
     if s.blurred && (e.kind==7u32 || e.kind==8u32) { s.window_focus(true) }
     match e.kind {
         10u32=>s.emit("window.close"),
@@ -58,7 +58,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
         _=>{
             let .Some(event)=s.stage.host.event_input(e,s.stage.x,s.stage.y) else { return }
             match event {
-                .Resize { width,height }=>{ s.cancel_tab_drag();s.cancel_rail();s.dismiss_context();s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
+                .Resize { width,height }=>{ s.cancel_tab_drag();s.cancel_rail();s.cancel_scroll();s.dismiss_context();s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
                 .Commit { text,.. }=>s.commit_text(text),
                 .Preedit { text,cursor_start,.. }=>s.compose(text,cursor_start.to_u64()),
                 .Down { x,y }=>s.pointer("down",x,y,e.mods.to_u64(),mut clipboard),
@@ -72,6 +72,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
 }
 fn wheel_flags(s:str) -> u64 { match s { "cmd"=>1,"ctrl"=>8,_=>0 } }
 fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
+    s.cancel_scroll()
     s.cancel_rail()
     if s.chunk.is_some() && s.chunk_scroll(x,y,dy) { return }
     if s.stage.menu_wheel(dy,x,y) { return }
@@ -195,6 +196,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y
     s.pointer_trail(kind,x,y)
+    if s.scroll_hold.is_some() && s.scroll_motion(kind,y) { return }
     if s.field_pointer.held.is_some() && s.field_motion(kind,x,y) { return }
     if s.strip.press.is_some() && s.tab_pointer(kind,x,y,mods,mut clipboard) { return }
     if s.rail_press.is_some() && s.rail_pointer(kind,x,y) { return }
@@ -253,6 +255,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         return
     }
     if kind=="down" {
+        if !context && hit is .Some(track) && s.scroll_press(track,y) { return }
         if hit is .Some(target) {
             if context {
                 s.hide_suggestions()

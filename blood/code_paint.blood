@@ -230,9 +230,8 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,mode:C
     }
     let extent=a.lines.len().to_f32()*a.height
     if !comparing && extent>b.h {
-        let h=std.num.max(23.0,b.h*b.h/extent)
         let scrollbar=Sheet { bounds:b }
-        scrollbar.fill(rect(b.w-5.0,(b.h-h)*a.scroll/(extent-b.h+a.height),4.0,h),p.muted.with_alpha(0.50),2.0)
+        scrollbar.scroll_track(mut frame,rect(b.w-10.0,0.0,10.0,b.h),ui.nonneg_f32(extent-b.h+a.height),a.scroll,b.h,.Editor,p.muted)
         frame.sheets.push(move scrollbar)
     }
 }
