@@ -98,6 +98,7 @@ fn shortcut_terms(id:str) -> str {
         "file.import_citation"=>"bibliography bibtex biblatex doi arxiv zbmath hexagon journal publisher ris references search papers authors titles canonical citation key pattern",
         "view.undo_history"|"edit.redo_alternate"=>"history edit undo redo tree branch",
         "view.compare_undo_versions"=>"diff compare revision history edit undo tree branch",
+        "edit.assistant"=>"ai ask prompt editor inline rewrite selection openai opencode lm studio",
         "edit.toggle_comment"=>"comment uncomment selection percent slash",
         "edit.find"=>"search document text source terminal",
         "edit.find_replace"=>"search substitution replace regex",

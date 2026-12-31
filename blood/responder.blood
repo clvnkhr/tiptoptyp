@@ -14,6 +14,7 @@ enum Responder {
     Comparison
     History
     GitMessage
+    Assistant
     Versions
     Find(FindPart)
     Preview(PreviewFocus)
@@ -40,7 +41,7 @@ fn list_panel(name:str) -> Option<ListPanel> {
 }
 fn Responder.id(f:Responder) -> str {
     match f {
-        .Source=>"source",.Comparison=>"comparison",.History=>"undo",.GitMessage=>"git.message",.Versions=>"versions",
+        .Source=>"source",.Comparison=>"comparison",.History=>"undo",.GitMessage=>"git.message",.Assistant=>"ask.field",.Versions=>"versions",
         .Find(part)=>part.id(),.Preview(part)=>part.id(),
         .Shelf(i)=>"rail.$i",.ShelfQuery(_)=>"rail.search",
         .Panel(p)=>p.title(),.PanelQuery(_)=>"panel.search",
@@ -55,7 +56,7 @@ fn Responder.viewer(f:Responder) -> PreviewFocus {
 }
 fn Responder.field(f:Responder) -> bool {
     match f {
-        .GitMessage|.Find(_)|.Preview(.Query)|.Preview(.Page)|.PanelQuery(_)|.ShelfQuery(_)=>true,
+        .GitMessage|.Assistant|.Find(_)|.Preview(.Query)|.Preview(.Page)|.PanelQuery(_)|.ShelfQuery(_)=>true,
         .Source|.Comparison|.History|.Versions|.Shelf(_)|.Panel(_)|.Terminal|.TerminalQuery|.Preview(.Canvas)=>false,
     }
 }
@@ -70,7 +71,7 @@ fn Responder.handoff(f:Responder) -> str {
 }
 fn responder(name:str) -> Option<Responder> {
     match name {
-        "source"=>.Some(.Source),"comparison"=>.Some(.Comparison),"undo"=>.Some(.History),"git.message"=>.Some(.GitMessage),"versions"=>.Some(.Versions),
+        "source"=>.Some(.Source),"comparison"=>.Some(.Comparison),"undo"=>.Some(.History),"git.message"=>.Some(.GitMessage),"ask.field"=>.Some(.Assistant),"versions"=>.Some(.Versions),
         "find.query"=>.Some(.Find(.Query)),"find.replacement"=>.Some(.Find(.Replacement)),
         "preview"=>.Some(.Preview(.Canvas)),"preview.query"=>.Some(.Preview(.Query)),"preview.page"=>.Some(.Preview(.Page)),
         "Problems"=>.Some(.Panel(.Problems)),"Activity"=>.Some(.Panel(.Activity)),
@@ -94,6 +95,7 @@ fn Screen.leave_focus(mut s:Screen) {
     match s.focus {
         .Source=>s.code.marked=.None,
         .GitMessage=>s.commit.field.leave(),
+        .Assistant=>s.askbox.field.leave(),
         .Find(.Query)=>s.query.leave(),
         .Find(.Replacement)=>s.replacement.leave(),
         .PanelQuery(p)=>s.lists[p.index()].query.leave(),
@@ -107,6 +109,7 @@ fn Screen.leave_focus(mut s:Screen) {
 }
 fn Screen.set_focus(mut s:Screen,to:Responder) {
     if s.focus==to { return }
+    if s.focus==.Assistant { s.drop_ask(true) }
     s.leave_focus()
     s.focus=to
 }
@@ -124,6 +127,7 @@ fn Screen.restore_focus(mut s:Screen,name:str) {
         .ShelfQuery(i)=>s.chrome.sidebar && s.shelves.open.contains(shelf_names()[i]),
         .History=>s.graph.order.len()>1,
         .GitMessage=>s.commit_available(),
+        .Assistant=>s.askbox.id!=0,
         .Comparison=>s.diff.open(),
         .Versions=>s.versions.is_some(),
         .Source=>true,
@@ -136,7 +140,7 @@ fn Screen.take_prefix(mut s:Screen,now:u64) -> bool {
     press.owner==s.focus && now>=press.at && now-press.at<3000000000
 }
 test "responder names preserve the owner across temporary focus transfers" {
-    let panes:Vec<Responder>=[.Source,.Comparison,.History,.GitMessage,.Versions,.Find(.Query),.Find(.Replacement),
+    let panes:Vec<Responder>=[.Source,.Comparison,.History,.GitMessage,.Assistant,.Versions,.Find(.Query),.Find(.Replacement),
         .Preview(.Canvas),.Preview(.Query),.Preview(.Page),.Panel(.Activity),.Panel(.Problems),
         .PanelQuery(.Problems),.PanelQuery(.Activity),.Terminal,.TerminalQuery]
     for id in 0..shelf_names().len() {

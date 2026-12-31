@@ -1,0 +1,126 @@
+namespace tiptoptyp
+
+// This is the only inline-edit shape that may reach a provider. The local
+// plan also knows how to resolve explicitly attached files. It never crosses
+// the network boundary.
+const ASK_FILE_LIMIT:u64=8
+const ASK_BYTES:u64=196608
+const ASK_AROUND:u64=4096
+@derive(Copy,Eq,std.Json)
+enum AskScope { Prompt,Selection,Nearby,Document }
+fn AskScope.title(scope:AskScope) -> str {
+    match scope {
+        .Prompt=>"No source",.Selection=>"Selection",.Nearby=>"Near caret",.Document=>"Whole file",
+    }
+}
+@derive(std.Json)
+struct AskFile { path:str,text:str }
+@derive(std.Json)
+struct AskInput {
+    instruction:str,language:str,target:str
+    before:str="",selection:str="",after:str=""
+    files:Vec<AskFile>=[]
+}
+@derive(std.Json)
+struct AskAttachment { relative:str,editor:Option<str>=.None }
+@derive(std.Json)
+struct AskPlan { root:str,source:AskInput,attachments:Vec<AskAttachment>=[] }
+@derive(std.Json)
+struct AskSubmission { instruction:str,scope:AskScope,files:Vec<str>=[] }
+enum Asked { Ready(AIRequest),Problem(str) }
+enum Planned { Ready(AskPlan),Problem(str) }
+
+fn ai_private_path(relative:str) -> bool {
+    if relative.is_empty() || relative.len()>1024 || relative.starts_with("/") || relative.contains("\\") { return true }
+    for c in relative.chars() { if c<32 || c==127 { return true } }
+    for part in relative.split("/") {
+        let name=part.ascii_lower_str()
+        if name.is_empty() || name.starts_with(".") || matches_name(name,"node_modules target vendor dist build prefs") { return true }
+        for pattern in ["credential","private_key","id_rsa","id_ed25519","password","secret","api_key","access_token"] {
+            if name.contains(pattern) { return true }
+        }
+    }
+    false
+}
+fn ai_file_allowed(relative:str) -> bool {
+    if ai_private_path(relative) { return false }
+    let kind=extension(relative)
+    matches_name(kind,"typ typst tex latex ltx sty cls dtx bib bibtex bst md markdown mdown txt rst org csv tsv json toml yaml yml xml ris bbl lua py rs blood js ts css html c h cpp jl r sh")
+}
+fn ai_plain_text(text:str) -> bool {
+    if text.len()>ASK_BYTES || text.contains("\u{0}") { return false }
+    for c in text.chars() { if c<9 || c>13 && c<32 { return false } }
+    true
+}
+fn AskInput.size(raw:AskInput) -> u64 {
+    let total=raw.instruction.len()+raw.before.len()+raw.selection.len()+raw.after.len()
+    for f in raw.files { total+=f.path.len()+f.text.len() }
+    total
+}
+fn ask_too_large() -> str { "Context exceeds 192 KiB. Choose less text or fewer files." }
+fn AskPlan.prepare(plan:AskPlan) -> Asked needs { Native } {
+    if !plan.source.files.is_empty() || plan.attachments.len()>ASK_FILE_LIMIT || plan.source.size()>ASK_BYTES { return .Problem(ask_too_large()) }
+    let input=plan.source.clone()
+    let root="{\"root\":${quote(plan.root)}}"
+    for f in plan.attachments {
+        if !ai_file_allowed(f.relative) || !plan.root.starts_with("/") || plan.root=="/" || input.files.any({ row=>row.path==f.relative }) {
+            return .Problem("Review the chosen files before sending.")
+        }
+        let text=if f.editor is .Some(source) { source.clone() } else { invoke("contextText",root,f.relative) }
+        if text.is_empty() || !ai_plain_text(text) {
+            return .Problem("An attachment is empty, too large or unavailable. Choose regular text files.")
+        }
+        input.files.push(AskFile { path:f.relative.clone(),text:move text })
+        if input.size()>ASK_BYTES { return .Problem(ask_too_large()) }
+    }
+    .Ready(AIRequest { task:.Rewrite,input:std.json.encode(input) })
+}
+fn ask_range(s:str,target:Span,scope:AskScope) -> Option<Span> {
+    if !target.valid(s) { return .None }
+    match scope {
+        .Prompt=>.Some(Span.caret(target.start)),
+        .Selection=>if target.empty() { .None } else { .Some(target) },
+        .Document=>.Some(Span { start:0,end:s.len() }),
+        .Nearby=>{
+            let start=target.start-std.num.min(target.start,ASK_AROUND)
+            while !s.is_char_boundary(start) { start+=1 }
+            .Some(Span { start,end:s.floor_char_boundary(std.num.min(s.len(),target.end+ASK_AROUND)) })
+        },
+    }
+}
+fn Document.ask_plan(d:Document,root:str,query:AskSubmission) -> Planned {
+    let r=d.selection
+    let prompt=query.instruction.trim()
+    if prompt.is_empty() { return .Problem("Describe the change you want.") }
+    if prompt.len()>16384 || !ai_plain_text(prompt) { return .Problem("Use a text prompt of up to 16 KiB.") }
+    let .Some(span)=ask_range(d.source,r,query.scope) else { return .Problem("Choose a different source range.") }
+    if span.end-span.start+prompt.len()>ASK_BYTES { return .Problem(ask_too_large()) }
+    let data=AskInput { instruction:move prompt,language:d.lang.name(),target:if r.empty() { "insert" } else { "replace" } }
+    if query.scope!=.Prompt {
+        data.before=d.source[span.start..r.start].clone()
+        data.selection=r.text(d.source)
+        data.after=d.source[r.end..span.end].clone()
+    }
+    .Ready(AskPlan { root:root.clone(),source:move data })
+}
+fn Workspace.ask_plan(w:Workspace,query:AskSubmission,offered:Vec<str>) -> Planned {
+    let plan=w.tabs[w.active].ask_plan(w.root,query)
+    if query.files.is_empty() { return move plan }
+    if query.files.len()>ASK_FILE_LIMIT { return .Problem("Choose at most eight files.") }
+    if plan is .Problem(_) { return move plan }
+    let .Ready(batch)=move plan else { return .Problem("Check the source range.") }
+    let total=batch.source.size()
+    for path in query.files {
+        if !ai_file_allowed(path) || !offered.contains(path) || batch.attachments.any({ f=>f.relative==path }) { return .Problem("Review the chosen files.") }
+        let full=std.path.join(w.root,path)
+        if full==w.tabs[w.active].path || !inside(full,w.root) { return .Problem("Choose a different workspace file.") }
+        let f=AskAttachment { relative:path.clone() }
+        if w.tabs.find_index({ d=>d.path==full }) is .Some(i) {
+            total+=w.tabs[i].source.len()
+            if total>ASK_BYTES { return .Problem(ask_too_large()) }
+            f.editor=.Some(w.tabs[i].source.clone())
+        }
+        batch.attachments.push(move f)
+    }
+    .Ready(move batch)
+}

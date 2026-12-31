@@ -27,12 +27,11 @@ static NSString *packageStamp(NSString *folder) {
         st.st_ctimespec.tv_sec,st.st_ctimespec.tv_nsec,file];
 }
 
-static NSString *packageText(NSString *path, size_t limit) {
-    if (!path.isAbsolutePath || ![path.stringByResolvingSymlinksInPath isEqual:path]) return @"";
-    int fd=open(path.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW);
+static NSString *readRegularText(int fd, size_t limit, BOOL singleLink) {
     if (fd<0) return @"";
     struct stat st;
-    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 || st.st_size>limit) { close(fd); return @""; }
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || (singleLink && st.st_nlink!=1) ||
+        st.st_size<=0 || st.st_size>limit) { close(fd); return @""; }
     NSMutableData *bytes=[NSMutableData dataWithLength:st.st_size];
     size_t used=0;
     while (used<bytes.length) {
@@ -44,6 +43,30 @@ static NSString *packageText(NSString *path, size_t limit) {
     close(fd);
     if (used!=bytes.length || memchr(bytes.bytes,0,used)) return @"";
     return [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+static NSString *packageText(NSString *path, size_t limit) {
+    if (!path.isAbsolutePath || ![path.stringByResolvingSymlinksInPath isEqual:path]) return @"";
+    return readRegularText(open(path.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW),limit,NO);
+}
+
+// A selected file can have been replaced since discovery. Walk beneath
+// the original workspace, refusing links at every level and special files.
+static NSString *contextText(NSString *root, NSString *relative) {
+    if (!root.isAbsolutePath || [root isEqual:@"/"] || !relative.length || relative.isAbsolutePath ||
+        ![root.stringByResolvingSymlinksInPath isEqual:root]) return @"";
+    int fd=open(root.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    NSArray<NSString *> *parts=[relative componentsSeparatedByString:@"/"];
+    for (NSUInteger i=0; fd>=0 && i<parts.count; ++i) {
+        NSString *part=parts[i];
+        const char *name=part.fileSystemRepresentation;
+        if (!name || !*name || *name=='.' || strchr(name,'/')) { close(fd); return @""; }
+        int flags=O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC;
+        int next=openat(fd,name,flags|(i+1<parts.count ? O_DIRECTORY : 0));
+        close(fd);
+        fd=next;
+    }
+    return readRegularText(fd,196608,YES);
 }
 
 static NSString *readText(NSString *path, NSStringEncoding encoding) {
@@ -554,6 +577,7 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     if ([op isEqual:@"findScan"]) return scan(body,spec);
     NSFileManager *fm = NSFileManager.defaultManager;
     if ([op isEqual:@"resourceInfo"]) return TTJSON(resourceInfo(body) ?: @{});
+    if ([op isEqual:@"contextText"]) return contextText(spec[@"root"],body);
     if ([op isEqual:@"resourceText"]) return packageText(body,256) ?: @"";
     if ([op isEqual:@"packageHome"]) return TTIsolated() ? @"" : NSHomeDirectory().stringByResolvingSymlinksInPath;
     if ([op isEqual:@"packageManifest"]) return packageText([body stringByAppendingPathComponent:@"typst.toml"],1024*1024);

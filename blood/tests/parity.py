@@ -341,6 +341,7 @@ def inventory_palette(out):
     additions = {
         "build.compile": expected["build.compile"] + " compile pdf",
         "build.refresh_preview": "manual render once update paused private without saving",
+        "edit.assistant": "ai ask prompt editor inline rewrite selection openai opencode lm studio",
     }
     assert aliases == expected | additions, aliases.items() ^ (expected | additions).items()
 
@@ -348,7 +349,7 @@ def inventory_palette(out):
             f"{len(specs)} additional stable IDs in [Commands](../blood/palette.blood), plus the Settings destinations above. "
             f"The audit checks {len(expected)} shortcut aliases, the workspace and view metadata, "
             "refactor aliases, math labels and rule descriptions against Rust. "
-            "It also verifies search terms for Compile PDF and Refresh preview only. "
+            "It also verifies search terms for Compile PDF, Refresh preview only and Ask AI at cursor. "
             "The [palette tests](../blood/tests/palette.py) cover selected paths, file replacement, "
             "terminal focus, preview windows, Settings, direct conversions and one-rule fixes. "
             "The [Overleaf tests](../blood/tests/overleaf_detach.py) use disposable records and a local server. "

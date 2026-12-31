@@ -10,6 +10,7 @@ fn schedule(action: str, ms: u64, token: u64) needs { Native } {
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.retire_menu()
     w.connection.changed(w.prefs.ai())
+    w.ask_settings()
     w.cancel_format()
     w.fx_enabled=w.prefs.read("editor_effects.enabled").as_bool() ?? true
     w.writing.options=w.prefs.ltex()
@@ -266,12 +267,18 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     w.chrome()
 }
 
-fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
+fn Workspace.handle_event(mut w:Workspace,e:Event) needs { Native } {
+    w.dispatch_event(e)
+    if w.assistant is .Some(a) && !a.live(w) { w.end_ask() }
+}
+fn Workspace.dispatch_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
     if a=="group.scroll" || a=="group.size" { w.group_position(e);return }
     if a=="syntax.request" { schedule("syntax.tick",e.start,e.token);return }
     if a=="syntax.tick" { post("syntaxTick",e.token);return }
+    if a.starts_with("ask.") { w.ask_event(e);return }
+    if a=="done" && w.ask_result(e) { return }
     if a=="done" && w.connection_reply(e) { return }
     if a=="done" && w.inspected_drop(e) { return }
     if a=="files.imported" { w.import_done(e);return }
@@ -478,6 +485,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         "edit.undo" | "edit.redo" | "edit.redo_alternate" | "view.undo_history" | "view.compare_undo_versions" => {
             if w.history_action(a) { w.show(true) }
         },
+        "edit.assistant"=>w.begin_ask(e),
         "ink.pick"=>w.insert_symbol(e),
         "ink.engine"=>w.settings_patch("handwriting.engine",e.value),
         "editor.toggle_tex_mode" => w.toggle_mitex(),

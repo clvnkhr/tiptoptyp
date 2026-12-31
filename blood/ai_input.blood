@@ -1,0 +1,211 @@
+namespace tiptoptyp
+
+// Only one field accepts input. During review the original prompt (including
+// its local undo stack) is parked so that Back restores exactly what was sent.
+enum AskStage { Compose,Sending,Review(FieldEdit) }
+struct AskBox {
+    id:u64=0
+    selected:bool=false
+    scope:AskScope=.Nearby
+    field:FieldEdit=FieldEdit {}
+    phase:AskStage=.Compose
+    serial:u64=0
+    issue:str=""
+    files:Vec<str>=[]
+    choices:Vec<str>=[]
+    listing:bool=false
+    bounds:ui.Rect=blank()
+}
+fn AskBox.status(a:AskBox) -> str {
+    if a.id==0 { return "closed" }
+    match a.phase {
+        .Sending=>"waiting",.Review(_)=>"review",
+        .Compose=>if a.issue.is_empty() { "prompt" } else { "error" },
+    }
+}
+fn AskBox.report(a:AskBox) -> str {
+    let b=a.bounds
+    "{\"assistant\":{\"phase\":${quote(a.status())},\"selected\":${a.selected},\"scope\":${std.json.encode(a.scope)},\"attachments\":${a.files.len()},\"listing\":${a.listing},\"bytes\":${a.field.value().len()},\"issue\":${quote(a.issue)},\"bounds\":[${b.x},${b.y},${b.w},${b.h}]}}"
+}
+fn AskBox.back(mut a:AskBox) {
+    if std.mem.replace(mut a.phase,.Compose) is .Review(held) { a.field=move held }
+    a.issue=""
+    a.listing=false
+}
+fn Screen.drop_ask(mut s:Screen,notify:bool) {
+    let id=s.askbox.id
+    if id==0 { return }
+    s.askbox=AskBox {}
+    if s.stage.menu is .Some(d) && d.model.action.starts_with("ask.") { s.stage.dismiss_menu() }
+    if s.stage.down is .Some(hit) && hit.name.starts_with("ask.") { s.stage.down=.None }
+    s.field_pointer.clear()
+    s.stage.dirty=true
+    if notify { s.emit("ask.close","",0,0,id) }
+}
+fn Screen.start_ask(mut s:Screen,t:AskTarget) -> bool {
+    if s.blurred || s.owner!=t.key.owner || s.source_revision!=t.key.revision || s.chrome.groups.active!=t.group ||
+        s.versions.is_some() || s.layout.code.w<=0.0 || s.layout.code.h<=0.0 { return false }
+    s.stage.dismiss_menu()
+    s.dismiss_context()
+    s.hide_suggestions()
+    let _=s.cancel_tip()
+    s.set_focus(.Assistant)
+    let selected= !t.range.empty()
+    s.askbox=AskBox { id:t.id,selected,scope:if selected { .Selection } else { .Nearby } }
+    s.stage.dirty=true
+    true
+}
+fn Screen.ask_back(mut s:Screen) {
+    s.emit("ask.stop","",s.askbox.serial,0,s.askbox.id)
+    s.askbox.back()
+    s.field_pointer.clear()
+    s.stage.dirty=true
+}
+fn Screen.ask_changed(mut s:Screen) {
+    if s.askbox.phase is .Sending { s.ask_back() }
+    s.askbox.issue=""
+    s.askbox.listing=false
+    s.stage.dirty=true
+}
+fn Screen.ask_send(mut s:Screen) {
+    if !(s.askbox.phase is .Compose) || s.askbox.field.composition.active() { return }
+    if s.prefs.ai().provider==.Off { s.emit("settings.ai.open");return }
+    if s.askbox.field.value().trim_view().is_empty() { return }
+    if s.askbox.field.value().len()>16384 {
+        s.askbox.issue="Use a text prompt of up to 16 KiB."
+        s.stage.dirty=true
+        return
+    }
+    let q=AskSubmission { instruction:s.askbox.field.value().to_owned(),scope:s.askbox.scope,files:s.askbox.files.clone() }
+    s.askbox.serial+=1
+    s.askbox.issue=""
+    s.askbox.listing=false
+    s.askbox.phase=.Sending
+    s.emit("ask.send",std.json.encode(q),s.askbox.serial,0,s.askbox.id)
+    s.stage.dirty=true
+}
+fn Screen.ask_accept(mut s:Screen) {
+    if !(s.askbox.phase is .Review(_)) || s.askbox.field.composition.active() { return }
+    let text=s.askbox.field.value()
+    if text.is_empty() || !ai_plain_text(text) {
+        s.askbox.issue="Use a nonempty text replacement under 192 KiB."
+        s.stage.dirty=true
+        return
+    }
+    let value=text.to_owned()
+    s.emit("ask.apply",value,s.askbox.serial,0,s.askbox.id)
+    s.drop_ask(false)
+    s.set_focus(.Source)
+}
+fn Screen.ask_reply(mut s:Screen,move reply:AskReply) {
+    if s.focus!=.Assistant || reply.id!=s.askbox.id || reply.request!=s.askbox.serial || !(s.askbox.phase is .Sending) { return }
+    s.askbox.phase=.Compose
+    s.field_pointer.clear()
+    s.stage.down=.None
+    match move reply.answer {
+        .Suggestion(text)=>{
+            let before=std.mem.replace(mut s.askbox.field,FieldEdit {})
+            s.askbox.phase=.Review(move before)
+            s.askbox.field.reset(text)
+            s.askbox.field.select(0,false)
+        },
+        .Failed(reason)=>s.askbox.issue=move reason,
+        _=>s.askbox.issue="No suggestion was returned.",
+    }
+    s.stage.dirty=true
+}
+fn Screen.ask_scopes(mut s:Screen) {
+    let rows:Vec<Choice>=[]
+    if s.askbox.selected { rows.push(choice("Selection","Selection","Selected")) }
+    rows.push(choice("Near caret","Nearby","±4 KiB"))
+    rows.push(choice("Whole file","Document","All text"))
+    rows.push(choice("No source","Prompt","Omit file"))
+    let check=match s.askbox.scope {
+        .Selection=>"Selection",.Nearby=>"Nearby",.Document=>"Document",.Prompt=>"Prompt",
+    }
+    s.open_menu(MenuRequest { action:"ask.scope",title:"Source context",items:move rows,checked:move check })
+}
+fn Screen.ask_files_menu(mut s:Screen) {
+    if s.askbox.choices.is_empty() {
+        if !s.askbox.listing { s.emit("ask.files","",0,0,s.askbox.id) }
+        s.askbox.listing=true
+        s.stage.dirty=true
+        return
+    }
+    let items:Vec<Choice>=[]
+    for i in 0..s.askbox.choices.len() {
+        let path=s.askbox.choices[i]
+        let detail=if s.askbox.files.contains(path) { "Remove" } else { "" }
+        items.push(choice(path,"file.$i",detail))
+    }
+    s.open_menu(MenuRequest { action:"ask.files",title:"Workspace files",items:move items })
+}
+fn Screen.ask_list(mut s:Screen,move list:AskList) {
+    if list.id!=s.askbox.id || s.focus!=.Assistant { return }
+    s.askbox.choices=move list.items
+    let show=s.askbox.listing && !s.blurred && s.stage.menu.is_none() && s.askbox.phase is .Compose
+    s.askbox.listing=false
+    s.stage.dirty=true
+    if !show { return }
+    if !list.issue.is_empty() { s.askbox.issue=move list.issue }
+    else if !s.askbox.choices.is_empty() { s.ask_files_menu() }
+}
+fn Screen.ask_choice(mut s:Screen,action:str,value:str) {
+    if s.focus!=.Assistant || !(s.askbox.phase is .Compose) { return }
+    s.ask_changed()
+    if action=="ask.scope" {
+        s.askbox.scope=match value {
+            "Document"=>.Document,"Selection" if s.askbox.selected=>.Selection,"Nearby"=>.Nearby,"Prompt"=>.Prompt,_=>return,
+        }
+    } else if (try value.strip_prefix("file.")) is .Ok(raw) {
+        let n=integer(raw,s.askbox.choices.len())
+        if n>=s.askbox.choices.len() { return }
+        let path=s.askbox.choices[n].clone()
+        if s.askbox.files.contains(path) { s.askbox.files.retain { f=>f!=path } }
+        else if s.askbox.files.len()<ASK_FILE_LIMIT { s.askbox.files.push(move path) }
+        else { s.askbox.issue="Choose up to eight files." }
+    }
+}
+fn Screen.ask_press(mut s:Screen,h:Hot) {
+    if s.blurred || s.focus!=.Assistant || s.askbox.id!=h.owner { return }
+    s.stage.dirty=true
+    match h.name {
+        "ask.close"=>s.set_focus(.Source),
+        "ask.provider"=>s.emit("settings.ai.open"),
+        "ask.scope" if s.askbox.phase is .Compose=>s.ask_scopes(),
+        "ask.files" if s.askbox.phase is .Compose=>s.ask_files_menu(),
+        "ask.remove" if s.askbox.phase is .Compose=>{
+            s.askbox.files.retain { path=>path!=h.value }
+            s.ask_changed()
+        },
+        "ask.send"=>s.ask_send(),
+        "ask.stop"|"ask.back"=>s.ask_back(),
+        "ask.apply"=>s.ask_accept(),
+        _=>{},
+    }
+}
+fn Screen.ask_key(mut s:Screen,key:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    if key.code==27 {
+        if s.askbox.field.composition.active() { s.askbox.field.leave() }
+        else if s.askbox.listing { s.askbox.listing=false }
+        else if s.askbox.phase is .Compose { s.set_focus(.Source) }
+        else { s.ask_back() }
+        s.stage.dirty=true
+        return true
+    }
+    if key.code==13 && !s.askbox.field.composition.active() {
+        if key.mods==1 && s.askbox.phase is .Review(_) { s.ask_accept();return true }
+        if key.mods==0 && !(s.askbox.phase is .Review(_)) { s.ask_send();return true }
+    }
+    if key.code==9 && s.askbox.phase is .Compose {
+        if key.mods==2 { s.ask_files_menu() } else { s.ask_scopes() }
+        return true
+    }
+    s.stage.field_clipboard(key,mut clipboard,.Before)
+    let before=s.askbox.field.doc.rev()
+    let ok=s.askbox.field.key(key,mut clipboard,true)
+    if before!=s.askbox.field.doc.rev() { s.ask_changed() }
+    s.stage.field_clipboard(key,mut clipboard,.After)
+    s.stage.dirty=true
+    ok
+}

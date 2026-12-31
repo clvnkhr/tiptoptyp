@@ -665,11 +665,20 @@ a disposable key and a test-only loopback transport. Running
 python3 -B tests/ai_fixture.py
 python3 -B tests/ai_settings.py --binary out/ttt-fixtures --capture
 python3 -B tests/ai_settings.py --binary out/ttt-fixtures --interactive --capture
+python3 -B tests/ai_edits.py --binary out/ttt-fixtures --capture
+python3 -B tests/ai_edits.py --binary out/ttt-fixtures --interactive --capture
+python3 -B tests/ai_offline.py --binary out/ttt --capture
 ```
 
 These checks cover the request paths and payloads against a local HTTP
 server. They do not spend API credits, read personal keys or verify a
 particular account's access to a model.
+
+Send `key cmd+i` over the normal editor channel. Query `assistant` to see the
+phase, source scope, field byte count, attachment count, issue and box
+coordinates. This report omits prompts, replies and credentials. Use the
+regular field, IME, menu and button inputs, including `ask.scope`,
+`ask.files`, `ask.stop`, `ask.back` and `ask.apply`.
 
 ## Terminal sessions
 

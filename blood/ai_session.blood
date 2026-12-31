@@ -1,0 +1,167 @@
+namespace tiptoptyp
+
+// The owner holds *raw* source offsets even if the screen shows a projection
+// with collapsed folds. The text edit never reconstructs an offset from pixels.
+@derive(Copy,Eq,std.Json)
+struct AskTarget { id:u64,key:Key,group:u64,range:Span }
+@derive(std.Json)
+struct AskList { id:u64,items:Vec<str>=[],issue:str="" }
+@derive(std.Json)
+struct AskReply { id:u64,request:u64,answer:AIAnswer }
+enum AskCatalog { Closed,Indexing(u64),Ready(Vec<str>) }
+@derive(Copy,Eq)
+enum AskPhase { Draft,Waiting { token:u64,request:u64 },Proposed(u64) }
+struct AskSession {
+    target:AskTarget
+    path:str
+    root:str
+    profile:AIProfile
+    last:u64=0
+    phase:AskPhase=.Draft
+    catalog:AskCatalog=.Closed
+}
+fn AskTarget.current(t:AskTarget,w:Workspace) -> bool {
+    w.current()==.Some(t.key) && w.groups.active==t.group && w.tabs[w.active].selection==t.range
+}
+fn AskSession.live(a:AskSession,w:Workspace) -> bool {
+    a.target.current(w) && w.tabs[w.active].path==a.path && w.root==a.root &&
+        w.review.is_none() && w.leaf_lock(w.active).is_empty() && !w.maximized && w.visible_layout()!=.Preview
+}
+fn AskSession.owns(a:AskSession,token:u64) -> bool {
+    a.phase is .Waiting {token:t,..} && t==token || a.catalog is .Indexing(t) && t==token
+}
+fn AskSession.permits(a:AskSession,e:Event) -> bool {
+    a.target.id==e.token && a.target.key.owner==e.owner
+}
+fn AskSession.stop(mut a:AskSession) needs { Native } {
+    if a.phase is .Waiting { token,.. } { cancel(token) }
+    a.phase=.Draft
+}
+fn Workspace.end_ask(mut w:Workspace) needs { Native } {
+    let .Some(a)=std.mem.replace(mut w.assistant,.None) else { return }
+    a.stop()
+    if a.catalog is .Indexing(token) { cancel(token) }
+    post("ask.close",a.target.id)
+}
+fn Workspace.ask_settings(mut w:Workspace) needs { Native } {
+    let .Some(a)=std.mem.replace(mut w.assistant,.None) else { return }
+    let p=w.prefs.ai()
+    if a.profile!=p {
+        a.stop()
+        a.profile=move p
+        post("ask.reset",a.target.id)
+    }
+    w.assistant=.Some(move a)
+}
+fn Workspace.begin_ask(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(k)=w.current() else { return }
+    if k.owner!=e.owner || w.review.is_some() || w.maximized || w.visible_layout()==.Preview || w.tabs[w.active].lang.asset() {
+        w.message("Focus a source editor to use inline AI.")
+        return
+    }
+    if !w.leaf_lock(w.active).is_empty() { w.read_only(w.active);return }
+    if w.assistant.is_some() { w.end_ask() }
+    w.dismiss_completions()
+    w.cancel_format()
+    let target=AskTarget { id:w.fresh(),key:k,group:w.groups.active,range:w.tabs[w.active].selection }
+    if ask("ask.open",target)!="ok" { return }
+    w.assistant=.Some(AskSession { target,path:w.tabs[w.active].path.clone(),root:w.root.clone(),profile:w.prefs.ai() })
+}
+fn Workspace.ask_files(mut w:Workspace,mut a:AskSession) needs { Native } {
+    let id=a.target.id
+    if a.catalog is .Indexing(_) { return }
+    if a.catalog is .Ready(files) {
+        post("ask.files",AskList { id,items:files.clone() })
+        return
+    }
+    if !a.root.starts_with("/") || a.root=="/" {
+        post("ask.files",AskList { id,issue:"Open a workspace to attach files." })
+        return
+    }
+    let token=w.fresh()
+    let task=Process { feature:.Assistant,token,tool:send("executable",""),args:["--file-index",a.root.clone()],cwd:a.root.clone(),seconds:12 }
+    if !task.launch("").is_empty() {
+        post("ask.files",AskList { id,issue:"Could not list the workspace files." })
+        return
+    }
+    a.catalog=.Indexing(token)
+}
+fn AskSession.files_ready(mut a:AskSession,e:Event) needs { Native } {
+    let list=AskList { id:a.target.id }
+    if e.value=="0" && (try std.json.decode<FileCatalog>(string(parse(send("payload","")),"out"))) is .Ok(tree) {
+        let own=if a.path.is_empty() { "" } else { std.path.relative(a.root,a.path) }
+        for f in tree.nodes {
+            if f.folder || f.relative==own || !ai_file_allowed(f.relative) { continue }
+            list.items.push(f.relative.clone())
+            if list.items.len()>=4096 { break }
+        }
+        if list.items.is_empty() { list.issue="No other text files in this workspace." }
+    } else { list.issue="Could not list workspace files. Try again." }
+    a.catalog=if list.issue.is_empty() { .Ready(list.items.clone()) } else { .Closed }
+    post("ask.files",list)
+}
+fn AskSession.reply(mut a:AskSession,token:u64,move answer:AIAnswer) needs { Native } {
+    let .Waiting { token:pending,request }=a.phase else { return }
+    if pending!=token { return }
+    a.phase=if answer is .Suggestion(_) { .Proposed(request) } else { .Draft }
+    post("ask.reply",AskReply { id:a.target.id,request,answer:move answer })
+}
+fn Workspace.send_ask(mut w:Workspace,mut a:AskSession,e:Event) -> str needs { Native } {
+    let .Ok(q)=try std.json.decode<AskSubmission>(e.value) else { return "Check the prompt." }
+    let issue=a.profile.problem()
+    if !issue.is_empty() { return move issue }
+    if a.profile!=w.prefs.ai() { return "Your provider changed. Review the new settings." }
+    let plan=if q.files.is_empty() { w.tabs[w.active].ask_plan(a.root,q) }
+        else if a.catalog is .Ready(files) { w.ask_plan(q,files) }
+        else { return "Choose the files again." }
+    if plan is .Problem(message) { return message.clone() }
+    let .Ready(packet)=move plan else { return "Check the requested context." }
+    let token=w.fresh()
+    let job=AIJob { profile:a.profile.clone(),operation:.Edit(move packet) }
+    let why=job.launch(token)
+    if !why.is_empty() {
+        return if send("web.offline","")=="yes" { move why } else { "Could not start the assistant. Try again." }
+    }
+    a.phase=.Waiting {token,request:e.start}
+    ""
+}
+fn Workspace.ask_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !(w.assistant is .Some(session) && session.owns(e.token)) { return false }
+    if w.assistant is .Some(old) && !old.live(w) { w.end_ask();return true }
+    let .Some(a)=std.mem.replace(mut w.assistant,.None) else { return false }
+    if a.catalog is .Indexing(t) && t==e.token { a.files_ready(e) }
+    else if w.prefs.ai()==a.profile { a.reply(e.token,ai_result(e)) }
+    else { a.stop();post("ask.reset",a.target.id) }
+    w.assistant=.Some(move a)
+    true
+}
+fn Workspace.ask_event(mut w:Workspace,e:Event) needs { Native } {
+    if !(w.assistant is .Some(current) && current.permits(e)) { return }
+    if e.action=="ask.close" || w.assistant is .Some(old) && !old.live(w) { w.end_ask();return }
+    let .Some(a)=std.mem.replace(mut w.assistant,.None) else { return }
+    match e.action {
+        "ask.files" if a.phase is .Draft=>w.ask_files(mut a),
+        "ask.send" if a.phase is .Draft && e.start>a.last=>{
+            a.last=e.start
+            let issue=w.send_ask(mut a,e)
+            if !issue.is_empty() { post("ask.reply",AskReply { id:a.target.id,request:e.start,answer:.Failed(move issue) }) }
+        },
+        "ask.stop" if e.start==a.last=>a.stop(),
+        "ask.apply" if a.phase is .Proposed(r) && r==e.start && a.profile==w.prefs.ai()=>{
+            let target=a.target
+            w.assistant=.Some(move a)
+            w.end_ask()
+            if !ai_plain_text(e.value) || e.value.is_empty() { w.message("Invalid replacement",.Caution);return }
+            let i=w.active
+            w.tabs[i].history.group=0
+            w.tabs[i].typing=.None
+            w.tabs[i].session=.None
+            if w.change(target.range,e.value,after_edit(target.range,e.value)) {
+                w.finish_action(.Some(target.key),"ask.apply")
+            }
+            return
+        },
+        _=>{},
+    }
+    w.assistant=.Some(move a)
+}

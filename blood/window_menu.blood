@@ -65,6 +65,7 @@ fn Screen.menu_result(mut s:Screen,move result:MenuInput,mut clipboard:str) -> b
         }
         if m.owner!=s.owner || s.blurred { return true }
         match m.action {
+            "ask.scope"|"ask.files"=>s.ask_choice(m.action,m.value),
             "ink.engine"=>s.emit("ink.engine",m.value),
             "group.options"=>s.choose_group_option(m.value),
             "group.tabs"=>s.emit("group.select",m.value),

@@ -101,7 +101,7 @@ fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool 
         }
         return true
     }
-    if kind!="move" || s.blurred || s.stage.down.is_some() || s.files.hover!=0 || s.versions.is_some() || s.context_menu.is_some() || s.suggestions.is_some() {
+    if kind!="move" || s.blurred || s.focus==.Assistant || s.stage.down.is_some() || s.files.hover!=0 || s.versions.is_some() || s.context_menu.is_some() || s.suggestions.is_some() {
         let _=s.cancel_tip()
         return false
     }

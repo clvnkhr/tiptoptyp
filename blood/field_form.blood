@@ -12,10 +12,11 @@ fn Stage.begin_form(mut st:Stage) needs { ui.WindowHost } {
     st.frame.form_font.fonts+=st.fonts.generation
 }
 fn Frame.finish_form(mut frame:Frame,move sheet:Sheet) {
+    let overlay=sheet.overlay
     let layers=std.mem.replace(mut sheet.fields,[])
     frame.sheets.push(move sheet)
     for layer in move layers {
-        frame.sheets.push(Sheet { bounds:layer.bounds,fills:move layer.fills,words:move layer.words })
+        frame.sheets.push(Sheet { overlay,bounds:layer.bounds,fills:move layer.fills,words:move layer.words })
     }
 }
 fn field_clip(parent:ui.Rect,b:ui.Rect) -> ui.Rect {

@@ -62,6 +62,7 @@ fn field_shortcut(name:str) -> Option<Chord> {
     .Some(Chord { code,mods:if name.starts_with("edit.redo") { 3u64 } else { 1u64 } })
 }
 fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.WindowHost } {
+    if s.focus==.Assistant && name=="edit.assistant" { s.set_focus(.Source);return }
     if field_shortcut(name) is .Some(k) {
         if s.stage.menu.is_some() {
             let result=s.stage.menu_key(k,mut clipboard)

@@ -78,6 +78,7 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
     if !s.code.selection.empty() { ids.push("edit.cut");ids.push("edit.copy") }
     ids.push("edit.paste")
     ids.push("edit.select_all")
+    if s.prefs.ai().provider!=.Off { ids.push("edit.assistant") }
     ids.push("edit.toggle_comment")
     if s.lang=="BibTeX" { ids.push("edit.tex_quick_fix") }
     if s.lang=="LaTeX" { ids.push("edit.tex_quick_fix");ids.push("file.texdoc") }

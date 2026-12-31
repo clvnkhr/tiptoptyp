@@ -1,0 +1,147 @@
+namespace tiptoptyp
+
+fn ask_bounds(area:ui.Rect,cursor:ui.Rect,win:ui.Rect,width:f32,height:f32) -> ui.Rect {
+    let left=std.num.clamp(area.x+5.0,9.0,win.w-width-9.0)
+    let right=std.num.clamp(area.right()-width-5.0,left,win.w-width-9.0)
+    let x=std.num.clamp(cursor.x-18.0,left,right)
+    let lo=std.num.clamp(area.y+4.0,38.0,win.h-12.0-height)
+    let hi=std.num.clamp(area.bottom()-height-4.0,lo,win.h-12.0-height)
+    let down=cursor.bottom()+6.0
+    let up=cursor.y-6.0-height
+    let y=if down<=hi || down-hi<=lo-up { down } else { up }
+    rect(std.f32.round(x),std.f32.round(std.num.clamp(y,lo,hi)),width,height)
+}
+fn AskBox.headline(a:AskBox) -> str {
+    if a.phase is .Review(_) { return if a.selected { "Review replacement" } else { "Review insertion" } }
+    if a.phase is .Sending { return "Writing…" }
+    if a.selected { "Edit selection" } else { "Insert at cursor" }
+}
+fn AskBox.destination(a:AskBox,p:AIProfile,width:f32) -> str {
+    if p.provider==.Off { return "Choose provider" }
+    let host=if p.provider==.Compatible { "Compatible" } else { p.provider.title() }
+    if width<154.0 || p.model.is_empty() { return move host }
+    short_caption("$host  ·  ${p.model}",width*1.15)
+}
+fn Sheet.ask_action(mut sh:Sheet,mut st:Stage,b:ui.Rect,ticket:u64,action:str,label:str,p:Swatches,enabled:bool=true) {
+    let screen=ui_box(sh.bounds,b)
+    let hover=enabled && covers(screen,st.x,st.y)
+    let primary=action=="ask.apply" || action=="ask.send"
+    let fill=if primary { p.accent.with_alpha(if hover { 0.26 } else { 0.18 }) }
+        else { p.muted.with_alpha(if hover { 0.18 } else { 0.10 }) }
+    let ink=if enabled { p.ink } else { p.muted }
+    if primary && enabled && p.primary is .Some(a) {
+        fill=if hover { a.hover } else { a.base }
+        ink=a.ink
+    }
+    let mode=action=="ask.scope"
+    let file=action=="ask.files"
+    if enabled || !primary { sh.fill(b,fill,7.0) } else { sh.fill(b,p.muted.with_alpha(0.08),7.0) }
+    let text=b
+    if mode {
+        text.w-=13.0
+        sh.symbol(rect(b.right()-23.0,b.y,19.0,b.h),"chevron.down",ink,9.5)
+    }
+    if file {
+        sh.symbol(rect(b.x+5.0,b.y,19.0,b.h),"paperclip",ink,12.0)
+        text.x+=17.0;text.w-=17.0
+    }
+    sh.text(line_box(text,12.0),label,ink,12.0,if primary { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM },.Center)
+    if enabled { st.frame.hit(screen,action,"",label,ticket) }
+}
+fn AskBox.files_view(a:AskBox,mut sh:Sheet,mut frame:Frame,y:f32,p:Swatches,columns:u64) {
+    let w=(sh.bounds.w-15.0)/columns.to_f32()-5.0
+    for i in 0..a.files.len() {
+        let path=a.files[i]
+        let b=rect(10.0+(i%columns).to_f32()*(w+5.0),y+(i/columns).to_f32()*23.0,w,20.0)
+        sh.fill(b,p.accent.with_alpha(0.092),5.0)
+        sh.text(rect(b.x+7.0,b.y,b.w-28.0,b.h),short_caption(basename(path),b.w-9.0),p.ink,11.5)
+        if a.phase is .Compose {
+            sh.symbol(rect(b.right()-19.0,b.y,16.0,b.h),"xmark",p.muted,9.5)
+            frame.hit(ui_box(sh.bounds,b),"ask.remove",path,"Remove $path",a.id)
+        }
+    }
+}
+fn Screen.draw_ask(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
+    let area=s.layout.code
+    let win=rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32())
+    if win.w<280.0 || win.h<181.0 || area.w<1.0 || area.h<1.0 || s.askbox.id==0 {
+        s.set_focus(.Source)
+        return
+    }
+    let provider=s.prefs.ai()
+    let disabled=provider.provider==.Off
+    let review=s.askbox.phase is .Review(_)
+    let busy=s.askbox.phase is .Sending
+    let width=std.num.min(win.w-20.0,std.num.clamp(area.w-14.0,339.0,482.0))
+    let columns=if width>435.0 { 3u64 } else { 2u64 }
+    let chips=if review { 0u64 } else { s.askbox.files.len() }
+    let files=if chips>0 { 4.0+23.0*((chips+columns-1)/columns).to_f32() } else { 0.0f32 }
+    let warning=if s.askbox.issue.is_empty() { 0.0f32 } else { 4.0+16.0*ai_note_lines(s.askbox.issue,width+50.0).len().to_f32() }
+    if files+warning+151.0>win.h { files=if chips!=0 && warning+174.0<=win.h { 23.0 } else { 0.0 } }
+    let font=s.stage.field_metrics(std.num.clamp(12.5*s.scale,11.5,14.0))
+    font.face=ui.FACE_USER
+    let map=s.askbox.field.wrap_map(font,width-36.0)
+    let extra=82.0f32+warning+files
+    let room=std.num.max(1u64,(ui.nonneg_f32(win.h-extra-51.0)/18.0).to_u64())
+    let lines=std.num.min(room,if review { std.num.clamp(map.rows.len(),3u64,11u64) } else { std.num.clamp(map.rows.len(),2u64,5u64) })
+    s.askbox.field.view=.Multiline(move map)
+    let input=rect(10.0,32.0,width-20.0,8.0+18.0*lines.to_f32())
+    let height=extra+18.0*lines.to_f32()
+    let caret=s.code.ime(area)
+    let anchor=if caret.active!=0u32 { rect(caret.x,caret.y,1.0,caret.h) } else { rect(area.x+20.0,area.y+5.0,1.0,16.0) }
+    let b=ask_bounds(area,anchor,win,width,height)
+    s.askbox.bounds=b
+    let id=s.askbox.id
+    let sh=s.stage.frame.menu_sheet(b,p,false)
+    s.stage.frame.hit(b,"ask.surface","","",id)
+    sh.symbol(rect(9.0,3.0,23.0,26.0),if review { "pencil.line" } else { "sparkles" },p.accent,14.0,2u8)
+    let title=s.askbox.headline()
+    let space=if review { 166.0f32 } else { 137.0f32 }
+    sh.text(line_box(rect(34.0,3.0,space-27.0,26.0),12.4),title,p.ink,12.4,ui.FACE_SEMIBOLD)
+    let right=rect(space+4.0,3.0,width-space-34.0,26.0)
+    let name=s.askbox.destination(provider,right.w-26.0)
+    let info=if covers(ui_box(b,right),s.stage.x,s.stage.y) { p.accent } else { p.muted }
+    sh.text(line_box(rect(right.x,right.y,right.w-20.0,right.h),11.6),name,info,11.6,ui.FACE_MEDIUM,.Right)
+    sh.symbol(rect(right.right()-18.0,3.0,16.0,26.0),"gearshape",info,11.6)
+    s.stage.frame.hit(ui_box(b,right),"ask.provider","","AI settings",id)
+    let close=rect(width-29.0,3.0,25.0,26.0)
+    sh.symbol(close,"xmark",p.ink,11.5)
+    s.stage.frame.hit(ui_box(b,close),"ask.close","","Dismiss",id)
+    let hint=if review { "Edit the proposal" } else if s.askbox.selected { "How should this change?" } else { "What should go here?" }
+    s.stage.frame.form_font=font
+    s.askbox.field.paint(mut sh,mut s.stage.frame,input,p,field_presentation(!s.blurred),hint,.Multiline)
+    s.stage.frame.hit(ui_box(b,input),"ask.field","",hint,id)
+    if files==23.0 {
+        let row=rect(13.0,input.bottom()+4.0,width-24.0,20.0)
+        sh.text(row,"$chips attachments",p.muted,11.5)
+    } else if files!=0.0 { s.askbox.files_view(mut sh,mut s.stage.frame,input.bottom()+5.0,p,columns) }
+    let y=height-34.0
+    if warning>0.0 {
+        let top=y-warning-1.0
+        for line in ai_note_lines(s.askbox.issue,width+50.0) {
+            sh.text(rect(12.0,top,width-24.0,16.0),line,p.error,11.7,ui.FACE_MEDIUM)
+            top+=16.0
+        }
+    }
+    if review {
+        sh.ask_action(mut s.stage,rect(10.0,y,81.0,25.0),id,"ask.back","Back  esc",p)
+        let detail=if s.askbox.field.view is .Multiline(r) && r.rows.len()>r.visible {
+            "${r.first+1}–${std.num.min(r.first+r.visible,r.rows.len())} of ${r.rows.len()} rows"
+        } else if width>=381.0 { "Edit before applying" } else { "" }
+        sh.text(line_box(rect(101.0,y,width-222.0,25.0),11.6),detail,p.muted,11.6)
+        sh.ask_action(mut s.stage,rect(width-113.0,y,103.0,25.0),id,"ask.apply","Apply   ⌘↵",p,!s.askbox.field.value().is_empty())
+    } else if busy {
+        sh.text(line_box(rect(13.0,y,width-113.0,25.0),11.8),"You can edit the prompt to stop",p.muted,11.8)
+        sh.ask_action(mut s.stage,rect(width-94.0,y,84.0,25.0),id,"ask.stop","Stop  esc",p)
+    } else {
+        let scope=s.askbox.scope.title()
+        let full=width>=319.0
+        let send=if disabled { "Set up AI" } else { "Send  ↵" }
+        sh.ask_action(mut s.stage,rect(10.0,y,104.0,25.0),id,"ask.scope",scope,p)
+        sh.ask_action(mut s.stage,rect(120.0,y,if full { 76.0 } else { 40.0 },25.0),id,"ask.files",
+            if s.askbox.listing { "…" } else if full { "Files" } else { "" },p,!s.askbox.listing)
+        if width>425.0 { sh.text(line_box(rect(204.0,y,width-309.0,25.0),11.3),"⇧↵ New line",p.muted,11.3,ui.FACE_REGULAR,.Right) }
+        sh.ask_action(mut s.stage,rect(width-94.0,y,84.0,25.0),id,"ask.send",send,p,disabled || !s.askbox.field.value().trim_view().is_empty())
+    }
+    s.stage.frame.finish_form(move sh)
+}

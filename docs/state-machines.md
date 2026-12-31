@@ -3254,3 +3254,23 @@ stay out of command arguments and tracing. The model list supplies IDs only.
 Responses cannot change the transport address, request tools or follow a
 redirect. Failed HTTP bodies are discarded. See `blood/ai_tests.blood`,
 `blood/tests/ai_fixture.py` and `blood/tests/ai_settings.py`.
+
+### Blood inline edits
+
+The active window grants one inline editor a session ID, document owner,
+revision, raw UTF-8 range, editor group, path and root. A new request
+increments a local counter. A pending reply needs both counters, the live
+target, the provider profile and the exact worker ticket. Changing source,
+group or selection ends the session. Stop and prompt changes cancel the
+worker. A new provider restores the original prompt and cancels review.
+
+Workspace discovery is independent of generation. The existing file-index
+worker lists names on demand. Only explicitly selected paths offered by
+that session are admissible. The assistant worker checks disk attachments
+against the workspace before transport. Open documents supply their
+chosen buffers. Neither the absolute root nor the file index is part of the
+provider request. On success the box parks the prompt and gives focus to
+an editable proposal. Back reinstates the prompt. Apply consumes the
+proposal once, checks the target again and records one new history entry.
+The isolated HTTP journeys exercise both renderers, a lost owner, stopped
+jobs, provider changes, linked files, recovery, IME and local undo.

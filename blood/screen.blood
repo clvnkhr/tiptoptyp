@@ -5,6 +5,7 @@ fn empty_chrome() -> Chrome {
 }
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
+    askbox:AskBox=AskBox {}
     editors:GroupViews=GroupViews {}
     notches:Option<WheelRun>=.None
     grammars:GrammarBook=GrammarBook {}
@@ -217,6 +218,24 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
 }
 fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     match op {
+        "ask.open"=>{
+            if (try std.json.decode<AskTarget>(json)) is .Ok(t) && s.start_ask(t) { return "ok" }
+            return ""
+        },
+        "ask.close"=>{
+            if s.askbox.id!=0 && s.askbox.id==integer(json,0) {
+                s.drop_ask(false)
+                if s.focus==.Assistant { s.set_focus(.Source) }
+            }
+        },
+        "ask.reset"=>{
+            if s.askbox.id!=0 && s.askbox.id==integer(json,0) {
+                s.askbox.back()
+                s.field_pointer.clear()
+            }
+        },
+        "ask.reply"=>if (try std.json.decode<AskReply>(json)) is .Ok(result) { s.ask_reply(move result) },
+        "ask.files"=>if (try std.json.decode<AskList>(json)) is .Ok(list) { s.ask_list(move list) },
         "paletteFocus"=>return std.json.encode(s.palette_scene()),
         "paletteShelf"=>s.palette_shelf(body),
         "paletteReference"=>s.palette_reference(body),

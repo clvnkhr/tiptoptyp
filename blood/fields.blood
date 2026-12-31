@@ -64,6 +64,7 @@ fn Screen.replacement_changed(mut s:Screen) {
 fn Screen.edit_field(mut s:Screen,text:str,stamp:u64=0) {
     match s.focus {
         .Preview(part)=>s.viewer_text(s.reading_asset(),part,text),
+        .Assistant=>{ s.ask_changed();s.askbox.field.replace(text,stamp) },
         .GitMessage=>s.commit.field.replace(text,stamp),
         .PanelQuery(panel)=>{
             let i=panel.index()
@@ -92,6 +93,7 @@ fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.W
     if k.mods&12u64!=0 && !k.edits_text() { return false }
     if s.focus is .Preview(part) { return s.viewer_key(s.reading_asset(),part,k,mut clipboard) }
     if s.focus is .PanelQuery(panel) { return s.panel_edit(panel,k,mut clipboard) }
+    if s.focus==.Assistant { return s.ask_key(k,mut clipboard) }
     if s.focus==.GitMessage { return s.commit_key(k,mut clipboard) }
     s.stage.dirty=true
     if k.code==27 {

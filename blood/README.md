@@ -197,6 +197,36 @@ confidential text out of requests. Disable Git suggestions before choosing
 a provider if you only want to send prompts explicitly. Switching to **Off**
 stops new requests and preserves the model choices and keys.
 
+### Edit at the cursor
+
+Press **⌘I** in a source editor or choose **Ask AI at cursor** in the command
+palette. The box follows the caret, including in a split editor. A highlighted
+range is the replacement target. An empty caret is an insertion point.
+
+* **Selection** sends only the selected text. This is the default when text is selected.
+* **Near caret** adds up to 4 KiB on each side. This is the default for insertions.
+* **Whole file** sends the full source split into the text before, inside and
+  after the target. This includes the contents of folded blocks.
+* **No source** omits the current document. Your prompt, source language,
+  edit type and any files you choose are still included.
+
+Use Tab to change the context and Shift-Tab or **Files** to attach up to
+eight other text files from the workspace. The prompt can occupy up to
+16 KiB. Prompt and source context together can occupy up to 192 KiB.
+The picker offers up to 4,096 eligible paths from the file index. Check the
+attached chips before sending. Attachments include their relative paths.
+Open documents contribute their editor buffers, including unsaved changes.
+Other attachments must be nonempty regular UTF-8 text. Hidden paths,
+links and some common credential and build paths are excluded. Check your
+material yourself before sending confidential information.
+
+Use Shift-Return for a new prompt line and Return to send. The source stays
+unchanged while the model works. Edit the prompt or use Escape to cancel.
+Inspect the proposed text and edit it directly. **Apply** or ⌘Return makes
+one undoable source edit. Escape during review returns to the prompt.
+Escape from the prompt or clicking outside closes it. Switching documents,
+changing the target or switching provider invalidates a pending suggestion.
+
 ## Split editors
 
 Press Command-Backslash to open the current document beside itself.

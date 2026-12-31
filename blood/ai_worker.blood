@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
 @derive(std.Json)
-enum AIOperation { Models,Generate(AIRequest),SaveKey(str),ForgetKey }
+enum AIOperation { Models,Generate(AIRequest),Edit(AskPlan),SaveKey(str),ForgetKey }
 @derive(std.Json)
 struct AIJob { profile:AIProfile,operation:AIOperation }
 @derive(std.Json)
@@ -75,6 +75,12 @@ fn ai_worker(move job:AIJob) -> AIAnswer needs { Native,ui.desktop.CredentialHos
     if job.operation is .Models { return ai_catalog(p,key) }
     let error=p.problem()
     if !error.is_empty() { return .Failed(move error) }
+    if job.operation is .Edit(plan) {
+        let prepared=plan.prepare()
+        if prepared is .Problem(message) { return .Failed(message.clone()) }
+        let .Ready(q)=move prepared else { return .Failed("Check the chosen context.") }
+        return ai_generate(mut p,key,q)
+    }
     let .Generate(q)=job.operation else { return .Failed("Unexpected model request.") }
     ai_generate(mut p,key,q)
 }

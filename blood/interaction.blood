@@ -89,6 +89,10 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64,notch:u64=0) {
     s.cancel_rail()
     if s.chunk.is_some() && s.chunk_scroll(x,y,dy) { return }
     if s.stage.menu_wheel(dy,x,y) { return }
+    if s.focus==.Assistant && covers(s.askbox.bounds,x,y) {
+        if s.askbox.field.wheel(s.askbox.bounds,dy) { s.stage.dirty=true }
+        return
+    }
     let _=s.cancel_tip()
     s.parking.invalidate()
     if s.context_menu.is_some() {
@@ -227,6 +231,9 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     }
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    if s.focus==.Assistant && kind=="down" && !(hit is .Some(anchor) && anchor.name.starts_with("ask.")) {
+        s.set_focus(.Source)
+    }
     if kind=="move" && s.stage.down.is_none() {
         // Blood UI owns hover on the control strips. Forward the first
         // move back onto a painted pane too, even if a local handler below
@@ -410,6 +417,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name=="comparison" { return }
     if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.set_focus(responder(h.name) ?? Responder.Source);return }
     if h.name.starts_with("split.") { return }
+    if h.name.starts_with("ask.") { s.ask_press(h);return }
     if h.name=="git.message" { s.compose_commit();return }
     if h.name=="git.submit" { s.send_commit();return }
     if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }

@@ -64,7 +64,7 @@ fn Workspace.palette_command_block(w:Workspace,o:PaletteOrigin,id:str) -> str {
     if matches_name(id,"edit.tex_quick_fix file.comment_unused_tex_labels file.unnumber_unused_tex_equations file.add_missing_tex_labels") &&
         (!edit || !(w.tabs[w.active].lang is .TeX | .Bib)) { return "Focus a TeX document." }
     if matches_name(id,"edit.undo edit.redo edit.redo_alternate edit.cut edit.paste") && !edit && !other { return "Focus editable text." }
-    if matches_name(id,"edit.toggle_comment edit.format edit.format_tex_code_block edit.autofix edit.new_table edit.edit_table editor.insert_snippet editor.handwriting editor.complete editor.convert_math") && !edit {
+    if matches_name(id,"edit.assistant edit.toggle_comment edit.format edit.format_tex_code_block edit.autofix edit.new_table edit.edit_table editor.insert_snippet editor.handwriting editor.complete editor.convert_math") && !edit {
         return "Focus editable source."
     }
     if matches_name(id,"preview.find preview.outline") { return w.palette_preview_block(o.scene,id) }

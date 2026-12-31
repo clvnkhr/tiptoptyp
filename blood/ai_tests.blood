@@ -87,3 +87,91 @@ test "AI catalog admits one reply for its account and retires it when credential
     assert a.catalog.is_none()
     assert !ai_identifier("sk-test") && !ai_identifier("sk_fake") && ai_identifier("openai/gpt-5.4-mini")
 }
+
+test "Inline context preserves UTF-8 around a hole, omits local paths and checks its size before accepting" {
+    let left="x${"💧".repeat(1600)}!"
+    let right="Ω${"🚣".repeat(1100)}"
+    let selected="水滴"
+    let d=Document { owner:7,lang:.Typst,path:"/private/topic/main.typ",source:"$left$selected$right",
+        selection:Span { start:left.len(),end:left.len()+selected.len() } }
+    let q=AskSubmission { instruction:"Improve this.",scope:.Selection }
+    let .Ready(one)=d.ask_plan("/private/topic",q) else { assert false;return }
+    assert one.source.selection==selected && one.source.before.is_empty() && one.source.after.is_empty()
+    q.scope=.Nearby
+    let .Ready(near)=d.ask_plan("/private/topic",q) else { assert false;return }
+    assert near.source.selection==selected && near.source.before.len()<=ASK_AROUND && near.source.after.len()<=ASK_AROUND
+    assert left.ends_with(near.source.before) && right.starts_with(near.source.after)
+    assert near.source.before.len()>4090 && near.source.after.len()>4090
+    q.scope=.Document
+    let .Ready(whole)=d.ask_plan("/private/topic",q) else { assert false;return }
+    assert whole.source.before==left && whole.source.after==right && whole.source.target=="replace"
+    assert !std.json.encode(whole.source).contains("/private")
+    q.scope=.Prompt
+    let .Ready(none)=d.ask_plan("/private/topic",q) else { assert false;return }
+    assert none.source.size()==q.instruction.len() && none.source.selection.is_empty()
+    d.selection=Span.caret(0)
+    q.scope=.Selection
+    assert d.ask_plan("",q) is .Problem(_)
+    d.source="x".repeat(ASK_BYTES+1)
+    q.scope=.Document
+    assert d.ask_plan("",q) is .Problem(_)
+    q.scope=.Nearby
+    let .Ready(part)=d.ask_plan("",q) else { assert false;return }
+    assert part.source.target=="insert" && part.source.after.len()==ASK_AROUND && part.source.before.is_empty()
+}
+
+test "Inline file selection only admits offered relative documents, including the current buffer of another tab" {
+    for name in ["../notes.typ","/tmp/a.tex","a/../b.md","dir/.env.json","x/.git/config","test/secret.txt","a\\b.txt",
+            "dir/api_key.txt","prefs/app.ron","db.sqlite","data.pdf","image.png","Downloads/file.key","a\nb.csv"] {
+        assert !ai_file_allowed(name)
+    }
+    let d=Document { owner:1,lang:.TeX,source:"test",path:"/work/main.tex" }
+    let other=Document { owner:2,lang:.TeX,source:"edits",saved:"disk",path:"/work/extra.tex" }
+    let w=Workspace { id:1,prefs:Preferences {},root:"/work",tabs:[move d,move other] }
+    let q=AskSubmission { instruction:"Insert",scope:.Nearby,files:["extra.tex","dir/x.bib"] }
+    assert w.ask_plan(q,["extra.tex"]) is .Problem(_)
+    let .Ready(batch)=w.ask_plan(q,q.files) else { assert false;return }
+    assert batch.attachments[0].editor==.Some("edits") && batch.attachments[1].editor.is_none()
+    q.files=["main.tex"]
+    assert w.ask_plan(q,q.files) is .Problem(_)
+    q.files=["duplicate.typ","duplicate.typ"]
+    assert w.ask_plan(q,q.files) is .Problem(_)
+}
+
+test "Inline requests expire on departure, group swap, root, selection and revision changes" {
+    let d=Document { owner:1,lang:.Typst,source:"four",path:"/work/main.typ" }
+    let t=AskTarget { id:7,key:d.key(),group:0,range:d.selection }
+    let a=AskSession { target:t,path:d.path.clone(),root:"/work",profile:AIProfile {},phase:.Waiting { token:9,request:2 } }
+    let w=Workspace { id:1,prefs:Preferences {},root:"/work",tabs:[move d] }
+    assert a.live(w) && a.owns(9) && !a.owns(7)
+    w.tabs[0].selection=Span.caret(1)
+    assert !a.live(w)
+    w.tabs[0].selection=Span {}
+    w.groups.active=2
+    assert !a.live(w)
+    w.groups.active=0
+    w.root="/elsewhere"
+    assert !a.live(w)
+    w.root="/work"
+    assert a.live(w)
+    assert w.tabs[0].edit(Span {},"x",Span {})
+    assert !a.live(w)
+    assert w.tabs[0].undo()
+    assert !a.live(w)
+    w.tabs.clear()
+    assert !a.live(w)
+}
+
+test "Inline editor anchors below or above its caret and stays inside a compact window" {
+    for w in [325.0f32,740.0,1220.0] {
+        let screen=rect(0.0,0.0,w,450.0)
+        let width=std.num.min(482.0f32,w-20.0)
+        let pane=rect(148.0,34.0,w-186.0,381.0)
+        for x in [151.0f32,w-47.0] {
+            let low=ask_bounds(pane,rect(x,57.0,1.0,18.0),screen,width,137.0)
+            assert low.x>=9.0 && low.right()<=w-9.0 && low.y>75.0
+            let high=ask_bounds(pane,rect(x,401.0,1.0,18.0),screen,width,137.0)
+            assert high.x>=9.0 && high.right()<=w-9.0 && high.bottom()<401.0
+        }
+    }
+}
