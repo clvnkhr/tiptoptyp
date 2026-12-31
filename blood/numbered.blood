@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
 struct NumberedReference { kind:str,number:str,range:Span,equation:bool }
-struct AuxNumber { number:str="",kind:str="",anchor:str="",tagged:bool=false }
+struct AuxNumber { number:str="",kind:str="",anchor:str="",page:u64=0,tagged:bool=false }
 struct NumberIndex {
     values:Map<str,AuxNumber>=Map.new<str,AuxNumber>()
     printed:Set<str>=Set.new<str>()
@@ -102,6 +102,7 @@ fn aux_number(s:str,end:u64) -> AuxNumber {
     for c in literal.chars() { if c<32 || c==123 || c==125 || c==92 || c==37 || c==65533 { return move result } }
     result.number=move literal
     let pos=n.end+1
+    if tex_argument(s,pos) is .Some(folio) && folio.end<fields.end { result.page=integer(folio.text(s),0) }
     for _ in 0..2 {
         let .Some(field_span)=tex_argument(s,pos) else { return move result }
         pos=field_span.end+1

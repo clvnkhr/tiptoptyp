@@ -1779,6 +1779,28 @@ neighboring edge pixels. A white area inside that PNG cannot always be
 distinguished from white paper. File images and hover cards keep their
 own backgrounds. The exported files never change.
 
+### Printed equation tags
+
+A compiled, current source directory can add targets to its matching preview
+archive. TeX supplies the counter, auxiliary page and optional named anchor.
+Typst supplies a measured display-equation counter and point. Duplicate
+definitions, unprinted numbers and provisional directories do not qualify.
+A pending source scan retires tag actions before any new lookup can start.
+
+Each edition progresses from empty to an initial list of at most 4096
+printed strings, then to one page lookup at a time. PDFium maps destinations
+on its serial queue and checks at most 128 tags on a page of up to 65536
+characters. It discards inline neighbors, ordinary hyperlinks and ambiguous
+occurrences. The renderer retains at most twelve lists of rectangles.
+A new directory cancels the active tag request. Only the exact archive,
+request and page may admit a reply once. Regular annotation cards keep
+their own identities through that transition.
+
+The shared hover delay checks current page geometry. A tag card prefers
+a position clear of other targets. Clicking its text requires matching
+press and release, the original label slot, directory ticket and live
+entry document. Moving to an adjacent tag schedules that tag immediately.
+
 ### PDF link previews
 
 The PDFium queue enumerates links on demand for visible pages. One lookup

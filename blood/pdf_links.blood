@@ -3,7 +3,7 @@ namespace tiptoptyp
 @derive(std.Json)
 struct PdfLink {
     page:u64,y:f32,anchor:str,url:str,left:f32,top:f32,width:f32,height:f32,target_w:f32=0.0,target_h:f32=0.0
-    target_x:f32=0.0,positioned:bool=false
+    target_x:f32=0.0,positioned:bool=false,tag:u64=0
 }
 fn citation_anchor(name:str) -> str {
     let .Ok(id)=try name.strip_prefix("cite.") else { return "" }
@@ -18,6 +18,7 @@ fn citation_anchor(name:str) -> str {
 }
 fn web_annotation(url:str) -> bool { url.starts_with("https://") || url.starts_with("http://") }
 fn PdfLink.kind(link:PdfLink) -> str {
+    if link.tag>0 { return "equation" }
     if !link.url.is_empty() { return if web_annotation(link.url) { "url" } else { "local" } }
     if !citation_anchor(link.anchor).is_empty() { return "citation" }
     "page"
@@ -28,7 +29,7 @@ struct LinkPage { request:LinkRequest,items:Vec<PdfLink> }
 @derive(Copy,Eq)
 struct LinkId { token:u64,slot:u64 }
 @derive(Copy)
-struct LinkArea { id:LinkId,box:ui.Rect }
+struct LinkArea { id:LinkId,box:ui.Rect,equation:bool=false }
 struct LinkCatalog {
     bounds:ui.Rect=blank()
     index:AnnotationIndex=.Cold
@@ -36,9 +37,10 @@ struct LinkCatalog {
     pages:Vec<LinkPage>=[]
     visible:Vec<LinkArea>=[]
     hover:LinkHover=.Idle
+    equations:EquationIndex=EquationIndex {}
 }
 fn LinkCatalog.admit(mut c:LinkCatalog,r:LinkRequest,text:str) -> bool {
-    if c.loading!=.Some(r) { return false }
+    if c.loading!=.Some(r) { return c.equations.admit(r,text) }
     c.loading=.None
     let items=std.json.decode<Vec<PdfLink>>(text) ?? []
     if items.len()>512 { items.clear() }
@@ -50,16 +52,19 @@ fn LinkCatalog.lookup(c:LinkCatalog,id:LinkId) -> Option<PdfLink> {
     for page in c.pages {
         if page.request.token==id.token && id.slot<page.items.len() { return .Some(page.items[id.slot].clone()) }
     }
+    for page in c.equations.pages {
+        if page.request.token==id.token && id.slot<page.items.len() { return .Some(page.items[id.slot].clone()) }
+    }
     .None
 }
 fn LinkCatalog.at(c:LinkCatalog,x:f32,y:f32) -> Option<LinkArea> {
     for h in c.visible { if covers(h.box,x,y) { return .Some(h) } }
     .None
 }
-fn LinkCatalog.expose(mut c:LinkCatalog,v:VisiblePage,b:ui.Rect,mut frame:Frame,prefix:str) {
-    let .Some(slot)=c.pages.find_index({ row=>row.request.index+1==v.page }) else { return }
-    if slot+1<c.pages.len() && c.pages.try_remove(slot) is .Some(old) { c.pages.push(move old) }
-    let page:view LinkPage=c.pages[c.pages.len()-1]
+fn expose_links(mut pages:Vec<LinkPage>,mut visible:Vec<LinkArea>,v:VisiblePage,b:ui.Rect,mut frame:Frame,prefix:str) {
+    let .Some(slot)=pages.find_index({ row=>row.request.index+1==v.page }) else { return }
+    if slot+1<pages.len() && pages.try_remove(slot) is .Some(old) { pages.push(move old) }
+    let page:view LinkPage=pages[pages.len()-1]
     for i in 0..page.items.len() {
         let item:view PdfLink=page.items[i]
         let x=b.x+v.box.x+item.left*v.scale
@@ -68,7 +73,7 @@ fn LinkCatalog.expose(mut c:LinkCatalog,v:VisiblePage,b:ui.Rect,mut frame:Frame,
         let top=std.num.max(b.y,y)
         let r=rect(left,top,std.num.min(b.right(),x+item.width*v.scale)-left,std.num.min(b.bottom(),y+item.height*v.scale)-top)
         if r.w<=0.0 || r.h<=0.0 { continue }
-        c.visible.push(LinkArea { id:LinkId { token:page.request.token,slot:i },box:r })
+        visible.push(LinkArea { id:LinkId { token:page.request.token,slot:i },box:r,equation:item.tag>0 })
         // Automation sees the exact ink target. Pointer input is routed
         // by the paper hit above it, including context clicks.
         frame.hit(r,"$prefix.link.${item.kind()}","",item.anchor)
@@ -83,12 +88,16 @@ fn Paper.index_links(mut p:Paper,b:ui.Rect,mut frame:Frame,mut sequence:u64) nee
         let v:view VisiblePage=p.visible[k]
         let index=v.page-1
         if p.links.pages.any({ entry=>entry.request.index==index }) {
-            p.links.expose(v,b,mut frame,prefix)
+            expose_links(mut p.links.pages,mut p.links.visible,v,b,mut frame,prefix)
         } else if p.links.loading.is_none() && !p.geom.held {
             sequence+=1
             let r=LinkRequest { index,token:sequence*2+if p.asset { 1u64 } else { 0u64 },asset:p.asset }
             p.links.loading=.Some(r)
             if platform("pdfLinks",std.json.encode(r),"")!="ok" { let _=p.links.admit(r,"[]") }
+        }
+        if !p.geom.held { p.links.equations.request(v.page,mut sequence) }
+        if !p.links.equations.pages.is_empty() {
+            expose_links(mut p.links.equations.pages,mut p.links.visible,v,b,mut frame,prefix)
         }
     }
     p.finish_probe()

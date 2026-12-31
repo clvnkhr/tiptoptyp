@@ -111,6 +111,9 @@ fn Workspace.directory_response(mut w:Workspace,e:Event) -> bool needs { Native 
     } else if w.builds.retained is .Some(a) && a.source.owner==job.edition.entry.owner &&
         a.inputs.settings==job.edition.inputs.settings && a.inputs.base==job.edition.inputs.base {
         data.build=a.temp.clone()
+        if data.compiled && a.source==job.edition.entry && a.inputs==job.edition.inputs && !job.edition.aux.is_empty() {
+            data.output=.Some(.Pdf(a.pdf.clone()))
+        }
     }
     w.directory_jobs.retained=.Some(move job.edition)
     w.directory_jobs.data=move data

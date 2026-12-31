@@ -22,7 +22,8 @@ fn Paper.probe_at(p:Paper,x:f32,y:f32) -> Option<ProbePosition> {
 fn Paper.probe(mut p:Paper,x:f32,y:f32,mut serial:u64) -> Option<LinkInput> {
     if p.links.showing() || p.links.index is .Failed { return .None }
     let at=p.probe_at(x,y)?
-    if p.links.pages.any({ row=>row.request.index+1==at.page }) { return .None }
+    if p.links.pages.any({ row=>row.request.index+1==at.page }) &&
+        (p.links.equations.ready(at.page) || p.links.at(x,y).is_some()) { return .None }
     if p.links.hover is .Warming(w) && w.at.page==at.page {
         p.links.hover=.Warming(HoverProbe {ticket:w.ticket,at})
         return .Some(.Pass)
@@ -49,6 +50,7 @@ fn Paper.finish_probe(mut p:Paper) {
     let .Looking(w)=p.links.hover else { return }
     if p.links.index is .Failed || p.probe_at(w.at.x,w.at.y)!=.Some(w.at) { p.links.hover=.Idle;return }
     if !p.links.pages.any({ row=>row.request.index+1==w.at.page }) { return }
+    if !p.links.equations.ready(w.at.page) && p.links.at(w.at.x,w.at.y).is_none() { return }
     p.links.hover=.Idle
     let .Some(hit)=p.links.at(w.at.x,w.at.y) else { return }
     p.links.hover=.Waiting(HoverWait {id:hit.id,ticket:w.ticket})

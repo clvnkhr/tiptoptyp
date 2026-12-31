@@ -27,6 +27,10 @@ typedef struct {
     int (*target)(void *, void *);
     void * (*text)(void *);
     void (*endText)(void *);
+    int (*characters)(void *);
+    unsigned int (*unicode)(void *,int);
+    int (*charBox)(void *,int,double *,double *,double *,double *);
+    void *(*byName)(void *,const char *);
     void *(*search)(void *,const unsigned short *,unsigned long,int);
     int (*advance)(void *);
     int (*position)(void *);
@@ -73,6 +77,10 @@ BOOL TTPDFReady(void) {
         if (!(pdf.target = dlsym(lib,"FPDFDest_GetDestPageIndex"))) return;
         if (!(pdf.text = dlsym(lib,"FPDFText_LoadPage"))) return;
         if (!(pdf.endText = dlsym(lib,"FPDFText_ClosePage"))) return;
+        if (!(pdf.characters = dlsym(lib,"FPDFText_CountChars"))) return;
+        if (!(pdf.unicode = dlsym(lib,"FPDFText_GetUnicode"))) return;
+        if (!(pdf.charBox = dlsym(lib,"FPDFText_GetCharBox"))) return;
+        if (!(pdf.byName = dlsym(lib,"FPDF_GetNamedDestByName"))) return;
         if (!(pdf.search = dlsym(lib,"FPDFText_FindStart"))) return;
         if (!(pdf.advance = dlsym(lib,"FPDFText_FindNext"))) return;
         if (!(pdf.position = dlsym(lib,"FPDFText_GetSchResultIndex"))) return;
@@ -103,12 +111,14 @@ BOOL TTPDFReady(void) {
 @property void *doc;
 @property NSArray *pages;
 @property NSDictionary<NSValue *,id> *destinations;
+@property uint64_t tagTicket;
+@property NSDictionary<NSNumber *,NSArray *> *tags;
 @property BOOL image;
 @property NSString *source;
 @property NSMutableDictionary<NSNumber *,NSData *> *images;
 @property NSDictionary<NSNumber *,TTDict> *densities;
 @property (atomic) BOOL retired;
-@property (atomic) uint64_t searchID, linkedID;
+@property (atomic) uint64_t searchID, linkedID, tagRequest;
 @property NSUInteger firstPage;
 @property uint64_t server, generation;
 @property NSUInteger total;
@@ -630,6 +640,109 @@ static NSString *linkURL(TTArchive *a, void *action, BOOL allowLocal) {
     return !scheme.length || [url hasPrefix:@"file:///"] ? url : @"";
 }
 
+// Runs only on the serial PDF queue. Resolve a directory once against
+// this PDF. A named destination is authoritative even when printed page
+// numbers restart after a preface. The tag itself need not be a link.
+static void indexEquationTags(TTArchive *a, uint64_t ticket, uint64_t token, NSString *query) {
+    a.tagTicket = ticket;
+    a.tags = nil;
+    if (query.length > 4*1024*1024) return;
+    NSArray *probes = TTParse(query);
+    if (![probes isKindOfClass:NSArray.class] || probes.count > 4096) return;
+    NSMutableDictionary *pages = [NSMutableDictionary dictionary];
+    for (TTDict probe in probes) {
+        if (a.retired || a.tagRequest!=token) return;
+        NSString *anchor = probe[@"anchor"];
+        NSInteger page = [probe[@"page"] integerValue] - 1;
+        double y = [probe[@"y"] doubleValue];
+        void *dest = anchor.length ? pdf.byName(a.doc,anchor.UTF8String) : NULL;
+        if (dest) {
+            page = pdf.target(a.doc,dest);
+            if (page < 0 || page >= (NSInteger)a.pages.count) continue;
+            int hx=0,hy=0,hz=0;
+            float x=0,base=0,z=0;
+            if (pdf.location(dest,&hx,&hy,&hz,&x,&base,&z) && hy && isfinite(base)) {
+                y = [a.pages[page][@"h"] doubleValue]-base;
+            }
+        }
+        if (page < 0 || page >= (NSInteger)a.pages.count) continue;
+        NSMutableArray *entries = pages[@(page)];
+        if (!entries) pages[@(page)] = entries = [NSMutableArray array];
+        if (entries.count < 128) {
+            [entries addObject:@{@"id":probe[@"id"],@"printed":probe[@"printed"],@"y":@(y)}];
+        }
+    }
+    a.tags = pages;
+}
+
+// Reject ordinary prose such as "by (3)." and linked references even if
+// the search text matches a number on the same page. A display tag has
+// clear space on both sides along its baseline.
+static BOOL separatedTag(void *text, int count, int from, int step,
+                         double x, double top, double right, double bottom) {
+    for (int i=from; i>=0 && i<count && abs(i-from)<12; i+=step) {
+        unsigned int c = pdf.unicode(text,i);
+        if (c==10 || c==13) break;
+        if (c<=32 || c==160) continue;
+        double l=0,r=0,b=0,t=0;
+        if (!pdf.charBox(text,i,&l,&r,&b,&t) || !isfinite(l+r+b+t)) continue;
+        double mid = (t+b)/2;
+        double gap = MAX(3.0,(top-bottom)*0.52);
+        return mid<bottom || mid>top || r+gap<=x || l>=right+gap;
+    }
+    return YES;
+}
+
+static NSArray *pageEquationTags(TTArchive *a, NSUInteger index, uint64_t ticket, uint64_t token, NSString *query) {
+    if (!ticket || !a.doc || a.retired || a.tagRequest!=token || index>=a.pages.count) return @[];
+    if (query.length) indexEquationTags(a,ticket,token,query);
+    NSArray *probes = a.tags[@(index)];
+    if (ticket!=a.tagTicket || !probes.count) return @[];
+    void *page = pdf.page(a.doc,(int)index);
+    if (!page) return @[];
+    void *text = pdf.text(page);
+    int count = text ? pdf.characters(text) : 0;
+    double h = [a.pages[index][@"h"] doubleValue], w = [a.pages[index][@"w"] doubleValue];
+    NSMutableDictionary *results = [NSMutableDictionary dictionary];
+    for (TTDict probe in probes) {
+        if (a.retired || a.tagRequest!=token || count<1 || count>65536) break;
+        NSString *needle = probe[@"printed"];
+        if (!needle.length || needle.length>128) continue;
+        unichar queryText[129] = {};
+        [needle getCharacters:queryText range:NSMakeRange(0,needle.length)];
+        void *search = pdf.search(text,queryText,1,0);
+        if (!search) continue;
+        double at = [probe[@"y"] doubleValue];
+        TTDict match = nil;
+        int position = -1, remaining = 64;
+        while (!a.retired && a.tagRequest==token && pdf.advance(search)) {
+            int pos = pdf.position(search), n = pdf.length(search);
+            if (pos<0 || n<=0 || pos>count-n || remaining--<=0) { match=nil; break; }
+            if (pdf.rectCount(text,pos,n)!=1) continue;
+            double x=0,top=0,right=0,bottom=0;
+            if (!pdf.rect(text,0,&x,&top,&right,&bottom) || !isfinite(x+top+right+bottom) ||
+                x<0 || right>w || right<=x || bottom<0 || top>h || top<=bottom) continue;
+            double mid = (top+bottom)*0.5, height = top-bottom;
+            if (at>=0 && (h-mid<at-height*0.6 || h-mid>at+MAX(24.0,3.0*height))) continue;
+            if (at<0 && x>w*0.37 && right<w*0.63) continue;
+            if (pdf.link(page,(x+right)/2,mid) ||
+                !separatedTag(text,count,pos-1,-1,x,top,right,bottom) ||
+                !separatedTag(text,count,pos+n,1,x,top,right,bottom)) continue;
+            if (match) { match=nil; break; }
+            position=pos;
+            match=@{@"page":@(index+1),@"tag":probe[@"id"],@"y":@(h-top),@"anchor":@"",@"url":@"",
+                    @"left":@(x),@"top":@(h-top),@"width":@(right-x),@"height":@(height)};
+        }
+        pdf.endSearch(search);
+        if (match) results[@(position)] = results[@(position)] ? (id)NSNull.null : match;
+    }
+    if (text) pdf.endText(text);
+    pdf.releasePage(page);
+    NSMutableArray *tags = [NSMutableArray array];
+    for (id item in results.allValues) if (item!=NSNull.null) [tags addObject:item];
+    return tags;
+}
+
 static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
     if (!a.doc || a.retired || index >= a.pages.count) return @[];
     void *page = pdf.page(a.doc,(int)index);
@@ -852,17 +965,27 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         findPages(w,a,doc,token,utf16,[data[@"sensitive"] boolValue],0,[NSMutableArray array],8192);
         return @"ok";
     }
-    if ([op isEqual:@"pdfLinks"]) {
+    if ([op isEqual:@"pdfEquationsStop"]) {
+        TTArchive *doc = a.doc ? a : a.index;
+        if (doc.tagRequest==[data[@"token"] unsignedLongLongValue]) doc.tagRequest=0;
+        return @"";
+    }
+    BOOL equations = [op isEqual:@"pdfEquations"];
+    if (equations || [op isEqual:@"pdfLinks"]) {
         NSUInteger index = [data[@"index"] unsignedIntegerValue];
         uint64_t token = [data[@"token"] unsignedLongLongValue];
         TTArchive *doc = a.doc ? a : a.index;
         if (!doc.doc || index >= doc.pages.count || !token || (token&1)!=asset) return @"";
+        if (equations) doc.tagRequest=token;
         __weak TTContext *weak = w;
         dispatch_async(renderer, ^{ @autoreleasepool {
-            NSString *payload = TTJSON(pageLinks(doc,index));
+            NSString *payload = TTJSON(equations
+                ? pageEquationTags(doc,index,[data[@"directory"] unsignedLongLongValue],token,body)
+                : pageLinks(doc,index));
             dispatch_async(dispatch_get_main_queue(),^{
                 TTContext *ctx = weak;
                 if (!ctx || a != (asset ? ctx.assetArchive : ctx.archive) || a.retired) return;
+                if (equations && doc.tagRequest!=token) return;
                 TTEnqueue(ctx,@"pdf.links",nil,payload,NSMakeRange(index,0),token);
             });
         }});

@@ -30,8 +30,8 @@ fn CounterPhase.stop(mut p:CounterPhase) needs { Native } {
 // positions alongside the displayed numbers so unnamed PDF destinations
 // do not require another subprocess or a guess from the printed text.
 @derive(std.Json)
-struct CounterRow { name:str,number:str,point:PaperPoint }
-enum CounterValue { Rejected, Measured { number:str,point:PaperPoint } }
+struct CounterRow { name:str,number:str,point:PaperPoint,equation:bool=false }
+enum CounterValue { Rejected, Measured { number:str,point:PaperPoint,equation:bool } }
 @derive(std.Json,Eq)
 enum CounterOutput { Pdf(str),Tinymist(IndexOwner) }
 fn CounterOutput.matches(o:CounterOutput,p:Paper) -> bool {
@@ -53,7 +53,7 @@ fn counter_values(raw:str) -> Map<str,CounterValue> {
         if values.contains(name) || number.len()>64 || number.contains("\n") || number.contains("\r") || number.contains("\u{0}") ||
             p.page_no==0 || p.page_no>100000 || !p.x.is_finite() || !p.y.is_finite() || p.x.abs()>1000000.0 || p.y.abs()>1000000.0 {
             values.insert(move name,.Rejected)
-        } else { values.insert(move name,.Measured {number:move number,point:p.to_owned()}) }
+        } else { values.insert(move name,.Measured {number:move number,point:p.to_owned(),equation:row.equation}) }
     }
     move values
 }
@@ -67,7 +67,7 @@ fn Process.counter_query(mut job:Process) -> bool {
     job.args[n-1]=move source
     // A fixed expression under the same root and inputs as the page.
     // Document bytes and label names never enter the argument list.
-    job.args.push("{let items=query(selector(heading).or(math.equation,figure)).filter(it=>it.has(\"label\"));items.slice(0,calc.min(items.len(),4096)).map(it=>{let pos=it.location().position();let fmt=it.at(\"numbering\",default:none);let n=if type(fmt)==str {numbering(fmt,..it.at(\"counter\",default:counter(it.func())).at(it.location()))} else {\"\"};(name:str(it.label),number:n,point:(page_no:pos.page,x:pos.x.pt(),y:pos.y.pt()))})}")
+    job.args.push("{let items=query(selector(heading).or(math.equation,figure)).filter(it=>it.has(\"label\"));items.slice(0,calc.min(items.len(),4096)).map(it=>{let pos=it.location().position();let fmt=it.at(\"numbering\",default:none);let n=if type(fmt)==str {numbering(fmt,..it.at(\"counter\",default:counter(it.func())).at(it.location()))} else {\"\"};(name:str(it.label),number:n,equation:it.func()==math.equation and it.block,point:(page_no:pos.page,x:pos.x.pt(),y:pos.y.pt()))})}")
     job.seconds=10
     true
 }
@@ -92,9 +92,11 @@ fn Workspace.apply_counters(mut w:Workspace) {
     w.directory_jobs.data.output=.Some(edition.output.clone())
     for item in mut w.directory_jobs.data.labels {
         item.point=.None
+        item.equation=false
         item.number=""
         if item.definition.is_none() || item.duplicate { continue }
-        if (try values.get(item.name)) is .Ok(.Measured {number,point}) {
+        if (try values.get(item.name)) is .Ok(.Measured {number,point,equation}) {
+            item.equation=equation
             item.number=number.clone()
             item.point=.Some(point.clone())
         }
@@ -153,7 +155,7 @@ test "Typst counter requests use the staged source and preserve exactly the proj
         CounterRow {name:"a",number:"(2)",point:p.clone()},CounterRow {name:"b",number:"bad\nvalue",point:p.clone()},
         CounterRow {name:"c",number:"",point:PaperPoint {page_no:0,x:0.0,y:1.0}}]
     let values=counter_values(std.json.encode(rows))
-    assert (try values.get("heading")) is .Ok(.Measured {number,point}) && number=="2.3" && point.page_no==4 && point.x==47.25
+    assert (try values.get("heading")) is .Ok(.Measured {number,point,..}) && number=="2.3" && point.page_no==4 && point.x==47.25
     for name in ["a","b","c"] { assert (try values.get(name)) is .Ok(.Rejected) }
     assert counter_values("broken").is_empty()
 }

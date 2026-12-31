@@ -452,6 +452,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
         if !drawn { p.cue.stop() }
     }
     overlay.stroke(rect(0.0,0.0,box.w,box.h),theme.ink("accent").with_alpha(if focused { 1.0 } else { 0.85 }))
+    p.track_equations(refs)
     p.index_links(box,mut frame,mut sequence)
     frame.hit(box,if p.asset { "asset" } else { "preview" })
     overlay.scroll_track(mut frame,rect(box.w-16.0,0.0,16.0,box.h),p.max_scroll,p.scroll,box.h,.Paper(p.asset))

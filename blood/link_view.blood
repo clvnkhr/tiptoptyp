@@ -2,8 +2,8 @@ namespace tiptoptyp
 
 @derive(Copy,Eq)
 struct HoverWait { id:LinkId,ticket:u64 }
-enum LinkHover { Idle,Warming(HoverProbe),Looking(HoverProbe),Waiting(HoverWait),Open(LinkCard),Note(LinkNotice) }
-fn LinkCatalog.showing(c:LinkCatalog) -> bool { c.hover is .Open(_) || c.hover is .Note(_) }
+enum LinkHover { Idle,Warming(HoverProbe),Looking(HoverProbe),Waiting(HoverWait),Open(LinkCard),Note(LinkNotice),Equation(EquationCard) }
+fn LinkCatalog.showing(c:LinkCatalog) -> bool { c.hover is .Open(_) || c.hover is .Note(_) || c.hover is .Equation(_) }
 @derive(Copy,std.Json)
 struct LinkView { left:f32=0.0,top:f32=0.0,width:f32=1.0,height:f32=1.0 }
 struct LinkCard {
@@ -75,6 +75,12 @@ fn Paper.open_link(mut p:Paper,ticket:u64,b:ui.Rect) -> bool {
     p.links.hover=.Idle
     let .Some(i)=p.links.visible.find_index({ h=>h.id==w.id }) else { return false }
     let .Some(link)=p.links.lookup(w.id) else { return false }
+    if link.tag>0 {
+        if link.tag>p.links.equations.labels.len() { return false }
+        let .Some(tag)=EquationCard.open(w.id,p.links.equations.labels[link.tag-1],link.page,b,p.links.visible[i].box,p.links.visible) else { return false }
+        p.links.hover=.Equation(move tag)
+        return true
+    }
     if link.page==0 {
         let .Some(note)=link_notice(w.id,link.url,b,p.links.visible[i].box) else { return false }
         note.ticket=ticket
@@ -99,6 +105,13 @@ fn LinkCatalog.dismiss(mut c:LinkCatalog) -> bool {
 }
 fn Paper.draw_link(mut p:Paper,mut frame:Frame,theme:Theme,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window,refs:ReferenceView,source:SourceMapping) needs { Platform,ui.WindowHost } {
     let prefix=if p.asset { "asset.link" } else { "preview.link" }
+    if p.links.hover is .Equation(c) {
+        if p.painted && !p.geom.held && p.links.equations.ticket==c.entry.target.ticket &&
+            p.links.visible.any({ h=>h.id==c.id && h.box==c.anchor }) {
+            c.paint(mut frame,theme.swatches(),prefix)
+        } else { p.links.hover=.Idle }
+        return
+    }
     if p.links.hover is .Note(_) && std.mem.replace(mut p.links.hover,.Idle) is .Note(n) {
         if p.painted && !p.geom.held && p.links.visible.any({ h=>h.id==n.id && (h.box.x-n.anchor.x).abs()<0.5 && (h.box.y-n.anchor.y).abs()<0.5 }) {
             if n.web() { n.paint(mut frame,theme,prefix) }
@@ -153,7 +166,14 @@ struct LinkReport {
 }
 fn Paper.link_report(p:Paper) -> str {
     let c:view LinkCatalog=p.links
-    let report=LinkReport { busy:c.loading.is_some() || c.hover is .Waiting(_) || c.hover is .Warming(_) || c.hover is .Looking(_),count:c.visible.len() }
+    let report=LinkReport { busy:c.loading.is_some() || c.equations.read is .Reading(_) || c.hover is .Waiting(_) || c.hover is .Warming(_) || c.hover is .Looking(_),count:c.visible.len() }
+    if c.hover is .Equation(tag) {
+        report.visible=true
+        report.ready=true
+        report.page=tag.page
+        report.kind="equation"
+        report.anchor=tag.entry.caption.clone()
+    }
     if c.hover is .Note(n) {
         report.visible=true
         report.ready=n.web() || p.attachment is .Ready {file,..} && file.ticket==n.ticket

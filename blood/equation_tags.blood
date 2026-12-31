@@ -1,0 +1,175 @@
+namespace tiptoptyp
+
+// Printed tags are not PDF hyperlinks. A separate page cache lets a
+// directory arrive after link enumeration without invalidating open cards.
+// The PDF worker only needs the printed string, page and target location.
+@derive(std.Json)
+struct TagProbe { id:u64,printed:str,anchor:str,page:u64,y:f32= -1.0 }
+struct EquationLabel { target:LinkLabel,caption:str,source:str,refs:u64 }
+enum TagRead { Empty, First(str), Reading(LinkRequest), Ready }
+struct EquationIndex {
+    ticket:u64=0
+    read:TagRead=.Empty
+    labels:Vec<EquationLabel>=[]
+    pages:Vec<LinkPage>=[]
+}
+fn EquationIndex.from_directory(d:ProjectDirectory) -> EquationIndex {
+    let index=EquationIndex {ticket:d.ticket}
+    let probes:Vec<TagProbe>=[]
+    for i in 0..d.labels.len() {
+        if probes.len()>=4096 { break }
+        let l:view ProjectLabel=d.labels[i]
+        let .Some(site)=l.definition else { continue }
+        if !l.equation || site.file>=d.files.len() || l.duplicate || l.number.is_empty() || l.number.len()>96 { continue }
+        let id=probes.len()+1
+        let probe=if d.typst {
+            let .Some(at)=l.point else { continue }
+            TagProbe { id,printed:l.number.clone(),anchor:"",page:at.page_no,y:at.y }
+        } else {
+            if l.page==0 && l.anchor.is_empty() { continue }
+            TagProbe { id,printed:"(${l.number})",anchor:l.anchor.clone(),page:l.page }
+        }
+        probes.push(move probe)
+        let caption=if d.typst { "<${l.name}>" } else { "\\label{${l.name}}" }
+        index.labels.push(EquationLabel { target:LinkLabel {ticket:d.ticket,slot:i},caption:move caption,
+            source:"${basename(d.files[site.file])}:${site.line}",refs:l.refs.len() })
+    }
+    if !probes.is_empty() { index.read=.First(std.json.encode(probes)) }
+    move index
+}
+fn Paper.track_equations(mut p:Paper,refs:ReferenceView) needs { Platform } {
+    if p.asset { return }
+    let d:view ProjectDirectory=refs.data
+    let ticket=if !refs.provisional && d.compiled && d.entry==.Some(Key {owner:p.owner,revision:p.revision}) &&
+        d.output is .Some(out) && out.matches(p) { d.ticket } else { 0u64 }
+    if p.links.equations.ticket==ticket { return }
+    if p.links.equations.read is .Reading(job) { let _=platform("pdfEquationsStop",std.json.encode(job),"") }
+    if p.links.hover is .Equation(_) { p.links.hover=.Idle }
+    p.links.equations=if ticket==0 { EquationIndex {} } else { EquationIndex.from_directory(d) }
+}
+fn EquationIndex.ready(e:EquationIndex,page:u64) -> bool {
+    e.labels.is_empty() || e.pages.any({ row=>row.request.index+1==page })
+}
+fn EquationIndex.request(mut e:EquationIndex,page:u64,mut sequence:u64) needs { Platform } {
+    if e.read is .Reading(_) || e.ready(page) { return }
+    sequence+=1
+    let r=LinkRequest { index:page-1,token:sequence*2,asset:false }
+    let prev=std.mem.replace(mut e.read,.Reading(r))
+    let spec="{\"index\":${r.index},\"token\":${r.token},\"directory\":${e.ticket}}"
+    let result=match prev {
+        .First(query)=>platform("pdfEquations",spec,query),
+        _=>platform("pdfEquations",spec,""),
+    }
+    if result!="ok" { let _=e.admit(r,"[]") }
+}
+fn EquationIndex.admit(mut e:EquationIndex,r:LinkRequest,text:str) -> bool {
+    if !(e.read is .Reading(job) && job==r) { return false }
+    e.read=.Ready
+    let hits=std.json.decode<Vec<PdfLink>>(text) ?? []
+    let items:Vec<PdfLink>=[]
+    if hits.len()<=256 {
+        for link in hits {
+            if link.page!=r.index+1 || link.tag==0 || link.tag>e.labels.len() || link.width<=0.0 || link.height<=0.0 { continue }
+            let item=link.clone()
+            item.anchor=e.labels[link.tag-1].caption.clone()
+            items.push(move item)
+        }
+    }
+    if e.pages.len()>=12 { e.pages.drop_front(1) }
+    e.pages.push(LinkPage {request:r,items:move items})
+    true
+}
+struct EquationCard {
+    id:LinkId,anchor:ui.Rect,outer:ui.Rect,entry:EquationLabel,page:u64
+    pressed:LinkPart=.None
+}
+fn EquationCard.open(id:LinkId,tag:EquationLabel,page:u64,b:ui.Rect,anchor:ui.Rect,areas:Vec<LinkArea>) -> Option<EquationCard> {
+    if b.w<140.0 || b.h<80.0 { return .None }
+    let width=std.num.min(b.w-12.0,std.num.clamp(63.0+tag.caption.char_count().to_f32()*7.9,222.0,475.0))
+    let x=std.num.clamp(anchor.x+anchor.w*0.5-width*0.5,b.x+6.0,b.right()-width-6.0)
+    let mid=std.num.clamp(anchor.y+anchor.h*0.5-28.0,b.y+3.0,b.bottom()-59.0)
+    let best:Option<ui.Rect>=.None
+    let score=(areas.len()+1)*(areas.len()+1)
+    for box in [rect(x,anchor.bottom()+3.0,width,56.0),rect(x,anchor.y-59.0,width,56.0),
+        rect(anchor.x-width-3.0,mid,width,56.0),rect(anchor.right()+3.0,mid,width,56.0)] {
+        if box.x<b.x+2.0 || box.right()>b.right()-2.0 || box.y<b.y+2.0 || box.bottom()>b.bottom()-2.0 { continue }
+        let overlap=0u64
+        for h in areas {
+            if h.id!=id && h.box.x<box.right() && h.box.right()>box.x && h.box.y<box.bottom() && h.box.bottom()>box.y {
+                overlap+=if h.equation { areas.len()+1 } else { 1u64 }
+            }
+        }
+        if overlap<score { score=overlap;best=.Some(box) }
+        if score==0 { break }
+    }
+    .Some(EquationCard { id,page,anchor,outer:best?,entry:tag.clone() })
+}
+fn EquationCard.part(c:EquationCard,x:f32,y:f32) -> LinkPart {
+    let b=c.outer
+    let a=c.anchor
+    if covers(b,x,y) { return if x>b.right()-29.0 && y<b.y+30.0 { .Close } else { .Heading } }
+    if covers(rect(a.x-4.0,a.y-4.0,a.w+8.0,a.h+8.0),x,y) { return .Body }
+    .None
+}
+fn EquationLabel.count(l:EquationLabel) -> str {
+    if l.refs==1 { "1 reference" } else { "${l.refs} references" }
+}
+fn EquationCard.paint(c:EquationCard,mut frame:Frame,p:Swatches,prefix:str) {
+    let b=c.outer
+    let sh=Sheet {bounds:b,overlay:true}
+    let box=rect(0.0,0.0,b.w,b.h)
+    sh.fill(box,p.surface,9.0)
+    sh.stroke(box,p.line,9.0)
+    sh.symbol(rect(8.0,4.0,20.0,24.0),"tag",p.accent,13.0)
+    sh.text(rect(32.0,7.0,b.w-62.0,18.0),c.entry.caption,p.ink,13.0,ui.FACE_MONO)
+    sh.symbol(rect(b.w-27.0,3.0,22.0,26.0),"xmark",p.muted,11.0)
+    let count=c.entry.count()
+    let width=std.num.min(106.0,b.w*0.46)
+    sh.text(rect(12.0,29.0,width,18.0),count,p.accent,12.0,ui.FACE_MEDIUM)
+    sh.text(rect(width+14.0,29.0,b.w-width-26.0,18.0),c.entry.source,p.muted,12.0,ui.FACE_REGULAR,.Right)
+    frame.sheets.push(move sh)
+    frame.hit(b,"$prefix.label","","${c.entry.caption} · $count · ${c.entry.source}")
+    frame.hit(rect(b.right()-29.0,b.y,29.0,30.0),"$prefix.close","","Close")
+}
+
+test "equation tag hit boxes require the current edition, exact page and live request" {
+    provide { Platform } {
+        let key=Key {owner:4,revision:5}
+        let p=Paper {owner:4,revision:5,path:"edition.pdf"}
+        let site=SourceSite {file:0,line:4,range:Span {}}
+        let d=ProjectDirectory {ticket:32,compiled:true,entry:.Some(key),output:.Some(.Pdf("edition.pdf")),files:["chapter.tex"],
+            labels:[ProjectLabel {name:"section",number:"1",definition:.Some(site)},
+                ProjectLabel {name:"test",number:"1",equation:true,page:2,definition:.Some(site),refs:[site]},
+                ProjectLabel {name:"bad",number:"2",equation:true,page:2,definition:.Some(site),duplicate:true},
+                ProjectLabel {name:"hidden",equation:true,page:2,definition:.Some(site)}] }
+        let v=ReferenceView {data:move d}
+        p.track_equations(v)
+        let r=LinkRequest {token:200,index:1,asset:false}
+        assert p.links.equations.labels.len()==1 && p.links.equations.read is .First(q) && q.contains("(1)")
+        p.links.equations.read=.Reading(r)
+        let link=PdfLink {page:2,tag:1,left:30.0,top:40.0,width:20.0,height:10.0,y:40.0,anchor:"",url:""}
+        let response:Vec<PdfLink>=[move link]
+        let reply=std.json.encode(response)
+        assert !p.links.admit(LinkRequest {token:202,index:1,asset:false},reply)
+        assert !p.links.admit(LinkRequest {token:200,index:0,asset:false},reply)
+        assert p.links.admit(r,reply) && !p.links.admit(r,reply)
+        let id=LinkId {token:200,slot:0}
+        let rects:Vec<LinkArea>=[LinkArea {id,box:rect(305.0,80.0,20.0,10.0)},LinkArea {id:LinkId {token:200,slot:1},box:rect(305.0,96.0,20.0,10.0),equation:true}]
+        p.links.visible=rects.clone()
+        p.links.hover=.Waiting(HoverWait {id,ticket:8})
+        assert p.open_link(8,rect(0.0,0.0,480.0,230.0))
+        assert p.links.hover is .Equation(c) && c.entry.target.slot==1 && c.entry.count()=="1 reference" &&
+            c.entry.caption=="\\label{test}" && c.outer.bottom()<80.0
+        v.provisional=true
+        p.track_equations(v)
+        assert !p.links.showing() && !p.links.equations.admit(r,reply) && p.links.lookup(id).is_none()
+        v.provisional=false
+        p.path="other.pdf"
+        p.track_equations(v)
+        assert p.links.equations.ticket==0
+        p.path="edition.pdf"
+        v.data.ticket=34
+        p.track_equations(v)
+        assert p.links.equations.ticket==34 && p.links.equations.read is .First(_) && !p.links.admit(r,reply)
+    }
+}

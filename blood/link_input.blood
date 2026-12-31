@@ -14,6 +14,18 @@ fn LinkCard.part(c:LinkCard,x:f32,y:f32) -> LinkPart {
     .Body
 }
 fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut sequence:u64,open_file:bool) -> LinkInput needs { Platform } {
+    if c.hover is .Equation(_) && std.mem.replace(mut c.hover,.Idle) is .Equation(tag) {
+        let part=tag.part(x,y)
+        if part==.None || (part==.Body && kind=="down") { return .Closed }
+        if kind=="down" { tag.pressed=part }
+        else if kind=="up" {
+            if tag.pressed==.Close && part==.Close { return .Handled }
+            if tag.pressed==.Heading && part==.Heading { return .Label(tag.entry.target) }
+            tag.pressed=.None
+        }
+        c.hover=.Equation(move tag)
+        return .Handled
+    }
     if c.hover is .Note(_) && std.mem.replace(mut c.hover,.Idle) is .Note(n) {
         if !n.contains(x,y) { return .Closed }
         let part=n.part(x,y)
@@ -70,6 +82,7 @@ fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut s
     .Wait(sequence)
 }
 fn LinkCatalog.wheel(mut c:LinkCatalog,x:f32,y:f32,dy:f32) -> bool {
+    if c.hover is .Equation(tag) && covers(tag.outer,x,y) { return true }
     if c.hover is .Note(n) && covers(n.outer,x,y) { return true }
     let .Open(view)=std.mem.replace(mut c.hover,.Idle) else { return false }
     if !covers(view.outer,x,y) { return false }

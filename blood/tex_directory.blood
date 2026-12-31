@@ -17,6 +17,8 @@ struct ProjectLabel {
     excerpt:str=""
     number:str=""
     anchor:str=""
+    equation:bool=false
+    page:u64=0
     point:Option<PaperPoint>=.None
 }
 @derive(std.Json)
@@ -182,6 +184,8 @@ fn DirectoryBuilder.finish(move scan:DirectoryBuilder) -> ProjectDirectory {
         label.number=numbers.displayed(label.name)
         if !numbers.repeated.contains(label.name) && (try numbers.values.get(label.name)) is .Ok(value) {
             label.anchor=value.anchor.clone()
+            label.page=value.page
+            label.equation=value.kind=="equation" || (numbers.declared.get(label.name) ?? "")=="equation"
         }
     }
     if scan.data.typst {

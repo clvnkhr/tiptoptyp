@@ -301,7 +301,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if (try std.json.decode<TipContent>(json)) is .Ok(detail) { s.show_tip(move detail) }
         },
         "directory.failed"=>if s.refs.provisional { s.show_directory(ProjectDirectory {}) },
-        "directory.pending"=>if s.refs.data.ticket!=0 { s.refs.provisional=true },
+        "directory.pending"=>if s.refs.data.ticket!=0 { s.refs.provisional=true;s.preview_dirty() },
         "directory.clear"=>s.show_directory(ProjectDirectory {}),
         "directory.result"=>{
             if (try std.json.decode<ProjectDirectory>(json)) is .Ok(data) && data.owner==s.owner { s.show_directory(move data) }

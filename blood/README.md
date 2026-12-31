@@ -648,6 +648,8 @@ python3 tests/preview_jump.py
 python3 tests/preview_jump.py --interactive
 python3 tests/preview_links.py --capture
 python3 tests/preview_links.py --interactive --capture
+python3 tests/equation_tags.py --capture
+python3 tests/equation_tags.py --interactive --capture
 python3 tests/preview_local_files.py --capture
 python3 tests/preview_local_files.py --interactive --capture
 python3 tests/undo.py
@@ -925,6 +927,15 @@ relative subfiles are included. The output must be a new file. On success
 the editor opens it and uses the selected compiler to create a PDF beside
 it, preserving an existing PDF. Set an executable, working directory or
 JSON environment in Advanced. Custom arguments follow the markup preset.
+
+## Equation numbers in the preview
+
+Point at an equation number on the page to see its source label, reference
+count, file and line. Click the card to open the definition. The same
+controls work in a detached preview. TeX uses the last successful build's
+auxiliary data and Typst uses the equation counter and position. The tag
+must be real, searchable text and uniquely identifiable on its page.
+A duplicate label, a hidden number or an ambiguous match gets no card.
 
 ## TeX refactoring
 
