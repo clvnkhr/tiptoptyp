@@ -312,6 +312,10 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, ui.desktop.KeychainSys, s
     if args.len()==1 && args[0]=="--symbol-worker" { return ink_entry() }
     if args.len()==2 && args[0]=="bench" && args[1]=="history" { return history_probe() }
     if args.len()==2 && args[0]=="--bibliography-worker" { return bibliography_entry(args[1]) }
+    if args.len()==1 && args[0]=="--check-apple-model" {
+        print_line(send("apple.status",""))
+        return 0
+    }
     if args.len()==1 && args[0]=="--assistant-worker" { return ai_entry() }
     if args.len()==1 && args[0]=="--citation-lookup" { return citation_worker() }
     if args.len()==1 && args[0]=="--citation-plan" { return citation_plan_entry() }
@@ -386,7 +390,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, ui.desktop.KeychainSys, s
                     print_line("ttt --ui-screenshot-step THEME,SCENE,INVERT,HUE [--ui-screenshot-latest] [--ui-screenshot-exit]")
                     print_line("    --ui-theme ID [--ui-theme-invert] [--ui-theme-hue-shift DEG] [--ui-screenshot-shortcut KEY]")
                     print_line("       tiptoptyp --compile INPUT NEW-PDF")
-                    print_line("       tiptoptyp --check-settings [app.ron] | --check-toolchain | --check-runtime")
+                    print_line("       tiptoptyp --check-settings [app.ron] | --check-toolchain | --check-runtime | --check-apple-model")
                     return 0
                 },
                 _ if arg.starts_with("--ui-") || arg.starts_with("--no-ui-")=>{

@@ -247,7 +247,7 @@ def extras(o, api):
 
 def settings(o, api):
     start = len(api.calls)
-    with workspace("Optional.typ", SOURCE, o, profile=PROFILE, env=api.env) as s:
+    with workspace("Optional.typ", SOURCE, o, profile={**PROFILE, "ai_provider": "Off"}, env=api.env) as s:
         s.renderer("Tinymist" if o.interactive else "PDFium")
         s.select(0)
         s.key("cmd+i")
@@ -276,7 +276,7 @@ def settings(o, api):
         s.key("cmd+z")
         assert s.source() == SOURCE
         print(
-            "PASS disabled by default, setup returns to prompt, no-source OpenCode request and explicit pointer acceptance"
+            "PASS explicit Off, setup returns to prompt, no-source OpenCode request and explicit pointer acceptance"
         )
 
 

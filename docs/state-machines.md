@@ -3317,6 +3317,26 @@ field. A reverse source jump returns key focus to the document.
 
 ### Blood AI providers
 
+An absent provider setting follows the availability of the on-device Apple
+model. A saved provider, including Off, takes precedence. Only a ready
+model may own a new Apple request. Eligibility, setup, availability and
+OS support live in the window and stay out of the saved profile. A one-shot
+observation queues a fresh read on the main thread for each remaining
+window. The next read re-arms observation. Activation and Check again
+refresh the same state without a timer. Losing availability retires a
+pending Git draft, restores any inline prompt and invalidates its proposal.
+An availability change never switches to an HTTP provider.
+
+The Apple branch enters the cancellable assistant worker before credential
+or network dispatch. It rechecks availability and creates one on-device
+session per generation. The worker waits at most 135 seconds per call
+within the overall 148-second process budget. Context overflow preserves
+the inline prompt. A Git request with patches may retry once using the
+same file names and statuses, with the same draft ticket and final index
+check. Only reviewed text reaches the document or commit editor. See
+`blood/ai_apple.blood`, `blood/native/AppleModel.swift` and
+`blood/tests/apple_model.py`.
+
 Settings own a connection phase and a separately retained list of model
 IDs. Each request has a window, process token, provider, endpoint, model and
 operation. A catalog refresh keeps the last good list usable. Switching
@@ -3327,8 +3347,8 @@ A removal requires two actions against the same profile. The workspace admits
 only an exact pending token before reading payloads. A late result for an old
 account cannot populate a new one or reopen the window.
 
-The one-shot worker gets structured input on stdin, reads credentials via
-Blood UI and accepts only authenticated requests at the chosen endpoint.
+The one-shot worker gets structured input on stdin. For HTTP providers
+it reads credentials via Blood UI for the chosen endpoint.
 Local servers can operate without a key. Credentials, prompts and responses
 stay out of command arguments and tracing. The model list supplies IDs only.
 Responses cannot change the transport address, request tools or follow a

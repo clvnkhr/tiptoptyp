@@ -34,6 +34,8 @@ def repo(o, extra_env, setup=None, **profile):
         if setup:
             setup(git, root)
         prefs = {**PROFILE, "ai_provider": "OpenAI", **profile}
+        if prefs["ai_provider"] is None:
+            del prefs["ai_provider"]
         (base / "prefs").mkdir()
         (base / "prefs/app.ron").write_text(
             json.dumps({"tiptoptyp.settings.v1": json.dumps(prefs)})

@@ -1,5 +1,8 @@
 namespace tiptoptyp
 
+@derive(std.Json)
+struct WindowPrefs { bindings:ProjectBindings,apple:AppleStatus }
+
 fn empty_chrome() -> Chrome {
     Chrome { tabs:[],root:"",active:0,layout:"Split",sidebar:true,panel:"",maximized:false,vim:"",status:"",info:"",paused:false,explorer:"Files" }
 }
@@ -362,6 +365,12 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 }
             }
         },
+        "appleState"=>{
+            let provider=s.prefs.commit_profile()
+            s.prefs.apple=std.json.decode<AppleStatus>(json) ?? AppleStatus.Unavailable
+            if s.prefs.commit_profile()!=provider { s.dismiss_message() }
+            s.stage.dirty=true
+        },
         "prefs"=>{
             let _=s.cancel_tip()
             s.code.seen=.None;s.before.seen=.None
@@ -370,12 +379,15 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let previous=s.prefs.get("comment_controls")
             let provider=s.prefs.commit_profile()
             s.prefs=preferences(json) ?? Preferences {}
+            if (try std.json.decode<WindowPrefs>(body)) is .Ok(details) {
+                s.prefs.bindings=move details.bindings
+                s.prefs.apple=details.apple
+            }
             if s.prefs.commit_profile()!=provider { s.dismiss_message() }
             if previous!=s.prefs.get("comment_controls") { s.code.delimiters=.None;s.before.delimiters=.None }
             s.stage.dialog_keys=s.prefs.dialog_keys()
             s.cancel_rail()
             s.shelf_order=s.prefs.shelf_order()
-            s.prefs.bindings=std.json.decode<ProjectBindings>(body) ?? ProjectBindings {}
             if std.mem.replace(mut s.settings,.None) is .Some(p) {
                 p.json.refresh(s.prefs)
                 if std.mem.replace(mut p.tool,.None) is .Some(editor) {

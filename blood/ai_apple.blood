@@ -1,0 +1,90 @@
+namespace tiptoptyp
+
+// Live machine state belongs to the window, never to a portable settings file.
+@derive(Copy,Eq,std.Json)
+enum AppleStatus { Older, Unsupported, Ineligible, Disabled, Preparing, Ready, Unavailable }
+fn apple_status(code:str) -> AppleStatus {
+    match code {
+        "ready"=>.Ready,"older"=>.Older,"unsupported"=>.Unsupported,
+        "ineligible"=>.Ineligible,"disabled"=>.Disabled,"preparing"=>.Preparing,
+        _=>.Unavailable,
+    }
+}
+fn AppleStatus.description(s:AppleStatus) -> str {
+    match s {
+        .Ready=>"The model on this Mac is ready. No API key or internet connection is needed.",
+        .Older=>"The built-in model requires macOS 26 or later.",
+        .Unsupported=>"This build needs Apple silicon and the Foundation Models framework.",
+        .Ineligible=>"Check Apple Intelligence in System Settings. If it’s already on, allow time for setup. Device and region support can affect availability.",
+        .Disabled=>"Turn on Apple Intelligence in System Settings, then check again.",
+        .Preparing=>"macOS is preparing the on-device model. Tiptoptyp will use it when it’s ready.",
+        .Unavailable=>"The model on this Mac is unavailable. Check Apple Intelligence in System Settings.",
+    }
+}
+fn Preferences.uses_apple(p:Preferences) -> bool {
+    !p.values.contains("ai_provider") || p.text("ai_provider","")=="Apple Intelligence"
+}
+fn Preferences.ai_choice(p:Preferences) -> AIProvider {
+    if !p.values.contains("ai_provider") {
+        return match p.apple { .Ready|.Preparing|.Disabled=>.Apple,_=>.Off }
+    }
+    ai_provider(p.text("ai_provider","Off"))
+}
+fn Preferences.check_apple(mut p:Preferences) -> bool needs { Native } {
+    let status=if p.uses_apple() { apple_status(send("apple.status","")) } else { AppleStatus.Unavailable }
+    std.mem.replace(mut p.apple,status)!=status
+}
+fn Workspace.refresh_apple(mut w:Workspace,manual:bool=false) needs { Native } {
+    if w.prefs.check_apple() {
+        w.sync_assistant()
+        post("appleState",w.prefs.apple)
+    } else if !manual { return }
+    if send("settingsVisible","")=="yes" { w.settings_form("") }
+}
+fn apple_result(raw:str) -> AIAnswer {
+    let response=parse(raw)
+    let status=string(response,"status")
+    match status {
+        "ok"=>ai_suggestion(string(response,"text")),
+        "context"=>.Failed("This is too much text for Apple Intelligence. Choose less context or a smaller selection."),
+        "language"=>.Failed("Apple Intelligence doesn’t support this language. Try another provider."),
+        "declined"=>.Failed("Apple Intelligence declined this request. Try a different instruction."),
+        "timeout"=>.Failed("Apple Intelligence timed out. Try a smaller request."),
+        "busy"=>.Failed("Apple Intelligence is busy. Try again in a moment."),
+        "failed"|""=>.Failed("Apple Intelligence could not complete the request. Try again."),
+        _=>.Failed(apple_status(status).description()),
+    }
+}
+
+// A large staged diff can exceed the model’s context. Retry once with the
+// same reviewed names and statuses. Never shorten a requested edit silently.
+fn commit_summary(input:str) -> Option<str> {
+    let .Ok(c)=try std.json.decode<CommitContext>(input) else { return .None }
+    if !c.files.any({ f=>!f.patch.is_empty() }) { return .None }
+    for f in mut c.files { f.patch="" }
+    c.abbreviated=true
+    .Some(std.json.encode(c))
+}
+fn apple_generate(request:AIRequest) -> AIAnswer needs { Native } {
+    if request.input.trim_view().is_empty() || request.input.len()>524288 { return .Failed("Reduce the size of the document context.") }
+    let instructions=quote(request.task.instructions())
+    let result=invoke("apple.reply",instructions,request.input)
+    if request.task==.Commit && string(parse(result),"status")=="context" && commit_summary(request.input) is .Some(summary) {
+        return apple_result(invoke("apple.reply",instructions,summary))
+    }
+    apple_result(result)
+}
+fn apple_worker(job:AIJob) -> AIAnswer needs { Native } {
+    if job.profile.provider!=.Apple || !job.profile.address.is_empty() || !job.profile.model.is_empty() {
+        return .Failed("Apple Intelligence uses the built-in model on this Mac.")
+    }
+    if job.operation is .Generate(q) { return apple_generate(q) }
+    if job.operation is .Edit(plan) {
+        let prepared=plan.prepare()
+        return match prepared {
+            .Problem(message)=>.Failed(message.clone()),
+            .Ready(q)=>apple_generate(q),
+        }
+    }
+    .Failed("Apple Intelligence needs no API key or model list.")
+}

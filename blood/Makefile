@@ -23,6 +23,24 @@ MAC_BUILD = zstd="$$(python3 -B deployment.py --zstd $(1))" && cd out/mac-ui && 
     build tiptoptyp.main --target $(if $(filter arm64,$(1)),macos-arm64,macos-x64)
 all: out/tiptoptyp out/ttt
 
+# Keep Foundation Models weakly linked on Apple silicon. Intel uses the
+# ordinary non-Apple providers. Fixture builds use a separate test object.
+APPLE_SWIFT = xcrun swiftc -parse-as-library -target arm64-apple-macos$(MAC_MIN) \
+    -module-cache-path "$(CURDIR)/out/swift-modules" -O -whole-module-optimization \
+    -module-name TiptoptypApple -emit-objc-header-path "$(@D)/TTAppleModel.h" \
+    -emit-object $(filter %.swift,$^) -o "$@"
+out/apple/AppleModel.o: native/AppleModel.swift native/macos.version Makefile
+	mkdir -p $(@D)
+	$(APPLE_SWIFT)
+out/apple-fixture/AppleModel.o: native/AppleModel.swift tests/AppleFixture.swift native/macos.version Makefile
+	mkdir -p $(@D)
+	$(APPLE_SWIFT) -DTTT_APPLE_FIXTURE
+
+out/tiptoptyp dev test: export TTT_APPLE_DIR := $(CURDIR)/out/apple
+out/tiptoptyp dev test: out/apple/AppleModel.o
+fixtures: export TTT_APPLE_DIR := $(CURDIR)/out/apple-fixture
+fixtures: out/apple-fixture/AppleModel.o
+
 out/ttt: out/tiptoptyp
 	cp $< $@.new
 	mv -f $@.new $@
@@ -97,6 +115,7 @@ fixtures: prepare-ui mac-tools
 	python3 -B deployment.py --check out/ttt-fixtures arm64
 	@strings out/ttt-fixtures | grep -q 'TTT_GITHUB_FIXTURE' || { echo "Test-only provider missing"; exit 1; }
 	@strings out/ttt-fixtures | grep -q 'TTT_CITATION_FIXTURE' || { echo "Test-only citation transport missing"; exit 1; }
+	@strings out/ttt-fixtures | grep -q 'TTT_APPLE_FIXTURE_STATUS' || { echo "Test-only Apple model missing"; exit 1; }
 	@strings out/ttt-fixtures | grep -q 'TTT_AI_FIXTURE_PORT' || { echo "Test-only model transport missing"; exit 1; }
 
 run: dev

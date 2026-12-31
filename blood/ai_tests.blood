@@ -175,3 +175,49 @@ test "Inline editor anchors below or above its caret and stays inside a compact 
         }
     }
 }
+
+test "Apple readiness is local and never rewrites a saved choice or selects a server" {
+    let p=Preferences {apple:.Ready}
+    let original=p.json()
+    assert p.ai_choice()==.Apple && p.ai()==AIProfile {provider:.Apple}
+    assert p.ai().problem().is_empty() && p.commit_profile()==.Some(p.ai())
+    assert !ai_address(.Apple,"https://api.openai.com/v1") && !ai_address(.Apple,"http://127.0.0.1:1234/v1")
+    for code in ["older","unsupported","ineligible","disabled","preparing","unavailable","future",""] {
+        p.apple=apple_status(code)
+        assert p.ai().provider==.Off && p.commit_profile().is_none()
+        assert p.json()==original && !p.apple.description().is_empty()
+    }
+    p.apple=apple_status("ready")
+    assert p.ai().provider==.Apple && p.json()==original
+    p.set("ai_commit_suggestions",.Bool(false))
+    assert p.ai().provider==.Apple && p.commit_profile().is_none()
+    for provider in [AIProvider.Off,.OpenAI,.OpenCode,.Studio,.Compatible,.Apple] {
+        p.set("ai_provider",.Str(provider.title()))
+        assert p.validate().is_empty()
+        assert p.ai_choice()==provider && p.ai().provider==provider
+        let stored=p.json()
+        p.apple=.Disabled
+        assert p.ai().provider==(if provider==.Apple { .Off } else { provider })
+        assert p.ai_choice()==provider && p.json()==stored
+        p.apple=.Ready
+    }
+}
+
+test "Apple model suggestions reject incomplete replies, opaque errors and empty text" {
+    assert apple_result(r#"{"status":"ok","text":" λ + β "}"#)==.Suggestion(" λ + β ")
+    for status in ["declined","language","busy","timeout","context","failed","disabled","preparing","unexpected"] {
+        let result=apple_result("{\"status\":\"$status\",\"text\":\"a private prompt\"}")
+        assert result is .Failed(message) && !message.contains("private")
+    }
+    for raw in ["","[]","bad",r#"{"status":"ok"}"#,r#"{"status":"ok","text":" "}"#,r#"{"status":"ok","text":"a\u0000b"}"#] {
+        assert apple_result(raw) is .Failed(_)
+    }
+}
+
+test "Apple commit retries preserve reviewed file identity and drop complete patches only" {
+    let data=CommitContext {scope:"staged",files:[CommitFile {path:"intro.typ",status:"M",patch:"+λ\n"},CommitFile {path:"β.bib",status:"D"}],omitted:2}
+    let summary=commit_summary(std.json.encode(data)) ?? ""
+    assert !summary.contains("λ") && summary.contains("intro.typ") && summary.contains("β.bib")
+    assert field(parse(summary),"abbreviated").as_bool()==.Some(true) && field(parse(summary),"omitted").as_u64()==.Some(2)
+    assert commit_summary(summary).is_none() && commit_summary("!").is_none()
+}

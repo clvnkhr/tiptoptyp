@@ -1,4 +1,7 @@
 #import "host.h"
+#ifdef TTT_APPLE_MODEL
+#import "TTAppleModel.h"
+#endif
 #import <fcntl.h>
 #import <unistd.h>
 
@@ -256,6 +259,25 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"isolate"]) { isolated = YES; drive = [body isEqual:@"drive"]; return @""; }
     if ([op hasPrefix:@"fonts."]) return TTFonts(op,data);
     if ([op hasPrefix:@"history."]) return TTHistory(op,data,body);
+    if ([op hasPrefix:@"apple."]) {
+#ifdef TTT_APPLE_MODEL
+        if ([op isEqual:@"apple.status"]) {
+            if (windows && !isolated) [TTAppleModel watch:^{
+                for (TTContext *w in windows.allValues)
+                    TTEnqueue(w,@"apple.changed",nil,nil,NSMakeRange(0,0),0);
+            }];
+            return [TTAppleModel status];
+        }
+        if ([op isEqual:@"apple.reply"] && !isolated && !windows &&
+            [NSProcessInfo.processInfo.arguments.lastObject isEqual:@"--assistant-worker"] &&
+            [data isKindOfClass:NSString.class] && [data length] && body.length) {
+            return TTJSON([TTAppleModel replyTo:data prompt:body]);
+        }
+#else
+        if ([op isEqual:@"apple.status"]) return @"unsupported";
+#endif
+        return TTJSON(@{@"status":@"unsupported"});
+    }
     if ([op hasPrefix:@"web."]) return TTWeb(op,data,body);
     if ([op hasPrefix:@"overleaf."]) return TTOverleaf(current,op,data,body);
     if ([op isEqual:@"resourceMove"]) { TTMoveResource(current,data);return @""; }

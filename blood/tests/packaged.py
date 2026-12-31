@@ -22,6 +22,21 @@ def check_signature(app):
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app], check=True)
 
 
+def check_apple_model(exe, cpu, status):
+    # Inspect each slice separately. A strong framework dependency would prevent
+    # launching even with AI switched off on a pre-26 system.
+    image = exe.read_bytes()
+    assert b"TTT_APPLE_FIXTURE_" not in image and b"TTT_AI_FIXTURE_PORT" not in image
+    commands = subprocess.check_output(["/usr/bin/otool", "-arch", cpu, "-l", exe], text=True)
+    model = [c for c in commands.split("Load command ") if "/FoundationModels.framework/" in c]
+    if not model:
+        assert status == "unsupported", status
+    else:
+        assert cpu == "arm64" and len(model) == 1 and "cmd LC_LOAD_WEAK_DYLIB" in model[0]
+        assert status in {"ready", "ineligible", "older", "disabled", "preparing", "unavailable"}, status
+    print("PASS packaged Apple model availability and backward compatibility", cpu, status, flush=True)
+
+
 def check_harper(resources):
     assert (resources / "blood/services/messages.mjs").is_file()
     package = resources / "blood/services/node_modules/harper.js"
@@ -118,6 +133,8 @@ def run(opts, cpu):
         os.environ.clear()
         os.environ.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", HOME=str(home), CFFIXED_USER_HOME=str(home),
                           JAVA_HOME="/unavailable", JAVACMD="/unavailable/bin/java", LC_ALL="en_US.UTF-8")
+        status = subprocess.check_output([program, "--check-apple-model"], cwd=folder, timeout=15, text=True)
+        check_apple_model(exe, cpu, status.strip())
         if opts.system_git:
             # Exercise Apple's actual launcher without a checkout, Homebrew
             # PATH or inherited repository. Never contact a remote.

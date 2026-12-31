@@ -59,6 +59,10 @@ fn Workspace.connection_reply(mut w:Workspace,e:Event) -> bool needs { Native } 
 fn Workspace.ai_configure(mut w:Workspace,action:str) needs { Native } {
     if action=="settings.ai.open" { w.settings_form("AI assistant");return }
     let p=w.prefs.ai()
+    if action=="settings.ai.check" && w.prefs.uses_apple() && send("settingsVisible","")=="yes" {
+        w.refresh_apple(true)
+        return
+    }
     if action=="settings.ai.closed" { w.connection.changed(p,true);return }
     if send("settingsVisible","")!="yes" || p.provider==.Off || !ai_address(p.provider,p.address) { return }
     if w.connection.phase is .Working(t) {
@@ -133,18 +137,25 @@ fn ai_note(title:str,body:str,symbol:str="sparkles",error:bool=false) -> PrefRow
 }
 fn Workspace.ai_rows(w:Workspace,mut rows:Vec<PrefRow>) {
     let p=w.prefs.ai()
-    let provider=p.provider
+    let provider=w.prefs.ai_choice()
+    let apple=w.prefs.uses_apple()
     let a:view AIConnection=w.connection
     let group="AI assistant"
     let env=if p.address==provider.default_base() { provider.environment() } else { "" }
     let about=match provider {
+        .Apple=>"Review edits at the cursor and draft Git messages on this Mac. No API key or internet connection is needed.",
         .Off=>"AI is off. Choose a provider to edit at the cursor and suggest Git messages. You review each change.",
         .Studio=>"Connect to the local LM Studio server. Choose a model below, or leave the ID empty to use the only available model.",
         .Compatible=>"Connect a Chat Completions server. Use an HTTPS base URL or an HTTP server on this Mac.",
         .OpenAI=>"Send prompts and chosen context to api.openai.com. Responses use store=false. API charges may apply.",
         .OpenCode=>"Use OpenCode Console credits at opencode.ai. Choose a paid Responses or Chat Completions model.",
     }
-    rows.push(ai_note("Inline editing    ⌘I",about))
+    if apple && w.prefs.apple!=.Ready {
+        let title=if w.prefs.apple==.Preparing { "Preparing Apple Intelligence" } else { "Apple Intelligence unavailable" }
+        rows.push(ai_note(title,w.prefs.apple.description(),"info.circle"))
+    } else {
+        rows.push(ai_note(if provider==.Apple { "On this Mac    ⌘I" } else { "Inline editing    ⌘I" },about))
+    }
     let git=PrefRow { group:group.clone(),name:"",label:"" }
     for f in settings_fields() {
         if f.group!=group { continue }
@@ -157,7 +168,10 @@ fn Workspace.ai_rows(w:Workspace,mut rows:Vec<PrefRow>) {
             rows.push(move row)
         }
     }
-    if provider!=.Off {
+    if apple && w.prefs.apple!=.Ready {
+        rows.push(PrefRow { group:group.clone(),name:"settings.ai.check",label:"On-device model",kind:"action",value:"Check again" })
+    }
+    if provider!=.Off && provider!=.Apple {
         if a.catalog is .Some(list) && list.account==p.account() {
             rows.push(PrefRow { group:group.clone(),name:"settings.ai.models",label:"Available models",kind:"choice",
                 choices:list.models.clone(),labels:list.models.clone(),value:if list.models.contains(p.model) { p.model.clone() } else { "Choose…" } })
@@ -183,7 +197,11 @@ fn Workspace.ai_rows(w:Workspace,mut rows:Vec<PrefRow>) {
         rows.push(if error { ai_note("Connection issue",status,"exclamationmark.triangle",true) } else { ai_note(status,auth,"key") })
     }
     rows.push(move git)
-    rows.push(ai_note("What gets sent","Git suggestions send staged changes or a file summary when you focus an empty message. Inline edits send the context you choose.","hand.raised"))
+    if apple {
+        rows.push(ai_note("Local only","⌘I uses only the context you choose. Git suggestions use staged changes or a file list. If the model is unavailable, AI stays off.","hand.raised"))
+    } else {
+        rows.push(ai_note("What gets sent","Git suggestions send staged changes or a file summary when you focus an empty message. Inline edits send the context you choose.","hand.raised"))
+    }
 }
 
 fn ai_note_lines(text:str,width:f32) -> Vec<str> {

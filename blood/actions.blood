@@ -7,11 +7,16 @@ fn schedule(action: str, ms: u64, token: u64) needs { Native } {
     post("delay", Delay { action: action.clone(), ms, token })
 }
 
-fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
-    w.retire_menu()
+fn Workspace.sync_assistant(mut w:Workspace) needs { Native } {
     w.connection.changed(w.prefs.ai())
     w.ask_settings()
     if w.drafting.job is .Some(job) && w.prefs.commit_profile()!=.Some(job.request.profile.clone()) { w.stop_drafting() }
+}
+
+fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
+    w.retire_menu()
+    let _=w.prefs.check_apple()
+    w.sync_assistant()
     w.cancel_format()
     w.fx_enabled=w.prefs.read("editor_effects.enabled").as_bool() ?? true
     w.writing.options=w.prefs.ltex()
@@ -28,7 +33,7 @@ fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
         w.vim.focus(0)
         for d in mut w.tabs { d.history.group = 0 }
     }
-    let _=invoke("prefs",w.prefs.json(),std.json.encode(w.bindings()))
+    let _=invoke("prefs",w.prefs.json(),std.json.encode(WindowPrefs {bindings:w.bindings(),apple:w.prefs.apple}))
     w.apply_theme()
     post("menus", w.prefs.commands())
     if send("settingsVisible","") == "yes" { w.settings_form("");w.update_services() }
@@ -289,7 +294,8 @@ fn Workspace.dispatch_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="done" && w.packages.is_some() && w.package_result(e) { return }
     if a=="menu.cancel" || a=="menu.apply" { w.answer_menu(e);return }
     if a=="system.appearance" { w.refresh_system_theme();return }
-    if a=="active" { w.refresh_system_theme() }
+    if a=="apple.changed" { w.refresh_apple();return }
+    if a=="active" { w.refresh_system_theme();w.refresh_apple() }
     let current = w.current()
     if current.is_some() && w.tabs[i].typing.is_some() && (matches_name(a,"selection changed inactive escape explore open paste") ||
             a.starts_with("edit.") || a.starts_with("editor.") || a.starts_with("view.") || a.starts_with("tabs.") || a.starts_with("file.")) {

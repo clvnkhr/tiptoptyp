@@ -3,7 +3,7 @@ namespace tiptoptyp
 // Preferences hold only routing information. Credentials never belong in a
 // project, the settings JSON, command arguments or a document's undo graph.
 @derive(Copy,Eq,std.Json)
-enum AIProvider { Off,OpenAI,OpenCode,Studio,Compatible }
+enum AIProvider { Off,Apple,OpenAI,OpenCode,Studio,Compatible }
 @derive(Copy,Eq,std.Json)
 enum AIProtocol { Responses,Chat }
 @derive(Eq,std.Json)
@@ -11,18 +11,18 @@ struct AIProfile { provider:AIProvider=.Off,model:str="",address:str="" }
 
 fn AIProvider.title(p:AIProvider) -> str {
     match p {
-        .Off=>"Off",.OpenAI=>"OpenAI",.OpenCode=>"OpenCode",.Studio=>"LM Studio",.Compatible=>"OpenAI-compatible",
+        .Off=>"Off",.Apple=>"Apple Intelligence",.OpenAI=>"OpenAI",.OpenCode=>"OpenCode",.Studio=>"LM Studio",.Compatible=>"OpenAI-compatible",
     }
 }
 fn ai_provider(name:str) -> AIProvider {
     match name {
-        "OpenAI"=>.OpenAI,"OpenCode"=>.OpenCode,"LM Studio"=>.Studio,"OpenAI-compatible"=>.Compatible,_=>.Off,
+        "Apple Intelligence"=>.Apple,"OpenAI"=>.OpenAI,"OpenCode"=>.OpenCode,"LM Studio"=>.Studio,"OpenAI-compatible"=>.Compatible,_=>.Off,
     }
 }
 fn AIProvider.model_key(p:AIProvider) -> str {
     match p {
         .OpenAI=>"ai_openai_model",.OpenCode=>"ai_opencode_model",.Studio=>"ai_studio_model",
-        .Compatible=>"ai_compatible_model",.Off=>"",
+        .Compatible=>"ai_compatible_model",.Off|.Apple=>"",
     }
 }
 fn AIProvider.base_key(p:AIProvider) -> str {
@@ -37,7 +37,7 @@ fn AIProvider.default_base(p:AIProvider) -> str {
         .OpenCode=>"https://opencode.ai/inference/openai/v1",
         .Studio=>"http://127.0.0.1:1234/v1",
         .Compatible=>"http://127.0.0.1:11434/v1",
-        .Off=>"",
+        .Off|.Apple=>"",
     }
 }
 fn AIProvider.environment(p:AIProvider) -> str {
@@ -56,7 +56,7 @@ fn ai_loopback(base:str) -> bool {
     port>=1 && port<=65535 && host[0..colon]=="$port"
 }
 fn ai_address(provider:AIProvider,base:str) -> bool {
-    if provider==.Off || base.len()>192 || base.contains("..") { return false }
+    if provider is .Off | .Apple || base.len()>192 || base.contains("..") { return false }
     if provider==.OpenAI || provider==.OpenCode { return base==provider.default_base() }
     if !ai_loopback(base) && (provider==.Studio || web_host(base).is_empty()) { return false }
     for i in 0..base.len() {
@@ -66,8 +66,9 @@ fn ai_address(provider:AIProvider,base:str) -> bool {
     true
 }
 fn Preferences.ai(p:Preferences) -> AIProfile {
-    let provider=ai_provider(p.text("ai_provider","Off"))
-    if provider==.Off { return AIProfile {} }
+    let provider=p.ai_choice()
+    if provider==.Off || provider==.Apple && p.apple!=.Ready { return AIProfile {} }
+    if provider==.Apple { return AIProfile {provider} }
     let key=provider.base_key()
     let base=if key.is_empty() { provider.default_base() } else { ai_base(p.text(key,provider.default_base())) }
     AIProfile {provider,address:move base,model:p.text(provider.model_key(),provider.default_model()).trim()}
@@ -79,6 +80,7 @@ fn ai_identifier(name:str) -> bool {
 }
 fn AIProfile.problem(p:AIProfile) -> str {
     if p.provider==.Off { return "Choose an AI provider in Settings." }
+    if p.provider==.Apple { return "" }
     if !ai_address(p.provider,p.address) {
         if p.provider==.Studio { return "Use a local URL like http://127.0.0.1:1234/v1." }
         return "Use a public HTTPS base URL or a local HTTP address with a port."
@@ -212,6 +214,9 @@ fn ai_completion(protocol:AIProtocol,response:std.json.Value) -> AIAnswer {
             text=text[end+8..text.len()].trim()
         }
     }
+    ai_suggestion(move text)
+}
+fn ai_suggestion(move text:str) -> AIAnswer {
     if text.trim_view().is_empty() || text.contains("\u{0}") { return .Failed("The model returned no usable text.") }
     if text.len()>131072 { return .Failed("The proposed edit is too large. Try a smaller change.") }
     .Suggestion(move text)

@@ -88,6 +88,10 @@ fn ai_entry() -> u8 needs { Native,std.sys.Stdio,ui.desktop.KeychainSys } {
     let .Ok(data)=try std.sys.Stdio.read_all_bytes(2097152) else { return 1 }
     let .Ok(json)=try std.bytes.Bytes.into_str(move data) else { return 1 }
     let .Ok(job)=try std.json.decode<AIJob>(json) else { return 1 }
+    if job.profile.provider==.Apple {
+        print_line(std.json.encode(apple_worker(job)))
+        return 0
+    }
     // Only the test build can substitute a loopback server. A disposable
     // key in a fresh memory store also proves which scopes use a bearer.
     if send("web.offline","")=="fixture" {

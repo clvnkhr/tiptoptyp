@@ -34,7 +34,7 @@ def exercise(o):
             TEXT,
             o,
             env=api.env,
-            profile=PROFILE,
+            profile={**PROFILE, "ai_provider": "Off"},
             extra=("--ui-theme", theme),
         ) as s,
     ):

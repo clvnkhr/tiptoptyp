@@ -18,6 +18,7 @@ fn AskBox.headline(a:AskBox) -> str {
 }
 fn AskBox.destination(a:AskBox,p:AIProfile,width:f32) -> str {
     if p.provider==.Off { return "Choose provider" }
+    if p.provider==.Apple { return if width<126.0 { "On this Mac" } else { "Apple Intelligence" } }
     let host=if p.provider==.Compatible { "Compatible" } else { p.provider.title() }
     if width<154.0 || p.model.is_empty() { return move host }
     short_caption("$host  ·  ${p.model}",width*1.15)

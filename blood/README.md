@@ -1,6 +1,6 @@
 # tiptoptyp in Blood
 
-This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. Blood UI’s macOS host owns native scrollbars and file panels. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. Blood UI’s macOS host owns native scrollbars and file panels. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. A small Swift bridge in `native/AppleModel.swift` exposes Apple’s on-device model to the Blood assistant worker. The build runs independently of the Rust editor.
 
 [Feature parity audit](../docs/blood-parity.md) · [Rust and Blood inventories](../docs/blood-parity-inventory.md)
 
@@ -19,6 +19,9 @@ out/tiptoptyp-dev ../manual-tests/typst-preview.typ
 
 The build host needs the [Blood 0.0.28 toolchain](https://github.com/anomalyco/blood/blob/v0.0.28/docs/targets.md).
 The app uses the compiler’s minimum supported override of macOS 14.4.
+Build with a macOS 26 or newer SDK to include Foundation Models on
+Apple silicon. The Swift bridge weakly links the framework, so earlier
+systems still launch. Intel builds omit the bridge.
 The build checks the deployment metadata on the static Zstandard
 archive and the linked executable. If Homebrew’s current library
 requires a newer system, the build checks compatible local installs.
@@ -176,18 +179,30 @@ allow saving a copy and skip printer discovery and submission.
 
 ## AI assistant
 
-AI starts off. In **Settings → AI assistant**, choose a provider. Choosing one does
-not contact its server. Use **Load models** to check the connection and pick an ID,
+Tiptoptyp uses **Apple Intelligence** by default when Apple’s
+[on-device model](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)
+is ready. This requires a supported Apple silicon Mac running macOS 26 or
+later. Check [Apple’s setup requirements](https://support.apple.com/en-us/121115)
+if you need to enable Apple Intelligence or finish downloading the model.
+
+In **Settings → AI assistant**, you can check availability, choose **Off**
+or pick another provider. Your saved choice takes precedence. When Apple’s
+model is unavailable, automatic requests stay off. No request falls back
+to a different provider. The app watches for readiness and checks again
+when you return to the window. **Check again** refreshes the status manually.
+
+For a server, use **Load models** to check the connection and pick an ID,
 or enter a model ID directly. Each provider keeps its own ID.
 
 | Provider | Setup |
 | --- | --- |
+| Apple Intelligence | Uses the system model on this Mac without an API key, a server URL or a separate model selector. |
 | [OpenAI](https://developers.openai.com/api/docs/guides/text) | Use an API key with Responses access. The default is [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini). Requests use `store=false`. [Provider retention rules](https://developers.openai.com/api/docs/guides/your-data) still apply. |
 | [OpenCode](https://opencode.ai/docs/console/api/inference/) | Use a Console key with inference access and Models Read for discovery. Choose a paid GPT Responses or Chat Completions model. The [catalog](https://opencode.ai/docs/console/api/models) can include models that require other protocols. This client uses Console inference directly and runs no agent commands. |
 | [LM Studio](https://lmstudio.ai/docs/developer/openai-compat/chat-completions) | Start the local server and load a model. The default base URL is `http://127.0.0.1:1234/v1`. The address must stay on this Mac. [Authentication](https://lmstudio.ai/docs/developer/core/authentication) is optional. |
 | OpenAI-compatible | Use a Chat Completions server with a public HTTPS base URL or HTTP on `127.0.0.1` with a port. The default is `http://127.0.0.1:11434/v1`. |
 
-For a key, copy it and click **Save or replace API key → From clipboard**. The
+For a server key, copy it and click **Save or replace API key → From clipboard**. The
 assistant stores the key in macOS Keychain for that specific provider and
 address. Clear your clipboard afterward. **Forget API key** removes that
 entry after a second click. With no entry, the default endpoints can read
@@ -217,6 +232,9 @@ range is the replacement target. An empty caret is an insertion point.
 Use Tab to change the context and Shift-Tab or **Files** to attach up to
 eight other text files from the workspace. The prompt can occupy up to
 16 KiB. Prompt and source context together can occupy up to 192 KiB.
+The on-device model can have a smaller context window. If the edit exceeds
+it, reduce the selection or choose fewer attachments. Tiptoptyp leaves
+the prompt and source intact.
 The picker offers up to 4,096 eligible paths from the file index. Check the
 attached chips before sending. Attachments include their relative paths.
 Open documents contribute their editor buffers, including unsaved changes.
@@ -1539,6 +1557,9 @@ done before selecting a provider.
 * At most 32 names, 12 text files and 16 KiB of changed lines are used.
   Hidden and common private paths are excluded. The filters cannot
   detect every secret. Disable the feature for confidential projects.
+
+If the diff exceeds Apple’s context window, Tiptoptyp retries once on this
+Mac with only the same reviewed file names and statuses.
 
 The faint text is a proposal. Use **Tab** or **Use suggestion** to put it
 in the field. You can edit or undo this like any other insertion.

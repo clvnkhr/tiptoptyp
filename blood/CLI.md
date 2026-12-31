@@ -674,6 +674,11 @@ only samples the first four pixels of the texture in the isolated driver.
 
 ## AI provider verification
 
+Run `out/ttt --check-apple-model` to query the system model without loading
+your preferences or submitting a prompt. It prints `ready`, `preparing`,
+`disabled`, `ineligible`, `older`, `unsupported` or `unavailable`. macOS
+supplies the eligibility decision. Recheck after setup completes.
+
 Normal `drive` sessions refuse assistant requests and Keychain operations.
 The separate fixture build uses the Blood UI in-memory credential host,
 a disposable key and a test-only loopback transport. Running
@@ -685,12 +690,20 @@ python3 -B tests/ai_settings.py --binary out/ttt-fixtures --capture
 python3 -B tests/ai_settings.py --binary out/ttt-fixtures --interactive --capture
 python3 -B tests/ai_edits.py --binary out/ttt-fixtures --capture
 python3 -B tests/ai_edits.py --binary out/ttt-fixtures --interactive --capture
+python3 -B tests/apple_model.py --binary out/ttt-fixtures --capture
+python3 -B tests/apple_model.py --binary out/ttt-fixtures --interactive --capture
 python3 -B tests/ai_offline.py --binary out/ttt --capture
 ```
 
-These checks cover the request paths and payloads against a local HTTP
-server. They do not spend API credits, read personal keys or verify a
-particular account's access to a model.
+The Apple fixture supplies local availability transitions and responses
+in Swift. The HTTP recorder checks that no requests reach a server during
+that journey. Other providers use a disposable loopback server.
+
+For an optional real check on a supported Mac, run
+`python3 -B tests/apple_model.py --on-device --binary out/ttt`. This
+submits a fixed sample edit and Git draft to the system model, independent
+of the open project and the saved provider. Exit 77 means the model was
+unavailable. These checks never spend API credits or read personal keys.
 
 Send `key cmd+i` over the normal editor channel. Query `assistant` to see the
 phase, source scope, field byte count, attachment count, issue and box

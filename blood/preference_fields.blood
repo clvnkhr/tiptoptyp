@@ -15,7 +15,7 @@ fn setting(group: str, name: str, label: str, move kind: Kind) -> Setting {
 fn settings_fields() -> Vec<Setting> {
     let triggers: Vec<str> = ["DoubleClick", "Click", "ModifierClick", "Disabled"]
     [
-        setting("AI assistant","ai_provider","AI provider",.Select(["Off","OpenAI","OpenCode","LM Studio","OpenAI-compatible"])),
+        setting("AI assistant","ai_provider","AI provider",.Select(["Off","Apple Intelligence","OpenAI","OpenCode","LM Studio","OpenAI-compatible"])),
         setting("AI assistant","ai_studio_endpoint","LM Studio base URL",.Text),
         setting("AI assistant","ai_compatible_endpoint","Server base URL",.Text),
         setting("AI assistant","ai_openai_model","OpenAI model ID",.Text),

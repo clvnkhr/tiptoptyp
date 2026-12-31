@@ -20,6 +20,10 @@ fn Setting.display(f: Setting, v: std.json.Value) -> str {
         },
     }
 }
+fn Setting.preference_display(f:Setting,p:Preferences) -> str {
+    if f.name=="ai_provider" { return p.ai_choice().title() }
+    f.display(p.read(f.name))
+}
 fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
     let rows: Vec<Choice> = [
         choice("Keyboard shortcuts", "application.shortcuts", "Change, disable or reset"),
@@ -30,7 +34,7 @@ fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
     ]
     for f in settings_fields() {
         rows.push(Choice { group: f.group.clone(), label: f.label.clone(), value: "settings.${f.name}",
-            detail: "${f.display(p.read(f.name))}    ${f.name}" })
+            detail: "${f.preference_display(p)}    ${f.name}" })
     }
     for row in service_rows() {
         if row.group=="Resources" { rows.push(choice(row.label,row.name,"Tools and project information")) }

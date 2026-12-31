@@ -34,8 +34,7 @@ fn settings_section(f: Setting) -> str {
     }
 }
 fn pref_row(f: Setting, p: Preferences) -> PrefRow {
-    let raw = p.read(f.name)
-    let row = PrefRow { name: f.name.clone(), label: f.label.clone(), group: settings_section(f), value: f.display(raw) }
+    let row = PrefRow { name: f.name.clone(), label: f.label.clone(), group: settings_section(f), value: f.preference_display(p) }
     if font_field(f.name) { row.font_label(p) }
     if f.name=="comment_controls" { row.kind="markers";row.labels=control_values(p);row.value="Edit markers" }
     match f.kind {
