@@ -14,7 +14,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: all dev run check test fixtures writing services ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools preview-app dev-app standalone universal-app intel
+.PHONY: all dev run check test fixtures writing services ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools native-scroll-test preview-app dev-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_MIN := $(shell cat native/macos.version)
 export ZSTD_SRC INTEL_ZSTD_SRC INTEL_ZSTD_PREFIX ZSTD_PREFIX
@@ -46,6 +46,10 @@ out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock deployment.py
 
 # Only build the input adapters. Foreground journeys require explicit opt-in.
 mouse-tools: out/tab-mouse out/desktop-ui-driver
+native-scroll-test: out/native-scroll-test
+	out/native-scroll-test
+out/native-scroll-test: tests/native_scroll.m native/scroll.m native/host.h | out
+	xcrun clang -fobjc-arc -I native $(filter %.m,$^) -framework Cocoa -o $@
 out/tab-mouse: tests/tab_mouse.swift
 out/desktop-ui-driver: ../scripts/desktop-ui-driver.swift
 out/tab-mouse out/desktop-ui-driver: | out

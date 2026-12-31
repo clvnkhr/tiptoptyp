@@ -2,8 +2,13 @@ namespace tiptoptyp
 
 @derive(Copy,Eq)
 enum PaneScrollTarget { Editor, Rail(u64), Panel(u64) }
-struct ScrollTrack { box:ui.Rect, maximum:f32, thumb:f32, value:f32, target:PaneScrollTarget }
+struct ScrollTrack { box:ui.Rect, maximum:f32, visible:f32, thumb:f32, value:f32, target:PaneScrollTarget }
 struct ScrollHold { track:ScrollTrack, grip:f32, owner:u64, root:str }
+struct ScrollBinding { ticket:u64,owner:u64,root:str,track:ScrollTrack }
+@derive(std.Json)
+struct NativeScrollTrack { id:u64,x:f32,y:f32,w:f32,h:f32,maximum:f32,visible:f32,value:f32 }
+@derive(std.Json)
+struct NativeScrolls { host:u64,scale:f32,tracks:Vec<NativeScrollTrack> }
 fn ScrollTrack.top(t:ScrollTrack) -> f32 {
     t.box.y+(t.box.h-t.thumb)*std.num.clamp(t.value,0.0,t.maximum)/t.maximum
 }
@@ -16,14 +21,12 @@ fn ScrollTrack.grip(t:ScrollTrack,y:f32) -> f32 {
     let top=t.top()
     if y>=top && y<top+t.thumb { y-top } else { t.thumb*0.5 }
 }
-fn Sheet.scroll_track(mut sh:Sheet,mut frame:Frame,local:ui.Rect,maximum:f32,value:f32,visible:f32,target:PaneScrollTarget,ink:ui.Color) {
+fn Sheet.scroll_track(sh:Sheet,mut frame:Frame,local:ui.Rect,maximum:f32,value:f32,visible:f32,target:PaneScrollTarget) {
     if maximum<=0.0 || local.h<=0.0 || visible<=0.0 { return }
     let thumb=std.num.min(local.h,std.num.max(20.0,local.h*visible/(maximum+visible)))
     if thumb>=local.h { return }
     let box=rect(sh.bounds.x+local.x,sh.bounds.y+local.y,local.w,local.h)
-    let track=ScrollTrack { box,maximum,thumb,value,target }
-    let top=track.top()-sh.bounds.y
-    sh.fill(rect(local.right()-5.0,top,4.0,thumb),ink.with_alpha(0.50),2.0)
+    let track=ScrollTrack { box,maximum,visible,thumb,value,target }
     let index=frame.tracks.len()
     frame.tracks.push(track)
     frame.hit(box,"scroll.track","", "Scroll",index)
@@ -34,8 +37,7 @@ fn Screen.cancel_scroll(mut s:Screen) {
         s.stage.dirty=true
     }
 }
-fn Screen.scroll_apply(mut s:Screen,hold:ScrollHold,y:f32) {
-    let value=hold.track.at(y,hold.grip)
+fn Screen.scroll_set(mut s:Screen,hold:ScrollHold,value:f32) {
     match hold.track.target {
         .Editor=>if s.owner==hold.owner { s.code.scroll=value },
         .Rail(i)=>if s.chrome.root==hold.root {
@@ -48,6 +50,58 @@ fn Screen.scroll_apply(mut s:Screen,hold:ScrollHold,y:f32) {
         },
     }
     s.stage.dirty=true
+}
+fn Screen.scroll_apply(mut s:Screen,hold:ScrollHold,y:f32) {
+    let value=hold.track.at(y,hold.grip)
+    s.scroll_set(hold,value)
+}
+fn Screen.native_scroll(mut s:Screen,ticket:u64,value:str) needs { Platform } {
+    let .Some(i)=s.scroll_bindings.find_index({ b=>b.ticket==ticket }) else { return }
+    let b=s.scroll_bindings[i]
+    let ratio=(parse(value).as_f64() ?? -1.0).to_f32()
+    if !ratio.is_finite() || ratio<0.0 || ratio>1.0 || b.owner!=s.owner || b.root!=s.chrome.root { return }
+    let position=ratio*b.track.maximum
+    s.scroll_set(ScrollHold { track:b.track,grip:0.0,owner:b.owner,root:b.root.clone() },position)
+    let _=platform("trace","","scroll.applied id=$ticket")
+}
+// Native controls keep their identity across frames and retire when their
+// pane or document changes. Offscreen hosts use the same geometry for paint.
+fn Screen.publish_scroll(mut s:Screen,p:Swatches) needs { Platform,ui.WindowHost } {
+    if s.stage.headless {
+        if s.stage.frame.tracks.is_empty() { return }
+        let sheet=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
+        for track in s.stage.frame.tracks {
+            sheet.fill(rect(track.box.right()-5.0,track.top(),4.0,track.thumb),p.muted.with_alpha(0.50),2.0)
+        }
+        s.stage.frame.sheets.push(move sheet)
+        return
+    }
+    let bindings:Vec<ScrollBinding>=[]
+    let wire:Vec<NativeScrollTrack>=[]
+    if s.stage.menu.is_none() && s.context_menu.is_none() && s.suggestions.is_none() && s.chunk.is_none() {
+        for track in s.stage.frame.tracks {
+            let ticket=if s.scroll_bindings.find_index({ b=>b.track.target==track.target && b.owner==s.owner && b.root==s.chrome.root }) is .Some(i) {
+                s.scroll_bindings[i].ticket
+            } else { s.scroll_serial+=1;s.scroll_serial }
+            wire.push(NativeScrollTrack { id:ticket,x:track.box.x,y:track.box.y,w:track.box.w,h:track.box.h,
+                maximum:track.maximum,visible:track.visible,value:track.value })
+            bindings.push(ScrollBinding { ticket,owner:s.owner,root:s.chrome.root.clone(),track })
+        }
+    }
+    s.scroll_bindings=move bindings
+    let host=s.stage.host.host_handle()
+    let packet=NativeScrolls { host,scale:ui.WindowHost.ui_scale(host),tracks:move wire }
+    let json=std.json.encode(packet)
+    if json!=s.scroll_wire {
+        if platform("scroll.sync",json,"")=="ok" { s.scroll_wire=move json }
+        else {
+            let sheet=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
+            for track in s.stage.frame.tracks {
+                sheet.fill(rect(track.box.right()-5.0,track.top(),4.0,track.thumb),p.muted.with_alpha(0.50),2.0)
+            }
+            s.stage.frame.sheets.push(move sheet)
+        }
+    }
 }
 fn Screen.scroll_motion(mut s:Screen,kind:str,y:f32) -> bool {
     let .Some(hold)=std.mem.replace(mut s.scroll_hold,.None) else { return false }
@@ -65,7 +119,7 @@ fn Screen.scroll_press(mut s:Screen,h:Hot,y:f32) -> bool {
     true
 }
 test "scroll tracks preserve grip and clamp both endpoints" {
-    let t=ScrollTrack { box:rect(10.0,100.0,10.0,200.0),maximum:800.0,thumb:40.0,value:400.0,target:.Editor }
+    let t=ScrollTrack { box:rect(10.0,100.0,10.0,200.0),maximum:800.0,visible:200.0,thumb:40.0,value:400.0,target:.Editor }
     assert t.top()==180.0 && t.grip(190.0)==10.0
     assert t.at(190.0,10.0)==400.0
     assert t.at(0.0,10.0)==0.0 && t.at(500.0,10.0)==800.0

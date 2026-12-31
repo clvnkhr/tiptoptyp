@@ -73,6 +73,9 @@ struct Screen {
     files:FileDrag=FileDrag {}
     rail_press:Option<RailPress>=.None
     scroll_hold:Option<ScrollHold>=.None
+    scroll_bindings:Vec<ScrollBinding>=[]
+    scroll_serial:u64=0
+    scroll_wire:str=""
     strip:TabStrip=TabStrip {}
     shelves:ShelfLayout=ShelfLayout {}
     alternate:ShelfLayout=ShelfLayout { open:["Files","Git"] }

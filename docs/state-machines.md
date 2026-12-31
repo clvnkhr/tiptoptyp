@@ -3102,6 +3102,13 @@ clamped offset. Release consumes the hold. Window blur, resize and wheel
 input cancel it. Editor and sidebar updates check their original owner
 before applying a position. Tracks are rebuilt with the presented frame.
 
+On macOS, live windows publish these tracks to AppKit `NSScroller` controls.
+Each control keeps a ticket for its pane and document or workspace. The
+window admits a position only while that ticket still belongs to it.
+Removing a track or closing its window removes the native control and stops
+its repeat timer. Offscreen hosts paint the same track geometry for tests.
+The native view bounds and input are available in the opt-in UI trace.
+
 ### Blood inline diagnostics
 
 Editing maps visible diagnostic spans through the change and retires their

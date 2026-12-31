@@ -20,6 +20,7 @@ OUT = ROOT / "out" / "mac-ui"
 CACHE = Path(os.environ.get("BLOOD_PKG_CACHE", Path(os.environ.get(
     "XDG_CACHE_HOME", Path.home() / ".cache")) / "blood/v1/pkgs"))
 PATCHES = (("pkg/ui/mac/shell_mac.m", ROOT / "patches/ui-clear.patch"),
+           ("pkg/ui/mac/shell_mac.m", ROOT / "patches/ui-native-scroll.patch"),
            ("pkg/ui/window/shell.blood", ROOT / "patches/ui-native-image.patch"),
            ("pkg/ui/terminal/render.blood", ROOT / "patches/terminal-glyphs.patch"))
 

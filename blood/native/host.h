@@ -3,7 +3,7 @@
 
 typedef NSDictionary<NSString *, id> *TTDict;
 
-@class TTArchive, TTFileObserver, TTTreeObserver, TTLocalWrite, TTImport, TTThumbnail;
+@class TTArchive, TTFileObserver, TTTreeObserver, TTLocalWrite, TTImport, TTThumbnail, NSView;
 // Per-workspace external resources. All interface state lives in Blood.
 @interface TTContext : NSObject
 @property NSMutableDictionary *jobs;
@@ -25,6 +25,7 @@ typedef NSDictionary<NSString *, id> *TTDict;
 @property NSURLSessionWebSocketTask *navigation;
 @property uint64_t navigationToken;
 @property NSMutableDictionary<NSNumber *,NSData *> *frames;
+@property NSMutableDictionary<NSNumber *,NSView *> *scrollControls;
 @end
 
 void TTCancelThumbnail(TTContext *w, uint64_t ticket);
@@ -54,6 +55,8 @@ void TTOpen(NSArray<NSString *> *args);
 NSString *TTOverleaf(TTContext *context, NSString *op, TTDict data, NSString *body);
 NSString *TTGitHub(NSString *op, TTDict data, NSString *workspace);
 void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *payload, NSRange range, uint64_t token);
+BOOL TTScrollSync(TTContext *w, TTDict spec);
+void TTScrollClear(TTContext *w);
 NSString *TTNavigation(TTContext *w, NSString *op, NSNumber *identifier, NSString *body);
 void TTDisconnect(TTContext *w);
 void TTStopTasks(TTContext *w, BOOL lastWindow);

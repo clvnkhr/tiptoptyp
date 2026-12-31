@@ -231,8 +231,8 @@ fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) need
         y+=pitch
     }
     if size>s.rail[i].page && bottom>at {
-        sheet.scroll_track(mut s.stage.frame,rect(b.w-10.0,at,10.0,bottom-at),
-            (size-s.rail[i].page).to_f32(),skip.to_f32(),s.rail[i].page.to_f32(),.Rail(i),p.muted)
+        sheet.scroll_track(mut s.stage.frame,rect(b.w-16.0,at,16.0,bottom-at),
+            (size-s.rail[i].page).to_f32(),skip.to_f32(),s.rail[i].page.to_f32(),.Rail(i))
     }
     if name=="Git" && size==0 { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
 }
@@ -359,6 +359,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.parking.reuse(mut s.stage.frame) {
         if s.stage.headless { s.frames.reused+=1 }
     } else { s.draw_panes() }
+    s.publish_scroll(s.theme.swatches())
     let retained=s.effects.turn!=.Ready && s.effects.last.is_some()
     if retained { s.stage.frame.effect_ink=move held }
     let p=s.theme.swatches()

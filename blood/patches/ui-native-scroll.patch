@@ -1,0 +1,15 @@
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -7107,2 +7107,12 @@
+ uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
+ uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : mac_mono_ns(); }
++
++
++// Tiptoptyp hosts AppKit controls above the Metal view. The returned view
++// belongs to the live shell and is used only on the main thread.
++void *blood_ui_scroll_parent(uint64_t host) {
++    if (![NSThread isMainThread]) return NULL;
++    BORROW_SHELL(s, host);
++    if (!s || s->headless || !s->metal_view) return NULL;
++    return (__bridge void *)s->metal_view.superview;
++}
