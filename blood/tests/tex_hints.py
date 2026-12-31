@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import time
 from document import configure, workspace, wait_for, EVIDENCE
+from window_alignment import pixels
+from sticky import strip
 
 SECTION = r"""\numberwithin{equation}{section}
 \begin{document}
@@ -147,7 +149,9 @@ def run(opts):
     project_hints.run(opts)
     paths(opts.binary)
     typst(opts)
-    with workspace("reference-hover.tex", SOURCE, opts, files=FILES, profile=PROFILE) as s:
+    theme = "forest-dark" if opts.interactive else "ocean-light"
+    with workspace("reference-hover.tex", SOURCE, opts, files=FILES, profile=PROFILE,
+                   extra=("--ui-theme", theme)) as s:
         s.key("cmd+alt+p")
         s.renderer("PDFium")
         wait_for("Mathtools compiled label index", lambda: inline(s), 20)
@@ -222,8 +226,17 @@ def run(opts):
         ]:
             detail = hover(s, call)["card"]
             assert detail["kind"] == "Markdown" and detail["title"] == title and detail["text"] == excerpt and detail["number"] == number, detail
-            if opts.capture and call == EQ:
-                s.snapshot("Included equation hover")
+            if call == EQ:
+                shot = s.post("snapshot")
+                if opts.capture:
+                    print("Capture Included equation hover", shot["path"], flush=True)
+                x, y, w, h = s.post("tooltip")["box"]
+                box = dict(x=x+w/2, y=y+h/2, width=w, height=h)
+                content = strip(pixels(opts.binary, shot), box, 32, h-34)
+                themes = Path(__file__).resolve().parents[1] / "resources/themes.json"
+                colors = next(t["colors"] for t in json.loads(themes.read_text()) if t["id"] == theme)
+                for role in ("number", "keyword"):
+                    assert content.count(bytes.fromhex(colors[role][1:]) + b"\xff") >= 4, role
         s.key("escape")
         assert not s.post("tooltip")["card"]
         s.key("cmd+shift+k")

@@ -127,6 +127,9 @@ def documents(opts):
              "note.txt": "first\nsecond\n"}
     with workspace("Paper.typ", PRIMARY, opts, files=files, profile=PROFILE, extra=opts.extra) as s:
         s.renderer(opts.renderer)
+        # Pixel strips below use logical line numbers. Make room for the
+        # whole Python return statement even with the native scroll track.
+        s.trigger("view.code")
         s.post("resize", 1200, 640)
         d = open_file(s, "reader.py")
         assert d["syntax"] == "Python" and d["syntaxLines"] == 6

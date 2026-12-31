@@ -14,12 +14,13 @@ struct TipAnchor {
 struct TipContent {
     token:u64
     kind:str="Markdown"
+    syntax:str=""
     severity:u64=0
     title:str=""
     number:str=""
     text:str=""
 }
-struct SourceCard { target:TipAnchor,detail:TipContent,box:ui.Rect,lines:Vec<TipRow>=[],image:ui.ImageId=ui.ImageId.none() }
+struct SourceCard { target:TipAnchor,detail:TipContent,box:ui.Rect,font:Option<FieldMetrics>=.None,lines:Vec<TipRow>=[],image:ui.ImageId=ui.ImageId.none() }
 enum SourceTip { Idle,Waiting(TipAnchor),Fetching(TipAnchor),Loading(TipAnchor),Shown(SourceCard) }
 
 fn SourceTip.target(t:SourceTip) -> Option<TipAnchor> {
@@ -161,7 +162,7 @@ fn Screen.tip_due(mut s:Screen,ticket:u64) needs { Platform } {
         if !label.duplicate && !label.excerpt.is_empty() && label.definition is .Some(site) && site.file<s.refs.data.files.len() {
             let title="${basename(s.refs.data.files[site.file])}:${site.line}"
             let number=if s.prefs.text("tex_number_hint_placement","inline")=="hover" { label.number.clone() } else { "" }
-            let detail=TipContent { token:ticket,title:move title,number:move number,text:label.excerpt.clone() }
+            let detail=TipContent { token:ticket,title:move title,syntax:language(s.refs.data.files[site.file]).ext(),number:move number,text:label.excerpt.clone() }
             s.show_tip(move detail)
             return
         }
@@ -175,9 +176,8 @@ fn Screen.show_tip(mut s:Screen,move detail:TipContent) needs { Platform } {
     let compact=detail.kind=="CompactSymbol"
     let w=s.stage.width.to_f32()
     let h=s.stage.height.to_f32()
-    let cols=std.num.max(6u64,std.num.min(68u64,(ui.nonneg_f32(w-40.0)/7.83).to_u64()))
-    let lines=detail.rows(cols)
-    s.grammars.tip_colors(mut lines)
+    let cols=std.num.max(6u64,std.num.min(68u64,(ui.nonneg_f32(w-40.0)/8.3).to_u64()))
+    let lines=s.grammars.tip_rows(detail,cols)
     let max_width=if detail.title.is_empty() { 10u64 } else { 20u64+detail.title.char_count() }
     for line in lines { max_width=std.num.max(max_width,display_width(line.text,2)) }
     let head=if detail.title.is_empty() { 0.0f32 } else { 24.0f32 }
@@ -190,7 +190,9 @@ fn Screen.show_tip(mut s:Screen,move detail:TipContent) needs { Platform } {
 }
 fn Screen.paint_tip(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
     // Wait for the image's real aspect ratio before drawing the first card.
-    let .Shown(card)=s.tip else { return }
+    if !(s.tip is .Shown(_)) { return }
+    let .Shown(card)=std.mem.replace(mut s.tip,.Idle) else { return }
+    card.measure(s.stage.field_metrics(13.0),s.stage.width.to_f32())
     let r=card.box
     let ink=match card.detail.severity {
         1=>diagnostic_red(),2=>s.theme.ink("warning"),_=>p.ink,
@@ -212,7 +214,7 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
                 sheet.text(rect(left,y,length,18.0),card.detail.number,p.accent,13.0,ui.FACE_SEMIBOLD)
                 left+=length
             }
-            sheet.text(rect(left,y,r.w-left-10.0,18.0),card.detail.title,p.muted,12.0,ui.FACE_USER)
+            sheet.text(rect(left,y,r.w-left-10.0,18.0),card.detail.title,p.muted,12.0,ui.FACE_MONO)
             y+=21.0
             sheet.fill(rect(8.0,y,r.w-16.0,1.0),p.line)
             y+=3.0
@@ -220,21 +222,19 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
         for line in card.lines {
             if y+17.0>r.h { break }
             let box=rect(10.0,y,r.w-19.0,17.0)
-            if line.kind=="rule" { sheet.fill(rect(10.0,y+8.0,box.w,1.0),p.line) }
-            else if line.kind=="expand" { sheet.text(box,line.text,p.accent,12.0,ui.FACE_MEDIUM) }
-            else if line.kind=="heading" { sheet.text(box,line.text,p.accent,13.0,ui.FACE_SEMIBOLD) }
+            if line.kind==.Rule { sheet.fill(rect(10.0,y+8.0,box.w,1.0),p.line) }
+            else if line.kind==.Expand { sheet.text(box,line.text,p.accent,12.0,ui.FACE_MEDIUM) }
+            else if line.kind==.Heading { sheet.text(box,line.text,p.accent,13.0,ui.FACE_SEMIBOLD) }
             else {
-                if line.kind=="code" { sheet.fill(rect(6.0,y,r.w-12.0,17.0),p.muted.with_alpha(0.07)) }
+                if line.kind==.Code { sheet.fill(rect(6.0,y,r.w-12.0,17.0),p.muted.with_alpha(0.07)) }
                 let tint=if card.detail.kind=="Diagnostic" && line.text.starts_with("Hint: ") { p.ink } else { ink }
-                if line.kind=="text" && !line.colors.is_empty() {
-                    sheet.tip_prose(line,box,s.theme,s.stage.field_metrics(13.0),tint)
-                } else if line.colors.is_empty() { sheet.text(box,line.text,tint,13.0,ui.FACE_USER) }
-                else { sheet.tip_code(line,box,s.theme) }
+                sheet.tip_row(line,box,s.theme,tint)
             }
             y+=17.0
         }
     }
     s.stage.frame.sheets.push(move sheet)
+    s.tip=.Shown(move card)
 }
 fn tip_box(b:ui.Rect) -> Vec<f32> { [b.x,b.y,b.w,b.h] }
 fn Screen.tip_report(s:Screen) -> str {
@@ -311,7 +311,18 @@ test "source tip requests use symbol geometry only for a single TexLab glyph" {
     assert card.kind=="CompactSymbol" && card.token==7 && card.text=="Γ"
     assert service_tip(9,"texlab",parse("{\"contents\":\"Greek capital Gamma\"}")).kind=="Markdown"
 }
-struct TipRow { kind:str,text:str,tag:str="",block:u64=0,continued:bool=false,colors:Vec<StyledToken>=[] }
+@derive(Copy,Eq)
+enum TipFormat { Text,Code,Heading,Rule,Expand }
+struct TipRow {
+    kind:TipFormat
+    text:str
+    tag:str=""
+    block:u64=0
+    inline_code:Vec<Span>=[]
+    colors:Vec<StyledToken>=[]
+    width:f32=0.0
+    segments:Vec<TipSegment>=[]
+}
 // A long argument list otherwise consumes all fifteen lines before the
 // description. Keep the server text intact for expansion and the CLI.
 fn function_summary(text:str) -> Option<str> {
@@ -331,71 +342,148 @@ fn function_summary(text:str) -> Option<str> {
     preview.push("  …\n);\n```\n---\n$summary")
     .Some(move preview)
 }
-fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
+// Recognize complete delimiters before line breaking. An incomplete server
+// response may contain literal punctuation, including runs of backticks.
+fn tip_run(text:str,at:u64) -> u64 {
+    let i=at+1
+    while i<text.len() && text.byte(i)==text.byte(at) { i+=1 }
+    i
+}
+fn tip_closer(text:str,start:u64,end:u64) -> Option<u64> {
+    let i=end
+    while i<text.len() {
+        if text.byte(i)!=text.byte(start) { i+=1;continue }
+        let next=tip_run(text,i)
+        if next-i==end-start && (text.byte(start)==96 || !escaped_at(text,i)) { return .Some(i) }
+        i=next
+    }
+    .None
+}
+fn tip_prose_row(value:str,markdown:bool) -> TipRow {
+    let row=TipRow { kind:.Text,text:"" }
+    let at=0u64
+    let begin=0u64
+    let strong:Option<u64>=.None
+    while at<value.len() {
+        let c=value.byte(at)
+        if c!=96 && !(markdown && c==42) { at+=1;continue }
+        let end=tip_run(value,at)
+        if escaped_at(value,at) { at=end;continue }
+        if c==96 {
+            if tip_closer(value,at,end) is .Some(close) {
+                row.text.push(value[begin..at])
+                let start=row.text.len()
+                row.text.push(value[end..close])
+                row.inline_code.push(Span { start,end:row.text.len() })
+                at=close+end-at
+                begin=at
+                continue
+            }
+        } else if end-at==2 {
+            if strong==.Some(at) {
+                strong=.None
+            } else if strong.is_none() && tip_closer(value,at,end) is .Some(close) && !value[end..close].contains("`") {
+                strong=.Some(close)
+            } else { at=end;continue }
+            row.text.push(value[begin..at])
+            begin=end
+        }
+        at=end
+    }
+    row.text.push(value[begin..value.len()])
+    move row
+}
+fn TipContent.logical(d:TipContent) -> Vec<TipRow> {
     let result:Vec<TipRow>=[]
-    let markdown=d.kind=="Markdown" && d.title.is_empty()
-    let fenced=false
-    let tag=""
+    let markdown=d.kind=="Markdown" && d.title.is_empty() && d.syntax.is_empty()
+    let fence=""
+    let tag=d.syntax.clone()
     let block=0u64
     let blank=false
     let summary:Option<str>=if markdown { function_summary(d.text) } else { .None }
     let lines=if summary is .Some(short) { short.lines() } else { d.text.lines() }
     for line in lines {
-        let value=line.clone()
-        let kind="text"
-        if markdown {
-            if line.starts_with("```") || line.starts_with("~~~") {
-                fenced= !fenced
-                tag=if fenced { line[3..line.len()].trim() } else { "" }
-                block+=1
-                continue
-            }
-            if fenced { kind="code" }
-            else if line.starts_with("#") {
-                let start=0u64
-                while start<line.len() && line.byte(start)==35 { start+=1 }
-                if start<line.len() && line.byte(start)==32 { kind="heading";value=line[start..line.len()].trim() }
-            } else if line.trim()=="---" { kind="rule" }
-            else { value=value.replace("**","") }
-            if !fenced && value.is_empty() { blank=true;continue }
-            if blank && !result.is_empty() && kind=="text" && result[result.len()-1].kind=="text" {
-                result.push(TipRow { kind:"text",text:"" })
-            }
-            blank=false
-        }
-        if value.is_empty() { result.push(TipRow { kind:move kind,text:"",tag:tag.clone(),block }) }
-        else {
-            for row in visual_rows(value,columns,2) {
-                result.push(TipRow { kind:kind.clone(),text:row.span.text(value),
-                    tag:if (markdown || d.kind=="Diagnostic") && !fenced && kind=="text" { "inline" } else { tag.clone() },block,continued:row.span.start>0 })
-                if result.len()>=15 { break }
-            }
-        }
         if result.len()>=15 { break }
+        let kind=if !d.syntax.is_empty() || !fence.is_empty() { TipFormat.Code } else { TipFormat.Text }
+        let value=line.clone()
+        if markdown {
+            let trimmed=line.trim()
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                let stop=tip_run(trimmed,0)
+                let info=trimmed[stop..trimmed.len()].trim()
+                if fence.is_empty() {
+                    fence=trimmed[0..stop].clone()
+                    tag=if (try info.split_once(" ")) is .Ok(parts) { parts.before.clone() } else { move info }
+                    block+=1
+                    blank=false
+                    continue
+                }
+                if trimmed.starts_with(fence) && info.is_empty() { fence="";tag="";continue }
+            }
+            if kind==.Text {
+                if line.starts_with("#") {
+                    let start=tip_run(line,0)
+                    if start<line.len() && line.byte(start)==32 { kind=.Heading;value=line[start..line.len()].trim() }
+                } else if trimmed=="---" { kind=.Rule }
+                if trimmed.is_empty() { blank=true;continue }
+                if blank && !result.is_empty() && kind==.Text && result[result.len()-1].kind==.Text {
+                    result.push(TipRow { kind:.Text,text:"" })
+                }
+                blank=false
+            }
+        }
+        if kind==.Text && (markdown || d.kind=="Diagnostic") {
+            result.push(tip_prose_row(value,markdown))
+        } else {
+            result.push(TipRow { kind,text:move value,tag:tag.clone(),block })
+        }
     }
-    if summary.is_some() && result.len()<15 { result.push(TipRow { kind:"expand",text:"Click for full documentation" }) }
+    if summary.is_some() && result.len()<15 { result.push(TipRow { kind:.Expand,text:"Click for full documentation" }) }
+    move result
+}
+fn TipRow.clip_colors(mut row:TipRow,runs:Vec<StyledToken>,range:Span) {
+    for run in runs {
+        let left=std.num.max(range.start,run.span.start)
+        let right=std.num.min(range.end,run.span.end)
+        if right<=left { continue }
+        row.colors.push(StyledToken { span:Span {start:left-range.start,end:right-range.start},
+            role:run.role.clone(),ink:run.ink })
+    }
+}
+fn GrammarBook.tip_rows(mut book:GrammarBook,d:TipContent,columns:u64) -> Vec<TipRow> needs { Platform } {
+    let lines=d.logical()
+    book.tip_colors(mut lines)
+    let result:Vec<TipRow>=[]
+    for line in lines {
+        for run in visual_rows(line.text,columns,2) {
+            let row=TipRow { kind:line.kind,text:run.span.text(line.text) }
+            row.clip_colors(line.colors,run.span)
+            result.push(move row)
+            if result.len()>=15 { return move result }
+        }
+    }
     move result
 }
 
 test "the hover card formats Tinymist markup and keeps literal TeX excerpts" {
     let tip=TipContent { token:1,text:"```typc\nlet length = 42pt\n```\n\n---\n\n### Sampled Values\n```typc\n42pt\n```" }
-    let rows=tip.rows(68)
-    assert rows.len()==4 && rows[0].kind=="code" && rows[1].kind=="rule" && rows[2].text=="Sampled Values"
+    let rows=tip.logical()
+    assert rows.len()==4 && rows[0].kind==.Code && rows[1].kind==.Rule && rows[2].text=="Sampled Values"
     assert rows[3].text=="42pt" && rows[0].tag=="typc" && rows[0].block!=rows[3].block
     tip.title="source.tex:1"
-    assert tip.rows(68)[0].text=="```typc"
+    assert tip.logical()[0].text=="```typc"
 }
-test "diagnostic hover rows preserve inline code delimiters for coloring" {
+test "diagnostic hover rows preserve inline code spans for coloring" {
     let card=TipContent { token:1,kind:"Diagnostic",title:"Typst",text:"The `#` character is invalid" }
-    let rows=card.rows(68)
-    assert rows.len()==1 && rows[0].tag=="inline" && rows[0].text==card.text
+    let rows=card.logical()
+    assert rows.len()==1 && rows[0].inline_code.len()==1 && rows[0].text=="The # character is invalid"
 }
 test "large function signatures leave room for documentation and preserve expansion" {
     let text="```typc\nlet example(\n  value: int,\n  a,\n  b,\n  c,\n  d,\n  e,\n  f,\n  g,\n  h,\n);\n```\n\n---\n\nComputes a result.\n\nFull documentation"
     let card=TipContent { token:9,text:text.clone() }
-    let lines=card.rows(68)
+    let lines=card.logical()
     assert lines[0].text=="let example(" && lines[1].text=="  value: int,"
-    assert lines.any({ l=>l.text=="Computes a result." }) && lines[lines.len()-1].kind=="expand"
+    assert lines.any({ l=>l.text=="Computes a result." }) && lines[lines.len()-1].kind==.Expand
     assert card.text==text
     assert function_summary("```typc\nlet name(\n);\n```\n").is_none()
 }

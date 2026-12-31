@@ -3094,6 +3094,14 @@ the language tag and full payload bytes. A quoted literal maps decoded
 positions back to original document bytes before conversion to UTF-16.
 Only grammar expressions are cached by the native matcher. It releases
 borrowed input before each return.
+
+A tooltip owns display text separately from the original payload. Source
+excerpts keep the included file's language and every literal delimiter.
+In prose, only paired runs open inline code. The grammar processes each
+complete span or fenced block before splitting painted runs at visual
+row boundaries. The card measures its own font runs once per font
+generation and releases them on dismissal.
+
 ### Imported scheme ownership in Blood
 
 The active screen owns its scheme and a bounded table of lexical paths.
