@@ -1210,6 +1210,12 @@ bold accent text. Matching brackets, local uses, search matches and snippet
 fields use shading. Diagnostics, broken delimiters, links and explicit
 style rules can still use an underline.
 
+Compiler errors use Blood red under the offending text. A short message
+follows the last visual row. With wrapping off, a gutter marker stays in
+view when the message is past the edge. Press **⌘→** to see the line end.
+While a check runs, dimmed findings follow edits and folds. Only current
+findings can jump to the source.
+
 Imported Sublime and TextMate themes retain token foregrounds, local
 backgrounds, bold, italic and underline styles. Scope selectors may
 include dot prefixes, ordered ancestors, alternative scopes and exclusions.

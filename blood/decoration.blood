@@ -109,27 +109,35 @@ fn add_annotations(mut marks:Vec<Mark>,source:str,items:Vec<Token>,zone:Span,off
         marks.push(Mark { start,end:start+units(source[left..right]),role:item.role.clone() })
     }
 }
-fn Workspace.annotations(w:Workspace,resolved:str="") needs { Native } {
-    if w.tabs.is_empty() { return }
-    let d:view Document=w.tabs[w.active]
-    let batch=SourceAnnotations { owner:d.owner,resolved:resolved.clone() }
-    let projection=if d.folds.is_empty() { Projection {} } else { project(d.source,d.folds) }
+fn Workspace.annotation_batch(w:Workspace,i:u64,projection:Projection) -> SourceAnnotations {
+    let d:view Document=w.tabs[i]
+    let batch=SourceAnnotations { key:d.key() }
     let displayed:view str=if d.folds.is_empty() { d.source } else { projection.text }
     for issue in w.issues {
-        if issue.key!=d.key() || !w.issue_current(issue) || !issue.span.valid(d.source) { continue }
+        if issue.key.owner!=d.owner { continue }
+        let current=w.issue_current(issue)
+        let local=if current { issue.span } else { d.positions.lookup(issue.id,d.revision) ?? continue }
+        if !local.valid(d.source) { continue }
         let role=if issue.provider=="Unicode" { "unicode" } else if issue.severity==1 { "error" } else if issue.severity==2 { "warning" } else { "info" }
-        let range=if role=="error" { error_span(d.source,issue.span) } else { issue.span }
+        let range=if role=="error" { error_span(d.source,local) } else { local }
         let span=projection.visible(range)
-        if role=="error" && !issue.writing() && (d.folds.is_empty() || span.valid(displayed) &&
-                displayed[span.start..span.end]==d.source[range.start..range.end]) {
-            batch.problem(issue,displayed,span)
-        }
-        batch.marks.push(Token { span,role:move role })
+        if !d.folds.is_empty() && (!span.valid(displayed) || span.end-span.start!=range.end-range.start ||
+            displayed[span.start..span.end]!=d.source[range.start..range.end] || projection.original(span)!=range) { continue }
+        if role=="error" && !issue.writing() { batch.problem(issue,displayed,span,current) }
+        if !span.empty() { batch.marks.push(Token { span,role:move role }) }
     }
     if d.session is .Some(session) && session.key==d.key() {
         for slot in session.slots {
             if slot.id==session.active { batch.marks.push(Token { span:projection.visible(slot.span),role:"snippet" }) }
         }
     }
-    post("annotations",batch)
+    // Current errors take precedence over a pending note for the same line.
+    batch.errors.sort_by_key { e=>e.line.end*2+if e.link==.Waiting { 1u64 } else { 0u64 } }
+    move batch
+}
+fn Workspace.annotations(w:Workspace) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let d:view Document=w.tabs[w.active]
+    let projection=if d.folds.is_empty() { Projection {} } else { project(d.source,d.folds) }
+    post("annotations",w.annotation_batch(w.active,projection))
 }

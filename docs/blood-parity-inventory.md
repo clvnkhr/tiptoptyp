@@ -24,7 +24,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `controls` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py), [preview_fields](../blood/tests/preview_fields.py), [gestures](../blood/tests/gestures.py) |
 | `diagnostic_fix` | Liquid selection checks and suggested repairs | Deferred | — |
 | `diagnostic_fix_setup` | Liquid selection checks and suggested repairs | Deferred | — |
-| `diagnostics` | Successful compiler warnings, failures and output | Port | [compiler_warnings](../blood/tests/compiler_warnings.py), [tex_warnings](../blood/tests/tex_warnings.py), [tex_ui](../blood/tests/tex_ui.py) |
+| `diagnostics` | Successful compiler warnings, failures and output | Port | [compiler_warnings](../blood/tests/compiler_warnings.py), [retention](../blood/tests/retention.py), [tex_warnings](../blood/tests/tex_warnings.py), [tex_ui](../blood/tests/tex_ui.py) |
 | `dialogs` | Inline menus, right-click, flyouts and dismissal | Port | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [context](../blood/tests/context.py), [scene_parity](../blood/tests/scene_parity.py) |
 | `dictionary_batch` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
 | `drawing` | Drawing and symbol recognition | Port | [handwriting](../blood/tests/handwriting.py), [recognition](../blood/tests/recognition.py) |

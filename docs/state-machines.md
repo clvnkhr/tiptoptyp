@@ -1208,7 +1208,7 @@ Each provider publishes a replacement set for one open document. An explicit
 server version must match the document revision. Unversioned messages use
 the revision most recently sent to that server. The Problems panel retains
 the previous set while the buffer changes and marks it as updating.
-Only current results can decorate or navigate the source. Each result owns a
+Only current results can navigate the source. Each result owns a
 unique selection ID, so replacing a row at the same index cannot retarget a
 queued click. Closing a document drops its results. Stopping a provider
 retires every result from that server.
@@ -2441,17 +2441,21 @@ addressed by build token. A clean build clears it.
 
 ### Blood inline errors
 
-A source view receives the current annotations together. A line error
-uses the provider's span for its underline and the last visible row of
-the logical line for its caption. Neither surface consumes source bytes
-or changes wrapping. At narrow widths a gutter mark replaces the caption.
-Only live error IDs have hover and navigation targets.
+Each open document indexes display spans by diagnostic ID. Each edit,
+including undo and redo, maps the previous revision's spans through the
+same UTF-8 patch as the history. A mismatched revision invalidates these
+coordinates. A fold temporarily hides covered spans without removing them.
+A provider replacement, even an empty one, retires only its own IDs.
+Typst compiler and Tinymist reports share a replacement boundary because
+their findings can merge. Closing a document retires its index.
 
-An edit can carry an unchanged line through a byte shift. The waiting
-line has no action and a completed report from the corresponding provider
-replaces it, including an empty result. A touched line, fold transition
-or document switch discards the old label. Typst compiler and Tinymist
-reports share a replacement boundary because their findings can merge.
+Each source revision arrives with its own projected underlines and captions.
+Independent annotation updates must match both owner and revision. A waiting
+span has no action. External findings can explain a failure without claiming
+a target in this file. A crowded final visual row reserves room for its
+caption when wrapping is enabled. It never adds selectable bytes. An
+unwrapped line can reveal the message by panning to the end. If it cannot
+fit, a gutter marker keeps the problem visible.
 
 ### Blood Typst compiler diagnostics
 
@@ -3136,14 +3140,6 @@ Edits, caret movement or manual scrolling supersede that point. The focused
 side anchors both columns in a comparison. Horizontal pan clips the source
 and sticky rows separately from the fixed gutter. The scroller has its own
 margin in the standalone editor.
-
-### Blood inline diagnostics
-
-Editing maps visible diagnostic spans through the change and retires their
-navigation IDs. The retained messages remain visible until the corresponding
-provider publishes a replacement. An independent provider's publication
-preserves those messages. A replacement with no diagnostics clears them.
-Fold changes may discard retained spans when their projection is unavailable.
 
 ### Blood desktop input and preview zoom
 

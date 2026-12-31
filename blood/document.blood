@@ -115,6 +115,7 @@ fn History.between(h:History,current:str,origin:u64,target:u64) -> Option<str> {
 }
 
 struct Document {
+    positions:IssueRanges=IssueRanges {}
     pdf:PdfOutput=PdfOutput {}
     owner: u64
     revision: u64 = 1
@@ -154,6 +155,7 @@ fn Document.update(mut d: Document, move text: str, next: Span) -> bool {
     }
     d.history.record(d.source, text, d.selection, selection)
     d.remap_folds()
+    d.positions.rebase(d.history.nodes[d.history.cursor-1],text,d.revision)
     d.source = move text
     d.selection = selection
     d.autosave = .None
@@ -197,7 +199,11 @@ fn Document.restore(mut d: Document, target: u64) -> bool {
     let cur = d.history.cursor
     if target == cur { return false }
     let .Some(s) = d.history.materialize(d.source, target) else { return false }
+    let before=d.selection
     d.selection=d.history.jump(target,d.selection)
+    if !d.positions.positions.is_empty() {
+        d.positions.rebase(difference(d.source,s,before,d.selection,0),s,d.revision)
+    }
     d.history.group = 0
     d.source = move s
     d.folds.clear()

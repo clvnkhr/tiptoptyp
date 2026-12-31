@@ -193,7 +193,7 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
     let .Shown(card)=s.tip else { return }
     let r=card.box
     let ink=match card.detail.severity {
-        1=>s.theme.ink("error"),2=>s.theme.ink("warning"),_=>p.ink,
+        1=>diagnostic_red(),2=>s.theme.ink("warning"),_=>p.ink,
     }
     let sheet=Sheet { bounds:r,overlay:true }
     let bounds=rect(0.0,0.0,r.w,r.h)

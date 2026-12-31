@@ -64,7 +64,8 @@ fn Workspace.tex_errors(mut w:Workspace,b:Build,move messages:Vec<str>) needs { 
     for f in mut rows { f.id=w.fresh() }
     w.issues.append_move(move rows)
     w.problems=CompilerProblems { raw:move messages,linked:move errors.linked }
-    w.annotations("TeX")
+    for d in mut w.tabs { d.index_issues(w.issues) }
+    w.annotations()
 }
 test "failed TeX runs keep original output and target the exact undefined command across engines" {
     let text="  λ \\textbf{x} \\badcmd next"

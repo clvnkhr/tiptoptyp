@@ -42,6 +42,7 @@ struct Screen {
     generation:u64 = 0
     lang:str = ""
     owner:u64 = 0
+    source_revision:u64=0
     focus:Responder = .Source
     tree_choice:str=""
     main_file:Option<str>=.None
@@ -174,7 +175,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     let indexed=s.refs.data.owner==s.owner && s.owner!=0
     if edited {
         let hints:Vec<EditorHint>=if indexed { s.refs.data.hints(body,s.refs.projection,s.prefs) } else { [] }
-        s.code.set(body,.Some(model.selection),s.stage.fonts,move hints)
+        s.code.set(body,.Some(model.selection),s.stage.fonts,move hints,model.batch.errors)
         s.diff.local=.None
     } else if new_view && indexed { s.code.decorate(s.refs.projection,s.refs.data,s.prefs) }
     if s.lang=="Text" {
@@ -186,7 +187,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.code.grammar=SourceSyntax {}
         s.before.grammar=SourceSyntax {}
     }
-    if !model.folds.is_empty() || language_changed { s.code.errors.clear() }
+    s.source_revision=model.revision
     if s.code.folds.is_empty()!=model.folds.is_empty() || s.code.islands!=model.islands { s.code.delimiters=.None }
     s.code.folds=move model.folds
     if !s.code.folds.is_empty() { s.code.delimiters=.Some(DelimiterIndex { lang:s.source_kind(),spans:move model.folded_orphans }) }
@@ -196,6 +197,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     }
     s.code.islands=move model.islands
     if !s.code.folds.is_empty() { let _=platform("trace","","editor.folded count=${s.code.folds.len()}") }
+    s.code.accept_annotations(move model.batch,edited)
     s.code.select_bytes(model.selection,model.reveal)
     if (switched || s.drawing.tex!=s.ink_tex()) && (s.drawing.points>0 || s.drawing.working) { s.ink_refresh(true) }
     s.reflow()
@@ -326,7 +328,6 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.code.seen=.None;s.before.seen=.None
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
-            s.code.errors.retain { e=>e.link!=.Waiting }
             let previous=s.prefs.get("comment_controls")
             s.prefs=preferences(json) ?? Preferences {}
             if previous!=s.prefs.get("comment_controls") { s.code.delimiters=.None;s.before.delimiters=.None }
@@ -452,7 +453,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if target.owner==s.owner && Span.caret(target.at).valid(s.code.value) { s.code.seek=.Some(target.at) }
         },
         "annotations"=>{
-            if (try std.json.decode<SourceAnnotations>(json)) is .Ok(batch) && batch.owner==s.owner { s.code.accept_annotations(move batch) }
+            if (try std.json.decode<SourceAnnotations>(json)) is .Ok(batch) && batch.key.owner==s.owner && batch.key.revision==s.source_revision { s.code.accept_annotations(move batch) }
         },
         "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { let _=s.cancel_tip();s.code.select(r,true);s.ink_context() } },
         "git.chunk"=>if (try std.json.decode<HunkPreview>(json)) is .Ok(data) { s.open_chunk(move data) },

@@ -92,7 +92,7 @@ fn PanelList.draw_issues(l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:
         let muted=row.group.ends_with("updating") || l.activity && entry.state=="Inactive"
         let shade=if muted { p.muted } else { p.ink }
         let dot=match entry.state {
-            "Failed"|"Error"=>theme.ink("error"),
+            "Error"=>diagnostic_red(),"Failed"=>theme.ink("error"),
             "Warning"|"Waiting"=>theme.ink("warning"),
             "Working"=>theme.ink("success"),
             "Idle"|"Inactive"=>p.muted,

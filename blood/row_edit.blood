@@ -65,11 +65,11 @@ fn RowEdit.fits(edit:RowEdit,old:Vec<EditorHint>,next:Vec<EditorHint>) -> bool {
     }
     true
 }
-fn TextArea.edit_rows(mut a:TextArea,text:str,candidate:Option<RowEdit>,fonts:FontBindings,hints:Vec<EditorHint>=[]) -> bool {
+fn TextArea.edit_rows(mut a:TextArea,text:str,candidate:Option<RowEdit>,fonts:FontBindings,hints:Vec<EditorHint>=[],errors:Vec<LineError>=[]) -> bool {
     if a.paired || a.lines.is_empty() || a.columns==0 ||
         a.tab==0 || a.font_generation!=fonts.generation || !a.folds.is_empty() { return false }
     let .Some(edit)=candidate else { return false }
-    if !edit.fits(a.hints,hints) { return false }
+    if !edit.fits(a.hints,hints) || !edit.fits_notes(a.errors,errors) { return false }
     let first=a.row(edit.start)
     let prior=a.lines[first]
     if prior.span.start!=edit.start || !prior.first { return false }
@@ -78,7 +78,7 @@ fn TextArea.edit_rows(mut a:TextArea,text:str,candidate:Option<RowEdit>,fonts:Fo
     let end=last+1
     let total=a.lines.len()
     let slice=text[edit.start..edit.new_end]
-    let patch=visual_rows(slice,a.columns,a.tab,hints,fonts.widths,edit.start)
+    let patch=visual_rows(slice,a.columns,a.tab,hints,fonts.widths,edit.start,errors)
     let old_units=units(a.value[edit.start..edit.old_end])
     let new_units=units(slice)
     let new_line=prior.line+patch[patch.len()-1].line

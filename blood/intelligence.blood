@@ -30,7 +30,8 @@ fn Workspace.diagnostics(mut w: Workspace, service: u64, params: std.json.Value)
     for f in mut findings { f.id=w.fresh() }
     w.issues.append_move(move findings)
     if w.panel == "Problems" { w.render_panel() }
-    if doc==w.active { w.annotations(provider) }
+    w.tabs[doc].index_issues(w.issues)
+    if doc==w.active { w.annotations() }
 }
 fn Workspace.issue_items(w:Workspace) -> Vec<PanelItem> {
     let rows:Vec<PanelItem>=[]

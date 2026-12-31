@@ -57,7 +57,7 @@ struct TextArea {
     carets:Vec<LeafCaret>=[]
     marked:Option<SourceMark>=.None
 }
-fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindings=FontBindings {},move hints:Vec<EditorHint>=[]) {
+fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindings=FontBindings {},move hints:Vec<EditorHint>=[],errors:Vec<LineError>=[]) {
     let guess=if next is .Some(caret) { std.num.min(a.selection.start,caret.start) } else { a.caret() }
     let sticky=StickyState {}
     let edit:Option<RowEdit>=.None
@@ -75,8 +75,7 @@ fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindin
     }
     a.examples.clear()
     a.grammar.cache.rebase(a.value,text)
-    a.carry_errors(text,next ?? a.selection)
-    if !a.edit_rows(text,edit,fonts,hints) { a.lines.clear() }
+    if !a.edit_rows(text,edit,fonts,hints,errors) { a.lines.clear() }
     a.value=text.clone()
     a.hints=move hints
     a.paired=false
@@ -94,7 +93,7 @@ fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindin
     a.sticky=move sticky
     a.seen=.None
     a.annotations.clear()
-    for e in a.errors { a.annotations.push(Token { span:e.span,role:"error" }) }
+    a.errors.clear()
     a.islands.clear()
     a.marked=.None
 }
@@ -146,7 +145,7 @@ fn display_width(t:str,tab:u64) -> u64 {
     }
     n
 }
-fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec<f32>=[],origin:u64=0) -> Vec<ScreenRow> {
+fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec<f32>=[],origin:u64=0,errors:Vec<LineError>=[]) -> Vec<ScreenRow> {
     let rows:Vec<ScreenRow>=[]
     let line=0u64
     let at=0u64
@@ -154,6 +153,9 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec
     loop {
         let boundary=line_end(source,at)
         let end=if boundary>at && source.byte(boundary-1)==13 { boundary-1 } else { boundary }
+        // Reserve a short tail only on a diagnostic's final visual row.
+        // No synthetic source bytes or selectable ghost rows.
+        let reserve=if !errors.is_empty() && note_index(errors,end+origin).is_some() { note_columns(cols) } else { 0u64 }
         let first=true
         loop {
             let j=at
@@ -177,6 +179,9 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec
                     if first<advances.len() { measured+=advances[first]-1.0 }
                     else { measured+=0.6 }
                     exceeds=measured>cols.to_f32()
+                }
+                if reserve>0 && next==end && !exceeds {
+                    exceeds=if advances.is_empty() { width+n>cols-reserve } else { measured>(cols-reserve).to_f32() }
                 }
                 if j>at && exceeds {
                     if split>at { j=split;width=fit }
@@ -288,7 +293,7 @@ fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,f
         a.shapes.clear()
         a.paired=false
         a.stripes.clear()
-        a.lines=visual_rows(a.value,cols,tab,a.hints,fonts.widths)
+        a.lines=visual_rows(a.value,cols,tab,a.hints,fonts.widths,0,a.errors)
         a.directional=a.lines.any({ r=>r.rtl })
     }
 }
@@ -325,7 +330,8 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
         let run=a.lines[row]
         let x=a.offset_x(run.span.start,std.num.min(run.span.end,pos))
         if x<a.pan { a.pan=x }
-        if x>a.pan+r.w-a.gutter-CODE_RIGHT { a.pan=ui.nonneg_f32(x-r.w+a.gutter+CODE_RIGHT) }
+        let room=a.reveal_width(run,pos,r.w)
+        if x>a.pan+room { a.pan=ui.nonneg_f32(x-room) }
         a.reveal=false
     }
     if a.columns<999999999 { a.pan=0.0 }

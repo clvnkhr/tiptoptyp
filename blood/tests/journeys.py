@@ -37,7 +37,7 @@ window_themes workspace_watch writing
 ONCE = set("""
 capture_options citation equations footprint live overleaf overleaf_auth overleaf_detach
 overleaf_drop overleaf_files overleaf_link overleaf_link_ui overleaf_queue overleaf_remote
-overleaf_sync package_refresh presence source_languages synctex terminal_icons tex tex_builds
+overleaf_sync package_refresh presence retention source_languages synctex terminal_icons tex tex_builds
 tex_ui versions
 """.split())
 FIXTURE_ONLY = {"providers", "package_refresh", "github"}

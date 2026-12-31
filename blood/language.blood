@@ -141,7 +141,9 @@ fn Server.response(s: Server, id: std.json.Value, method: str, params: std.json.
 
 fn Workspace.stop_server(mut w: Workspace, name: str) needs { Native } {
     if w.servers.find_index({ s => s.name == name }) is .Some(i) {
+        let prior=w.issues.len()
         w.issues.retain { issue => issue.provider != name }
+        if prior!=w.issues.len() { w.annotations();if w.panel=="Problems" { w.render_panel() } }
         if w.servers.try_remove(i) is .Some(server) { server.stop() }
     }
 }

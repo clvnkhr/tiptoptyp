@@ -251,7 +251,8 @@ fn Workspace.queue_autosave(mut w:Workspace,i:u64) needs { Native } {
 fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     if w.tabs.is_empty() { return }
     let key = w.tabs[w.active].key()
-    if w.tabs[w.active].lang==.TeX && w.clear_tex_warnings(key.owner) { w.annotations();w.render_panel() }
+    let expired=w.tabs[w.active].lang==.TeX && w.clear_tex_warnings(key.owner,true)
+    if w.panel=="Problems" && (expired || !w.issues.is_empty()) { w.render_panel() }
     w.tabs[w.active].history.stamp_edit()
     w.queue_autosave(w.active)
     w.queue_find(key)

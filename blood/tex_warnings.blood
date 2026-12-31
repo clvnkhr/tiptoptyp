@@ -155,9 +155,9 @@ fn Preferences.underfull_boxes(p:Preferences) -> bool {
 fn Diagnostic.from_tex(f:Diagnostic,id:u64) -> bool {
     f.origin is .Some(o) && (o.source.owner==id || f.key.owner==id)
 }
-fn Workspace.clear_tex_warnings(mut w:Workspace,owner:u64) -> bool {
+fn Workspace.clear_tex_warnings(mut w:Workspace,owner:u64,keep_errors:bool=false) -> bool {
     let before=w.issues.len()
-    w.issues.retain { f=>!f.from_tex(owner) }
+    w.issues.retain { f=>!f.from_tex(owner) || keep_errors && f.severity==1 }
     w.builds.underfull.retain { f=>!f.from_tex(owner) }
     before!=w.issues.len()
 }
@@ -249,7 +249,8 @@ fn Workspace.tex_warnings(mut w:Workspace,b:Build,output:Output) needs { Native 
             else { f.id=w.fresh();w.issues.push(f.clone()) }
         }
     }
-    w.annotations("TeX")
+    for d in mut w.tabs { d.index_issues(w.issues) }
+    w.annotations()
 }
 fn tex_runtime_changed(a:Preferences,b:Preferences) -> bool {
     let left=a.get("tex")

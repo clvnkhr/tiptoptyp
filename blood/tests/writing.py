@@ -96,13 +96,16 @@ def change(s, title, value=None):
     s.post("text", title)
     s.key("enter")
     if value is not None:
-        wait_for(title, lambda: s.focused(title))
+        field = {"Harper rules": "harper_rule_overrides", "User dictionary": "harper_dictionary"}[title]
+        wait_for(title, lambda: s.focused("Settings") and s.post("settings")["focus"] == "settings.value." + field)
         s.key("cmd+a")
         if value:
             s.post("text", value)
         else:
             s.key("backspace")
         s.key("cmd+enter")
+        wait_for("inline setting applied", lambda: "settings.accept" not in s.controls())
+        s.key("cmd+w")
     wait_for("source after settings", lambda: s.focused(document))
 
 

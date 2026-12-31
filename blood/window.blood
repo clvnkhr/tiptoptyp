@@ -212,7 +212,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
 }
 
 @derive(std.Json)
-struct Surface { folded_orphans:Vec<Span>=[],projection:Vec<FoldLink>=[],owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
+struct Surface { revision:u64=0,batch:SourceAnnotations=SourceAnnotations { key:Key {owner:0,revision:0} },folded_orphans:Vec<Span>=[],projection:Vec<FoldLink>=[],owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
 
 fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
     w.chrome()
@@ -222,11 +222,12 @@ fn Workspace.show_source(w:Workspace,reveal:bool) needs { Native } {
     if w.tabs.is_empty() { tell("empty", ""); return }
     let d: view Document = w.tabs[w.active]
     let data = Surface {
-        owner: d.owner, selection: d.selection, scroll: d.scroll,
+        owner:d.owner,revision:d.revision,selection:d.selection,scroll:d.scroll,
         lang: d.lang.name(), path: d.path.clone(), reveal,
     }
     if d.mitex is .Some(m) { data.islands=m.snapshot.islands.map { x=>x.span } }
     if d.folds.is_empty() {
+        data.batch=w.annotation_batch(w.active,Projection {})
         let _ = invoke("source", std.json.encode(data), d.source)
     } else {
         let p = project(d.source, d.folds)
@@ -241,10 +242,10 @@ fn Workspace.show_source(w:Workspace,reveal:bool) needs { Native } {
             }
         }
         for range in mut data.islands { range=p.visible(range) }
+        data.batch=w.annotation_batch(w.active,p)
         let _ = invoke("source", std.json.encode(data), p.text)
     }
     w.render_undo()
-    w.annotations()
 }
 fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
     if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }

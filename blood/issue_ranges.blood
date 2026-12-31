@@ -1,0 +1,69 @@
+namespace tiptoptyp
+
+// The diagnostic stays owned by its publication. Only these paint
+// coordinates move. A discarded id can never become a hit.
+struct IssueRanges {
+    revision:u64=0
+    positions:Vec<Span>=[]
+    by_id:Map<u64,u64>=Map.new<u64,u64>()
+}
+fn IssueRanges.lookup(r:IssueRanges,id:u64,revision:u64) -> Option<Span> {
+    if revision!=r.revision { return .None }
+    let .Ok(i)=try r.by_id.get(id) else { return .None }
+    .Some(r.positions[i])
+}
+fn Document.index_issues(mut d:Document,issues:Vec<Diagnostic>) {
+    let fresh=IssueRanges { revision:d.revision }
+    for f in issues {
+        if f.key.owner!=d.owner || f.id==0 || f.provider=="Unicode" { continue }
+        let range=if f.key==d.key() { f.span } else { d.positions.lookup(f.id,d.revision) ?? continue }
+        if !range.valid(d.source) { continue }
+        let _=fresh.by_id.insert(f.id,fresh.positions.len())
+        fresh.positions.push(range)
+    }
+    d.positions=move fresh
+}
+fn IssueRanges.rebase(mut r:IssueRanges,patch:Patch,after:str,revision:u64) {
+    if r.positions.is_empty() { return }
+    if r.revision!=revision { r=IssueRanges {};return }
+    let cut=patch.at+patch.removed.len()
+    let insert=patch.at+patch.added.len()
+    let multiline=patch.added.contains("\n")
+    for span in mut r.positions {
+        // An insertion exactly at the start precedes this span. At the end
+        // it follows it. Replacing a whole document must never underline it.
+        if span.start>=cut {
+            span.start=span.start-cut+insert
+            span.end=span.end-cut+insert
+        } else if span.end>patch.at {
+            if span.start>=patch.at && span.end<=cut && multiline {
+                span=Span.caret(after.floor_char_boundary(std.num.min(span.start,insert)))
+            } else {
+                span.start=std.num.min(patch.at,span.start)
+                span.end=if span.end>=cut { span.end-cut+insert } else { insert }
+            }
+        }
+        if !span.valid(after) { span=Span.caret(patch.at) }
+    }
+    r.revision+=1
+}
+
+test "diagnostic paint positions shift once per edit, survive undo and retire individually" {
+    let d=Document { owner:44,lang:.Typst,source:"bad\nname\n" }
+    let error=Diagnostic { key:d.key(),id:3,span:Span { start:0,end:3 },provider:"tinymist",severity:1,message:"unknown" }
+    let warning=Diagnostic { key:d.key(),id:7,span:Span { start:4,end:8 },provider:"other",severity:2,message:"unused" }
+    d.index_issues([error.clone(),warning.clone()])
+    assert d.edit(Span.caret(0),"🐈",Span.caret(4))
+    assert d.positions.lookup(3,d.revision)==.Some(Span {start:4,end:7}) && d.positions.lookup(3,1).is_none()
+    assert d.edit(Span.caret(7),"\n",Span.caret(8))
+    assert d.positions.lookup(3,d.revision)==.Some(Span {start:4,end:7})
+    assert d.positions.lookup(7,d.revision)==.Some(Span {start:9,end:13})
+    assert d.undo() && d.undo() && d.positions.lookup(7,d.revision)==.Some(warning.span)
+    assert d.redo(false) && d.positions.lookup(3,d.revision)==.Some(Span {start:4,end:7})
+    d.index_issues([warning.clone()])
+    assert d.positions.lookup(3,d.revision).is_none() && d.positions.lookup(7,d.revision).is_some()
+    assert d.update("A\nB",Span.caret(0))
+    assert d.positions.lookup(7,d.revision)==.Some(Span.caret(3))
+    d.index_issues([])
+    assert d.positions.positions.is_empty()
+}

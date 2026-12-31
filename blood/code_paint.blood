@@ -82,7 +82,7 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         if mark.overlay() {
             // Reserve rule lines for diagnostics that need attention.
             let under=role=="error" || role=="warning"
-            let ink=if under { theme.ink(role) } else if role=="info" { theme.ink("info").with_alpha(0.14) }
+            let ink=if role=="error" { diagnostic_red() } else if under { theme.ink(role) } else if role=="info" { theme.ink("info").with_alpha(0.14) }
                 else { theme.ink("accent").with_alpha(0.2) }
             sheet.highlight(a,row,y,mark.start,mark.end,ink,under)
             continue
@@ -91,7 +91,7 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         let left=run.start
         let right=run.end
         col=hinted_run(mut sheet,a,row,t,pos,left,col,y,normal,pt,ui.FACE_USER)
-        let ink=if mark.ink.orphan { theme.ink("error") } else { mark.ink.fg ?? if mark.ink.accent { theme.ink("accent") } else { a.styles.syntax.ink(theme,role) } }
+        let ink=if mark.ink.orphan { diagnostic_red() } else { mark.ink.fg ?? if mark.ink.accent { theme.ink("accent") } else { a.styles.syntax.ink(theme,role) } }
         let start=col
         col=hinted_run(mut sheet,a,row,t,left,right,col,y,ink,pt,mark.ink.face(role))
         if mark.ink.bg is .Some(color) { sheet.column_band(a,row,start,col,y,a.height,color) }
@@ -195,7 +195,7 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,mut ruler:Sheet
     }
     a.paint_line(mut sheet,row,y,theme,pt,marks)
     if !a.hints.is_empty() { a.paint_hints(mut sheet,mut frame,row,y,p,pt,pinned) }
-    if !old && !a.errors.is_empty() { a.paint_error(mut sheet,mut frame,row,y,theme,pt,pinned) }
+    if !old && !a.errors.is_empty() { a.paint_error(mut sheet,mut ruler,mut frame,row,y,theme,pt,pinned) }
 }
 // Panning clips source ink against a separate fixed ruler. Drawing an
 // opaque gutter over overflow would break the shared window tint.

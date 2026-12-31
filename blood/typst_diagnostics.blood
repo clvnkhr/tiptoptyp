@@ -84,7 +84,8 @@ fn Workspace.typst_messages(mut w:Workspace,b:Build,move raw:Vec<str>,failed:boo
     for f in mut report.items { f.id=w.fresh() }
     w.issues.append_move(move report.items)
     if failed { w.problems=CompilerProblems { raw:move raw,linked:move report.linked } }
-    if i==w.active { w.annotations("Typst") }
+    w.tabs[i].index_issues(w.issues)
+    if i==w.active { w.annotations() }
 }
 
 test "Typst short diagnostics keep Unicode columns, severity and the exact entry" {

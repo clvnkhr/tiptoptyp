@@ -146,7 +146,7 @@ fn TextArea.shape_visible(mut a:TextArea,host:u64,pt:f32,b:ui.Rect) needs { ui.W
     if a.reveal_row is .Some(i) && i<a.lines.len() && a.columns>=999999999 {
         let run=a.lines[i]
         let x=a.offset_x(run.span.start,std.num.min(run.span.end,a.caret()))
-        a.pan=std.num.clamp(a.pan,ui.nonneg_f32(x-b.w+a.gutter+CODE_RIGHT),x)
+        a.pan=std.num.clamp(a.pan,ui.nonneg_f32(x-a.reveal_width(run,a.caret(),b.w)),x)
     }
 }
 fn TextArea.measure_row(a:TextArea,row:ScreenRow) -> bool {
