@@ -1,8 +1,11 @@
 namespace tiptoptyp
 
 fn default_ltex_json() -> std.json.Value needs { Native } {
-    let c=preferences(ltex_profile(false).encode()) ?? Preferences {}
     let math=file_text("${send("base","")}/assets/dictionaries/mathematics.txt") ?? ""
+    ltex_defaults(math)
+}
+fn ltex_defaults(math:str) -> std.json.Value {
+    let c=preferences(ltex_profile(false).encode()) ?? Preferences {}
     let words=writing_words(Preferences {},math)
     for code in ["en-GB","en-US"] { c.put("dictionary.$code",parse(std.json.encode(words))) }
     parse(c.json())

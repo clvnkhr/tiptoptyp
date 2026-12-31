@@ -2,12 +2,14 @@ namespace tiptoptyp
 
 enum PreferenceAction {
     Capture(str),
+    Begin(str),
     Close,
     Change { name:str,value:str },
     Edit(str),
     PageEvent { name:str,value:str,epoch:u64 },
 }
 struct SettingsPane {
+    draft:Option<SettingDraft>=.None
     help:SettingHint=.Idle
     links:Map<str,SettingsLink>=setting_index()
     downloads:Option<DownloadPage>=.None
@@ -93,6 +95,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     let .Some(p)=move old else { return }
     p.recording=.None
     if open {
+        p.draft=.None
         s.abandon_detail(mut p)
         p.syntax=.None
         p.focus=true
@@ -125,6 +128,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     }
     p.paper=page_sample(s.theme,s.prefs)
     p.data=move model
+    if p.draft is .Some(d) && !p.data.rows.any({ v=>v.name==d.key }) { p.draft=.None }
     p.stage.inherit_captures(s.stage)
     p.stage.style(s.theme,s.stage.backdrop,s.prefs)
     p.refresh()
@@ -132,6 +136,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
         p.json.page=.Form
         p.filter.reset("")
         p.select_result(i)
+        if p.data.edit { let key=p.data.anchor.clone();p.begin_value(key,s.prefs) }
     }
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)
@@ -151,6 +156,7 @@ fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     }
     if f.name.starts_with("shortcut.") { p.choose_setting(f,i);return }
     if f.kind=="markers" { p.select_result(i);return }
+    if value.is_empty() && matches_name(f.kind,"number entry configuration") { p.action=.Some(.Begin(f.name.clone()));return }
     if f.kind=="preamble" {
         p.markdown.expanded=!p.markdown.expanded || p.searching()
         p.markdown.editing=p.markdown.expanded
@@ -182,6 +188,12 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32) {
     if p.packages.is_some() { p.package_pick(hit);return }
     if p.syntax.is_some() { p.syntax_pick(hit,x);return }
     if p.json.visible() { p.json_pick(hit);return }
+    if hit.name=="settings.accept" || hit.name=="settings.cancel" {
+        if hit.name=="settings.cancel" { p.draft=.None }
+        else if std.mem.replace(mut p.draft,.None) is .Some(d) { d.phase=.Apply;p.draft=.Some(move d) }
+        p.stage.dirty=true
+        return
+    }
     if hit.name=="settings.comments.reset" {
         p.comments.replace(control_values(Preferences {}))
         p.action=p.comments.change()
@@ -229,6 +241,7 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
     p.capture.clear()
     if p.recording.is_some() { p.record_key(k);return }
     if p.stage.capture_key==.Some(k.normal()) { p.action=.Some(.Capture("settings"));return }
+    if p.value_key(k,mut clipboard) { return }
     if p.reference.is_some() { p.reference_key(k);return }
     if p.downloads.is_some() { p.download_key(k);return }
     if p.services.is_some() { p.service_key(k);return }
@@ -284,6 +297,7 @@ fn SettingsPane.text(mut p:SettingsPane,value:str) {
     p.capture.clear()
     if p.recording.is_some() { p.record_text(value);return }
     if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() { return }
+    if p.value_text(value,.None) { return }
     if p.tool.is_some() { p.tool_text(value);return }
     if p.packages.is_some() { p.package_text(value);return }
     if p.stage.menu_text(value) { return }
@@ -313,6 +327,7 @@ fn SettingsPane.text(mut p:SettingsPane,value:str) {
     p.refresh()
 }
 fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.WindowHost } {
+    p.finish_value(s.prefs)
     let intent=move p.action
     p.action=.None
     if move intent is .Some(choice) {
@@ -327,6 +342,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
             },
             .Change { name,value }=>s.pending.push(Note { event:Event {
                 window:s.id,owner:s.owner,action:"settings.patch",value:move name,start:0,length:0,token:0 },payload:move value }),
+            .Begin(name)=>p.begin_value(name,s.prefs),
             .Edit(name)=>s.emit(name),
             .Capture(target)=>s.service_capture(mut p,target),
             .PageEvent { name,value,epoch }=>s.emit(name,value,0,0,epoch),
@@ -360,6 +376,11 @@ fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
     p.hide_help()
     p.capture.clear()
     if p.recording.is_some() { p.stage.down=.None;return }
+    if p.stage.under(x,y) is .Some(h) && h.name=="settings.value" && std.mem.replace(mut p.draft,.None) is .Some(d) {
+        let consumed=d.area() && d.field.wheel(h.box,dy)
+        p.draft=.Some(move d)
+        if consumed { return }
+    }
     if p.reference.is_some() { p.reference_scroll(dy);return }
     if p.downloads.is_some() { p.download_wheel(dy);return }
     if p.services.is_some() { p.service_wheel(dy);return }
@@ -391,6 +412,8 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32,mods:u6
     if kind=="down" {
         p.capture.held=.None
         let _=p.stage.press(x,y,true)
+        if p.draft.is_some() && p.value_outside(p.stage.down.clone()) { return true }
+        if p.draft is .Some(d) && d.phase is .Apply { return true }
         if p.stage.down is .Some(hit) && p.press_field(hit.clone(),x,y,mods,Platform.nanos()) { return true }
         p.capture.clear()
         if p.stage.down is .Some(hit) && hit.name.starts_with("syntax.channel.") { p.pick(hit.clone(),x) }
@@ -482,7 +505,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
             let .Some(hit)=p.stage.control_at(args) else { return rejected("No matching setting") }
             let x=if cmd=="click" { (parse(value).as_f64() ?? 0.0).to_f32() } else { hit.box.x+hit.box.w*0.5 }
             let y=if cmd=="click" { (parse(arg(args,2)).as_f64() ?? 0.0).to_f32() } else { hit.box.y+hit.box.h*0.5 }
-            if cmd=="click" || p.stage.menu.is_some() {
+            if cmd=="click" || p.stage.menu.is_some() || p.draft.is_some() && hit.name!="settings.item" {
                 let _=p.settings_pointer("down",x,y,if arg(args,3)=="shift" { 2u64 } else { 0u64 })
                 let _=p.settings_pointer("up",x,y)
             } else if matches_name(hit.name,"settings.search settings.json.find packages.search") ||

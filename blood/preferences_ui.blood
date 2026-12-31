@@ -47,21 +47,9 @@ fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
 fn Setting.modify(f: Setting, current: std.json.Value) -> Option<std.json.Value> needs { Native } {
     match f.kind {
         .Toggle(on) => .Some(.Bool(!(current.as_bool() ?? on))),
-        .Count { min, max, initial } => {
-            let answer = prompt("${f.label} ($min–$max)", "${current.as_i64() ?? initial}")
-            if answer.is_empty() { return .None }
-            let n = std.num.parse_i64(answer) ?? max+1
-            if n < min || n > max { alert("Invalid value", "Enter an integer from $min through $max."); return .None }
-            .Some(.from_i64(n))
-        },
-        .Select(_) => .None,
-        .Text => {
-            let initial=current.as_str() ?? (if f.name=="markdown_preamble" { markdown_default() } else { "" })
-            let answer = edit_text(f.label,initial,f.name)?
-            .Some(.Str(move answer))
-        },
+        .Count { .. } | .Select(_) | .Text => .None,
         .Json(example) => {
-            let text = if !current.is_null() { std.json.encode_pretty(current) } else if f.name=="ltex.configuration" { std.json.encode_pretty(default_ltex_json()) } else if f.name=="harper_rule_overrides" { std.json.encode_pretty(harper_quiet()) } else { example.clone() }
+            let text = if !current.is_null() { std.json.encode_pretty(current) } else { example.clone() }
             loop {
                 let answer = edit_text(f.label, text, "JSON · ${f.name}")?
                 if (try std.json.Value.parse(answer)) is .Ok(v) {
@@ -159,6 +147,8 @@ fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
             w.offer(.Preference(name.clone()),row.label,row.menu_items(),"list",false,false,row.value)
             return
         }
+        if f.name=="markdown_preamble" { w.settings_form(settings_section(f),name);return }
+        if f.input_kind().is_some() { w.settings_form(settings_section(f),name,true);return }
         let .Some(value) = f.modify(w.prefs.read(name)) else { return }
         let new = w.prefs.clone()
         new.put(name, move value)

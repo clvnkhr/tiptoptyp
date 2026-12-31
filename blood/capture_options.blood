@@ -195,7 +195,7 @@ fn capture_target(scene:str) -> str {
         "typst-overrides-window"=>"typst-overrides",
         "diagnostic-tooltip"|"function-tooltip"=>"diagnostic",
         "save-dialog"|"alert-dialog"|"overwrite-dialog"=>"modal",
-        "rename-dialog"=>"rename",
+        "rename-inline"=>"rename",
         "workspace-chooser"=>"workspace",
         _ if scene.starts_with("table-editor")=>"table-editor",
         _ if !settings_scene(scene).is_empty()=>"settings",
@@ -207,7 +207,7 @@ fn scene_for_target(target:str) -> str {
     match target {
         "settings"=>"settings-window","workspace"=>"workspace-chooser","popup"=>"file-menu",
         "logo-color"=>"window-color","typst-overrides"=>"typst-overrides-window",
-        "asset-hover"=>"asset-preview","modal"=>"alert-dialog","rename"=>"rename-dialog","diagnostic"=>"diagnostic-tooltip",
+        "asset-hover"=>"asset-preview","modal"=>"alert-dialog","rename"=>"rename-inline","diagnostic"=>"diagnostic-tooltip",
         _=>target.clone(),
     }
 }

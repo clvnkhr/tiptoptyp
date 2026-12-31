@@ -22,7 +22,11 @@ def menu(s, name, action=None):
 
 
 def name_item(s, title, name):
-    wait_for(title, lambda: s.focused(title))
+    if title in {'New folder', 'New document', 'Rename', 'Duplicate file', 'Rename file'}:
+        wait_for(title, lambda: s.menu_open(title))
+        assert not s.post('state')['modal']
+    else:
+        wait_for(title, lambda: s.focused(title))
     s.key("cmd+a")
     s.post("text", str(name))
     s.key("enter")

@@ -78,9 +78,6 @@ fn alert(title: str, message: str) needs { Native } {
 @derive(std.Json)
 struct Prompt { title: str, text: str, hint: str = "", multiline: bool = false, apply: str = "OK" }
 
-fn prompt(title: str, text: str) -> str needs { Native } {
-    ask("prompt", Prompt { title: title.clone(), text: text.clone() })
-}
 fn edit_text(title: str, text: str, hint: str) -> Option<str> needs { Native } {
     let response = ask("prompt", Prompt { title: title.clone(), text: text.clone(), hint: hint.clone(), multiline: true, apply: "Apply" })
     if response.is_empty() { .None } else { .Some(response[1..response.len()].clone()) }

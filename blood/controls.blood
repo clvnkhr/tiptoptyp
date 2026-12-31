@@ -32,6 +32,7 @@ fn Control.styled(move b: Control, look: Treatment) -> Control { b.look = look; 
 struct AccentFill { base:ui.Color,ink:ui.Color,hover:ui.Color,pressed:ui.Color }
 @derive(Copy, Eq)
 struct Swatches {
+    error:ui.Color
     primary:Option<AccentFill>=.None
     ink: ui.Color
     muted: ui.Color
@@ -49,7 +50,7 @@ fn Theme.ink(t: Theme, key: str) -> ui.Color {
     ui.Color.srgb(rgb.r,rgb.g,rgb.b,alpha)
 }
 fn Theme.swatches(t: Theme) -> Swatches {
-    let p=Swatches { ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }
+    let p=Swatches { error:t.ink("error"),ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }
     if t.id=="blood-light" || t.id=="blood-dark" {
         // Keep the site's --bs-red on solid controls. The heading shade
         // gives smaller type more contrast on the tinted background.

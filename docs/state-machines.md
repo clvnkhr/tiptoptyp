@@ -3135,3 +3135,22 @@ The host packages one magnification factor and a logical focal point per
 pinch event. The nearest visible page under the point supplies the anchor
 until the next layout pass consumes it. Zoom is clamped and manual zoom
 releases fit-to-image. Each preview owns its own scale and render requests.
+
+### Inline edits and navigation in Blood
+
+A setting draft owns the complete original value, a local edit history
+and an input kind. Repainting a category preserves the draft. Return or
+Tab validates numbers and single-line values against the current profile.
+Multiline changes require an explicit Apply. Invalid data keeps the draft
+in place. An external write to the same setting blocks stale submission.
+Escape discards the draft, while resigning focus clears its IME composition
+and pointer capture. An inactive search field cannot own a second caret.
+
+Document name changes, line navigation, TeX documentation and symbol
+renames borrow the existing menu ticket. The workspace retains the original
+destination, document identity, selection and root. Remote file operations
+also require the original project token and epoch. A reply carries only the
+edited input. Dismissal withdraws the ticket. A repeated or obsolete reply
+cannot create a file or apply a rename. Symbol changes still pass the
+project scan and per-file review. Go to Page activates the preview's page
+field. A reverse source jump returns key focus to the document.

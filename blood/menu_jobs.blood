@@ -3,6 +3,7 @@ namespace tiptoptyp
 // The workspace owns proposed edits. The surface only receives labels and
 // stable values. A replacement submenu receives a fresh ticket as well.
 enum MenuTask {
+    Entry { action:EntryAction,leaf:u64,epoch:u64 },
     Palette(PaletteOrigin),
     Brackets,
     Quick(QuickContext),
@@ -17,6 +18,8 @@ enum MenuTask {
     Correction(Diagnostic),
     Locations(std.json.Value),
     Manual(str),
+    ManualQuery,
+    Symbol(RenameTicket),
     Git { generation:u64,action:str },
 }
 struct MenuJob {
@@ -33,6 +36,8 @@ fn Workspace.menu_selection(w:Workspace) -> Span {
 fn MenuJob.current(job:MenuJob,w:Workspace) -> bool {
     if job.key!=w.current() || job.root!=w.root || job.selection!=w.menu_selection() || w.table.is_some() { return false }
     match job.task {
+        .Entry { leaf,epoch,.. }=>leaf==w.leaf.token && epoch==w.leaf.state.epoch,
+        .Symbol(ticket)=>ticket.current(w),
         .Palette(origin)=>origin.leaf==w.leaf.token && origin.epoch==w.leaf.state.epoch,
         .Quick(q)=>q.job.token==w.fixed.token && q.job.current(w) && w.leaf_lock(w.active).is_empty(),
         .DocumentFont { fonts,.. }=>job.key.is_some() && fonts==w.fonts.generation(w.root) && w.leaf_lock(w.active).is_empty(),
@@ -45,6 +50,7 @@ fn MenuJob.current(job:MenuJob,w:Workspace) -> bool {
 }
 fn Workspace.abandon_menu(mut w:Workspace,task:MenuTask) {
     if task is .Quick(q) && w.fixed.token==q.job.token { w.fixed.state="cancelled" }
+    if task is .Symbol(ticket) { w.fixed=FixReport { token:ticket.token,state:"cancelled" } }
 }
 fn Workspace.retire_menu(mut w:Workspace) needs { Native } {
     let .Some(job)=std.mem.replace(mut w.menu_job,.None) else { return }
@@ -64,7 +70,7 @@ fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<C
         if catalog.is_empty() || catalog[i].disabled.is_empty() { choices.push(items[i].value.clone()) }
     }
     let job=MenuJob { ticket,key:w.current(),root:w.root.clone(),selection:w.menu_selection(),choices:move choices,task:move task }
-    let path=if job.task is .Encoding { path,.. } { path.clone() } else { "" }
+    let path=if job.task is .Encoding { path,.. } { path.clone() } else if job.task is .Entry { action,.. } { action.anchor() } else { "" }
     let model=MenuRequest { source_path:move path,catalog:move catalog,action:if where=="palette" { "application.command_palette" } else { "workflow.$where" },title:title.clone(),items:move items,ticket,keys,back,checked:checked.clone(),project:project.clone() }
     if job.current(w) && ask("offerMenu",model)=="yes" { w.menu_job=.Some(move job) }
     else { w.abandon_menu(job.task) }
@@ -87,6 +93,7 @@ fn Workspace.answer_menu(mut w:Workspace,e:Event) needs { Native } {
         .Quick(q)=>w.answer_quick(move q,e.value),
         .Convert=>{ let _=w.convert_equation(e.value) },
         .DocumentFont { span,.. }=>w.set_document_font(span,e.value),
+        .Entry { action,.. }=>w.apply_entry(move action,send("payload","")),
         .Workspaces=>w.recent_choice(e.value),
         .Preference(name)=>w.settings_patch(name,e.value),
         .LeafReview { .. }=>w.request_leaf_review(e.value),
@@ -104,6 +111,8 @@ fn Workspace.answer_menu(mut w:Workspace,e:Event) needs { Native } {
             if value.at_view(integer(e.value,value.len())) is .Some(location) { w.goto_location(location) }
         },
         .Manual(query)=>w.open_manual(query,e.value),
+        .ManualQuery=>w.search_manual(send("payload","")),
+        .Symbol(ticket)=>w.plan_rename(move ticket,send("payload","")),
         .Git { action,.. }=>w.git_choice(action,e.value),
     }
     w.finish_action(before,e.action)

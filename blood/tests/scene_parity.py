@@ -145,8 +145,8 @@ def dialogs(opts):
     with workspace("energy.typ", "= Energy\n", opts, files, prefs, extra=("--ui-theme", opts.theme)) as s:
         s.renderer(opts.renderer)
         file_actions(s, s.path.name, "rename")
-        wait_for("Rename", lambda: s.focused("Rename"))
-        compare(s, opts, "rename-dialog")
+        wait_for("Rename", lambda: s.menu_open("Rename"))
+        compare(s, opts, "rename-inline")
         s.key("escape")
         s.replace("Edited.\n")
         s.key("cmd+w")

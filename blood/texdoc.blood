@@ -53,8 +53,11 @@ fn Workspace.stop_texdoc(mut w:Workspace) needs { Native } {
 fn Workspace.texdoc(mut w:Workspace) needs { Native } {
     w.stop_texdoc()
     let start=if w.tabs.is_empty() { "" } else { w.tabs[w.active].selection.text(w.tabs[w.active].source) }
-    let query=ask("prompt",Prompt { title:"TeX Documentation",text:if manual_query(start) { start.clone() } else { "" },
-        hint:"Search local Texdoc manuals by package, class or topic.",apply:"Search" }).trim()
+    let initial=if manual_query(start) { start.clone() } else { "" }
+    w.offer(.ManualQuery,"TeX Documentation",[choice("Search","apply","Search local manuals by package, class or topic.")],"manual_query",false,false,initial)
+}
+fn Workspace.search_manual(mut w:Workspace,text:str) needs { Native } {
+    let query=text.trim()
     if query.is_empty() { return }
     if !manual_query(query) { w.message("Use a query of at most 256 bytes without control characters");return }
     let token=w.fresh()

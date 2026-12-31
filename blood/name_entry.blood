@@ -1,0 +1,126 @@
+namespace tiptoptyp
+
+// The destination stays in the workspace. The dropdown can return one
+// edited leaf name or a line number, never a filesystem destination.
+enum EntryAction {
+    Workspace(str),
+    New { folder:str,file:bool },
+    Rename { path:str,copy:bool },
+    Line,
+}
+fn EntryAction.anchor(a:EntryAction) -> str {
+    match a {
+        .New { folder,.. }=>folder.clone(),
+        .Rename { path,.. }=>path.clone(),
+        _=>"",
+    }
+}
+fn Workspace.enter_value(mut w:Workspace,move action:EntryAction,title:str) needs { Native } {
+    let initial=if action is .Rename { path,.. } { basename(path) } else { "" }
+    let kind=if action is .Line { "line" } else if action is .New { file:true,.. } { "document" } else { "name" }
+    let task=MenuTask.Entry { action:move action,leaf:w.leaf.token,epoch:w.leaf.state.epoch }
+    w.offer(move task,title,[item("Apply","apply")],kind,false,false,initial)
+}
+fn valid_entry(kind:str,text:str) -> bool {
+    if kind=="workflow.line" { return integer(text.trim(),0)>0 }
+    safe_name(text) && !text.contains("\n") && !text.contains("\r") && (kind!="workflow.document" || !language(text).asset())
+}
+fn Workspace.apply_entry(mut w:Workspace,move action:EntryAction,name:str) needs { Native } {
+    match move action {
+        .Line=>{
+            let line=integer(name.trim(),0)
+            if line>0 && w.active<w.tabs.len() {
+                let at=line_offset(w.tabs[w.active].source,line-1)
+                w.select(Span.caret(at))
+            }
+        },
+        .Workspace(parent)=>{
+            if !valid_entry("workflow.name",name) || send("kind",parent)!="directory" || !w.approve_all() { return }
+            let root=std.path.join(parent,name)
+            let status=send("mkdir",root)
+            if status!="ok" { w.message("Could not create workspace · $status");return }
+            w.depart()
+            w.switch_workspace(root)
+        },
+        .Rename { path,copy }=>{
+            if !valid_entry("workflow.name",name) || (!w.tree_member(path) && w.for_path(path).is_none()) { return }
+            if basename(path)!=name { w.rename(path,std.path.join(dirname(path),name),copy) }
+        },
+        .New { folder,file }=>{
+            if !valid_entry(if file { "workflow.document" } else { "workflow.name" },name) { return }
+            if !w.tree_member(folder) || send("kind",folder)!="directory" { w.message("The destination folder has changed.");return }
+            if w.leaf.active() {
+                w.leaf_file(LeafFile { action:if file { "createfile" } else { "createfolder" },parent:git_relative(folder,w.root),name:name.clone() })
+                return
+            }
+            let path=std.path.join(folder,name)
+            let status=if file { commit(Write { path:path.clone() },"") } else { send("mkdir",path) }
+            if status!="ok" { w.message(if status=="conflict" { "A file with that name already exists." } else { "Could not create $name · $status" });return }
+            let _=w.expanded.insert(folder.clone())
+            if file { w.open(path) }
+        },
+    }
+}
+fn MenuRequest.entry(m:MenuRequest) -> bool {
+    matches_name(m.action,"workflow.name workflow.document workflow.line workflow.label workflow.citation workflow.manual_query")
+}
+fn Dropdown.entry_issue(d:Dropdown) -> str {
+    let text=d.filter.value().to_owned()
+    if d.model.action=="workflow.manual_query" {
+        return if manual_query(text.trim()) { "" } else { "Enter a topic of up to 256 bytes." }
+    }
+    if d.model.action=="workflow.label" || d.model.action=="workflow.citation" {
+        let symbol=RefTarget { key:d.model.checked.clone(),kind:if d.model.action=="workflow.label" { .Label } else { .Citation } }
+        return symbol.validate(text)
+    }
+    if valid_entry(d.model.action,text) { return "" }
+    match d.model.action {
+        "workflow.line"=>"Use a positive line number.",
+        "workflow.document"=>"Use a single text filename without a slash.",
+        _=>"Enter a single name without a slash.",
+    }
+}
+fn Dropdown.entry_ok(d:Dropdown) -> bool { d.entry_issue().is_empty() }
+fn Dropdown.entry_hint(d:Dropdown) -> str {
+    if !d.filter.value().is_empty() && d.filter.value()!=d.model.checked { return d.entry_issue() }
+    d.model.items[0].detail.clone()
+}
+fn Dropdown.entry_bounds(d:Dropdown) -> ui.Rect {
+    let w=std.num.min(d.width-20.0,if d.model.action=="workflow.line" { 232.0f32 } else { 388.0f32 })
+    let h=if !d.entry_hint().is_empty() { 68.0f32 } else { 46.0f32 }
+    let y=if d.anchor.bottom()+h+11.0<=d.height { d.anchor.bottom()+3.0 } else { d.anchor.y-h-3.0 }
+    rect(std.num.clamp(d.anchor.x,10.0,d.width-10.0-w),std.num.clamp(y,36.0,d.height-8.0-h),w,h)
+}
+fn Dropdown.paint_entry(mut d:Dropdown,move sh:Sheet,mut frame:Frame,c:Swatches,font:FieldMetrics) needs { ui.WindowHost } {
+    let b=sh.bounds
+    let accept=d.entry_ok()
+    let left=std.num.min(b.w-113.0,d.model.title.char_count().to_f32()*7.0+21.0)
+    sh.text(line_box(rect(12.0,7.0,left-14.0,31.0),12.5),d.model.title,c.ink,12.5,ui.FACE_MEDIUM)
+    let r=rect(left,7.0,b.w-left-41.0,31.0)
+    sh.field_outline(r,c,true,.Plain)
+    frame.hit(ui_box(b,r),"menu.query","",d.model.title)
+    let key=rect(b.w-35.0,9.0,27.0,27.0)
+    sh.fill(key,c.accent.with_alpha(if accept { 0.16 } else { 0.04 }),7.0)
+    sh.symbol(key,"return",if accept { c.accent } else { c.muted },13.0)
+    frame.hit(ui_box(b,key),"menu.item.0","apply",d.model.items[0].label,0)
+    if b.h>48.0 {
+        let hint=d.entry_hint()
+        sh.text(rect(12.0,40.0,b.w-24.0,19.0),short_caption(hint,b.w-24.0),
+            if hint==d.model.items[0].detail { c.muted } else { c.error },11.5)
+    }
+    let line=ui_box(b,field_inset(r,.Plain))
+    frame.sheets.push(move sh)
+    d.filter.paint_line(mut frame,font,line,c,.Menu,"")
+}
+test "a name draft selects the stem, refuses path traversal and submits once by ticket" {
+    let model=MenuRequest { action:"workflow.name",checked:"one.tex",ticket:7,title:"Rename",items:[item("Apply","apply")] }
+    let d=open_dropdown(move model,8,rect(22.0,385.0,22.0,17.0),430.0,410.0)
+    assert d.filter.range().text(d.filter.value())=="one"
+    assert d.bounds().bottom()<=385.0
+    d.filter.replace("../two")
+    assert d.pick() is .Keep
+    d.filter.reset("two.tex")
+    assert d.pick() is .Commit(m) && m.ticket==7 && m.payload=="two.tex"
+    assert !valid_entry("workflow.line","0") && !valid_entry("workflow.document","a.pdf")
+    assert valid_entry("workflow.document","étude.tex")
+}

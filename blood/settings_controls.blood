@@ -39,7 +39,7 @@ fn Sheet.segment(mut sh:Sheet,mut frame:Frame,r:ui.Rect,f:PrefRow,index:u64,c:Sw
         x+=width
     }
 }
-fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,c:Swatches,w:f32,page:bool) {
+fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,c:Swatches,w:f32,page:bool,editing:bool=false) {
     let row=rect(18.0,y,w-39.0,pref_pitch())
     let name=f.label.clone()
     let b=sh.bounds
@@ -69,7 +69,7 @@ fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,
     let value=if f.name.starts_with("shortcut.") && selected!="Unassigned" { menu_shortcut(selected) }
         else if syntax { "Customize" } else if f.name.starts_with("explorer_order.") { selected.split("  ·  ").get(0) ?? selected.clone() } else { selected.clone() }
     let fixed=if syntax { 116.0f32 } else { std.num.max(86.0,value.char_count().to_f32()*7.1+36.0) }
-    let width=if scheme || number || f.sample.len()==4 { right } else { std.num.min(right,fixed) }
+    let width=if scheme || number || f.kind=="entry" || f.sample.len()==4 { right } else { std.num.min(right,fixed) }
     let box=rect(row.right()-width,y+4.0,width,25.0)
     sh.text(rect(row.x,y+5.0,box.x-row.x-6.0,23.0),name,c.ink,12.8)
     if number {
@@ -85,11 +85,13 @@ fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,
         sh.fill(knob,ui.Color.srgb(255u8,255u8,255u8,1.0),7.0)
         sh.stroke(knob,c.muted.with_alpha(0.34),7.0)
         frame.setting_hit(b,rect(x-7.0,y,length+14.0,row.h),"settings.slider","",name,index)
+        if editing { return }
         let val=rect(row.right()-53.0,y+5.0,53.0,23.0)
         sh.fill(val,c.surface,6.0)
         sh.text(val,if f.name.ends_with("percent") { "$n%" } else { "$n" },c.ink,12.0,ui.FACE_MEDIUM,.Center)
         return
     }
+    if editing { return }
     if scheme {
         sh.fill(box,c.surface.with_alpha(0.9),7.0)
         if f.sample.len()==6 { sh.miniature(f.sample,box.x+4.0,box.y+2.0) }

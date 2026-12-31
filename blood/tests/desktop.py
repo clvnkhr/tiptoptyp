@@ -175,7 +175,7 @@ class Session:
         self.post("text", "vim_key_bindings")
         self.key(36)
         self.key(0, "cmd")
-        wait_for("mapping editor", lambda: self.focused("Vim mappings"))
+        wait_for("mapping editor", lambda: self.post("settings")["focus"] == "settings.value.vim_key_bindings")
         self.post("text", json.dumps(bindings, separators=(",", ":")))
         self.key(36, "cmd")
         assert self.focused("Settings"), self.post("windows")

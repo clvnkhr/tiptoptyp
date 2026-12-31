@@ -3,11 +3,12 @@ namespace tiptoptyp
 // A gesture belongs to the draft that received the press. A Settings
 // window has multiple pages and some of them share the filter widget.
 @derive(Copy,Eq)
-enum SettingsField { Preferences,Help,JsonFind,JsonEditor,Packages,Markdown,Marker(u64),Tool(u64),Syntax(u64) }
+enum SettingsField { Value,Preferences,Help,JsonFind,JsonEditor,Packages,Markdown,Marker(u64),Tool(u64),Syntax(u64) }
 
 fn SettingsPane.input_owner(p:SettingsPane) -> Option<SettingsField> {
     if !p.focus || p.stage.menu.is_some() || p.recording.is_some() || p.reference.is_some() ||
         p.downloads.is_some() || p.services.is_some() { return .None }
+    if p.draft.is_some() { return .Some(.Value) }
     if p.tool is .Some(d) { return .Some(.Tool(d.active)) }
     if p.packages is .Some(page) {
         return if page.search && page.confirm.is_none() { .Some(.Packages) } else { .None }
@@ -28,6 +29,7 @@ fn SettingsPane.sync_field(mut p:SettingsPane) {
     let owner=p.input_owner()
     if p.capture.held is .Some(hold) && owner!=.Some(hold.key) { p.capture.clear() }
     if !(owner is .Some(.Preferences) | .Some(.Help)) { p.filter.leave() }
+    if owner!=.Some(.Value) && std.mem.replace(mut p.draft,.None) is .Some(d) { d.field.leave();p.draft=.Some(move d) }
     if !(owner is .Some(.JsonFind)) { p.json.find.leave() }
     if !(owner is .Some(.JsonEditor)) { p.json.editor.leave() }
     if !(owner is .Some(.Markdown)) { p.markdown.field.leave() }
@@ -53,7 +55,7 @@ fn SettingsPane.press_field(mut p:SettingsPane,hit:Hot,x:f32,y:f32,mods:u64,now:
             page.search=true
             p.packages=.Some(move page)
         },
-        "syntax.input"=>{},
+        "syntax.input"|"settings.value"=>{},
         _ if hit.owner<p.comments.fields.len() && hit.name==marker_hit(hit.owner) && y>=p.settings_box().y=>p.marker_focus(hit.owner),
         _ if tool_input(hit)=>if std.mem.replace(mut p.tool,.None) is .Some(d) {
             d.select(hit.owner)
@@ -75,6 +77,10 @@ fn settings_gesture(mut pointer:FieldPointer<SettingsField>,key:SettingsField,mu
 }
 fn SettingsPane.field_event(mut p:SettingsPane,key:SettingsField,kind:str,x:f32,y:f32,mods:u64=0,now:u64=0) {
     match key {
+        .Value=>if std.mem.replace(mut p.draft,.None) is .Some(d) {
+            settings_gesture(mut p.capture,key,mut d.field,kind,x,y,mods,now)
+            p.draft=.Some(move d)
+        },
         .Preferences | .Help=>settings_gesture(mut p.capture,key,mut p.filter,kind,x,y,mods,now),
         .JsonFind=>settings_gesture(mut p.capture,key,mut p.json.find,kind,x,y,mods,now),
         .JsonEditor=>settings_gesture(mut p.capture,key,mut p.json.editor,kind,x,y,mods,now),
@@ -101,6 +107,7 @@ fn SettingsPane.mark(mut p:SettingsPane,text:str,clause:u64) {
     p.capture.clear()
     if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() || p.recording.is_some() { return }
     if p.stage.menu_text(text,true,clause) { return }
+    if p.value_text(text,.Some(clause)) { return }
     if p.tool.is_some() { p.tool_text(text,.Some(clause)) }
     else if p.packages.is_some() { p.package_text(text,.Some(clause)) }
     else if p.syntax.is_some() { p.syntax_text(text,.Some(clause)) }

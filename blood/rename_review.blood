@@ -65,7 +65,7 @@ fn Workspace.start_rename(mut w:Workspace,id:str) needs { Native } {
     if (id=="refactor.rename.label")!=(symbol.kind==.Label) { return }
     let token=w.fresh()
     let ticket=RenameTicket { key,token,range:w.tabs[i].selection,root:w.root.clone(),preview:w.preview_choice,symbol:symbol.clone(),replacement:"" }
-    let prompt_data=Prompt { title:symbol.kind.title(),text:symbol.key.clone(),apply:"Preview",hint:"Review every change before editing the project." }
+    let hint="Review every change before editing the project."
     if w.tabs[i].lang==.Bib {
         let s:view str=w.tabs[i].source
         let db=bibliography(s)
@@ -74,19 +74,22 @@ fn Workspace.start_rename(mut w:Workspace,id:str) needs { Native } {
             let title=entry.field(s,"title")
             if !title.is_empty() {
                 let text=title.replace("\n"," ")
-                prompt_data.hint=text[0..text.floor_char_boundary(std.num.min(text.len(),160u64))].clone()
+                hint=text[0..text.floor_char_boundary(std.num.min(text.len(),160u64))].clone()
             }
             break
         }
     }
-    loop {
-        let answer=ask("prompt",prompt_data)
-        if answer.is_empty() || !ticket.current(w) { w.fixed=FixReport { token,state:"cancelled" };return }
-        let error=symbol.validate(answer)
-        if error.is_empty() { ticket.replacement=move answer;break }
-        prompt_data.text=move answer
-        prompt_data.hint=move error
-    }
+    w.offer(.Symbol(move ticket),symbol.kind.title(),[choice("Preview","apply",hint)],
+        if symbol.kind==.Label { "label" } else { "citation" },false,false,symbol.key)
+}
+fn Workspace.plan_rename(mut w:Workspace,move ticket:RenameTicket,answer:str) needs { Native } {
+    if !ticket.current(w) { return }
+    let symbol=ticket.symbol.clone()
+    let error=symbol.validate(answer)
+    if !error.is_empty() { w.reject_rename(error);return }
+    ticket.replacement=answer.clone()
+    let token=ticket.token
+    let i=w.active
     let root=w.build_root(w.tabs[i].path)
     let req=RenameRequest { root,active:w.tabs[i].path.clone(),entry:"",symbol:move symbol,replacement:ticket.replacement.clone() }
     if w.tabs[i].lang==.TeX {

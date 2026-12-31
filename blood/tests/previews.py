@@ -83,14 +83,14 @@ def documentation(opts):
         wait_for("page 2", lambda: s.post("state")["preview"]["page"] == 2)
         for close in ("escape", "cmd+w"):
             s.trigger("file.texdoc")
-            wait_for("TeXdoc search", lambda: s.focused("TeX Documentation"))
+            wait_for("TeXdoc search", lambda: s.menu_open("TeX Documentation"))
             s.post("text", "amsmath")
             s.key(close)
             assert s.post("state")["owner"] == owner
         s.trigger("preview.popout")
         check_pop(s, renderer, 2)
         s.trigger("file.texdoc")
-        wait_for("TeXdoc search", lambda: s.focused("TeX Documentation"))
+        wait_for("TeXdoc search", lambda: s.menu_open("TeX Documentation"))
         s.post("text", "amsmath")
         s.key("enter")
         wait_for("installed amsmath manuals", lambda: "manuals" in (s.post("menu")["menu"] or {}).get("title", ""))

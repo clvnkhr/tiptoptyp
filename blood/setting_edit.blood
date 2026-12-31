@@ -1,0 +1,205 @@
+namespace tiptoptyp
+
+// Instantiated lazily. A large or multiline value is never copied into
+// every row or truncated to the caption shown in the summary.
+@derive(Copy,Eq)
+enum SettingInput { Number, Line, Paragraph, Json }
+fn Setting.input_kind(f:Setting) -> Option<SettingInput> {
+    match f.kind {
+        .Count { .. }=>.Some(.Number),
+        .Text if f.name=="markdown_preamble" || font_field(f.name)=>.None,
+        .Text if f.name=="harper_dictionary" || f.name=="ltex_autofix_rules.excluded_rules"=>.Some(.Paragraph),
+        .Text=>.Some(.Line),
+        .Json(_) if matches_name(f.name,"typst_overrides highlight_rules rainbow_brackets comment_controls editor_effects snippets snippet_presets templates") || tool_spec(f.name).is_some()=>.None,
+        .Json(_)=>.Some(.Json),
+        _=>.None,
+    }
+}
+fn Setting.edit_value(f:Setting,current:std.json.Value) -> str {
+    match f.kind {
+        .Count { initial,.. }=>"${current.as_i64() ?? initial}",
+        .Text=>current.as_str() ?? "",
+        .Json(example)=>if !current.is_null() { std.json.encode_pretty(current) }
+            else if f.name=="harper_rule_overrides" { std.json.encode_pretty(harper_quiet()) }
+            else { example.clone() },
+        _=>"",
+    }
+}
+fn Setting.parse_entry(f:Setting,text:str) -> Option<std.json.Value> {
+    match f.kind {
+        .Count { .. }=>{
+            let number:Option<i64>=try std.num.parse_i64(text.trim())
+            .Some(.from_i64(number?))
+        },
+        .Text=>.Some(.Str(text.clone())),
+        .Json(_)=>if (try std.json.Value.parse(text)) is .Ok(v) { .Some(move v) } else { .None },
+        _=>.None,
+    }
+}
+enum DraftPhase { Typing, Invalid(str), Apply, Next(bool) }
+struct SettingDraft {
+    key:str
+    kind:SettingInput
+    original:str
+    inherited:bool=false
+    field:FieldEdit=FieldEdit {}
+    phase:DraftPhase=.Typing
+}
+fn SettingDraft.area(d:SettingDraft) -> bool { d.kind==.Paragraph || d.kind==.Json }
+fn SettingDraft.extra(d:SettingDraft) -> f32 {
+    let error=if d.phase is .Invalid(_) { 23.0f32 } else { 0.0f32 }
+    if d.area() { 179.0+error } else { error }
+}
+fn SettingsPane.begin_value(mut p:SettingsPane,name:str,prefs:Preferences) needs { Platform } {
+    for f in settings_fields() {
+        if f.name!=name { continue }
+        let .Some(kind)=f.input_kind() else { return }
+        let current=prefs.read(name)
+        let draft=SettingDraft { key:f.name.clone(),kind,original:f.edit_value(current) }
+        if name=="ltex.configuration" && current.is_null() {
+            let path=std.path.join(platform("base","",""),"assets/dictionaries/mathematics.txt")
+            let math=platform("read","",path).strip_prefix("+") ?? ""
+            draft.original=std.json.encode_pretty(ltex_defaults(math))
+            draft.inherited=true
+        }
+        draft.field.reset(draft.original)
+        p.batch.cursor=.None
+        p.capture.clear()
+        p.filter.leave()
+        p.markdown.editing=false
+        p.draft=.Some(move draft)
+        p.reveal_row(name)
+        return
+    }
+}
+fn SettingDraft.validate(d:SettingDraft,f:Setting,prefs:Preferences) -> str {
+    let current=prefs.read(f.name)
+    if (if d.inherited { !current.is_null() } else { f.edit_value(current)!=d.original }) { return "This setting changed elsewhere. Press Esc to reload it." }
+    let .Some(value)=f.parse_entry(d.field.value().to_owned()) else {
+        if f.kind is .Count { min,max,.. } { return "Enter a whole number from $min to $max." }
+        return "Check the JSON syntax."
+    }
+    let issue=f.error(value)
+    if !issue.is_empty() { return issue }
+    let next=prefs.clone()
+    next.put(f.name,move value)
+    next.validate()
+}
+// Validate once on commit against the current profile, before sending the
+// existing settings.patch command. The original preference owns the draft.
+fn SettingsPane.finish_value(mut p:SettingsPane,prefs:Preferences) {
+    let .Some(d)=std.mem.replace(mut p.draft,.None) else { return }
+    let step:Option<bool>=if d.phase is .Next(forward) { .Some(forward) } else { .None }
+    if !(d.phase is .Apply) && step.is_none() { p.draft=.Some(move d);return }
+    p.stage.dirty=true
+    p.capture.clear()
+    if d.original!=d.field.value() {
+        for f in settings_fields() {
+            if f.name!=d.key { continue }
+            let issue=d.validate(f,prefs)
+            if !issue.is_empty() {
+                d.phase=.Invalid(move issue)
+                p.stage.down=.None
+                let key=d.key.clone()
+                p.draft=.Some(move d)
+                p.reveal_row(key)
+                return
+            }
+            p.action=.Some(.Change { name:d.key.clone(),value:d.field.value().to_owned() })
+            break
+        }
+    }
+    if step is .Some(next) { p.step_result(next) }
+}
+fn SettingsPane.value_key(mut p:SettingsPane,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    let .Some(d)=std.mem.replace(mut p.draft,.None) else { return false }
+    p.stage.dirty=true
+    if k.code==27 { return true }
+    if k.code==119 && k.mods==1 { return false }
+    if k.code==102 && k.mods==1 { p.focus_filter();return true }
+    if k.code==13 && (!d.area() || k.mods==1) { d.phase=.Apply }
+    else if k.code==9 && k.mods&13u64==0 { d.phase=.Next(k.mods==0) }
+    else {
+        let area=d.area()
+        p.stage.field_clipboard(k,mut clipboard,.Before)
+        let before=d.field.doc.rev()
+        let _=d.field.key(k,mut clipboard,area)
+        if before!=d.field.doc.rev() { d.phase=.Typing }
+        p.stage.field_clipboard(k,mut clipboard,.After)
+    }
+    p.draft=.Some(move d)
+    true
+}
+fn SettingsPane.value_text(mut p:SettingsPane,text:str,preedit:Option<u64>) -> bool {
+    let .Some(d)=std.mem.replace(mut p.draft,.None) else { return false }
+    if preedit is .Some(clause) { d.field.preedit(text,clause) }
+    else {
+        d.phase=.Typing
+        if d.area() { d.field.replace(text) }
+        else { d.field.replace(text.replace("\r","").replace("\n","")) }
+    }
+    p.draft=.Some(move d)
+    p.stage.dirty=true
+    true
+}
+fn SettingsPane.value_outside(mut p:SettingsPane,hit:Option<Hot>) -> bool {
+    if hit is .Some(h) && matches_name(h.name,"settings.value settings.accept settings.cancel") { return false }
+    let .Some(d)=std.mem.replace(mut p.draft,.None) else { return false }
+    p.stage.dirty=true
+    // A changed multi-line draft stays in place until Apply or Cancel.
+    // Consume this press completely so it cannot land on newly reflowed UI.
+    if d.area() && d.original!=d.field.value() {
+        if !(d.phase is .Invalid(_)) { d.phase=.Invalid("Apply or cancel the changes first.") }
+        let key=d.key.clone()
+        p.draft=.Some(move d)
+        p.reveal_row(key)
+        p.stage.down=.None
+        return true
+    }
+    if d.original!=d.field.value() {
+        d.phase=.Apply
+        p.draft=.Some(move d)
+    }
+    false
+}
+fn SettingDraft.draw(mut d:SettingDraft,mut sh:Sheet,mut frame:Frame,index:u64,y:f32,c:Swatches,style:FieldPresentation,w:f32,label:str) needs { ui.WindowHost } {
+    let row=rect(18.0,y,w-39.0,pref_pitch())
+    let b=sh.bounds
+    let multi=d.area()
+    let width=if d.kind==.Number { 53.0f32 } else { std.num.min(252.0,row.w*0.54) }
+    let area=if multi { rect(row.x,y+34.0,row.w,172.0) } else { rect(row.right()-width,y+4.0,width,25.0) }
+    if multi {
+        sh.text(rect(row.x,y+5.0,row.w-152.0,23.0),label,c.ink,12.8,ui.FACE_MEDIUM)
+        for save in [false,true] {
+            let box=rect(row.right()-if save { 72.0 } else { 141.0 },y+4.0,if save { 72.0 } else { 64.0 },25.0)
+            sh.fill(box,if save { c.accent.with_alpha(0.17) } else { c.muted.with_alpha(0.11) },6.0)
+            let caption=if save { "Apply ⌘↩" } else { "Cancel" }
+            sh.text(box,caption,if save { c.accent } else { c.ink },12.0,ui.FACE_MEDIUM,.Center)
+            frame.setting_hit(b,box,if save { "settings.accept" } else { "settings.cancel" },"",caption,index)
+        }
+    }
+    if area.bottom()>0.0 && area.y<b.h {
+        d.field.paint(mut sh,mut frame,area,c,style,"",if multi { .Multiline } else { .Single })
+        frame.setting_hit(b,area,"settings.value","",label,index)
+    }
+    if d.phase is .Invalid(message) {
+        sh.text(rect(row.x,area.bottom()+2.0,row.w,21.0),short_caption(message,row.w),c.error,12.0,ui.FACE_MEDIUM)
+    }
+}
+test "inline entries use the real setting schema, preserve multiline content and reject conflicting writes" {
+    let q=Preferences {}
+    let f=setting("Appearance","code_font_weight","Editor font weight",.Count { min:1,max:1000,initial:400 })
+    let d=SettingDraft { key:f.name.clone(),kind:.Number,original:"400" }
+    d.field.reset("540")
+    assert d.validate(f,q).is_empty()
+    d.field.reset("1001")
+    assert !d.validate(f,q).is_empty()
+    d.field.reset("a")
+    assert !d.validate(f,q).is_empty()
+    d.field.reset("600")
+    q.put(f.name,.from_i64(650))
+    assert !d.validate(f,q).is_empty()
+    let text=setting("Writing","harper_dictionary","User dictionary",.Text)
+    assert text.input_kind()==.Some(.Paragraph)
+    assert text.parse_entry("one\ntwo")==.Some(.Str("one\ntwo"))
+}

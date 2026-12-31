@@ -85,18 +85,14 @@ fn Workspace.preview_command(mut w: Workspace, action: str) needs { Native } {
             if w.layout==.Code { w.layout=.Split;w.chrome();w.sync_preview() }
             tell("previewPop","")
         },
-        "preview.outline"|"preview.find" => {
+        "preview.outline"|"preview.find"|"preview.goto" => {
             if !w.tabs.is_empty() && w.tabs[w.active].lang==.Image { return }
             if w.layout==.Code && w.preview_index().is_some() && !w.tabs[w.active].lang.asset() {
                 w.layout=.Split
                 w.chrome()
                 w.sync_preview()
             }
-            tell("previewFind",if action=="preview.outline" { action.clone() } else { "edit.find" })
-        },
-        "preview.goto" => {
-            let page = integer(prompt("Go to page", ""), 0)
-            if page > 0 { post("previewControl", PreviewControl { action: "page", value: page }) }
+            tell("previewFind",if action=="preview.find" { "edit.find" } else { action.clone() })
         },
         _ => {
             let control = match action {

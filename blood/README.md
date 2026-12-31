@@ -144,6 +144,17 @@ it keeps ordinary system fallback. The shared Blood color package handles theme 
 including short RGBA colors. `make` leaves both the toolchain and the shared
 package cache untouched. Use `make dev` or `make` for runnable builds.
 
+Click the number beside a slider to type an exact value. Return confirms,
+Tab confirms and moves on, and Escape restores the original value. A text
+or configuration field opens in its row. Apply a multiline edit with
+Command-Return or cancel it with Escape. Validation messages stay beside
+the field, including when the underlying preference changed elsewhere.
+
+Name and rename commands, Go to Line, TeX documentation searches and
+label or citation key input stay in the document window. Go to Page uses
+the page field of the current preview. Project-wide renames still have
+a review step before files change.
+
 Open, Choose Workspace and Save As use Blood’s `ui.desktop` system panels.
 A cancelled panel leaves the document alone. Isolated driver sessions use
 a private chooser. Use Command–grave accent to cycle document windows,

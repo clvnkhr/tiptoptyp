@@ -70,15 +70,7 @@ fn Workspace.switch_workspace(mut w: Workspace, root: str, approved:bool=false) 
 fn Workspace.new_workspace(mut w: Workspace) needs { Native } {
     let parent = send("folder", w.root)
     if parent.is_empty() { return }
-    let name = prompt("Name the workspace", "")
-    if name.is_empty() { return }
-    if !safe_name(name) { alert("Invalid name", "Enter one folder name."); return }
-    let root = std.path.join(parent, name)
-    if !w.approve_all() { return }
-    let status = send("mkdir", root)
-    if status != "ok" { alert("Could not create workspace", status); return }
-    w.depart()
-    w.switch_workspace(root)
+    w.enter_value(.Workspace(move parent),"Name the workspace")
 }
 fn Workspace.recent(mut w:Workspace,sample:bool=false) needs { Native } {
     let recent:Vec<str>=if sample { ["Recent/Annual report","Recent/Research notes"] }
@@ -190,18 +182,7 @@ fn Workspace.tree_action(mut w: Workspace, action: str, path: str) needs { Nativ
         },
         "tree.new" | "tree.folder" => {
             let file = action == "tree.new"
-            let name = prompt(if file { "New document" } else { "New folder" }, "")
-            if name.is_empty() { return }
-            if !safe_name(name) || file && language(name).asset() { alert("Invalid name", "Enter a single name for the new item."); return }
-            if w.leaf.active() {
-                w.leaf_file(LeafFile { action:if file { "createfile" } else { "createfolder" },parent:git_relative(folder,w.root),name:move name })
-                return
-            }
-            let p = std.path.join(folder, name)
-            let status = if file { commit(Write { path: p.clone() }, "") } else { send("mkdir", p) }
-            if status != "ok" { alert("Cannot create $name", if status == "conflict" { "The file already exists." } else { status }); return }
-            let _ = w.expanded.insert(folder.clone())
-            if file { w.open(p) }
+            w.enter_value(.New { folder:folder.clone(),file },if file { "New document" } else { "New folder" })
         },
         _ if path == w.root => return,
         "tree.duplicate" => {
@@ -211,8 +192,7 @@ fn Workspace.tree_action(mut w: Workspace, action: str, path: str) needs { Nativ
             }
         },
         "tree.rename" => {
-            let name = prompt("Rename", basename(path))
-            if safe_name(name) { w.rename(path, std.path.join(dirname(path), name), false) }
+            w.enter_value(.Rename { path:path.clone(),copy:false },"Rename")
         },
         "tree.move" => {
             let destination = send("folder", dirname(path))

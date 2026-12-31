@@ -32,7 +32,7 @@ def start(s, at, key="y", replacement="smith2025"):
     rows = [c["hint"] for c in s.post("controls")["controls"] if c["name"].startswith("menu.item.")]
     assert ("Rename citation key…" if key == "y" else "Rename LaTeX label…") in rows, rows
     s.key(key)
-    wait_for("key input", lambda: s.focused("Rename "))
+    wait_for("key input", lambda: s.menu_open("Rename citation key" if key == "y" else "Rename LaTeX label"))
     s.post("text", replacement)
     s.key("enter")
 

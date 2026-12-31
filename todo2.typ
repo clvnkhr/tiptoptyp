@@ -240,7 +240,7 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [ ] many windows scroll without using the native mac scroll. why? for example when choosing a workspace. Or clicking the ttt on top left and choosing a window specific theme. Or the file explorer subpanel. Git subpanel. etc. fix
 - [x] Give Typst and TeX distinct t and TeX file marks in tabs and file lists.
 - [x] similar to the above - why arent we using the default mac os file opening window, when choosing a workspace etc? is it not exposed by blood ui? it should be. if not, please open a github issue, and work around it for now.
-- [ ] there are some unnecessary popups still around. For example when i choose the Editor Font Weight it opens a popup when it could just turn the number i clicked into an editable display. Audit all such popups and remove as many as possible. If we must have them, then make sure the popup keeps focus, as when other windows take the focus they cannot take any keypresses
+- [x] there are some unnecessary popups still around. For example when i choose the Editor Font Weight it opens a popup when it could just turn the number i clicked into an editable display. Audit all such popups and remove as many as possible. If we must have them, then make sure the popup keeps focus, as when other windows take the focus they cannot take any keypresses
 - [x] cmd+\` for switching windows of ttt is not supported.
 - [ ] Support splitting the editor pane into multiple views, which each manage their own set of tabs.
 - [ ] soft blur does not blur the background at all. Im not sure what it does, but at high effect level text underneath is still very legible which is not at all right.

@@ -62,6 +62,7 @@ fn Dropdown.reader_bounds(d:Dropdown) -> ui.Rect {
     rect(11.0,d.height-35.0-h,w,h)
 }
 fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
+    if d.model.entry() { return d.entry_bounds() }
     if d.legacy.is_some() { return legacy_bounds(d.width,d.height) }
     if d.reader.is_some() { return d.reader_bounds() }
     let palette=d.palette()
@@ -103,6 +104,7 @@ fn Dropdown.track(mut d:Dropdown) {
 fn Dropdown.refilter(mut d:Dropdown) {
     d.first=0
     d.selected=0
+    if d.model.entry() { d.results=[0u64];d.press=.None;d.gesture.clear();return }
     if d.commands() { d.match_commands() } else { d.results=filtered(d.model.items,d.filter.value()) }
     d.press=.None
     d.gesture.clear()
@@ -115,10 +117,19 @@ fn Dropdown.refilter(mut d:Dropdown) {
 fn open_dropdown(move model:MenuRequest,owner:u64,anchor:ui.Rect,w:f32,h:f32) -> Dropdown {
     let search=!model.keys && (font_picker(model.action) || (model.items.len()>10 && !model.effect_grid()) || model.action=="application.command_palette" || model.action=="workflow.list")
     let d=Dropdown { model:move model,owner,anchor,width:w,height:h,search }
+    if d.model.entry() {
+        d.search=true
+        d.filter.reset(d.model.checked)
+        if d.model.action=="workflow.name" { d.filter.edit_filename() }
+    }
     d.refilter()
     move d
 }
 fn Dropdown.pick(d:Dropdown) -> MenuInput {
+    if d.model.entry() {
+        if !d.entry_ok() { return .Keep }
+        return .Commit(MenuSelection { action:d.model.action.clone(),owner:d.owner,ticket:d.model.ticket,value:"apply",payload:d.filter.value().to_owned() })
+    }
     if !d.enabled(d.selected) { return .Keep }
     let item:view Choice=d.model.items[d.results[d.selected]]
     d.commit(item.value)
@@ -182,6 +193,7 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,stage:Stage,mut clipboard:str) -> MenuInp
         d.reader=.Some(move log)
         return move answer
     }
+    if d.model.entry() && k.code==119 && k.mods==1 { return .Close }
     if d.dialog_keys.cancels(k) {
         if d.model.back { return d.commit("back") }
         return .Close
@@ -291,6 +303,7 @@ fn Frame.menu_sheet(mut frame:Frame,b:ui.Rect,c:Swatches,interactive:bool=true) 
 fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches,font:FieldMetrics) needs { ui.WindowHost } {
     let b=d.bounds()
     let sh=frame.menu_sheet(b,c)
+    if d.model.entry() { d.paint_entry(move sh,mut frame,c,font);return }
     if std.mem.replace(mut d.reader,.None) is .Some(log) {
         log.draw(mut frame,mut sh,c,b.w,b.h)
         d.reader=.Some(move log)
@@ -356,7 +369,7 @@ fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect,
     st.down=.None
     let d=open_dropdown(move model,owner,anchor,st.width.to_f32(),st.height.to_f32())
     d.repeat=move repeat
-    if d.model.keys || d.model.action=="workflow.encoding" { d.dialog_keys=st.dialog_keys.clone() }
+    if d.model.keys || d.model.entry() || d.model.action=="workflow.encoding" { d.dialog_keys=st.dialog_keys.clone() }
     st.menu=.Some(move d)
     st.dirty=true
 }

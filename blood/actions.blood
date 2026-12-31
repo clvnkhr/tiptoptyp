@@ -70,17 +70,12 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "file.revert_to" => w.versions(),
         "file.new_folder" => {
             if w.root.is_empty() { return }
-            let name = prompt("New folder", "")
-            if !safe_name(name) { return }
-            if w.leaf.active() { w.leaf_file(LeafFile { action:"createfolder",parent:git_relative(w.folder(),w.root),name:move name });return }
-            let result = send("mkdir", std.path.join(w.folder(), name))
-            if result != "ok" { alert("Could not create folder", result) }
+            w.enter_value(.New { folder:w.folder(),file:false },"New folder")
         },
         "file.duplicate" | "file.rename" => {
             if path.is_empty() { return }
-            let copy = action == "file.duplicate"
-            let name = prompt(if copy { "Duplicate file" } else { "Rename file" }, basename(path))
-            if safe_name(name) { w.rename(path, std.path.join(dirname(path), name), copy) }
+            let copy=action=="file.duplicate"
+            w.enter_value(.Rename { path:path.clone(),copy },if copy { "Duplicate file" } else { "Rename file" })
         },
         "tabs.rename" => {
             let .Some(n) = w.index(integer(value,0)) else { return }
@@ -511,8 +506,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         },
         "editor.goto_line" => {
             if current.is_none() { return }
-            let line = integer(prompt("Go to line", ""), 0)
-            if line > 0 { let at = line_offset(w.tabs[i].source, line - 1); w.select(Span.caret(at)) }
+            w.enter_value(.Line,"Go to line")
         },
         "build.output"=>{
             if w.builds.output(e.value) is .Some(log) { tell("compilerOutput",log) }

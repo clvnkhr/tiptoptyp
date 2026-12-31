@@ -4,7 +4,7 @@ namespace tiptoptyp
 // in the live window before saving a PNG.
 fn snapshot_scenes() -> Vec<str> {
     ["main","icons","file-menu","edit-menu","view-menu","help-menu","build-menu","layout-menu",
-     "save-dialog","alert-dialog","overwrite-dialog","rename-dialog","latexdiff","encoding-import",
+     "save-dialog","alert-dialog","overwrite-dialog","rename-inline","latexdiff","encoding-import",
      "commands","window-color","editor-context-menu","tex-inline-math-menu","tex-display-math-menu",
      "explorer-context-menu","explorer-drop","explorer-maximized","tabs-image","tabs-pdf","asset-preview",
      "git-panel","git-editor","git-chunk","diff-reveal","source-reveal",
@@ -260,6 +260,10 @@ fn Workspace.capture_scene(mut w:Workspace,scene:str,label:str,root:bool) -> str
         else if scene=="commands" { w.command_picker() }
         else if scene=="window-color" { w.theme_picker(false) }
         else { w.view_action(action,"") }
+    } else if scene=="rename-inline" {
+        if w.tabs.is_empty() { return "" }
+        tell("probe.frame","")
+        w.enter_value(.Rename { path:w.tabs[w.active].path.clone(),copy:false },"Rename")
     } else if scene=="workspace-chooser" {
         tell("probe.frame","")
         w.recent(true)

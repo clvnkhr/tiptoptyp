@@ -71,7 +71,7 @@ fn Screen.capture_find(mut s:Screen) -> bool {
 fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform,ui.WindowHost } {
     if s.stage.dirty { s.draw() }
     if scene.is_empty() || scene=="main" { return s.stage.capture(label) }
-    if scene=="preview-compiling" { s.notices.dismiss();s.stage.dirty=true }
+    if scene=="preview-compiling" || scene=="rename-inline" { s.notices.dismiss();s.stage.dirty=true }
     if dialog_scene(scene) { return s.capture_dialog(scene,label) }
     if scene=="encoding-import" { return s.capture_encoding(label) }
     let action=snapshot_menu(scene)
@@ -117,6 +117,7 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
             "asset-preview"=>s.tip is .Shown(card) && !card.image.is_none(),
             "explorer-context-menu"|"explorer-drop"|"explorer-maximized"=>s.explorer_sample(scene),
             "empty-workspace"=>s.chrome.tabs.is_empty(),
+            "rename-inline"=>s.stage.menu is .Some(m) && m.model.action=="workflow.name" && m.model.ticket!=0,
             "workspace-chooser"=>s.stage.menu is .Some(m) && m.model.title=="Local workspaces" && m.model.ticket!=0,
             "find-replace"=>s.capture_find(),
             "folding"=>!s.code.folds.is_empty(),

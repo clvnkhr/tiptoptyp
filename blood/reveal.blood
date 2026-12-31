@@ -99,7 +99,10 @@ fn Screen.source_destination(mut s:Screen) needs { ui.WindowHost } {
     s.page_clicks=JumpGesture {}
     s.set_focus(.Source)
     if std.mem.replace(mut s.popout,.None) is .Some(win) {
-        if !s.stage.headless && win.focus { s.stage.host.set_visible(true) }
+        if win.focus {
+            s.window_focus(true)
+            if !s.stage.headless { s.stage.host.set_visible(true) }
+        }
         win.focus=false
         win.stage.dirty=true
         s.popout=.Some(move win)

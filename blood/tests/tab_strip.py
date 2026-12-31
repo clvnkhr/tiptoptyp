@@ -285,7 +285,7 @@ def actions(opts):
         tab = hits(s)[1]
         for _ in range(2):
             s.post("click", *point(tab))
-        wait_for("double click rename", lambda: s.focused("Rename file"))
+        wait_for("double click rename", lambda: s.menu_open("Rename file"))
         s.key("cmd+a")
         s.post("text", "renamed.txt")
         s.key("enter")
@@ -319,7 +319,7 @@ def actions(opts):
         assert chrome(s)["preview_owner"] == next_owner and len(hits(s, "pin")) == 1
         s.post("open", str(s.path.parent / "First.typ"))
         s.trigger("file.rename")
-        wait_for("Rename file", lambda: s.focused("Rename file"))
+        wait_for("Rename file", lambda: s.menu_open("Rename file"))
         s.key("cmd+a")
         s.post("text", "first.txt")
         s.key("enter")

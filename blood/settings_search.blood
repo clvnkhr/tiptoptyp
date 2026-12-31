@@ -22,6 +22,7 @@ fn SettingsPane.focused_row(p:SettingsPane) -> str {
 }
 fn SettingsPane.responder(p:SettingsPane) -> str {
     if p.stage.menu.is_some() { return "menu" }
+    if p.draft is .Some(d) { return "settings.value.${d.key}" }
     if p.recording is .Some(r) { return "record.${r.name}" }
     if p.reference is .Some(page) { return "reference.${page.tool().id}" }
     if p.services.is_some() { return "services" }
@@ -45,11 +46,12 @@ fn SettingsPane.search_info(p:SettingsPane) -> str {
     let label=if index is .Some(i) { p.data.rows[i].label.clone() } else { "" }
     let count=if p.searching() { p.filtered.len() } else { 0u64 }
     let glow=!(p.search.highlight is .Idle)
+    let problem=if p.draft is .Some(d) && d.phase is .Invalid(msg) { msg.clone() } else { "" }
     let profiles=Map.new<str,str>()
     for row in p.data.rows {
         if (try row.name.strip_prefix("settings.profile.")) is .Ok(id) { profiles.insert(id.clone(),row.value.clone()) }
     }
-    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value())},\"selected\":${quote(label)},\"selectedKey\":${quote(p.search.selected)},\"results\":$count,\"highlight\":$glow,\"focus\":${quote(p.responder())},\"profiles\":${std.json.encode(profiles)},\"json\":${p.json.report()}}"
+    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value())},\"selected\":${quote(label)},\"selectedKey\":${quote(p.search.selected)},\"results\":$count,\"highlight\":$glow,\"issue\":${quote(problem)},\"focus\":${quote(p.responder())},\"profiles\":${std.json.encode(profiles)},\"json\":${p.json.report()}}"
 }
 fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
     let name=f.name

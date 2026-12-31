@@ -19,7 +19,15 @@ fn Screen.open_menu(mut s:Screen,move model:MenuRequest) {
     for hit in s.stage.frame.hits {
         if hit.name==key { anchor=hit.box;break }
     }
-    if key=="workflow.caret" || key=="workflow.document_font" {
+    if model.entry() {
+        anchor=rect(s.layout.code.x+10.0,5.0,s.layout.code.w,28.0)
+        for hit in s.stage.frame.hits {
+            if model.source_path.is_empty() { break }
+            if hit.name=="tabs.select" && hit.owner==s.owner && model.title.ends_with("file") { anchor=hit.box;break }
+            if hit.tree_target(s.chrome.root)==model.source_path { anchor=hit.box;if !model.title.ends_with("file") { break } }
+        }
+    }
+    if key=="workflow.caret" || key=="workflow.document_font" || key=="workflow.citation" || key=="workflow.label" {
         let cursor=s.code.ime(s.layout.code)
         if cursor.active!=0u32 { anchor=rect(cursor.x,cursor.y,2.0,cursor.h) }
     } else if key=="workflow.pointer" && s.stage.y>32.0 { anchor=rect(s.stage.x,s.stage.y,2.0,1.0) }

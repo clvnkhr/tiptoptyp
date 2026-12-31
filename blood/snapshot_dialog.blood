@@ -1,13 +1,9 @@
 namespace tiptoptyp
 
 fn dialog_scene(scene:str) -> bool {
-    matches_name(scene,"alert-dialog save-dialog overwrite-dialog rename-dialog latexdiff")
+    matches_name(scene,"alert-dialog save-dialog overwrite-dialog latexdiff")
 }
 fn snapshot_dialog(scene:str,name:str) -> Option<Dialog> needs { Platform } {
-    if scene=="rename-dialog" {
-        let req=Prompt {title:"Rename",text:name.clone()}
-        return dialog("prompt",std.json.encode(req),"","")
-    }
     if scene=="latexdiff" {
         let diff=DiffForm { older:"drafts/energy-v1.tex",newer:"energy.tex",current:"energy.tex",
             output:suggested_diff("energy.tex") }
@@ -60,7 +56,7 @@ fn Screen.capture_encoding(mut s:Screen,label:str) -> str needs { Platform,ui.Wi
     s.stage.capture(label)
 }
 test "Dialog scenes use the document workflow and assets remain inline" {
-    assert dialog_scene("latexdiff") && dialog_scene("rename-dialog") && !dialog_scene("encoding-import")
+    assert dialog_scene("latexdiff") && !dialog_scene("rename-inline") && !dialog_scene("encoding-import")
     assert save_question("draft.typ").buttons.contains("Discard")
     assert overwrite_question("draft.typ").buttons.contains("Compare")
     let bytes=snapshot_bytes()

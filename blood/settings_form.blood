@@ -15,7 +15,7 @@ struct PrefRow {
     high: i64 = 0
 }
 @derive(std.Json)
-struct SettingsForm { anchor:str="",group: str, sections: Vec<str>, rows: Vec<PrefRow> }
+struct SettingsForm { edit:bool=false,anchor:str="",group: str, sections: Vec<str>, rows: Vec<PrefRow> }
 fn settings_section(f: Setting) -> str {
     let key = f.name
     if key == "snippets" || key == "snippet_presets" { return "Snippets" }
@@ -70,7 +70,7 @@ fn pref_row(f: Setting, p: Preferences) -> PrefRow {
                 row.labels = ["Uniform","Left","Right","Up","Down"]
             }
         },
-        _ => {},
+        _ =>if f.input_kind() is .Some(k) { row.kind=if k==.Line { "entry" } else { "configuration" } },
     }
     row
 }
@@ -113,7 +113,7 @@ fn theme_row(p: Preferences, dark: bool, themes: Vec<Theme>) -> PrefRow {
     row.labels.push("Import color scheme…")
     row
 }
-fn Workspace.settings_form(w: Workspace, group: str, anchor:str="") needs { Native } {
+fn Workspace.settings_form(w: Workspace, group: str, anchor:str="",edit:bool=false) needs { Native } {
     let sections: Vec<str> = ["Appearance","Editor","Effects","Comment controls","Grammar & spelling","Autofixing",
         "Writing","Preview","Typst tools","TeX tools","Resources","Shortcuts","Snippets","Templates","Help & Tips"]
     let rows=w.prefs.provider_controls()
@@ -153,7 +153,7 @@ fn Workspace.settings_form(w: Workspace, group: str, anchor:str="") needs { Nati
     rows.push(PrefRow { name:"settings.packages",label:"Manage Typst packages",group:"Resources",value:"Open…" })
     rows.push(PrefRow { name: "settings.reset",label: "Reset shared preferences…",group: "Resources", value:"Reset…" })
     rows.push(PrefRow { name: "settings.json",label: "Edit settings JSON",group: "Resources", value:"Open…" })
-    post("settingsForm",SettingsForm { anchor:anchor.clone(),group: group.clone(),sections:move sections,rows:move rows })
+    post("settingsForm",SettingsForm { edit,anchor:anchor.clone(),group: group.clone(),sections:move sections,rows:move rows })
 }
 // Keep the existing blur switch and strength values when changing materials.
 // Turning the effect off only disables it, preserving the saved choice.
@@ -254,7 +254,11 @@ fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Nati
         if f.name != key { continue }
         let v = match f.kind {
             .Toggle(_) => std.json.Value.Bool(value == "On"),
-            .Count { .. } => std.json.Value.from_i64(std.num.parse_i64(value) ?? 999999999),
+            _ if f.input_kind().is_some() => {
+                let .Some(parsed)=f.parse_entry(value) else { return }
+                if !f.error(parsed).is_empty() { return }
+                move parsed
+            },
             .Select(items) if items.contains(value) => std.json.Value.Str(value.clone()),
             .Text if key=="markdown_preamble" => std.json.Value.Str(if value.is_empty() { markdown_default() } else { value.clone() }),
             _ => return,

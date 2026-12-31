@@ -372,7 +372,14 @@ copying any files. `tabs-image` opens a real PNG beside the source preview.
 Run `python3 -B blood/tests/scene_parity.py --only files --capture`
 to compare the CLI scenes with the corresponding interactions.
 
-The `save-dialog`, `overwrite-dialog`, `alert-dialog`, `rename-dialog` and
+During a name edit, `menu` exposes the anchored field and its request
+ticket. Its query is the draft. Use `text`, `preedit`, `key enter` or
+`key escape` just as for direct input. The `settings` response identifies
+an active field with `settings.value.KEY` in `focus` and returns any
+validation message in `issue`. The focused window remains Settings.
+
+The `rename-inline` scene captures the in-place Files name editor.
+The `save-dialog`, `overwrite-dialog`, `alert-dialog` and
 `latexdiff` scenes render the real child window without submitting a form.
 `encoding-import` runs the decoder against a built-in GB18030 sample and
 captures the inline preview. These requests leave the supplied file alone.

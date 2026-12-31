@@ -73,7 +73,7 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) needs { ui.W
     sh.tool(mut p.stage.frame,title_slot(w-47.0,34.0,28.0),"settings.help","Help & Tips","questionmark.circle",c)
     let hint=if guide { "Search help" } else { "Search settings" }
     let area=rect(10.0,42.0,if compact { w-178.0 } else { rail-20.0 },30.0)
-    let style=if p.search.focus is .Search { field_presentation(p.focus && p.stage.menu.is_none() && !p.markdown.editing && p.batch.cursor.is_none()) } else { FieldPresentation.Summary }
+    let style=if p.search.focus is .Search { field_presentation(p.focus && p.draft.is_none() && p.stage.menu.is_none() && !p.markdown.editing && p.batch.cursor.is_none()) } else { FieldPresentation.Summary }
     sh.field_outline(area,c,style.editing(),.Search)
     p.stage.frame.hit(area,"settings.search","",hint)
     if compact {
@@ -119,6 +119,7 @@ fn SettingsPane.row_height(p:SettingsPane,f:PrefRow,w:f32) -> f32 {
     if f.kind=="effects" { return header+p.fx.height(w) }
     if f.kind=="preamble" && p.markdown.expanded { return header+266.0 }
     let h=header+pref_pitch()
+    if p.draft is .Some(d) && d.key==f.name { h+=d.extra() }
     if f.stacked(w) && !(f.name=="document_theme" && p.appearance()) { h+=21.0 }
     if f.name=="harper_dictionary" && p.dictionary() { h+=32.0+22.0*p.batch.words.len().to_f32() }
     if p.appearance() && !f.group_title().is_empty() { h+=35.0 }
@@ -286,7 +287,11 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
                 if f.kind=="markers" && p.markers() { p.comments.draw(mut sh,mut p.stage.frame,owner,y,c) }
                 else if f.kind=="effects" { p.fx.draw(mut sh,mut p.stage.frame,y,c) }
                 else if f.kind=="preamble" { p.markdown.draw(mut sh,mut p.stage.frame,index,y,c,field_presentation(owner is .Some(.Markdown))) }
-                else { sh.setting_control(mut p.stage.frame,f,index,y,c,edge,page) }
+                else if p.draft is .Some(active) && active.key==f.name && std.mem.replace(mut p.draft,.None) is .Some(d) {
+                    if !d.area() { sh.setting_control(mut p.stage.frame,f,index,y,c,edge,page,true) }
+                    d.draw(mut sh,mut p.stage.frame,index,y,c,field_presentation(owner is .Some(.Value)),edge,f.label)
+                    p.draft=.Some(move d)
+                } else { sh.setting_control(mut p.stage.frame,f,index,y,c,edge,page) }
             }
             first=false
             y=bottom
