@@ -20,11 +20,9 @@ fn directional(value:str) -> bool {
 }
 fn effect_mix(radius:u64,soft:bool) -> f32 {
     let r=std.num.min(50u64,radius).to_f32()
-    if !soft { return r/(r+6.0) }
-    // macOS chooses the blur kernel. Fade out the remaining sharp image
-    // completely at maximum strength, even with a clear tint.
-    let sharp=(50.0-r)*6.0/(50.0*(r+6.0))
-    1.0-sharp*sharp
+    // A Clear window sends a normalized kernel radius in the frost channel.
+    // Glass uses native material opacity. Only the Metal tint adds color.
+    if soft { r/50.0 } else { r/(r+6.0) }
 }
 fn backdrop(prefs:Preferences,dark:bool) -> Backdrop {
     let b=Backdrop { dark }
@@ -61,7 +59,7 @@ fn Backdrop.knobs(b:Backdrop) -> ui.GlassKnobs {
     }
     k
 }
-// The patched host accepts four opacity samples in TL, TR, BL, BR order.
+// The patched host accepts four strength samples in TL, TR, BL, BR order.
 // Standard set_glass remains the uniform and zero-strength path.
 fn Backdrop.corners(b:Backdrop) -> [ui.GlassKnobs;4] {
     let first=b.knobs()
@@ -183,9 +181,18 @@ test "glass fades are independent of tint direction and keep a clear endpoint" {
     let clear=backdrop(p,false)
     assert clear.translucent() && clear.glass==0.0 && clear.effect_from==clear.effect_to
 }
-test "maximum frost fills the backdrop without any direct view through the clear window" {
+test "soft blur strength preserves the requested radius without adding tint" {
     assert effect_mix(0,true)==0.0 && effect_mix(50,true)==1.0 && effect_mix(100,true)==1.0
-    assert effect_mix(8,true)>0.85 && effect_mix(18,true)>0.97
+    assert effect_mix(8,true)==0.16 && effect_mix(25,true)==0.5
+    let p=Preferences {}
+    assert p.window_effect("SoftBlur")
+    p.put("window_background.blur_radius",.from_u64(25))
+    for alpha in [0u64,10u64,80u64] {
+        p.put("window_background.opacity_percent",.from_u64(alpha))
+        let b=backdrop(p,false)
+        assert b.translucent() && b.start==alpha.to_f32()/100.0 && b.start==b.end
+        assert b.knobs().frost_opacity==0.5 && b.knobs().glass_opacity==0.0
+    }
     for i in 1u64..51u64 { assert effect_mix(i,true)>effect_mix(i-1,true) }
 }
 test "choosing frost preserves the old tint and fade, and disables glass" {

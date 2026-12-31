@@ -1783,8 +1783,8 @@ through, so both rings have time to appear before the configured end.
 
 ### Comfy paper
 
-Matching Comfy paper draws the same overlay as the editor on the window
-gradient. Opposite-polarity pages, inverted previews that switch polarity
+Matching Comfy paper and the editor share one window gradient. Neither
+surface paints a second wash. Opposite-polarity pages, inverted previews that switch polarity
 and non-Comfy previews use opaque paper. A coverage change invalidates
 outstanding raster tokens even when the RGB triples stay identical. The
 last texture remains until a current one arrives. PDFium supplies real
@@ -2158,10 +2158,15 @@ title layout. A tint with either endpoint below one needs a clear backing
 even if blur is zero. Returning to a solid tint restores the opaque window.
 Only the Blood UI host implements those changes. The tint and material
 may fade on different axes. Changing just the tint leaves the material
-intact. Glass and Soft blur use independent native views. A material change
-detaches any old gradient mask and hides the previous view before showing
-the new effect. Soft blur reaches full native coverage at strength 50.
-The system controls the kernel. Off retains the material choice and both strength settings.
+intact. Glass owns its view and optional opacity mask. Soft blur owns either
+a window-wide blur radius or a variable filter beneath the Metal layer.
+The host caches a successful uniform radius only for the current window
+number. A variable filter clears uniform blur first. Its one-dimensional
+mask follows the window during resize. A missing filter falls back to
+the stronger uniform radius. If the system lacks both interfaces, the
+window keeps the requested tint alone. Leaving Soft blur or closing the
+window detaches the filter and clears the radius. Off retains the
+material choice and both strength settings.
 An accepted full-screen notification suspends both effects and removes
 the traffic-light inset. Leaving full screen reapplies the latest requested
 values, even if the preferences changed while full screen was active.

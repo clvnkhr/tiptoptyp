@@ -52,6 +52,8 @@ def measure(s, opts, label, shared=True, tinted=False):
         paper = span(left + page["w"] / 2, y, 300).most_common(1)[0][0]
         samples.append((tuple(src), tuple(paper)))
         assert src[3] < 255
+        if b["start"] == b["end"]:
+            assert abs(src[3] - 255 * b["start"]) <= 1, (label, samples, b)
         if shared:
             assert src == paper, (label, samples)
         else:
@@ -73,8 +75,48 @@ def measure(s, opts, label, shared=True, tinted=False):
     return b
 
 
+def clear_backdrop(opts, engine):
+    # The white-layer regression affected the whole workspace and the
+    # Settings cards even though the title honored the requested alpha.
+    for theme in ("Light", "Dark"):
+        for opacity in (0, 10):
+            label = f"soft-{theme.lower()}-{opacity}"
+            prefs = dict(
+                PROFILE,
+                interface_theme=theme,
+                light_theme={"source": "builtin", "value": "blood-light"},
+                dark_theme={"source": "builtin", "value": "blood-dark"},
+                comfy_background=True,
+                window_background=dict(
+                    enabled=True, blur=True, material="SoftBlur",
+                    blur_radius=25, opacity_percent=opacity,
+                ),
+            )
+            with workspace("Clear.typ", TYPST, opts, profile=prefs) as s:
+                s.renderer(engine)
+                b = measure(s, opts, label)
+                assert b["frost"] == .5 and b["glass"] == 0
+                assert b["start"] == b["end"] == opacity/100
+                s.key("cmd+,")
+                snap = s.post("snapshot")
+                assert snap["frame"]["backdrop"] == b
+                if opts.capture:
+                    print("Capture", label + "-settings", snap["path"], flush=True)
+                buf, w, h, _ = pixels(opts.binary, snap)
+                body = Counter(
+                    buf[4*(y*w+x)+3]
+                    for y in range(h//4, 9*h//10, 4)
+                    for x in range(4*w//10, 9*w//10, 4)
+                )
+                alpha = body.most_common(1)[0][0]
+                assert abs(alpha - 255 * b["start"]) <= 1, (label, body.most_common(4))
+                s.key("cmd+w")
+                assert s.source() == TYPST
+
+
 def check(opts):
     engine = "Tinymist" if opts.interactive else "PDFium"
+    clear_backdrop(opts, engine)
     for material, alpha, theme in (
         ("SoftBlur", 55, "Dark"),
         ("Glass", 25, "Light"),

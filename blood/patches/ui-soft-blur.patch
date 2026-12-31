@@ -1,11 +1,215 @@
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -916,7 +916,7 @@
-     NSRect full = root.bounds;
-     if (!s->frost_view && want_frost) {
-         NSVisualEffectView *fv = [[NSVisualEffectView alloc] initWithFrame:full];
--        fv.material = NSVisualEffectMaterialHUDWindow;
-+        fv.material = NSVisualEffectMaterialUnderWindowBackground;
-         fv.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-         fv.state = NSVisualEffectStateActive;
-         fv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+@@ -29,6 +29,7 @@
+ #import <QuartzCore/CATransaction.h>
+ #include <crt_externs.h>
+ #include <dispatch/dispatch.h>
++#include <dlfcn.h>
+ #include <fcntl.h>
+ #include <mach/mach_time.h>
+ #include <math.h>
+@@ -158,6 +159,11 @@
+     float              effect_from, effect_to;
+     bool               effect_vertical;
+     CAGradientLayer   *glass_mask;
++    NSInteger          blur_window;
++    int                blur_radius;
++    CALayer           *blur_fade;
++    float              blur_from, blur_to;
++    bool               blur_vertical;
+     UiMetal         *metal;
+     bool               metal_trace;
+     // CADisplayLink instance on macOS 14.0+ (typed as id for pre-14 deployment-target safety).
+@@ -859,6 +865,8 @@
+     ui_metal_resize(s->metal, s->w_pt, s->h_pt, eff_scale);
+     sync_metal_view_layer(s, s->metal_view);
+     sync_metal_view_layer(s, s->overlay_metal_view);
++    if (s->blur_fade && s->blur_fade.contentsScale != s->scale)
++        s->blur_fade.contentsScale = s->scale;
+ }
+
+ // The vibrancy view covers the leading side_w points and the opaque backing the rest.
+@@ -869,7 +877,7 @@
+     if (side < 0.0) side = 0.0;
+     if (s->vibrancy) {
+         s->vibrancy.frame = NSMakeRect(0, 0, side, size.height);
+-        s->vibrancy.hidden = side <= 0.0;
++        s->vibrancy.hidden = s->glass_was_active || side <= 0.0;
+     }
+     if (s->content_bg) s->content_bg.frame = NSMakeRect(side, 0, size.width - side, size.height);
+     if (s->glass_mask && !CGSizeEqualToSize(s->glass_mask.bounds.size, size)) {
+@@ -950,6 +958,113 @@
+     return changed;
+ }
+
++// Clear windows use the window's own blur radius. A visual-effect
++// material would also composite an opaque light or dark wash. These
++// optional compositor entry points work on our own windows only.
++typedef void *(*UiBlurConnection)(void);
++typedef int32_t (*UiSetBlur)(void *, uintptr_t, int);
++static bool apply_blur_radius(MacShell *s, int radius) {
++    if (!s->window || !NSThread.isMainThread) return false;
++    NSInteger number = s->window.windowNumber;
++    if (number <= 0) return false;
++    if (number != s->blur_window) {
++        s->blur_radius = 0;
++        s->blur_window = number;
++    }
++    if (radius == s->blur_radius) return true;
++    static dispatch_once_t once;
++    static UiBlurConnection connection;
++    static UiSetBlur set;
++    dispatch_once(&once, ^{
++        connection = (UiBlurConnection)dlsym(RTLD_DEFAULT, "CGSDefaultConnectionForThread");
++        set = (UiSetBlur)dlsym(RTLD_DEFAULT, "CGSSetWindowBackgroundBlurRadius");
++    });
++    void *c = connection && set ? connection() : NULL;
++    if (!c || set(c, (uintptr_t)number, radius) != 0) return false;
++    s->blur_radius = radius;
++    return true;
++}
++
++// Only the relative radius varies along the mask. Repeat each sample
++// across a second row or column so resizing needs no new mask or filter.
++static CGImageRef blur_mask(float from, float to, bool vertical) {
++    size_t width = vertical ? 2 : 256, height = vertical ? 256 : 2;
++    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
++    if (!space) return NULL;
++    CGContextRef ctx = CGBitmapContextCreate(NULL, width, height, 8, width*4, space,
++        (CGBitmapInfo)kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
++    CGColorSpaceRelease(space);
++    if (!ctx) return NULL;
++    uint8_t *pixels = CGBitmapContextGetData(ctx);
++    float peak = fmaxf(from, to);
++    for (size_t y = 0; y < height; y++) for (size_t x = 0; x < width; x++) {
++        size_t step = vertical ? y : x;
++        pixels[(y*width + x)*4 + 3] = (uint8_t)lroundf(((255-step)*from + step*to)/peak);
++    }
++    CGImageRef mask = CGBitmapContextCreateImage(ctx);
++    CGContextRelease(ctx);
++    return mask;
++}
++
++@interface NSObject (UiBlurFilter)
+++ (id)filterWithType:(NSString *)type;
++@end
++
++static bool apply_blur_fade(MacShell *s, CALayer *root, int radius) {
++    Class backdrop = NSClassFromString(@"CABackdropLayer");
++    Class factory = NSClassFromString(@"CAFilter");
++    if (!root || ![backdrop isSubclassOfClass:CALayer.class] ||
++        ![backdrop instancesRespondToSelector:NSSelectorFromString(@"setWindowServerAware:")] ||
++        ![factory respondsToSelector:@selector(filterWithType:)]) return false;
++    @try {
++        CALayer *layer = s->blur_fade;
++        if (!layer) {
++            layer = [backdrop layer];
++            if (!layer) return false;
++            [layer setValue:@YES forKey:@"windowServerAware"];
++            layer.geometryFlipped = YES;
++            layer.masksToBounds = YES;
++            layer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
++        }
++        layer.frame = root.bounds;
++        layer.contentsScale = s->window.backingScaleFactor;
++        if (!s->blur_fade || s->blur_from != s->effect_from || s->blur_to != s->effect_to ||
++            s->blur_vertical != s->effect_vertical) {
++            id filter = [factory filterWithType:@"variableBlur"];
++            if (!filter) return false;
++            CGImageRef mask = blur_mask(s->effect_from, s->effect_to, s->effect_vertical);
++            if (!mask) return false;
++            [filter setValue:CFBridgingRelease(mask) forKey:@"inputMaskImage"];
++            [filter setValue:@(radius) forKey:@"inputRadius"];
++            [filter setValue:@YES forKey:@"inputNormalizeEdges"];
++            layer.filters = @[filter];
++            s->blur_from = s->effect_from;
++            s->blur_to = s->effect_to;
++            s->blur_vertical = s->effect_vertical;
++        }
++        if (layer.superlayer != root) [root insertSublayer:layer atIndex:0];
++        s->blur_fade = layer;
++        return true;
++    } @catch (NSException *ex) {
++        return false;
++    }
++}
++
++static void apply_soft_blur(MacShell *s, int radius) {
++    if (!radius && !s->blur_radius && !s->blur_fade) return;
++    // Never blur twice. A sharp endpoint must still be sharp. Unsupported
++    // fades keep uniform blur, unsupported radii keep the window clear.
++    [CATransaction begin];
++    [CATransaction setDisableActions:YES];
++    if (!(radius && s->effect_from != s->effect_to && apply_blur_radius(s, 0) &&
++          apply_blur_fade(s, s->window.contentView.layer, radius))) {
++        [s->blur_fade removeFromSuperlayer];
++        s->blur_fade = nil;
++        (void)apply_blur_radius(s, radius);
++    }
++    [CATransaction commit];
++}
++
+ // Lays s->glass onto the window: glass and frost behind the Metal view at their opacities, tinted
+ // and rounded, and the opaque backing hidden while either shows. Still clips the content view to
+ // corner_radius (and clears a prior clip) when neither shows, without creating glass or frost
+@@ -959,10 +1074,13 @@
+     const GlassKnobs *k = &s->glass;
+     CGFloat gop = clamp01(k->glass_opacity);
+     CGFloat fop = clamp01(k->frost_opacity);
+-    bool want_frost = fop > 0.002;
+     bool want_glass = gop > 0.002;
+     // A clear Metal backing is also useful with both materials off.
+     bool clear = !s->is_panel && k->style == GlassStyle_Clear;
++    // In clear mode the frost channel encodes radius / 50. Keep SDK
++    // material opacity semantics for regular windows and panels.
++    bool soft = clear && !want_glass && fop > 0.002;
++    bool want_frost = !soft && fop > 0.002;
+     bool want = clear || want_glass || want_frost;
+     NSView *root = s->window.contentView;
+     if (!root) return;
+@@ -1007,7 +1125,7 @@
+     root.layer.masksToBounds = radius > 0.0;
+
+     if (s->frost_view) {
+-        s->frost_view.alphaValue = fop;
++        s->frost_view.alphaValue = want_frost ? fop : 0;
+         s->frost_view.hidden = !want_frost;
+     }
+     NSView *gv = s->glass_view;
+@@ -1066,6 +1184,7 @@
+     }
+     if (s->vibrancy) s->vibrancy.hidden = want || s->side_w <= 0.0f;
+     if (s->content_bg) s->content_bg.hidden = want;
++    apply_soft_blur(s, soft ? (int)lround(50*fop) : 0);
+     if (s->is_panel || ap_changed) [s->window invalidateShadow];
+ }
+
+@@ -2524,6 +2643,9 @@
+         if (s) {
+             have = true;
+             tabbed = s->tabbed;
++            if (s->glass.style == GlassStyle_Clear && s->glass.frost_opacity > 0 &&
++                (s->blur_window != s->window.windowNumber || (!s->blur_fade && !s->blur_radius)))
++                apply_glass(s);
+             (void)shell_sync_fullscreen_toolbar(s, s->window);
+             inbox_push(s, (HostEvent){ .kind = UI_EV_FOCUS, .t_ns = shell_now_ns(s) });
+             post_wakeup_event();
+@@ -2624,6 +2746,7 @@
+     s->alert_pending_ev = (HostEvent){ 0 };
+     (void)old_alert;
+     if (s->window) {
++        apply_soft_blur(s, 0);
+         NSWindow *closing = s->window;
+         s->window = nil;
+         bool was_key = closing.isKeyWindow || (NSApp != nil && [NSApp keyWindow] == closing)
+@@ -6533,6 +6656,10 @@
+     s->metal_view = metal_view_or_null ? (__bridge NSView *)metal_view_or_null : nil;
+     s->headless = headless;
+     if (!window_or_null && headless) {
++        [s->blur_fade removeFromSuperlayer];
++        s->blur_fade = nil;
++        s->blur_window = 0;
++        s->blur_radius = 0;
+         s->frost_view = nil;
+         s->glass_view = nil;
+     }

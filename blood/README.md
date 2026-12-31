@@ -135,8 +135,9 @@ architecture and confirm that a custom Git on PATH still takes precedence.
 The build verifies the locked Blood packages, stages a local workspace under
 `out/mac-ui`, and applies [the clear-window fix](patches/ui-clear.patch) to
 Blood UI 0.0.28 there. The patch keeps the backing transparent, routes
-secondary presses on the Metal surface, and clips glass or frost to the
-selected fade. A [terminal adjustment](patches/terminal-glyphs.patch) in
+secondary presses on the Metal surface, and clips glass to the
+selected fade. [Soft blur](patches/ui-soft-blur.patch) applies a blur
+behind each clear window in the same host. A [terminal adjustment](patches/terminal-glyphs.patch) in
 the same generated workspace fits private-use symbols into the grid.
 The [image upload bridge](patches/ui-native-image.patch) records native
 page uploads in Blood UI's texture history. Use `make check` and
@@ -1361,11 +1362,17 @@ editor and interface, Blood UI can bind the first face of each local file.
 The window tint is translucent by default. **Background opacity** adjusts
 the tint. For **Window effect**, choose **Soft blur** for a frosted backdrop,
 **Glass** for the system glass material or **Off** for plain transparency.
-**Effect strength** controls how much of the material shows through the tint.
-The two fades can run in different directions. An opaque window hides both
-effects. Existing profiles retain their blur switch and strength, with Glass
-as the default. Maximum Soft blur applies the full native material.
-macOS chooses its blur radius. With **Comfy background** and matching
+**Effect strength** controls the radius for Soft blur (0 to 50) and the
+material opacity for Glass. Glass remains the default. The two fades can
+run in different directions. An opaque window suspends both effects.
+
+Soft blur uses optional macOS compositor interfaces, resolved at runtime
+by the Blood UI host. Only the app's own window number is passed to the
+system. No pixels behind the app are read. A missing variable blur filter
+falls back to uniform blur at the stronger endpoint. If the system cannot
+set that radius, the clear window keeps the requested tint alone.
+
+With **Comfy background** and matching
 light or dark pages the paper shares the editor’s window tint, including
 its opacity and fade. Document ink and colored page fills stay visible.
 Turning Comfy off or choosing the opposite page appearance restores
@@ -1384,7 +1391,7 @@ scope. Click any visible header to jump to that line.
 
 Right-click or Control-click in the source, or press Shift-F10 to open the editor menu. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
 
-For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source and status against the maintained app-only gallery. It checks Comfy paper against the editor. `tests/comfy.py` measures both surfaces at the same height, including during a fade. The blur effect belongs to the compositor and is not part of the captured framebuffer.
+For the standard split fixture, `tests/alpha.m` compares the title, sidebar and status alpha against the maintained app-only gallery. It checks the editor and Comfy paper against the requested window tint. `tests/comfy.py` measures both surfaces at the same height, including during a fade. The blur effect belongs to the compositor and is not part of the captured framebuffer.
 
 The first source with a preview stays visible as you open more tabs.
 Click the eye beside another source to pin it or choose **Follow active

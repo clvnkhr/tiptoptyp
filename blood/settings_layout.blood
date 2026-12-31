@@ -66,7 +66,9 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) needs { ui.W
     let search=p.searching()
     let compact=rail<=0.0
     if !compact {
-        sh.fill(rect(0.0,0.0,rail,h),c.surface.with_alpha(0.35))
+        let tint=p.stage.backdrop.displayed(p.stage.fullscreen)
+        let alpha=0.35*std.num.min(tint.start,tint.end)
+        if alpha>0.0 { sh.fill(rect(0.0,0.0,rail,h),c.surface.with_alpha(alpha)) }
         sh.fill(rect(rail,0.0,0.5,h),c.muted.with_alpha(0.23))
     }
     sh.heading("Settings",c)
@@ -275,7 +277,6 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
                 }
                 if end>0.0 {
                     let area=rect(5.0,y-1.0,b.w-13.0,end-y+1.0)
-                    sh.fill(area,c.bg.with_alpha(0.45),11.0)
                     sh.stroke(area,c.muted.with_alpha(0.19),11.0)
                     if sample && f.name=="document_theme" { sh.page_sample(y,c,p.paper) }
                 }

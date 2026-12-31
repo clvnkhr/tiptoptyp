@@ -31,7 +31,7 @@ def measure(binary, event, actual, controls, heading):
     assert actual["alpha"] == int(not frame["transparent"])
     assert math.isclose(actual["glass"], frame["backdrop"]["glass"], abs_tol=.001)
     b = frame["backdrop"]
-    assert math.isclose(actual["frost"], b["frost"], abs_tol=.001)
+    assert not actual["tintedFrost"] and actual["blurRadius"] == round(b["frost"]*50), actual
     assert not (b["glass"] and b["frost"])
     assert actual["mask"] == (b["effect_from"] != b["effect_to"])
     centers = [r[1] for r in actual["centersAndSizes"]]
@@ -49,7 +49,7 @@ def measure(binary, event, actual, controls, heading):
             rgba = data[4*x:4*x+4]
             assert max(abs(a-b) for a, b in zip(rgba, expected)) <= 2, (label, x, rgba.hex(), expected.hex())
         actual["background"] = data[:4].hex()
-        # Comfy paper and the editor share a 10% wash over the 80% window.
+        # The window supplies all of the tint to both surfaces.
         # Check the actual A4 margin, along with editor pixels on the same row.
         panes = {c["name"]: c for c in controls if c["name"] in ("preview", "source")}
         preview, editor = panes["preview"], panes["source"]
@@ -66,9 +66,8 @@ def measure(binary, event, actual, controls, heading):
         source = row.most_common(1)[0][0]
         actual["page"] = sample.hex()
         actual["editor"] = source.hex()
-        expected_paper = expected[:3] + bytes([round(255*(.8+.2*.1))])
-        assert sample == source and max(abs(a-b) for a, b in zip(sample, expected_paper)) <= 2, (
-            label, "Comfy", sample.hex(), source.hex(), expected_paper.hex())
+        assert sample == source and max(abs(a-b) for a, b in zip(sample, expected)) <= 2, (
+            label, "Comfy", sample.hex(), source.hex(), expected.hex())
     dark = frame["backdrop"]["dark"]
     results = {}
 
@@ -215,6 +214,11 @@ def check(opts):
                 assert b["effect_vertical"] == (fade in ("Up", "Down"))
                 assert (b["effect_from"] == 0) == (fade in ("Left", "Up"))
                 assert (b["effect_to"] == 0) == (fade in ("Right", "Down"))
+        # A change in tint must keep the same active blur.
+        for opacity in (0, 10, 80):
+            slider(s, opacity)
+            current = snap(f"soft-{opacity}", "settings")
+            assert current["backdrop"]["frost"] == b["frost"] > 0
         s.post("resize", 360, 458)
         snap("narrow", "settings")
         s.button("settings.group")

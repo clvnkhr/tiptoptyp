@@ -10,9 +10,8 @@
 
 static bool verify_gradient(MacShell *s, CGFloat from, CGFloat to, bool vertical) {
     CAGradientLayer *mask = s->glass_mask;
-    NSView *gv = s->frost_view && !s->frost_view.hidden ? s->frost_view : s->glass_view;
-    NSView *other = gv == s->glass_view ? s->frost_view : s->glass_view;
-    if (other && (!other.hidden || other.layer.mask)) return false;
+    NSView *gv = s->glass_view;
+    if (s->frost_view && (!s->frost_view.hidden || s->frost_view.layer.mask)) return false;
     if (from == to) return !mask && (!gv || !gv.layer.mask);
     if (!gv || mask != gv.layer.mask || !mask || !CGRectEqualToRect(mask.frame, gv.bounds)) return false;
     // Draw just the alpha mask into a tiny bitmap and sample both axes.
@@ -39,6 +38,42 @@ static bool verify_gradient(MacShell *s, CGFloat from, CGFloat to, bool vertical
     return true;
 }
 
+static int blur_radius(MacShell *s) {
+    if (!s->blur_fade) return s->blur_radius;
+    id filter = s->blur_fade.filters.firstObject;
+    return [[filter valueForKey:@"inputRadius"] intValue];
+}
+
+static bool verify_soft(MacShell *s, CGFloat from, CGFloat to, bool vertical) {
+    CGFloat peak = fmax(from, to);
+    if (s->glass_mask || (s->glass_view && (!s->glass_view.hidden || s->glass_view.layer.mask)) ||
+        s->frost_view || !s->vibrancy.hidden || !s->content_bg.hidden ||
+        s->blur_window != s->window.windowNumber || blur_radius(s) != lround(peak*50)) {
+        fprintf(stderr, "Soft blur expected %.0f, got %d, window %ld/%ld, tinted %d\n",
+                peak*50, blur_radius(s), (long)s->blur_window, (long)s->window.windowNumber, s->frost_view != nil);
+        return false;
+    }
+    CALayer *fade = s->blur_fade;
+    if (from == to) return !fade;
+    CALayer *root = s->window.contentView.layer;
+    if (!fade || s->blur_radius || fade.superlayer != root || root.sublayers.firstObject != fade ||
+        !CGRectEqualToRect(fade.frame, root.bounds) || fade.filters.count != 1 ||
+        fade.contentsScale != s->window.backingScaleFactor) return false;
+    id filter = fade.filters.firstObject;
+    CGImageRef image = (__bridge CGImageRef)[filter valueForKey:@"inputMaskImage"];
+    if (!image || CGImageGetWidth(image) != (vertical ? 2 : 256) ||
+        CGImageGetHeight(image) != (vertical ? 256 : 2)) return false;
+    NSData *data = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(image)));
+    if (data.length != 2*256*4) return false;
+    const uint8_t *pixels = data.bytes;
+    for (int i=0; i<256; i++) {
+        int j = vertical ? i*2 : i;
+        double expected = ((255-i)*from + i*to)/peak;
+        if (fabs(pixels[j*4+3]-expected) > .51) return false;
+    }
+    return true;
+}
+
 static bool verify_backing(uint64_t host, bool dark, bool clear, float from, float to, bool vertical, bool frost) {
     float glass = fmaxf(from,to);
     GlassKnobs first = {.glass_opacity = frost ? 0 : from, .frost_opacity = frost ? from : 0,
@@ -53,15 +88,10 @@ static bool verify_backing(uint64_t host, bool dark, bool clear, float from, flo
     if (!s || !s->window || s->window.visible || s->window.keyWindow ||
         s->metal_view.layer.opaque || s->content_bg.hidden != clear ||
         s->window.opaque == clear || s->window.backgroundColor.alphaComponent != (clear ? 0 : 1) ||
-        ![s->window.appearance.name isEqualToString:(dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)] ||
-        !verify_gradient(s, from, to, vertical))
-        return false;
-    NSView *selected = frost ? s->frost_view : s->glass_view;
-    if (frost && glass > 0.002f &&
-        (s->frost_view.blendingMode != NSVisualEffectBlendingModeBehindWindow ||
-         s->frost_view.material != NSVisualEffectMaterialUnderWindowBackground ||
-         !NSEqualRects(s->frost_view.frame,s->window.contentView.bounds) ||
-         s->frost_view.state != NSVisualEffectStateActive)) return false;
+        ![s->window.appearance.name isEqualToString:(dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)]) return false;
+    if (frost && glass > 0.002f) return verify_soft(s,from,to,vertical);
+    if (s->blur_radius || s->blur_fade || !verify_gradient(s, from, to, vertical)) return false;
+    NSView *selected = s->glass_view;
     return glass > 0.002f ? (selected && !selected.hidden && fabs(selected.alphaValue - glass)<0.001) :
                             (!selected || selected.hidden);
 }
@@ -111,6 +141,8 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
         !verify_backing(host, true, true, 0.6f, 0.6f, false, false) || !verify_backing(host, false, true, 0.7f, 0, true, false) ||
         !verify_backing(host, false, true, 0, 0.5f, false, false) || !verify_backing(host, true, true, 0.3f, 0.8f, true, false) ||
         !verify_backing(host, true, true, 0, 0, false, false) || !verify_backing(host, true, false, 0, 0, false, false) ||
+        !verify_backing(host, false, true, 0.5f, 0.5f, false, true) ||
+        !verify_backing(host, true, true, 0.5f, 0.5f, false, true) ||
         !verify_backing(host, true, true, 0.6f, 0.6f, false, true) ||
         !verify_backing(host, false, true, 1.0f, 1.0f, false, true) ||
         !verify_backing(host, true, true, 1.0f, 1.0f, false, true) ||
@@ -128,15 +160,15 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     [root.superview layoutSubtreeIfNeeded];
     CGFloat w=NSWidth(root.bounds), h=NSHeight(root.bounds);
     CGFloat height=full ? 0 : h-NSHeight(window.contentLayoutRect);
-    if (s->glass_mask) {
+    if (s->glass_mask || s->blur_fade) {
         NSRect initial = window.frame;
         [window setFrame:NSInsetRect(initial, 9, 7) display:NO];
         [root.superview layoutSubtreeIfNeeded];
-        if (NSWidth(root.bounds) == w || !verify_gradient(s,from,to,vertical)) return nil;
+        if (NSWidth(root.bounds) == w || !(s->blur_fade ? verify_soft(s,from,to,vertical) : verify_gradient(s,from,to,vertical))) return nil;
         [window setFrame:initial display:NO];
         [root.superview layoutSubtreeIfNeeded];
         if (NSWidth(root.bounds) != w || NSHeight(root.bounds) != h ||
-            !verify_gradient(s,from,to,vertical)) return nil;
+            !(s->blur_fade ? verify_soft(s,from,to,vertical) : verify_gradient(s,from,to,vertical))) return nil;
     }
     CGImageSourceRef stream=CGImageSourceCreateWithURL((__bridge CFURLRef)source,NULL);
     if (!stream) return nil;
@@ -201,8 +233,8 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     if (![data writeToURL:output options:NSDataWritingWithoutOverwriting error:NULL]) return nil;
     return @{@"raw":source.path, @"path":output.path, @"centersAndSizes":positions, @"titleHeight":@(height),
              @"alpha":@(window.backgroundColor.alphaComponent), @"glass":@(s->glass_view.alphaValue),
-             @"frost":@(s->frost_view.alphaValue),
-             @"simulatedFullscreen":@(full), @"mask":@(s->glass_mask != nil), @"nativeGlass":@(s->glass_native), @"visible":@(window.visible), @"fits":@(fits),
+             @"blurRadius":@(blur_radius(s)), @"tintedFrost":@(s->frost_view != nil),
+             @"simulatedFullscreen":@(full), @"mask":@(s->glass_mask != nil || s->blur_fade != nil), @"nativeGlass":@(s->glass_native), @"visible":@(window.visible), @"fits":@(fits),
              @"conflicts":frame[@"conflicts"], @"fixture":chart?@"gradient":@"transparent"};
 }
 

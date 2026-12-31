@@ -40,9 +40,10 @@ int main(int argc, char **argv) {
             int value = dominantAlpha(png,w,h,areas[n]);
             printf(" %d",value);
             if (i==1) reference[n] = value;
-            // The Rust reference has opaque paper. Comfy uses the editor
-            // tint on both sides of the split in Blood.
-            else if (abs(reference[n==4 ? 2 : n]-value) > 1) failures++;
+            // Keep the title, rail and status tied to the original reference.
+            // Blood's editor and Comfy paper take the exact window tint
+            // (the title sample), with no second background wash.
+            else if (abs(reference[n==2 || n==4 ? 0 : n]-value) > 1) failures++;
         }
         CGContextRelease(ctx);
         puts("");

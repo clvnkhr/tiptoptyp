@@ -384,8 +384,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     let sheet=Sheet { bounds:box }
     let (bg,fg)=page_colors(theme,prefs,p.inverted)
     let shared=prefs.enabled("comfy_background",true) && (page_dark(theme,prefs)!=p.inverted)==theme.dark
-    if shared { sheet.workspace_tint(theme.swatches()) }
-    else {
+    if !shared {
         let ink=ui.Color.srgb(bg[0].to_u8(),bg[1].to_u8(),bg[2].to_u8(),1.0)
         sheet.fill(rect(0.0,0.0,box.w,box.h),ink)
     }

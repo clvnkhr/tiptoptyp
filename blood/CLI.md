@@ -561,7 +561,10 @@ memory including after a resize.
 
 The frame reports `materials`, the number of accepted material configurations
 for that isolated stage. Tint-only changes leave this count alone.
-`glass` and `frost` report each effect’s peak opacity. At most one is active.
+`glass` reports peak glass opacity. `frost` reports the peak Soft blur
+radius divided by 50. At most one is active. In the native probe,
+`blurRadius` reports the applied radius and `tintedFrost` detects an
+unwanted material view.
 `effect_from` and `effect_to` describe the strength at each end of the fade.
 `effect_vertical` selects top-to-bottom or left-to-right, independently of
 the tint direction. Results include raw and inspected paths in
