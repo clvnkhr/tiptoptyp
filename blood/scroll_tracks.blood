@@ -17,7 +17,16 @@ fn Stage.event_input(mut stage:Stage,event:ui.engine.HostEvent) -> Option<ui.Inp
 }
 @derive(Copy,Eq)
 enum PaneScrollTarget { Editor, Group(u64,u64), Rail(u64), History(Key), Commit(DraftKey), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(u64,Option<u64>), Link(u64,Option<u64>), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
-struct ScrollTrack { box:ui.Rect, maximum:f32, visible:f32, thumb:f32, value:f32, target:PaneScrollTarget }
+struct ScrollTrack {
+    box:ui.Rect
+    maximum:f32
+    visible:f32
+    thumb:f32
+    value:f32
+    target:PaneScrollTarget
+    inset:f32=0.0
+    tail:f32=0.0
+}
 @derive(Copy)
 struct ScrollChange { target:PaneScrollTarget,value:f32 }
 struct ScrollHold { track:ScrollTrack,grip:f32 }
@@ -32,20 +41,23 @@ struct ScrollBars {
     tint:ui.Color=ui.Color.clear()
 }
 fn ScrollTrack.top(t:ScrollTrack) -> f32 {
-    t.box.y+(t.box.h-t.thumb)*std.num.clamp(t.value,0.0,t.maximum)/t.maximum
+    t.box.y+t.inset+(t.box.h-t.inset-t.tail-t.thumb)*std.num.clamp(t.value,0.0,t.maximum)/t.maximum
 }
 fn ScrollTrack.at(t:ScrollTrack,y:f32,grip:f32) -> f32 {
-    let travel=t.box.h-t.thumb
+    let travel=t.box.h-t.inset-t.tail-t.thumb
     if travel<=0.0 { return 0.0 }
-    std.num.clamp((y-t.box.y-grip)/travel,0.0,1.0)*t.maximum
+    std.num.clamp((y-t.box.y-t.inset-grip)/travel,0.0,1.0)*t.maximum
 }
 fn ScrollTrack.grip(t:ScrollTrack,y:f32) -> f32 {
     let top=t.top()
     if y>=top && y<top+t.thumb { y-top } else { t.thumb*0.5 }
 }
+fn scroll_thumb(h:f32,visible:f32,maximum:f32) -> f32 {
+    std.num.min(h,std.num.max(20.0,h*visible/(maximum+visible)))
+}
 fn Sheet.scroll_track(sh:Sheet,mut frame:Frame,local:ui.Rect,maximum:f32,value:f32,visible:f32,target:PaneScrollTarget) {
     if maximum<=0.0 || local.h<=0.0 || visible<=0.0 { return }
-    let thumb=std.num.min(local.h,std.num.max(20.0,local.h*visible/(maximum+visible)))
+    let thumb=scroll_thumb(local.h,visible,maximum)
     if thumb>=local.h { return }
     let box=rect(sh.bounds.x+local.x,sh.bounds.y+local.y,local.w,local.h)
     let track=ScrollTrack { box,maximum,visible,thumb,value,target }
@@ -54,7 +66,7 @@ fn Sheet.scroll_track(sh:Sheet,mut frame:Frame,local:ui.Rect,maximum:f32,value:f
     frame.hit(box,"scroll.track","", "Scroll",index)
 }
 fn ScrollTrack.same(t:ScrollTrack,r:ScrollTrack) -> bool {
-    t.target==r.target && t.value==r.value && t.maximum==r.maximum && t.visible==r.visible &&
+    t.target==r.target && t.inset==r.inset && t.tail==r.tail && t.thumb==r.thumb && t.value==r.value && t.maximum==r.maximum && t.visible==r.visible &&
         t.box.x==r.box.x && t.box.y==r.box.y && t.box.w==r.box.w && t.box.h==r.box.h
 }
 fn ScrollBars.unchanged(b:ScrollBars,tracks:Vec<ScrollTrack>) -> bool {

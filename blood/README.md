@@ -285,7 +285,8 @@ open **Recent status**. Arrow keys, Home and End select a message.
 Return and Command-C copy the complete message. Page Up and Page Down
 scroll the detail. Escape closes history and F6 focuses the editor.
 
-Earlier messages briefly float above the status bar. Hover over one to
+Earlier messages stay anchored above the status bar while you open or resize
+Undo History and bottom panels. Hover over a floating message to
 pause the fade, then use × to hide the stack. The latest 100 messages
 stay available in that window. Appearance settings control timing,
 opacity, movement, row count and whether to include shortcut and click
@@ -1505,7 +1506,15 @@ marks a staged change. Plain letters mark work still outside the index.
 Both appear when a file also changed after staging. Hover a mark to read
 its meaning.
 
-Click a colored gutter marker to review one change. Use the left and right arrows to step between changes.
+Click anywhere on the colored strip left of the line numbers to review
+that change. This works on wrapped lines and the visible end of a change
+that starts above the viewport. Green means added, blue means modified
+and a red dash marks a deletion. The same colors appear beside the editor
+scrollbar. Click a mark on the right to jump there, or drag the top of
+the thumb to the mark to see the change in context. The map accounts for
+pinned headings, folded sections and the minimum thumb size on long files.
+
+In the inline review, the left and right arrows step between changes.
 Switch between unified and side-by-side review if there is enough room.
 Press Escape to dismiss the review or Return to open the full comparison.
 Double-clicking a changed text file also opens the full comparison.

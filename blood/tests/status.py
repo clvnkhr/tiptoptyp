@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 
-from document import ROOT, configure, opened, wait_for, workspace
+from document import ROOT, configure, opened, wait_for, workspace, status_anchor
 from window_alignment import pixels
 from preview_jump import changed
 
@@ -128,7 +128,8 @@ def compact(opts):
         s.post("focus", "preview")
         s.key("cmd+f")
         before = status(s)
-        assert before["count"] >= 2 and not before["floating"] and not before["timer"], before
+        assert before["count"] >= 2 and before["timer"]
+        status_anchor(before)
         if opts.capture:
             s.snapshot("Short editor")
         s.post("resize", 900, 570)
@@ -139,13 +140,16 @@ def compact(opts):
         bar = s.controls()["preview.bar"]
         recent = status(s)["floating"]
         assert recent and status(s)["timer"]
+        status_anchor(status(s))
         for row in recent:
             x, y, w, h = row["bounds"]
-            assert x+w < bar["x"] - bar["width"]/2 and y+h < bar["y"] + bar["height"]/2
+            assert y > bar["y"] + bar["height"]/2 or x+w < bar["x"] - bar["width"]/2
         s.post("hover", x+4, y+h/2)
         assert "status.dismiss" in s.controls() and not status(s)["timer"]
         s.post("resize", 640, 400)
-        assert not status(s)["floating"] and not status(s)["timer"] and "status.dismiss" not in s.controls()
+        compacted = status(s)
+        status_anchor(compacted)
+        assert compacted["timer"] and "status.dismiss" not in s.controls()
         s.post("resize", 900, 570)
         assert status(s)["floating"] and status(s)["timer"] and "status.dismiss" not in s.controls()
         assert status(s)["count"] >= before["count"] and s.source() == PAPER
@@ -168,7 +172,8 @@ def scale(opts):
             s.post("focus", "preview")
             s.key("cmd+f")
             before = status(s)
-            assert before["lane"][2] >= 125 * pct/100 and not before["floating"], before
+            assert before["lane"][2] >= 125 * pct/100, before
+            status_anchor(before, pct)
             if opts.capture:
                 s.snapshot(f"{pct}% status")
             s.select(0, 13)

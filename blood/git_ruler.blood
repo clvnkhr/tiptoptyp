@@ -1,0 +1,233 @@
+namespace tiptoptyp
+
+// One set of visual-row intervals drives the gutter and overview. A wrap
+// can add rows and a collapsed body can remove them. The repository keeps
+// its original source coordinates and hunk identity in both cases.
+@derive(Copy,Eq)
+enum GitChange { Added, Modified, Removed }
+fn Marker.change(m:Marker) -> GitChange {
+    if m.kind=="add" { .Added } else if m.kind=="delete" { .Removed } else { .Modified }
+}
+fn GitChange.name(c:GitChange) -> str {
+    match c { .Added=>"Added",.Modified=>"Modified",.Removed=>"Removed" }
+}
+@derive(Copy)
+struct GitInks { add:ui.Color,edit:ui.Color,remove:ui.Color }
+fn Theme.git_inks(t:Theme) -> GitInks {
+    // On Forest and Blood the accent is already close to add or remove.
+    // Keep edits distinct on these themes as well.
+    let blue=if t.dark { ui.Color.srgb(98u8,180u8,255u8,1.0) } else { ui.Color.srgb(20u8,101u8,194u8,1.0) }
+    let green=if t.dark { ui.Color.srgb(87u8,217u8,131u8,1.0) } else { ui.Color.srgb(15u8,137u8,74u8,1.0) }
+    GitInks { add:green.mix_srgb(t.ink("success"),0.35),edit:blue.mix_srgb(t.ink("accent"),0.13),remove:t.ink("error") }
+}
+fn GitInks.ink(p:GitInks,c:GitChange) -> ui.Color {
+    match c { .Added=>p.add,.Modified=>p.edit,.Removed=>p.remove }
+}
+@derive(Copy)
+struct ChangeRows { rows:Span,kind:GitChange,index:u64 }
+@derive(Copy)
+struct GitTick { y:f32,h:f32,band:u64,part:u64=0,parts:u64=1 }
+struct GitRuler {
+    generation:u64
+    height:f32
+    pitch:f32
+    pins:bool
+    bands:Vec<ChangeRows>=[]
+    ticks:Vec<GitTick>=[]
+    slot:GripSlot
+}
+@derive(Copy)
+struct GripSlot { y:f32,h:f32,thumb:f32 }
+fn GripSlot.measure(host:u64,h:f32,content:f32) -> GripSlot needs { ui.WindowHost } {
+    if content<=h || h<=0.0 { return GripSlot {y:0.0,h,thumb:h} }
+    let values=[0.0f32;3]
+    if ui.WindowHost.scroller_metrics(host,h,h/content,mut values)==1 {
+        return GripSlot { y:values[0],h:values[1],thumb:values[2] }
+    }
+    GripSlot { y:0.0,h,thumb:scroll_thumb(h,h,content-h) }
+}
+// Until the final viewport, project through the thumb's actual travel.
+// A minimum-size native grip can be many times larger than the fraction
+// of a long file on screen. Only its tail represents the final viewport.
+fn GripSlot.at(slot:GripSlot,y:f32,height:f32,content:f32) -> f32 {
+    let end=content-height
+    if end<=0.0 { return slot.y+y }
+    if y<=end { return slot.y+(slot.h-slot.thumb)*(y/end) }
+    slot.y+slot.h-slot.thumb*(content-y)/height
+}
+@derive(Copy)
+enum GitRowKey { Line(u64),Offset(u64) }
+fn TextArea.git_row(a:TextArea,key:GitRowKey) -> u64 {
+    let low=0u64
+    let high=a.lines.len()
+    while low<high {
+        let mid=low+(high-low)/2
+        let before=match key { .Line(n)=>a.lines[mid].line<n,.Offset(n)=>a.lines[mid].offset<n }
+        if before { low=mid+1 }
+        else { high=mid }
+    }
+    low
+}
+// FoldMark.at is a UTF-16 offset in the displayed text. Walk the folds
+// alongside the sorted hunks, and collapse changes inside a fold onto its
+// header. No source slicing or file-length scan occurs during scrolling.
+@derive(Copy)
+struct FoldLines { index:u64=0,hidden:u64=0,header:u64=0 }
+fn FoldLines.line(mut f:FoldLines,a:TextArea,line:u64) -> u64 {
+    while f.index<a.folds.len() {
+        let mark=a.folds[f.index]
+        let end=a.git_row(.Offset(mark.at+1))
+        let header=a.lines[end-std.num.min(end,1u64)].line
+        if line<=header+f.hidden { break }
+        f.header=header
+        f.hidden+=mark.lines
+        f.index+=1
+    }
+    if line<f.header+f.hidden { f.header } else { line-f.hidden }
+}
+// A tick belongs at a thumb position that exposes the change below
+// its pinned ancestors. This uses the same scope links, visual heights
+// and row budget as the sticky painter, independently of current scroll.
+fn TextArea.below_pins(a:TextArea,row:u64,budget:u64) -> u64 {
+    if budget==0 || row==0 { return row }
+    let .Some(index)=a.sticky.index else { return row }
+    let at=a.lines[row].span.start
+    let link=index.header_limit(at)
+    let total=0u64
+    while link>0 && total<budget {
+        let scope=index.scopes[link-1]
+        link=scope.parent
+        let fold=scope.fold
+        if fold.body.start>=at || fold.body.end<at { continue }
+        let first=a.row(fold.header)
+        let last=a.row(fold.body.start)
+        let h=last-first+1
+        if h<=budget { total+=h }
+    }
+    row-std.num.min(row,std.num.min(total,budget))
+}
+// Overlapping edits of different kinds can occupy the same point of a
+// long file's rail. Divide that tick across the width. Paint at most one
+// representative per kind per point, retaining every hunk in the gutter.
+fn GitRuler.tick(mut g:GitRuler,band:u64,top:f32,h:f32) {
+    let n=g.ticks.len()
+    if n==0 || top>=g.ticks[n-1].y+1.0 {
+        g.ticks.push(GitTick { y:top,h,band })
+        return
+    }
+    let begin=n-g.ticks[n-1].parts
+    for i in begin..n {
+        let previous=g.ticks[i]
+        if g.bands[previous.band].kind==g.bands[band].kind {
+            g.ticks[i].h=std.num.max(previous.h,top+h-previous.y)
+            return
+        }
+    }
+    let y=g.ticks[begin].y
+    let count=n-begin+1
+    for i in begin..n { g.ticks[i].parts=count }
+    g.ticks.push(GitTick { y,h:std.num.max(0.75f32,top+h-y),band,part:count-1,parts:count })
+}
+fn TextArea.git_ruler(a:TextArea,generation:u64,marks:Vec<Marker>,height:f32,slot:GripSlot,pins:bool) -> GitRuler {
+    let g=GitRuler { generation,height,pitch:a.height,slot,pins }
+    if a.lines.is_empty() || height<=0.0 { return move g }
+    let folds=FoldLines {}
+    let budget=if pins { a.sticky_budget(height) } else { 0u64 }
+    let n=a.lines.len()
+    let content=(n+1).to_f32()*a.height
+    // If a single screen of text fits in only a few points of the map,
+    // a tall tick could otherwise point to a different screen entirely.
+    let minimum=if content>height {
+        std.num.clamp((slot.h-slot.thumb)*height*0.5/(content-height),0.75,3.5)
+    } else { 3.5f32 }
+    for m in marks {
+        let first=folds.line(a,m.start)
+        let last=if m.end>m.start { folds.line(a,m.end-1) } else { first }
+        let start=std.num.min(n-1,a.git_row(.Line(first)))
+        let end=if m.end<=m.start { start+1 } else { std.num.max(start+1,a.git_row(.Line(last+1))) }
+        let rows=Span { start,end }
+        // Several source changes can share the same collapsed header.
+        // Present one review starting at the first hunk on that header.
+        let index=g.bands.len()
+        if index>0 && g.bands[index-1].rows==rows {
+            if g.bands[index-1].kind!=m.change() { g.bands[index-1].kind=.Modified }
+            continue
+        }
+        g.bands.push(ChangeRows { rows,kind:m.change(),index:m.index })
+        let first_visible=a.below_pins(start,budget)
+        let last_visible=if end==start+1 { first_visible } else { std.num.max(first_visible,a.below_pins(end-1,budget)) }
+        let y=slot.at(first_visible.to_f32()*a.height,height,content)
+        let stop=slot.at((last_visible+1).to_f32()*a.height,height,content)
+        let h=std.num.min(slot.h,std.num.max(minimum,stop-y))
+        // Grow tiny marks up the rail, towards scroll positions where the
+        // line is still visible, never past the end of the change.
+        let top=std.num.max(slot.y,stop-h)
+        g.tick(index,top,h)
+    }
+    move g
+}
+
+// Emit one continuous target for each visible piece, even when the first
+// line of the change has scrolled off or is under a sticky heading.
+fn GitRuler.gutter(g:GitRuler,mut frame:Frame,mut sh:Sheet,marks:Vec<Marker>,inks:GitInks,visible:Span,origin:f32,top:f32,bottom:f32) {
+    let low=0u64
+    let high=g.bands.len()
+    while low<high {
+        let mid=low+(high-low)/2
+        if g.bands[mid].rows.end<=visible.start { low=mid+1 } else { high=mid }
+    }
+    for i in low..g.bands.len() {
+        let band=g.bands[i]
+        if band.rows.start>=visible.end { break }
+        let y=std.num.max(top,origin+band.rows.start.to_f32()*g.pitch)
+        let stop=std.num.min(bottom,origin+band.rows.end.to_f32()*g.pitch)
+        if stop<=y || band.index>=marks.len() { continue }
+        let ink=inks.ink(band.kind)
+        if band.kind==.Removed {
+            sh.fill(rect(0.75,y,6.5,std.num.min(4.5f32,stop-y)),ink,1.5)
+        } else { sh.fill(rect(2.0,y,4.0,stop-y),ink,1.5) }
+        let b=sh.bounds
+        frame.hit(rect(b.x,b.y+y,8.0,stop-y),"git.marker","${band.index}",marks[band.index].hint)
+    }
+}
+fn GitRuler.paint(g:GitRuler,mut frame:Frame,b:ui.Rect,a:TextArea,marks:Vec<Marker>,inks:GitInks) {
+    let sh=Sheet { bounds:b }
+    g.gutter(mut frame,mut sh,marks,inks,Span { start:a.first(),end:a.last(b.h) },-a.scroll,a.sticky.bottom(),b.h)
+    for pin in a.sticky.rows {
+        g.gutter(mut frame,mut sh,marks,inks,Span { start:pin.first,end:pin.last+1 },
+            pin.y-pin.first.to_f32()*a.height,pin.clip,pin.clip+pin.height)
+    }
+    if b.w>=a.gutter+40.0 {
+        let width=std.num.min(8.0f32,code_right(b.w)-16.0)
+        let x=b.w-width-16.0
+        for tick in g.ticks {
+            let band=g.bands[tick.band]
+            let ink=inks.ink(band.kind)
+            let step=width/tick.parts.to_f32()
+            let left=x+tick.part.to_f32()*step
+            let gap=if tick.parts==1 { 0.75f32 } else { 0.125f32 }
+            sh.fill(rect(left+gap,tick.y,step-2.0*gap,tick.h),ink,std.num.min(gap,tick.h*0.5))
+            frame.hit(rect(b.x+left,b.y+tick.y,step,tick.h),"git.map","${band.index}","${band.kind.name()} · Jump to change ${band.index+1}")
+        }
+    }
+    for track in mut frame.tracks {
+        if track.target is .Editor {
+            track.inset=g.slot.y
+            track.tail=ui.nonneg_f32(b.h-g.slot.h-g.slot.y)
+            track.thumb=g.slot.thumb
+        }
+    }
+    frame.sheets.push(move sh)
+}
+fn Screen.paint_git_ruler(mut s:Screen,b:ui.Rect) needs { ui.WindowHost } {
+    if s.diff.open() || s.markers.is_empty() || b.w<12.0 || b.h<8.0 || s.code.lines.is_empty() { return }
+    let length=(s.code.lines.len()+1).to_f32()*s.code.height
+    let lang=s.source_kind()
+    let pins=length>b.h && lang!=.Text && s.prefs.enabled("sticky_context_rows",true)
+    if pins { s.code.ensure_sticky(lang) }
+    if !(s.code.changes is .Some(g) && g.generation==s.git_generation && g.height==b.h && g.pitch==s.code.height && g.pins==pins) {
+        let slot=GripSlot.measure(s.stage.host.host_handle(),b.h,length)
+        s.code.changes=.Some(s.code.git_ruler(s.git_generation,s.markers,b.h,slot,pins))
+    }
+    if s.code.changes is .Some(g) { g.paint(mut s.stage.frame,b,s.code,s.markers,s.theme.git_inks()) }
+}

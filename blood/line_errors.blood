@@ -97,7 +97,7 @@ fn TextArea.accept_annotations(mut a:TextArea,move batch:SourceAnnotations,edite
     a.sticky_annotations()
 }
 fn TextArea.reveal_width(a:TextArea,row:ScreenRow,pos:u64,width:f32) -> f32 {
-    let available=ui.nonneg_f32(width-a.gutter-CODE_RIGHT)
+    let available=ui.nonneg_f32(width-a.gutter-code_right(width))
     if a.columns>=999999999 && row.span.end==pos && note_index(a.errors,pos).is_some() {
         return available-std.num.min(available*0.44,22.0*a.width)
     }
@@ -109,7 +109,7 @@ fn TextArea.paint_error(a:TextArea,mut sh:Sheet,mut ruler:Sheet,mut frame:Frame,
     let b=sh.bounds
     let right=a.gutter-a.pan+a.advance(row.span.start,row.cells)
     let x=std.num.max(a.gutter,right)+pt*0.75
-    let width=b.w-x-CODE_RIGHT
+    let width=b.w-x-code_right(b.w)
     let color=diagnostic_red()
     let size=pt*0.82
     if note.link==.Waiting { color=color.with_alpha(0.76) }

@@ -313,7 +313,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
         if s.diff.mode is .Disk { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,mode,[],s.matches) }
         else { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,mode,s.markers,s.matches) }
         s.paint_effects(layer,p)
-        if s.diff.open() { s.paint_diff_overview(p) }
+        if s.diff.open() { s.paint_diff_overview(p) } else { s.paint_git_ruler(place.code) }
         if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }
     }
     else { s.effects.stop() }

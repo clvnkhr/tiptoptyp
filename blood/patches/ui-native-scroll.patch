@@ -80,7 +80,7 @@
  - (void)pushNonPanelMouseDown:(NSEvent *)e button:(uint32_t)button;
  @end
 
-@@ -3528,7 +3594,313 @@
+@@ -3528,7 +3594,347 @@
      return written;
  }
 
@@ -318,6 +318,40 @@
 +}
 +@end
 +
++// Measure the native slot before rendering decorations beside it. A detached
++// control uses the same insets and minimum grip as the live one and never
++// owns an event, a window, or a scroller ticket.
++static uint64_t scroller_metrics(CGFloat scale, NSScrollerStyle style, float height,
++                                 float fraction, float *out, uint64_t count) {
++    if (!out || count < 3 || !isfinite(height) || height <= 0 || !isfinite(fraction)
++        || fraction <= 0 || fraction >= 1 || ![NSThread isMainThread]) return 0;
++    static NSScroller *probe;
++    if (!probe) {
++        probe = [[NSScroller alloc] initWithFrame:NSMakeRect(0, 0, 10, 100)];
++        probe.controlSize = NSControlSizeSmall;
++        probe.enabled = YES;
++    }
++    if (probe.scrollerStyle != style) probe.scrollerStyle = style;
++    CGFloat width = [NSScroller scrollerWidthForControlSize:probe.controlSize scrollerStyle:style];
++    NSSize size = NSMakeSize(width, height * scale);
++    if (!NSEqualSizes(probe.frame.size, size)) [probe setFrameSize:size];
++    if (probe.knobProportion != fraction) probe.knobProportion = fraction;
++    NSRect slot = [probe rectForPart:NSScrollerKnobSlot];
++    NSRect grip = [probe rectForPart:NSScrollerKnob];
++    if (NSIsEmptyRect(grip) || NSHeight(slot) <= NSHeight(grip)) return 0;
++    out[0] = (probe.isFlipped ? NSMinY(slot) : NSHeight(probe.bounds)-NSMaxY(slot)) / scale;
++    out[1] = NSHeight(slot) / scale;
++    out[2] = NSHeight(grip) / scale;
++    return 1;
++}
++
++uint64_t blood_ui_scroller_metrics(uint64_t host, float height, float fraction, float *out, uint64_t count) {
++    BORROW_SHELL(s, host);
++    if (!s || ![NSThread isMainThread]) return 0;
++    return scroller_metrics(s->ui_scale > 0 ? s->ui_scale : 1, NSScroller.preferredScrollerStyle,
++                            height, fraction, out, count);
++}
++
 +uint64_t blood_ui_set_scrollers(uint64_t host, const UiRailSpec *bars, uint64_t count) {
 +    if (![NSThread isMainThread] || count > 128 || (!bars && count)) return 0;
 +    BORROW_SHELL(s, host);
@@ -395,7 +429,7 @@
      if (!s || s->headless || !s->window || !s->metal_view) return false;
      NSArray<NSView *> *subs = s->window.contentView.subviews;
      NSUInteger metal_ix = [subs indexOfObjectIdenticalTo:s->metal_view];
-@@ -3536,6 +3908,7 @@
+@@ -3536,6 +3942,7 @@
      for (NSUInteger i = metal_ix + 1; i < subs.count; i++) {
          NSView *sub = subs[i];
          if (sub == s->overlay_metal_view || sub.isHidden) continue;
@@ -403,7 +437,7 @@
          return true;
      }
      return false;
-@@ -3617,7 +3990,10 @@
+@@ -3617,7 +4024,10 @@
              : [NSDate dateWithTimeIntervalSinceNow:(double)wait_ms / 1000.0];
 
          NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
@@ -414,7 +448,7 @@
              NSEventType t = e.type;
              if (t != NSEventTypeApplicationDefined) {
                  uint64_t dst_handle = 0uLL;
-@@ -3654,7 +4030,7 @@
+@@ -3654,7 +4064,7 @@
                  } else {
                      uint64_t ts = shell_now_ns(dst);
                      double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
@@ -423,7 +457,7 @@
                      bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
                      bool is_middle_ev = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
                          && e.buttonNumber == 2;
-@@ -3666,7 +4042,33 @@
+@@ -3666,7 +4076,33 @@
                          || (is_middle_ev && t == NSEventTypeOtherMouseUp));
                      bool is_extra_mouse = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
                          && !is_middle_ev;
@@ -458,7 +492,7 @@
                          uint8_t *owner_ptr = NULL;
                          NSView *__strong *sib_ptr = NULL;
                          if (t == NSEventTypeMouseMoved) {
-@@ -3870,36 +4272,35 @@
+@@ -3870,36 +4306,35 @@
                              });
                          }
                      } else if (t == NSEventTypeScrollWheel) {
@@ -512,7 +546,7 @@
                          }
                      } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling, overlay_active)) {
                          bool pass_close = dst->tabbed;
-@@ -4223,7 +4624,9 @@
+@@ -4223,7 +4658,9 @@
      if (!offscreen_only && !s->headless) {
          if (on_main) {
              @autoreleasepool {

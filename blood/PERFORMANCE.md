@@ -54,6 +54,38 @@ one, twelve and twenty-four samples. Only samples waiting in the same
 queue are combined. No timer delays a solitary sample. These measurements
 exclude the display and trackpad.
 
+### Git change map
+
+On the same Mac and toolchain, the release builds `4f998e77dc2f` and
+`fb220dc7f5dd` ran in baseline, updated, updated, baseline order. Each
+process waited for its renderer and Git markers, then scrolled a 1280 × 820
+code-only window. The 4,200-line Typst file had a heading every 200 lines
+and 155 replacements, starting at zero-based line 12 and repeating every
+27 lines. Each burst contained eight 5.25-point wheel samples. Direction
+reversed every 11 bursts. After 22 warm-ups per process, 66 timed bursts
+gave 132 samples per build and renderer.
+
+| Render path | Baseline median / p95 | With map median / p95 |
+| --- | ---: | ---: |
+| PDFium | 1.26 / 4.99 ms | 1.32 / 5.16 ms |
+| Tinymist | 1.44 / 5.98 ms | 1.37 / 5.07 ms |
+
+A second run under concurrent load compared the baseline to the final
+capture build (`88e3764030ca`). PDFium measured 2.87 / 7.37 ms and
+3.10 / 7.10 ms. Tinymist measured 2.54 / 6.75 ms and 2.22 / 5.71 ms.
+The median was one pane rebuild per burst in each case. Measurements
+include the CLI and the following inspection reply, and exclude physical
+input, display and native scrollers. Other checks ran concurrently. The
+median differences are too small to establish a speed change. Tests in
+`git_ruler_tests.blood` bound the visible mark count and cover dense
+changes, folding, minimum thumb size and large-file diff recovery.
+
+```sh
+python3 -B blood/tests/scroll_bench.py --git --baseline blood/out/ttt-before-git --binary blood/out/ttt
+```
+
+Add `--interactive` for Tinymist.
+
 ## Undo and redo
 
 ```sh

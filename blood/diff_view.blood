@@ -49,9 +49,10 @@ fn Screen.paint_diff_overview(mut s:Screen,p:Swatches) {
     let h=std.num.clamp(b.h*b.h/content,std.num.min(14.0,b.h),b.h)
     let y=if content>b.h { (b.h-h)*s.code.scroll/(content-b.h) } else { 0.0f32 }
     sheet.fill(rect(0.0,y,b.w,h),p.muted.with_alpha(0.24),3.0)
+    let colors=s.theme.git_inks()
     for band in s.diff.bands {
         let mark=band.track(n,b.h)
-        let ink=match band.kind { 1=>s.theme.ink("success"),2=>s.theme.ink("error"),_=>p.accent }
+        let ink=match band.kind { 1=>colors.add,2=>colors.remove,_=>colors.edit }
         sheet.fill(rect(2.0,mark.y,b.w-4.0,mark.h),ink,1.5)
     }
     s.stage.frame.sheets.push(move sheet)

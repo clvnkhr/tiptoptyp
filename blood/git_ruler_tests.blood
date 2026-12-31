@@ -1,0 +1,107 @@
+namespace tiptoptyp
+
+test "Git ticks follow the top of even a minimum size native grip" {
+    let b=rect(0.0,12.0,16.0,600.0)
+    for count in [100u64,2000u64,12000u64] {
+        let content=count.to_f32()*18.0
+        let slot=GripSlot {y:3.0,h:594.0,thumb:std.num.max(26.0f32,594.0*600.0/content)}
+        let t=ScrollTrack { box:b,visible:b.h,maximum:content-b.h,target:.Editor,
+            value:0.0,inset:3.0,tail:3.0,thumb:slot.thumb }
+        for i in [0u64,count/5,count/2,count-35] {
+            let y=i.to_f32()*18.0
+            let point=slot.at(y,b.h,content)
+            t.value=t.at(b.y+point,0.0)
+            assert (t.value-y).abs()<0.1 && (t.top()-point-b.y).abs()<0.01
+        }
+        let last=slot.at(content-18.0,b.h,content)
+        assert last>slot.y+slot.h-slot.thumb && last<slot.y+slot.h
+    }
+    // An unscrollable, one-line file uses one line, not half the lane.
+    let short=GripSlot {y:0.0,h:600.0,thumb:600.0}
+    assert short.at(18.0,600.0,36.0)==18.0
+}
+
+test "Git mapper clips the visible end of a hunk and reflows continuation rows" {
+    let source="alpha\nbeta\ngamma\nend"
+    let next="alpha\nchanged line\nmore text\nend"
+    let changes=compare_lines(source,next).markers(source,next)
+    let a=TextArea { value:next,height:18.0,lines:visual_rows(next,5,2) }
+    let slot=GripSlot { y:0.0,h:90.0,thumb:40.0 }
+    let g=a.git_ruler(11,changes,90.0,slot,false)
+    assert g.bands.len()==1 && g.bands[0].rows==Span {start:1,end:a.lines.len()-1}
+    let inks=GitInks { add:ui.Color.clear(),edit:ui.Color.clear(),remove:ui.Color.clear() }
+    let sh=Sheet {bounds:rect(100.0,42.0,309.0,90.0)}
+    let frame=Frame {}
+    g.gutter(mut frame,mut sh,changes,inks,Span {start:2,end:8},-40.0,18.0,90.0)
+    let hot=frame.hits[0]
+    assert frame.hits.len()==1 && hot.value=="0" && hot.box.y==60.0
+    assert hot.box.h==sh.fills[0].at.h && hot.box.bottom()<=132.0
+    a.changes=.Some(move g)
+    a.wrap(rect(0.0,0.0,500.0,90.0),15.0,Preferences {},true,FontBindings {})
+    assert a.changes.is_none()
+    let after=a.git_ruler(11,changes,90.0,slot,false)
+    assert after.bands[0].rows==Span { start:1,end:3 }
+    a.changes=.Some(move after)
+    a.set("replacement")
+    assert a.changes.is_none()
+}
+
+test "Git overview work is bounded by the rail height when changes are denser than pixels" {
+    let g=GitRuler { generation:3,height:200.0,pitch:18.0,pins:false,slot:GripSlot { y:0.0,h:200.0,thumb:27.0 } }
+    for i in 0..6000 {
+        let rows=Span { start:2*i,end:2*i+1 }
+        let kind=match i%3 {0=>GitChange.Added,1=>GitChange.Removed,_=>GitChange.Modified}
+        g.bands.push(ChangeRows { rows,kind,index:i })
+        g.tick(i,i.to_f32()*0.03125,0.75)
+    }
+    assert g.ticks.len()<=600 && g.bands.len()==6000
+    assert g.ticks[0].parts==3 && g.ticks[1].part==1 && g.ticks[2].part==2
+    for tick in g.ticks {
+        assert tick.y>=0.0 && tick.h>0.0 && tick.y+tick.h<=g.height && tick.part<tick.parts && tick.parts<=3
+    }
+}
+
+test "collapsed Git changes share the header and an EOF deletion remains reachable" {
+    let base="= First\none\ntwo\nthree\n= Next\nlast\ndeleted"
+    let next="= First\none!\ntwo\nthree!\n= Next\nlast\n"
+    let marks=compare_lines(base,next).markers(base,next)
+    let projection=project(next,[Fold { header:0,body:Span {start:7,end:23} }])
+    let a=TextArea { lines:visual_rows(projection.text,50,2),folds:move projection.marks }
+    let slot=GripSlot {y:0.0,h:200.0,thumb:200.0}
+    let g=a.git_ruler(5,marks,200.0,slot,false)
+    assert marks.len()==3 && g.bands.len()==2 && g.ticks.len()==2
+    assert g.bands[0].index==0 && g.bands[0].rows==Span {start:0,end:1}
+    assert g.bands[1].index==2 && g.bands[1].kind==.Removed && g.bands[1].rows.end==a.lines.len()
+}
+
+test "Git review separates many sparse edits without loosening the index guard" {
+    let a=""
+    let b=""
+    for i in 0..500 {
+        let line="Observation $i.\n"
+        if i%5!=0 { a.push(line) }
+        if i%5!=1 { b.push("Edited $i.\n") }
+        let context="α $i\r\nβ $i\n\n"
+        a.push(context)
+        b.push(context)
+    }
+    let d=git_changes(a,b)
+    assert d.coarse && d.hunks.len()==500 && reconstruct(a,b,d)==b
+    assert d.hunks[0].old.empty() && d.hunks[1].new.empty()
+    let chosen=d.hunks[278].bytes(d)
+    let staged=index_text(a,a,chosen.old,chosen.new.text(b),true)
+    assert staged==.Some(splice(a,chosen.old,chosen.new.text(b)))
+    assert index_text(a,b,chosen.old,"",false).is_none()
+}
+test "Git review keeps wholesale rewrites bounded and repeated lines reversible" {
+    let a="A\n".repeat(360)
+    let b="B\n".repeat(360)
+    let full=git_changes(a,b)
+    assert full.hunks.len()==1 && full.coarse && reconstruct(a,b,full)==b
+    let old="before\n\nanchor\n".repeat(350)
+    let new="after\n\nanchor\n".repeat(350)
+    let d=git_changes(old,new)
+    assert d.hunks.len()==350 && reconstruct(old,new,d)==new
+    let budget=GitResync { remaining:1 }
+    assert budget.anchor(full,a,b,full.hunks[0]).is_none() && budget.remaining==0
+}

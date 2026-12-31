@@ -229,6 +229,194 @@ def inline(opts):
           flush=True)
 
 
+def touch_change(s, number, edge=.5):
+    # Place the top of the actual editor thumb on the overview mark.
+    tick = s.controls()[f"git.map.{number}"]
+    x, top, width, height = s.post("editor")["scrollThumb"]
+    goal = tick["y"] + (edge - .5) * tick["height"]
+    x += width / 2
+    s.post("drag", x, top + height / 2, x, goal + height / 2)
+    editor = s.post("editor")
+    assert abs(editor["scrollThumb"][1] - goal) < .1, (goal, editor)
+    assert f"git.marker.{number}" in s.controls(), (number, tick, editor)
+    return s.controls()[f"git.marker.{number}"]
+
+
+def change_ink(image, tick, gutter, channel):
+    data, width, _, scale = image
+
+    def sample(h):
+        x = int(h["x"] * scale)
+        y = int((h["y"] - h["height"] / 2 + 2 if h is gutter and channel == 0 else h["y"]) * scale)
+        i = 4 * (width * y + x)
+        return list(data[i:i + 3])
+
+    a, b = sample(tick), sample(gutter)
+    assert a == b and a[channel] > max(v for i, v in enumerate(a) if i != channel) + 15, (tick, gutter, a, b)
+
+
+def gutter(opts):
+    source = "".join(f"Observation {i:03} at time t.\n" for i in range(190))
+    edited = (source.replace("Observation 004", "Initial value")
+              .replace("Observation 005", "Final value")
+              .replace("Observation 006", "Time interval")
+              .replace("Observation 080", "A new measurement.\nSecond measurement.\nObservation 080")
+              .replace("Observation 148 at time t.\n", ""))
+    with repository(opts, source, edited) as (s, git, _):
+        s.post("resize", 1190, 690)
+        line = s.post("editor")["lineHeight"]
+        marker = s.controls()["git.marker.0"]
+        assert marker["height"] == line * 3
+        x, y = marker["x"], marker["y"]
+        if opts.capture:
+            snap = s.post("snapshot")
+            print("Capture", "git-map", snap["path"], flush=True)
+            change_ink(pixels(opts.binary, snap), s.controls()["git.map.0"], marker, 2)
+        for delta in (1, 0, -1):
+            s.post("window", "click", "editor", x, y + line * delta)
+            assert panel(s)["index"] == 0 and not s.post("state")["modal"]
+            if opts.capture and delta == 1:
+                s.snapshot("gutter-review")
+            s.key("escape")
+        control = s.controls()["source"]
+        s.post("window", "wheel", "editor", control["x"], control["y"], 0, 5.5 * line)
+        remaining = s.controls()["git.marker.0"]
+        assert abs(remaining["height"] - 1.5 * line) < .01, remaining
+        click(s, "git.marker.0")
+        assert panel(s)["index"] == 0
+        s.key("escape")
+        for i in (1, 2):
+            prior = s.selection()
+            hit = touch_change(s, i)
+            assert prior == s.selection() and not panel(s)
+            if opts.capture:
+                snap = s.post("snapshot")
+                print("Capture", "git-map-" + ("added" if i == 1 else "deleted"), snap["path"], flush=True)
+                change_ink(pixels(opts.binary, snap), s.controls()[f"git.map.{i}"], hit, 2 - i)
+            click(s, f"git.marker.{i}")
+            assert panel(s)["index"] == i
+            s.key("escape")
+        for i, text in [(0, "Initial value"), (1, "A new measurement"), (2, "Observation 149")]:
+            click(s, f"git.map.{i}")
+            assert s.selection() == [units(edited[:edited.index(text)]), 0]
+            assert f"git.marker.{i}" in s.controls() and not panel(s)
+        assert git("show", ":Change.typ").decode() == source and s.path.read_text() == s.source() == edited
+    print("PASS complete gutter, clipped rows, exact change colors, thumb alignment, map navigation and untouched index")
+
+
+def ranges(opts):
+    lines = [f"Line {i:03} in the report.\n" for i in range(400)]
+    lines[0] = "= Analysis\n"
+    lines[1] = "== Heat flow\n"
+    lines[100] = "= Further problems\n"
+    lines[300] = "= Appendix\n"
+    base = "".join(lines)
+    lines[1] = "== Heat flow and diffusion\n"
+    lines[7] = " ".join(["Longer calculation"] * 16) + "\n"
+    lines[80] = "An extra observation.\n" + lines[80]
+    lines[165] = ""
+    lines[363] = "Another change.\n"
+    lines[-1] = ""
+    edited = "".join(lines)
+    with repository(opts, base, edited) as (s, git, _):
+        s.post("resize", 1280, 700)
+        h = s.post("editor")["lineHeight"]
+        run = s.controls()["git.marker.1"]
+        assert run["height"] > 3 * h
+        s.post("window", "click", "editor", run["x"], run["y"] + run["height"]/2 - 2)
+        assert panel(s)["index"] == 1
+        s.key("escape")
+        wait_for("gutter fold and marker", lambda: "gutter.fold" in s.controls())
+        run = s.controls()["git.marker.0"]
+        fold = next(c for c in s.post("controls")["controls"] if c["name"] == "gutter.fold" and c["y"] == run["y"])
+        assert run["x"] + run["width"]/2 <= fold["x"] - fold["width"]/2
+        tick = s.controls()["git.map.2"]
+        for edge in (.1, .9, .5):
+            hit = touch_change(s, 2, edge)
+            editor = s.post("editor")
+            source = s.controls()["source"]
+            pinned = editor["stickyRows"]
+            assert len(pinned) == 2 and s.controls()["git.map.2"] == tick
+            assert hit["y"] - hit["height"]/2 >= source["y"] - source["height"]/2 + 2*h - .1
+        if opts.capture:
+            s.snapshot("git-map-sticky")
+        # The changed pinned heading also opens its own hunk.
+        click(s, "git.marker.0")
+        assert panel(s)["index"] == 0
+        s.key("escape")
+        s.select(0)
+        previous = point(s, "git.map.3")[1]
+        s.trigger("editor.toggle_fold")
+        assert s.post("editor")["folds"][0]["lines"] == 100
+        assert "git.marker.0" in s.controls() and "git.marker.2" not in s.controls()
+        assert point(s, "git.map.3")[1] < previous
+        touch_change(s, 3)
+        if opts.capture:
+            s.snapshot("git-map-folded")
+        s.trigger("editor.expand_all")
+        s.post("resize", 874, 600)
+        touch_change(s, 2)
+        assert s.post("editor")["sticky"] and not panel(s)
+        s.trigger("editor.sticky_context")
+        touch_change(s, 2)
+        assert not s.post("editor")["sticky"] and s.source() == edited
+        # The thumb stops one viewport before EOF. The final ticks live
+        # alongside its tail, where they still expose their gutter marks.
+        tick = s.controls()["git.map.5"]
+        x, y, w, height = s.post("editor")["scrollThumb"]
+        s.post("drag", x + w/2, y + height/2, x + w/2, tick["y"] + height/2)
+        _, y, _, height = s.post("editor")["scrollThumb"]
+        assert y < tick["y"] <= y + height
+        click(s, "git.marker.5")
+        assert panel(s)["index"] == 5 and panel(s)["kind"] == "Removed"
+        s.key("escape")
+        click(s, "git.map.5")
+        assert s.selection() == [units(edited), 0]
+        # A release after another marker generation must be inert.
+        x, y = point(s, "git.map.2")
+        s.post("pointer", "down", x, y)
+        s.select(0)
+        s.post("text", "New\n")
+        status(s)
+        before = s.selection()
+        s.post("pointer", "up", x, y)
+        assert s.selection() == before and not panel(s)
+        s.key("cmd+z")
+        assert s.source() == edited and git("show", ":Change.typ").decode() == base
+    print("PASS wrapped and pinned hunk clicks, fold projection, resize, pinned toggle and stale map release")
+
+
+def many_changes(opts):
+    rows = [("= Section " if not i % 200 else "Measurement ") + str(i) + "\n" for i in range(12200)]
+    base = "".join(rows)
+    changed = list(range(12, len(rows)-5, 27))
+    for i in changed:
+        rows[i] = f"Interpolated {i}.\n"
+    edited = "".join(rows)
+    with repository(opts, base, edited, dict(PROFILE, english_grammar=False)) as (s, git, _):
+        s.post("resize", 1280, 820)
+        s.trigger("view.code")
+        assert len(status(s)["hunks"]) == len(changed) == 452
+        # The platform minimum grip is larger than one page on this file.
+        for index in (1, 6, 23, len(changed) - 3, len(changed) // 2):
+            for edge in (.1, .9, .5):
+                touch_change(s, index, edge)
+        if opts.capture:
+            s.snapshot("git-map-long")
+        click(s, f"git.marker.{index}")
+        assert panel(s)["index"] == index and panel(s)["count"] == len(changed)
+        click(s, "chunk.stage")
+        assert status(s)["staged"] == [s.path.name]
+        target = changed[index]
+        staged = base.replace(f"Measurement {target}\n", rows[target])
+        assert staged != base and git("show", ":Change.typ").decode() == staged
+        click(s, f"git.marker.{index}")
+        click(s, "chunk.unstage")
+        assert not status(s)["staged"] and git("show", ":Change.typ").decode() == base
+        assert s.source() == edited == s.path.read_text()
+    print("PASS 452 individual hunks, minimum thumb, precise one-hunk staging and unstaging in a 12,200-line file")
+
+
 def scrolling(opts):
     base = "= Title\n\n" + "".join(f"Original {i}.\n" for i in range(70))
     new = base.replace("Original", "Revised")
@@ -294,5 +482,8 @@ if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
     projected(options)
     inline(options)
+    gutter(options)
+    ranges(options)
+    many_changes(options)
     scrolling(options)
     aligned(options)

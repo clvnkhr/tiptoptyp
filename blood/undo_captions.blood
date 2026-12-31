@@ -129,8 +129,3 @@ fn Screen.paint_undo_hint(mut s:Screen,p:Swatches) {
     }
     s.stage.frame.sheets.push(move sh)
 }
-fn UndoGraph.occupied(g:UndoGraph,k:f32) -> ui.Rect {
-    let b=g.bounds
-    if b.h==0.0 || g.order.len()<2 || g.rows.first()>=g.order.len() { return blank() }
-    rect(b.x,b.y,b.w,std.num.min(b.h,g.order.len().to_f32()*20.0*k+3.0*k-g.rows.top))
-}

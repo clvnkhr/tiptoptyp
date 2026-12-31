@@ -200,11 +200,6 @@ test "undo captions give space back to branch lanes and never displace the graph
         assert g.labels(k) is .Hover
         assert g.pos[2].lane==1 && g.pos[3].lane==0 && g.rows.first()==0
     }
-    let p=Placement { footer:rect(0.0,657.0,1056.0,23.0) }
-    let bar=rect(28.0,657.0,700.0,23.0)
-    let old=p.notice_area(bar,1.0)
-    let occupied=p.notice_area(bar,1.0,rect(0.0,575.0,208.0,79.0))
-    assert occupied.bottom()<=544.0 && occupied.x==old.x
 }
 
 test "an amended typing run leaves captions on screen until new notes arrive" {

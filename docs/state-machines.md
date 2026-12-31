@@ -1108,6 +1108,23 @@ the current document through normal history. Reverting saved files
 requires reviewing the full list and preserves staged changes. Unsaved
 buffers survive any external reload.
 
+In the ordinary editor, the Git gutter and overview share one projection
+from source hunks to visual row intervals. A new marker generation, text,
+fold projection, wrapping or viewport size replaces that layout. Scrolling
+reuses the intervals and clips their painted and clickable portions below
+the sticky rows. The overview uses the native knob travel, including its
+minimum size. Indistinguishable neighboring marks share at most one target
+per change kind per point. Gutter and overview presses bind the displayed
+generation. A new generation, owner or revision invalidates the release.
+The left strip opens a review and the right marks move the caret.
+
+When the bounded whole-file diff returns a single coarse replacement,
+Git review looks for two consecutive matching lines to resume alignment.
+It limits each gap search to 32 lines, charges candidate comparisons to
+a four-million-byte budget and retains at most 2,048 hunks. Unresolved
+text stays together. The original byte ranges and independent index
+precondition still govern staging.
+
 An inline review owns a document revision, marker generation, hunk index
 and one ticket. Stepping replaces the ticket. Deactivation, a new revision
 or an outside press retires the surface. A stale release cannot answer the
@@ -1929,7 +1946,9 @@ excerpts.
 Visible branch lanes have priority over labels. As the sidebar narrows,
 timestamps give way first, then the labels become a note on hover or
 keyboard focus. The graph and comparisons retain the same coordinates.
-Floating status messages move above an occupied history section.
+Floating messages share the status bar's text origin. Opening or resizing
+Undo History and bottom panels leaves that origin unchanged. Sidebar ink
+under the stack dims while it is visible and recovers when it fades.
 
 ### Blood project changes
 

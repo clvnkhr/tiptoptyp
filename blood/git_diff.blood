@@ -72,7 +72,7 @@ fn Workspace.git_diff(mut w: Workspace) needs { Native } {
     }
     let source: view str = w.tabs[w.active].canonical()
     let before: view str = if w.git.comparison is .Some(c) { c.before } else { w.git.snapshot.file.before }
-    let diff = compare_lines(before,source)
+    let diff = git_changes(before,source)
     w.git.marker_token = w.fresh()
     let data = GitMarks {
         owner:w.git.target.owner,generation:w.git.marker_token,count:diff.b.len(),

@@ -33,6 +33,7 @@ struct TextArea {
     annotations:Vec<Token>=[]
     errors:Vec<LineError>=[]
     lines:Vec<ScreenRow> = []
+    changes:Option<GitRuler>=.None
     paired:bool=false
     stripes:Vec<DiffStripe>=[]
     columns:u64 = 0
@@ -74,6 +75,7 @@ fn TextArea.set(mut a:TextArea,text:str,next:Option<Span>=.None,fonts:FontBindin
         else if retain && edit is .Some(change) { d.retain_context(change);a.delimiters=.Some(move d) }
     }
     a.examples.clear()
+    a.changes=.None
     a.grammar.cache.rebase(a.value,text)
     if !a.edit_rows(text,edit,fonts,hints,errors) { a.lines.clear() }
     a.value=text.clone()
@@ -233,13 +235,14 @@ fn line_number_width(digits:u64,pt:f32,fonts:FontBindings) -> f32 {
     if fonts.widths.len()>=58 {
         for j in 48..58 { cell=std.num.max(cell,fonts.widths[j]) }
     }
-    // The fold button occupies the first 15 points, and the right side
+    // The Git strip and fold occupy the first 20 points. The right side
     // reserves 11 points for the gap and ruler on every row.
     let number=cell*fonts.advance*pt*0.94*digits.to_f32()
-    std.f32.ceil(std.num.max(pt*3.0,27.5+number))
+    std.f32.ceil(std.num.max(pt*3.0,32.0+number))
 }
-// Leave room for the system scroller and the insertion point.
-const CODE_RIGHT:f32=20.0
+// Leave room for the change map, system scroller and insertion point.
+// Keep the overview compact in a narrow split without a wrap jump.
+fn code_right(width:f32) -> f32 { std.num.clamp(width*0.125,20.0,25.0) }
 // Capture before rewrapping and restore after diff alignment. When a
 // temporarily narrow or short pane clamps the caret, remember its preferred
 // position for the return trip. A user scroll or selection move wins.
@@ -280,7 +283,7 @@ fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,f
         a.line_digits=digits_for_lines(a.value.count("\n")+1)
     }
     a.gutter=if gutter && prefs.enabled("line_numbers",true) { line_number_width(a.line_digits,pt,fonts) } else { 9.0 }
-    let right=if scroller { CODE_RIGHT } else { 6.0f32 }
+    let right=if scroller { code_right(r.w) } else { 6.0f32 }
     let cols=if prefs.enabled("line_wrap",true) {
         std.num.max(4u64,(ui.nonneg_f32(r.w-a.gutter-right)/a.width).to_u64())
     } else { 999999999u64 }
@@ -293,6 +296,7 @@ fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,f
         a.shapes.clear()
         a.paired=false
         a.stripes.clear()
+        a.changes=.None
         a.lines=visual_rows(a.value,cols,tab,a.hints,fonts.widths,0,a.errors)
         a.directional=a.lines.any({ r=>r.rtl })
     }
@@ -310,7 +314,7 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
             if point.x is .Some(x) && a.columns>=999999999 {
                 let span=a.lines[row].span
                 let extent=a.offset_x(span.start,std.num.min(span.end,point.caret))
-                a.pan=ui.nonneg_f32(extent-std.num.min(x,ui.nonneg_f32(r.w-a.gutter-CODE_RIGHT)))
+                a.pan=ui.nonneg_f32(extent-std.num.min(x,ui.nonneg_f32(r.w-a.gutter-code_right(r.w))))
             }
             a.reveal_row=.Some(row)
             a.resizing=.Placed { point,scroll:a.scroll,pan:a.pan }
@@ -402,7 +406,7 @@ test "the line ruler reserves room for every digit, the fold affordance and meas
     wide.widths[56]=1.3
     assert line_number_width(4,15.0,wide)>a.gutter
     a.wrap(area,15.0,p,false,fixed)
-    assert a.gutter==9.0 && line_number_width(2,15.0,fixed)==45.0
+    assert a.gutter==9.0 && line_number_width(2,15.0,fixed)==49.0
 }
 
 test "height and width changes bring visible carets with them without following an offscreen caret" {

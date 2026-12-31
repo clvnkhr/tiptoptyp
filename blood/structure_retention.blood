@@ -31,7 +31,7 @@ fn TextArea.provisional_structure(a:TextArea) -> bool {
     (a.sticky.index is .Some(i) && i.provisional) || (a.delimiters is .Some(d) && d.provisional)
 }
 fn TextArea.refresh_structure(mut a:TextArea) {
-    if a.sticky.index is .Some(i) && i.provisional { a.sticky.index=.None }
+    if a.sticky.index is .Some(i) && i.provisional { a.sticky.index=.None;a.changes=.None }
     if a.delimiters is .Some(d) && d.provisional { a.delimiters=.None }
     a.seen=.None
 }

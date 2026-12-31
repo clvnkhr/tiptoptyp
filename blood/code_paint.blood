@@ -156,13 +156,6 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,mut ruler:Sheet
                 frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint)
             }
         }
-    } else {
-        for m in markers {
-            if row.line<m.start || row.line>=std.num.max(m.end,m.start+1) { continue }
-            let tint=if m.kind=="delete" { theme.ink("error") } else if m.kind=="add" { theme.ink("success") } else { p.accent }
-            ruler.fill(rect(0.0,y,3.0,a.height),tint)
-            if !pinned && row.line==m.start && row.first { frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint) }
-        }
     }
     a.guides(mut sheet,row,y,p,pt)
     if paired is .Some(pair) {
@@ -174,8 +167,8 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,mut ruler:Sheet
         ruler.text(rect(1.0,y,a.gutter-12.0,a.height),"${row.line+1}",p.muted,pt*0.94,ui.FACE_USER,.Right)
         let collapsed=a.folds.any { m=> m.at>=row.offset && m.at<row.offset+units(a.value[r.start..r.end]) }
         if !comparing && !old && (collapsed || folds.contains(row.offset)) {
-            ruler.symbol(rect(2.0,y,13.0,a.height),if collapsed { "chevron.right" } else { "chevron.down" },p.muted,10.0,2u8)
-            if !pinned { frame.hit(rect(b.x+4.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}") }
+            ruler.symbol(rect(8.0,y,12.0,a.height),if collapsed { "chevron.right" } else { "chevron.down" },p.muted,10.0,2u8)
+            if !pinned { frame.hit(rect(b.x+8.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}") }
         }
     }
     if focused && !old && !pinned && b.w>=a.gutter+6.0 && a.inline_mark(r) { return }
@@ -238,6 +231,7 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,mode:C
         a.paint_row(mut frame,mut sheet,mut ruler,i,y,false,theme,p,pt,mode,markers,matches,active,paired,selection)
     }
     if top>0.0 { sheet.fill(rect(0.0,0.0,b.w,0.5),p.muted.with_alpha(0.42)) }
+    if !comparing && a.columns>=999999999 { sheet.bounds.w=ui.nonneg_f32(b.w-code_right(b.w)+2.0) }
     a.publish_rows(mut frame,move sheet,move ruler,p)
     if focused && !old && a.marked.is_some() && !a.lines.is_empty() { a.composition(mut frame,b,theme,pt) }
     for n in 0..a.sticky.rows.len() {
@@ -253,6 +247,7 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,mode:C
             let id=if n+1==a.sticky.rows.len() { "editor.sticky" } else { "editor.sticky.${row.line}" }
             frame.hit(bar.bounds,id,"${row.target}","Jump to line ${row.line}")
         }
+        if !comparing && a.columns>=999999999 { bar.bounds.w=ui.nonneg_f32(b.w-code_right(b.w)+2.0) }
         a.publish_rows(mut frame,move bar,move pinned_ruler,p)
     }
     let extent=a.lines.len().to_f32()*a.height

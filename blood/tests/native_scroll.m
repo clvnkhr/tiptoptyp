@@ -194,6 +194,21 @@ static void live(uint64_t host, uint64_t peer) {
     for (NSNumber *style in @[@(NSScrollerStyleOverlay),@(NSScrollerStyleLegacy)]) {
         bar.scrollerStyle=style.integerValue;
         [bar alignToRightEdge];
+        for (NSNumber *size in @[@(.18f), @(.001f), @(.68f)]) {
+            rows[0].fraction=size.floatValue;
+            float metrics[3]={0};
+            NSCAssert(scroller_metrics(1,bar.scrollerStyle,rows[0].h,rows[0].fraction,metrics,3),@"Read geometry");
+            for (NSNumber *position in @[@0, @.45, @1]) {
+                rows[0].position=position.floatValue;
+                NSCAssert(blood_ui_set_scrollers(host,rows,2),@"Move measured thumb");
+                NSRect grip=[bar rectForPart:NSScrollerKnob];
+                double expected=metrics[0]+(metrics[1]-metrics[2])*rows[0].position;
+                NSCAssert(fabs([bar topOfPart:grip]-expected)<=1.0 && fabs(NSHeight(grip)-metrics[2])<=.51,
+                    @"Map alignment at %@ (%@), actual %@, expected %.1f %.1f",position,size,NSStringFromRect(grip),expected,metrics[2]);
+            }
+        }
+        rows[0].fraction=.18f;
+        rows[0].position=0;
         NSCAssert(blood_ui_set_scrollers(host,rows,2),@"Style switch");
         inspectKnob(bar,@"rest");
         rows[0].position=.55;

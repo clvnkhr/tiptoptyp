@@ -555,9 +555,10 @@ fn Workspace.dispatch_event(mut w: Workspace, e: Event) needs { Native } {
             tell("compare.close","")
             if w.git.comparison.is_some() { w.git.comparison = .None; w.git_diff() }
         },
-        "git.marker" => {
+        "git.marker" | "git.map" => {
             if w.git.target.owner == e.owner && w.git.marker_token == e.token && w.git.key == current {
-                w.preview_hunk(integer(e.value,w.git.diff.hunks.len()))
+                let index=integer(e.value,w.git.diff.hunks.len())
+                if a=="git.map" { w.git_hunk("next_hunk",.Some(index)) } else { w.preview_hunk(index) }
             }
         },
         "group.pick"|"group.context"|"group.drop"|"group.close"|"group.tabs"|"group.select"|"group.fork"=>w.group_action(e),

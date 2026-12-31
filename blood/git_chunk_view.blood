@@ -97,7 +97,7 @@ fn Screen.paint_chunk(mut s:Screen,p:Swatches) {
     let box=s.layout.code
     let width=s.stage.width.to_f32()
     let height=s.stage.height.to_f32()
-    if s.owner!=c.owner.key.owner || c.owner.generation!=s.git_generation || box.w<10.0 || width<250.0 || height<175.0 { return }
+    if s.owner!=c.owner.key.owner || c.owner.generation!=s.git_generation || c.owner.index>=s.markers.len() || box.w<10.0 || width<250.0 || height<175.0 { return }
     let w=std.num.min(if c.review.text.split { 770.0f32 } else { 617.0f32 },width-24.0)
     c.layout(w)
     let n=c.review.rows.len()
@@ -111,7 +111,7 @@ fn Screen.paint_chunk(mut s:Screen,p:Swatches) {
     let sh=s.stage.frame.menu_sheet(c.bounds,p,false)
     let token=c.owner.ticket
     s.stage.frame.hit(c.bounds,"chunk.surface","","",token)
-    let ink=if c.kind=="Removed" { s.theme.ink("error") } else if c.kind=="Added" { s.theme.ink("success") } else { p.accent }
+    let ink=s.theme.git_inks().ink(s.markers[c.owner.index].change())
     sh.fill(rect(14.0,15.0,8.0,8.0),ink,4.0)
     let title="${c.kind} · ${c.owner.index+1} of ${c.count}"
     sh.text(line_box(rect(30.0,4.0,w-132.0,29.0),13.0),title,p.ink,13.0,ui.FACE_MEDIUM)

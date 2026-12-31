@@ -1,7 +1,7 @@
 """Preview-only rest, dependency ownership and waking actual editor services."""
 import argparse
 import time
-from document import configure, workspace, wait_for
+from document import configure, workspace, wait_for, status_anchor
 from terminal import run, start, terminal
 from toolbar import change
 
@@ -90,16 +90,15 @@ def run_test(opts):
         assert inventory["Reading mode"] == "Idle" and inventory["Harper"] == "Inactive"
         if opts.capture:
             s.snapshot("reading")
-        floating = s.post("status")["status"]["floating"]
-        if floating:
-            top = s.controls()["panel.header"]["y"] - s.controls()["panel.header"]["height"]/2
-            assert all(y+h <= top for _,y,_,h in (f["bounds"] for f in floating))
+        assert "panel.header" in s.controls()
+        origin = status_anchor(s.post("status")["status"])
         s.trigger("preview.next_page")
         wait_for("page navigation while reading", lambda: s.post("state")["preview"]["page"] == 2)
         s.trigger("workspace.refresh")
         s.renderer(renderer)
         asleep(s, interactive)
         resume(s)
+        assert status_anchor(s.post("status")["status"]) == origin
         assert s.source() == PAGES and s.selection() == [3, 4]
         wait_for("Harper resumed", lambda: state(s)["writing"])
         s.button("panel.terminal")

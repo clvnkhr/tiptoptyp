@@ -806,8 +806,19 @@ quit
 END
 ```
 
-`controls` includes visible `git.marker.N` regions. Click one to review a
-hunk. `chunk` reports its index, owner ticket, bounds, layout and scroll
+`controls` includes `git.marker.N` for each visible stretch of a change
+and `git.map.N` for the corresponding mark beside the editor scrollbar.
+The index starts at zero. `button git.marker.0` opens an inline review.
+`button git.map.0` jumps to the change. Closely spaced changes can share a
+mark. Use the arrow keys during review to visit each one.
+
+`editor` reports `scrollThumb` as `[x, y, width, height]` in logical points,
+or `null` when there is no editor thumb. The horizontal bounds cover the
+track. The vertical bounds give the current grip. The
+[Git interaction test](tests/git_diff_ui.py) aligns the top edge with
+a mark using `drag` and checks the gutter pixels.
+
+`chunk` reports its index, owner ticket, bounds, layout and scroll
 position. Use `button chunk.next`, `button chunk.layout` or `button chunk.open`
 to navigate, switch styles or enter full comparison. `comparison` reports
 the visible rows and change bands on the two sides. `pad` marks alignment

@@ -27,14 +27,18 @@ fn StickyIndex.add(mut index:StickyIndex,f:Fold) {
     index.scopes.push(StickyScope { fold:f,parent:link })
 }
 
-fn StickyIndex.near(index:StickyIndex,visible:Span) -> Vec<Fold> {
-    let rows:Vec<Fold>=[]
+fn StickyIndex.header_limit(index:StickyIndex,at:u64) -> u64 {
     let low=0u64
     let high=index.scopes.len()
     while low<high {
         let mid=low+(high-low)/2
-        if index.scopes[mid].fold.header<=visible.start { low=mid+1 } else { high=mid }
+        if index.scopes[mid].fold.header<=at { low=mid+1 } else { high=mid }
     }
+    low
+}
+fn StickyIndex.near(index:StickyIndex,visible:Span) -> Vec<Fold> {
+    let rows:Vec<Fold>=[]
+    let low=index.header_limit(visible.start)
     let link=low
     while link>0 {
         let entry=index.scopes[link-1]
@@ -124,7 +128,7 @@ fn declaration_rows(s:str,tokens:Vec<Token>,folds:Vec<Fold>) -> Vec<Fold> {
 fn TextArea.sticky_rows(a:TextArea,index:StickyIndex,h:f32) -> Vec<StickyRow> {
     let rows:Vec<StickyRow>=[]
     let first=a.first()
-    let budget=std.num.min(32u64,(ui.nonneg_f32(h)*0.45/a.height).to_u64())
+    let budget=a.sticky_budget(h)
     if first>=a.lines.len() || a.scroll<=0.0 || budget==0 { return move rows }
     let limit=std.num.min(a.lines.len(),first+budget)
     let candidates=index.near(Span { start:a.lines[first].span.start,end:a.lines[limit-1].span.end })
@@ -184,14 +188,21 @@ fn TextArea.sticky_annotations(mut a:TextArea) {
         add_annotations(mut a.sticky.marks,a.value,a.annotations,zone,from.offset)
     }
 }
+fn TextArea.sticky_budget(a:TextArea,h:f32) -> u64 {
+    std.num.min(32u64,(ui.nonneg_f32(h)*0.45/a.height).to_u64())
+}
+fn TextArea.ensure_sticky(mut a:TextArea,lang:Language) {
+    if a.sticky.index.is_none() || (a.sticky.index is .Some(index) && index.lang!=lang) {
+        a.sticky.index=.Some(sticky_index(a.value,lang,a.islands))
+        a.changes=.None
+    }
+}
 fn TextArea.plan_sticky(mut a:TextArea,lang:Language,h:f32,options:Preferences) -> bool {
     if a.scroll<=0.0 || a.lines.is_empty() || h<1.0 || lang==.Text || !options.enabled("sticky_context_rows",true) {
         a.sticky.rows.clear()
         return false
     }
-    if a.sticky.index.is_none() || (a.sticky.index is .Some(index) && index.lang!=lang) {
-        a.sticky.index=.Some(sticky_index(a.value,lang,a.islands))
-    }
+    a.ensure_sticky(lang)
     let .Some(index)=a.sticky.index else { return false }
     let rows=a.sticky_rows(index,h)
     // Navigation must expose the actual source line below the pinned stack.

@@ -10,6 +10,15 @@ import tempfile
 from desktop import Session, ROOT, EVIDENCE, wait_for
 
 
+def status_anchor(report, pct=100):
+    lane = report["lane"]
+    rows = report["floating"]
+    assert rows and all(row["bounds"][0] == lane[0] for row in rows), report
+    _, top, _, height = rows[0]["bounds"]
+    assert abs(lane[1] - top - height - 4*pct/100) < .1, report
+    return lane[0], lane[1]
+
+
 class Document(Session):
     def source(self):
         return self.post("source")["source"]

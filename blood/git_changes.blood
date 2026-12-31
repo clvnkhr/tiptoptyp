@@ -1,0 +1,51 @@
+namespace tiptoptyp
+
+// The general diff gives up after a bounded Myers search. In a long
+// manuscript, hundreds of small edits can exhaust that search even when
+// most lines are identical. For Git review, break the coarse replacement
+// at exact runs of unchanged text. The original byte spans stay authoritative.
+// Merge, AI context and the independent index check still use compare_lines.
+@derive(Copy)
+struct GitResync { remaining:u64=4000000 }
+fn GitResync.anchor(mut search:GitResync,d:Changes,left:str,right:str,rest:Change) -> Option<Point> {
+    let n=rest.old.end-rest.old.start
+    let m=rest.new.end-rest.new.start
+    if n<2 || m<2 { return .None }
+    // Prefer the shortest gap. Require two complete matching lines, with
+    // terminators, so a lone blank line cannot split a change.
+    for gap in 1..=std.num.min(32u64,n+m-4) {
+        let first=gap-std.num.min(gap,m-2)
+        let last=std.num.min(gap,n-2)
+        for skip in first..=last {
+            let a=rest.old.start+skip
+            let b=rest.new.start+gap-skip
+            let cost=d.a[a+2]-d.a[a]+1
+            if search.remaining<cost { search.remaining=0;return .None }
+            search.remaining-=cost
+            if d.same(left,right,a,b) && d.same(left,right,a+1,b+1) { return .Some(Point { a,b }) }
+        }
+    }
+    .None
+}
+fn git_changes(left:str,right:str) -> Changes {
+    let d=compare_lines(left,right)
+    if !d.coarse || d.hunks.len()!=1 { return move d }
+    let rest=d.hunks[0]
+    let search=GitResync {}
+    let parts:Vec<Change>=[]
+    while parts.len()<2047 {
+        let .Some(match_at)=search.anchor(d,left,right,rest) else { break }
+        parts.push(Change { old:Span { start:rest.old.start,end:match_at.a },new:Span { start:rest.new.start,end:match_at.b } })
+        rest.old.start=match_at.a+2
+        rest.new.start=match_at.b+2
+        while rest.old.start<rest.old.end && rest.new.start<rest.new.end && d.same(left,right,rest.old.start,rest.new.start) {
+            rest.old.start+=1
+            rest.new.start+=1
+        }
+    }
+    if !parts.is_empty() {
+        if !rest.old.empty() || !rest.new.empty() { parts.push(rest) }
+        d.hunks=move parts
+    }
+    move d
+}

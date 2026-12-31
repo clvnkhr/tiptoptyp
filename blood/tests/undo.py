@@ -2,7 +2,7 @@
 import argparse
 import time
 
-from document import configure, workspace, wait_for
+from document import configure, workspace, wait_for, status_anchor
 from versions import PROFILE, digest
 
 FIRST = "aaaaa"
@@ -156,7 +156,8 @@ def descriptions(opts):
     source = "= The heat equation\n\n$partial_t u = Delta u$\n"
     theme = "ocean-light" if opts.interactive else "forest-dark"
     engine = "Tinymist" if opts.interactive else "PDFium"
-    with workspace("Energy.typ", source, opts, profile=PROFILE, extra=("--ui-theme", theme)) as s:
+    prefs = dict(PROFILE, floating_status=dict(hold_seconds=45))
+    with workspace("Energy.typ", source, opts, profile=prefs, extra=("--ui-theme", theme)) as s:
         s.renderer(engine)
         s.post("resize", 1056, 680)
         s.button("Undo History")
@@ -172,14 +173,20 @@ def descriptions(opts):
         s.post("paste", "continuous")
         wait_for("history captions", lambda: "undo.note.6" in s.controls())
         assert s.post("history")["labels"] == "full"
-        last = s.controls()["undo.note.6"]
-        for row in s.post("status")["status"]["floating"]:
-            x, y, w, h = row["bounds"]
-            assert y+h < last["y"] - last["height"]/2
+
+        def anchor():
+            return status_anchor(s.post("status")["status"])
+
+        origin = anchor()
+        for _ in range(2):
+            s.button("Undo History")
+            assert anchor() == origin
+        wait_for("restored history captions", lambda: "undo.note.6" in s.controls())
         if opts.capture:
             s.snapshot("Short history beside messages")
         expand(s)
         wait_for("expanded", lambda: "undo.note.0" in s.controls())
+        assert anchor() == origin
         before = s.post("history")
         assert before["visible"] == list(range(7)) and before["notes"] == 7
         assert before["lanes"] == 2 and before["hint"] is None

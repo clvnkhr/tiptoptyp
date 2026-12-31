@@ -260,3 +260,6 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [x] Syntax-highlight code in hover cards, including inline code and TeX or Typst fences.
 - [x] I'm unable to pinch to zoom in the preview?
 - [x] Preserve the visible caret position when resizing the editor panel.
+- [x] Click anywhere on a Git change beside the line numbers to review that hunk.
+- [x] Map additions, modifications and deletions beside the editor scrollbar, aligned with its thumb.
+- [x] Keep floating messages anchored to the status bar when opening Undo History or bottom panels.

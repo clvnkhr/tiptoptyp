@@ -14,7 +14,7 @@ fn Frame.report(f:Frame) -> Vec<ControlReport> {
         if name=="terminal.select" { tab+=1;name="terminal.$tab" }
         if name=="service" { name="service.${h.value}" }
         if name=="event" && h.value.starts_with("issue:") { name="problem.${h.owner}" }
-        if name=="git.marker" { name="git.marker.${h.value}" }
+        if name=="git.marker" || name=="git.map" { name="$name.${h.value}" }
         out.push(ControlReport { name:move name,hint:h.hint.clone(),x:h.box.x+h.box.w*0.5,
             y:h.box.y+h.box.h*0.5,width:h.box.w,height:h.box.h })
     }
@@ -189,7 +189,11 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let style:view SyntaxView=code.styles.syntax
             let orphans:Vec<Span>=[]
             for m in code.styles.marks { if m.ink.orphan { orphans.push(Span { start:m.start,end:m.end }) } }
-            return "{\"collaborators\":${std.json.encode(s.stage.frame.collaborators)},\"language\":${quote(s.lang)},\"syntax\":${quote(code.syntax_name(s.lang))},\"syntaxLines\":${code.grammar.cache.parsed},\"syntaxPending\":${code.grammar.cache.target()!=0},\"structurePending\":${code.provisional_structure()},\"syntaxLimited\":${code.grammar.cache.limited},\"pair\":${std.json.encode(pairs)},\"orphans\":${std.json.encode(orphans)},\"lineErrors\":${std.json.encode(code.errors)},\"headers\":${std.json.encode(style.folds)},\"folds\":${std.json.encode(code.folds)},\"rainbow\":${!style.palettes.is_empty()},\"sticky\":${!code.sticky.rows.is_empty()},\"stickyRows\":${std.json.encode(code.sticky.rows)},\"scroll\":${code.scroll},\"pan\":${code.pan},\"lineHeight\":${code.height},\"cellWidth\":${code.width},\"gutter\":${code.gutter},\"proportional\":${code.proportional},\"guides\":${!style.guide.is_empty()}}"
+            let thumb:Option<Vec<f32>>=.None
+            for t in s.stage.frame.tracks {
+                if t.target is .Editor { thumb=.Some([t.box.x,t.top(),t.box.w,t.thumb]);break }
+            }
+            return "{\"scrollThumb\":${std.json.encode(thumb)},\"collaborators\":${std.json.encode(s.stage.frame.collaborators)},\"language\":${quote(s.lang)},\"syntax\":${quote(code.syntax_name(s.lang))},\"syntaxLines\":${code.grammar.cache.parsed},\"syntaxPending\":${code.grammar.cache.target()!=0},\"structurePending\":${code.provisional_structure()},\"syntaxLimited\":${code.grammar.cache.limited},\"pair\":${std.json.encode(pairs)},\"orphans\":${std.json.encode(orphans)},\"lineErrors\":${std.json.encode(code.errors)},\"headers\":${std.json.encode(style.folds)},\"folds\":${std.json.encode(code.folds)},\"rainbow\":${!style.palettes.is_empty()},\"sticky\":${!code.sticky.rows.is_empty()},\"stickyRows\":${std.json.encode(code.sticky.rows)},\"scroll\":${code.scroll},\"pan\":${code.pan},\"lineHeight\":${code.height},\"cellWidth\":${code.width},\"gutter\":${code.gutter},\"proportional\":${code.proportional},\"guides\":${!style.guide.is_empty()}}"
         },
         "display"=>return "{\"display\":${quote(s.code.value)}}",
         "frame"|"snapshot"=>return s.stage.inspect(cmd),

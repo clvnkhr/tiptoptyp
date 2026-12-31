@@ -45,24 +45,49 @@ def exercise(opts):
         return results
 
 
-def pulse_samples(s):
+def timed_bursts(s, c, count, *, distance=4.125, sweep=2, warmup=4, measured=16):
     """Measure through presentation. The second reply is the queue fence."""
+    times, frames = [], []
+    pos = s.post("window", "inspect")["counts"]["panes"]
+    for step in range(warmup + measured):
+        delta = distance if step % (2 * sweep) < sweep else -distance
+        start = perf_counter_ns()
+        s.post("window", "wheel", "editor", c["x"], c["y"], 0, delta, count)
+        seen = s.post("window", "inspect")["counts"]["panes"]
+        elapsed = (perf_counter_ns() - start) / 1e6
+        if step >= warmup:
+            times.append(elapsed)
+            frames.append(seen - pos)
+        pos = seen
+    return times, frames
+
+
+def git_samples(opts):
+    """Repeatedly scroll the same 155 changes in a real, isolated repository."""
+    from git_diff_ui import PROFILE, repository, status
+
+    lines = [("= Section " if i % 200 == 0 else "Measurement ") + f"{i}\n" for i in range(4200)]
+    source = "".join(lines)
+    changes = range(12, len(lines) - 5, 27)
+    for i in changes:
+        lines[i] = f"Interpolated {i}.\n"
+    edited = "".join(lines)
+    with repository(opts, source, edited, dict(PROFILE, english_grammar=False)) as (s, _, _):
+        s.post("resize", 1280, 820)
+        s.trigger("view.code")
+        assert len(status(s)["hunks"]) == len(changes)
+        assert s.post("editor")["scroll"] < .1
+        times, frames = timed_bursts(s, s.controls()["source"], 8, distance=5.25, sweep=11, warmup=22, measured=66)
+        assert s.post("editor")["scroll"] < .1 and s.source() == edited
+        return {f"Git x8 frames {median(frames):g}": times}
+
+
+def pulse_samples(s):
     data = {}
     for label in ("source", "explore", "preview"):
         c = next(row for row in s.post("controls")["controls"] if row["name"] == label)
         for count in (1, 4, 12, 24):
-            times, frames = [], []
-            pos = s.post("window", "inspect")["counts"]["panes"]
-            for step in range(20):
-                delta = 4.125 if step % 4 < 2 else -4.125
-                start = perf_counter_ns()
-                s.post("window", "wheel", "editor", c["x"], c["y"], 0, delta, count)
-                seen = s.post("window", "inspect")["counts"]["panes"]
-                elapsed = (perf_counter_ns() - start) / 1e6
-                if step >= 4:
-                    times.append(elapsed)
-                    frames.append(seen - pos)
-                pos = seen
+            times, frames = timed_bursts(s, c, count)
             assert s.post("editor")["scroll"] < .1
             assert s.post("geometry")["top"] < .1
             data[f"{label} x{count} frames {median(frames):g}"] = times
@@ -72,14 +97,17 @@ def pulse_samples(s):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", type=Path, required=True)
-    parser.add_argument("--burst", action="store_true", help="Profile precision wheel delivery through the host")
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument("--git", action="store_true", help="Scroll 155 sparse changes in a 4,200-line document")
+    workload.add_argument("--burst", action="store_true", help="Profile precision wheel delivery through the host")
     args = configure(parser)
     before, after = args.baseline.resolve(), args.binary
     samples = {}
-    for n in range(4):
+    run = git_samples if args.git else exercise
+    for n in range(2 if args.git else 4):
         for binary in (before, after) if n % 2 == 0 else (after, before):
             args.binary = binary
-            for name, data in exercise(args).items():
+            for name, data in run(args).items():
                 samples.setdefault((binary, name), []).extend(data)
     for (binary, name), data in samples.items():
         print(

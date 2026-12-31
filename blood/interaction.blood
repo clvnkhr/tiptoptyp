@@ -309,7 +309,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         s.stage.input(.Down { x,y })
         if hit is .Some(h) {
             s.begin_rail(h,x,y)
-            if h.name=="git.marker" {
+            if h.name=="git.marker" || h.name=="git.map" {
                 let press=h.clone()
                 press.owner=s.git_generation
                 s.stage.down=.Some(move press)
@@ -357,7 +357,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         s.stage.down=.None
         s.stage.input(.Up { x,y })
         if down is .Some(a) && hit is .Some(b) {
-            if a.name=="git.marker" && a.owner!=s.git_generation { return }
+            if (a.name=="git.marker" || a.name=="git.map") && a.owner!=s.git_generation { return }
             if (a.name=="preview" || a.name=="asset") && a.name==b.name { s.paper_click(a.name=="asset",x-b.box.x,y-b.box.y,mods) }
             else if a.name=="source" && b.name=="source" && s.code.selection.empty() {
                 let trigger=s.source_clicks.record(s.owner,x,y,mods,Platform.nanos())
@@ -422,7 +422,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name.starts_with("git.ai.") { s.message_action(h);return }
     if h.name=="git.message" { s.compose_commit();return }
     if h.name=="git.submit" { s.send_commit();return }
-    if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }
+    if h.name=="git.marker" || h.name=="git.map" { s.emit(h.name,h.value,0,0,s.git_generation);return }
     if h.name.starts_with("writing.") { s.emit(h.name.strip_suffix(".${h.owner}") ?? h.name.clone(),h.value);return }
     if h.name.starts_with("ink.") { s.ink_action(h);return }
     if h.name.starts_with("undo.") { s.undo_click(h);return }

@@ -20,13 +20,14 @@
 
  /// `ui.engine.EV_QUIT` `mods` bit set for app-level termination (`UI_QUIT_APP` in `ui_host_abi.h`).
  /// Unset (`0`) indicates a single-window close request; `HostEvent.a` is `0`.
-@@ -516,6 +529,10 @@
+@@ -516,6 +529,11 @@
      /// post-pass callback.
      fn adopt(host: u64) -> u64 = "blood_ui_adopt"
      fn set_visible(host: u64, visible: u64) -> u64 = "blood_ui_set_visible"
 +    fn take_wheel(host: u64, stamp: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_take_wheel"
 +    fn post_wheel(host: u64, x: i32, y: i32, dx: i32, dy: i32, samples: u64) -> u64 = "blood_ui_post_wheel"
 +    fn reduce_motion() -> u64 = "blood_ui_reduce_motion"
++    fn scroller_metrics(host: u64, height: f32, fraction: f32, mut out: [f32]) -> u64 = "blood_ui_scroller_metrics"
 +    fn set_scrollers(host: u64, bars: [ui.WindowScroller]) -> u64 = "blood_ui_set_scrollers"
      fn set_modal(host: u64, enabled: u64) -> u64 = "blood_ui_set_modal"
      fn set_title(host: u64, title: [u8]) -> u64 = "blood_ui_set_title"

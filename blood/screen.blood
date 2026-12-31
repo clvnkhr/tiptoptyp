@@ -201,6 +201,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     }
     s.source_revision=model.revision
     if s.code.folds.is_empty()!=model.folds.is_empty() || s.code.islands!=model.islands { s.code.delimiters=.None }
+    if new_view { s.code.changes=.None }
     s.code.folds=move model.folds
     if !s.code.folds.is_empty() { s.code.delimiters=.Some(DelimiterIndex { lang:s.source_kind(),spans:move model.folded_orphans }) }
     if s.code.islands!=model.islands { s.code.seen=.None;s.code.sticky=StickyState {} }
@@ -507,7 +508,9 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.chunk=.None
             s.markers.clear()
             s.git_generation=0
-            if s.diff.git() { s.code.unpair();s.stage.dirty=true }
+            s.code.changes=.None
+            s.stage.dirty=true
+            if s.diff.git() { s.code.unpair() }
         },
         "git.marks"=>{
             if (try std.json.decode<GitMarks>(json)) is .Ok(g) && g.owner==s.owner {
