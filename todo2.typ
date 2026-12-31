@@ -1,28 +1,28 @@
 #show "[ ]": box(stroke: 1pt, height: 0.8em, width: 0.8em)
 = To-dos
 + [x] improve editor responsiveness, especially when holding Backspace. Profile editing and other sluggish interactions on representative files, then measure the improvements.
-+ [x]  theres an issue with biber + Tectonic that prevents compilation. test it with proper fixtures
-+ [x] bring editor features (autoformat, lint, etc) to .bib files. allow customisation e.g. automatic ordering
++ [x] there's an issue with biber + Tectonic that prevents compilation. Test it with proper fixtures
++ [x] bring editor features (autoformat, lint, etc) to .bib files. Allow customisation e.g. automatic ordering
 + [x] we need our overleaf integration to make sense over a longer period than just a first interaction. Subsequent reconnections after the passage of time need to be accounted for. Firstly, we should be able to make edits without a connection - these edits should be stored and synced on reconnection. Local edits without online edits? Or vice versa? Those are easy and can be dealt with automatically. If it's a type of edit that git merges without question, that's OK too. Otherwise: we should get diff and deal with it properly with some sort of manual merge. The folder also requires a way to remember that it is an overleaf connected folder. (do this last - it should be a properly thought out feature)
 + [x] the diff in the right ribbon of the editor panel is distinct from the diff that we see in the git diff. We should use the same algo to determine both diffs?
-+ [x] cursor jumps after autofixing. we should keep the cursor in the same place. something like "pointing at the same thing in the syntax tree, or its nearest neighbour".
-+ [x] file names in the titlebar hover should not be formatted - monospace plaintext is better. Same with error codes in diagnostics
-+ [x] scrolling in file explorer i cannot click on last file if the scrollbar pops up over it. let me overscroll a little.
-+ [x] highlighting some text in the editor panel should make search for matches of that highlight in the visible window and also highlight.
-+ [x] add a routine to toggle between `\to_{}^{}` and `\xrightarrow[]{}`
-+ [x] if there are local commits not yet pushed, the push button should be colored/styled a lot more prominently
++ [X] cursor jumps after autofixing. We should keep the cursor in the same place. Something like "pointing at the same thing in the syntax tree, or its nearest neighbour".
++ [X] file names in the title bar hover should not be formatted - monospace plaintext is better. Same with error codes in diagnostics
++ [x] scrolling in file explorer I cannot click on last file if the scrollbar pops up over it. Let me overscroll a little.
++ [X] highlighting some text in the editor panel should make search for matches of that highlight in the visible window and also highlight.
++ [X] add a routine to toggle between `\to_{}^{}` and `\xrightarrow[]{}`
++ [x] if there are local commits not yet pushed, the push button should be coloured/styled a lot more prominently
 + [x] \todo{} should be highlighted by default in tex docs
-+ [x] converting to/from inline/display math does not properly find the punctuation if there are whitespace / it somehow left whitespace after conversion. the whitespace must be completely removed.
-+ [x] implement autofixes for LTeX issues (but allow toggling off)
++ [x] converting to/from inline/display maths does not properly find the punctuation if there are whitespace / it somehow left whitespace after conversion. The whitespace must be completely removed.
++ [X] implement autofixes for LTeX issues (but allow toggling off)
 + [x] make it very easy to add names to a dict for LTeX or other linters or wtv to check to avoid triggering names as typos
-+ [x] the autofix for adding `~` before a `\cite` doesn't work if the cite is on a new line. fix
-+ [x] if we convert a math display to a starred variant, it should comment out any labels found. And similarly with going the other way.
-+ [x] create a routine for removing(commenting out) unused labels, and for adding `\notag` or changing to starred equations (with labels removed) if labels are not referenced
++ [x] the autofit for adding `~` before a `\cite` doesn't work if the cite is on a new line. Fix
++ [x] if we convert a maths display to a starred variant, it should comment out any labels found. And similarly with going the other way.
++ [X] create a routine for removing (commenting out) unused labels, and for adding `\notag` or changing to starred equations (with labels removed) if labels are not referenced
 + [x] mismatched brackets should be highlighted like an error diag
 + [x] persistent redo/undo trees per file
-+ [x] use existing pdf file as a auto-first preview while waiting for first compile
-+ [x] sometimes while editing a tex file i will see 'note: "version 2" Tectonic command-line interface activated', not sure if this is an issue?
-+ [x] my tex file doesn't compile and i get a very vague 'Rc files read:' in the status line and thats IT. The error cleared after i cleared the biber cache. a part of the tex file is copied below -
++ [x] use existing PDF file as an auto-first preview while waiting for first compile
++ [x] sometimes while editing a tex file I will see 'note: "version 2" Tectonic command-line interface activated', not sure if this is an issue?
++ [X] my tex file doesn't compile, and I get a very vague 'Rc files read:' in the status line and that's IT. The error cleared after I cleared the biber cache. A part of the tex file is copied below -
 ```tex
 \documentclass[11pt]{article}
 \usepackage[margin=1in]{geometry}
@@ -137,9 +137,9 @@
 
 \end{document}
 ```
-+ [x] i would copy the whole file but it made ttt very slow! investigate why codeblocks (possibly with named lang?) in typst are slow
++ [x] I would copy the whole file, but it made ttt very slow! Investigate why code blocks (possibly with named lang?) in typst are slow
 + [x] fmt for code blocks in tex too?
-+ [x] why is it qr.typ is always opened when i open my mytypst/ dir? I closed the workspace last with no files i think
++ [X] why is it qr.typ is always opened when I open my Typst/ dir? I closed the workspace last with no files i think
 + [x] unmatched brackets/parens/etc must be highlighted very prominently like an error
 + [x] automatic label adding with editable defaults for sections (sec:section-title) subsections (ssec:), theorems, lemmas, defs, corollaries, figs, (thm:, lem:, def: cor:, fig:) and so on, eq: for equations,...
 + [x] automatic reference conversion: convert from "Theorem 3.12" to `Theorem \ref{thm:...}` and (4.1) to \eqref{eq:...}
@@ -235,3 +235,27 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [x] add configurability to the floating status lines
 - [x] add bracket conversion (\left\right, \big\big, plain brackets, etc)
 - [x] add rangle/langle to the our bracket detecting stuff for detecting orphaned delimiters. Also impl the bra-ket style brackets, we are currently highlighting them wrongly.
+
+- [ ] investigate https://pdf-arena.com/panorama/ and see if there is a better option than pdfium
+- [ ] many windows scroll without using the native mac scroll. why? for example when choosing a workspace. Or clicking the ttt on top left and choosing a window specific theme. Or the file explorer subpanel. Git subpanel. etc. fix
+- typst and tex should have the TeX / 't' logo.
+- [ ] similar to the above - why arent we using the default mac os file opening window, when choosing a workspace etc? is it not exposed by blood ui? it should be. if not, please open a github issue, and work around it for now.
+- [ ] there are some unnecessary popups still around. For example when i choose the Editor Font Weight it opens a popup when it could just turn the number i clicked into an editable display. Audit all such popups and remove as many as possible. If we must have them, then make sure the popup keeps focus, as when other windows take the focus they cannot take any keypresses
+- [ ] cmd+\` for switching windows of ttt is not supported.
+- [ ] Support splitting the editor pane into multiple views, which each manage their own set of tabs.
+- [ ] soft blur does not blur the background at all. Im not sure what it does, but at high effect level text underneath is still very legible which is not at all right.
+- [ ] I noticed that the comfy background colour does not match the transparent window colour at all. And this is only visible on my screen, not in the normal mac os screenshot. Mac OS is adding some HDR adjustment to the colours. I added a HDR screenshot. can you colour-match the comfy background? the amount differs based on the type of window effect (soft blur / window) + the amount of window opacity.
+- [ ] i cannot drag scrollbars?
+- [ ] file explorer subpanel has no scrollbar?
+- [ ] impl generic AI/LMM integration for use in later features (see below and also consider other uses)
+- [ ] Auto suggest a commit desc if we have an AI provider hooked up
+- [ ] implement AI suggestion box, at cursor I can cmd+I and then an inline textbox should appear asking for us to prompt a connected agent (e.g. API credits from openAI?). Also add opencode and lmstudio (or the agentic version?) integration. Figure out a good way to give various contexts to the AI e.g. workspace files, or selection for context, or the whole file + hole at the invocation point
+- [ ] there are a bunch of highlights that don't need underlines as well. e.g. when highlighting a bracket showing that the cursor is inside it, it should just highlight the brackets, not also underline. Please review and fix
+- [ ] errors in blood UI should be the blood red, not a dark red
+- [ ] I dont see inline hints for errors per line
+- [ ] The lsp diagnostic errors disappear when i type until the new ones come along - it should keep the stale one until the new one is here then replace directly, not make things disappear
+- [ ] we need an exhaustive feature list
+- [ ] mousing over the equation number generated by a \label in the preview should reveal the label reference from the latex code, and number of refs
+- [ ] hover things with code should be syntax highlighted
+- [ ] I'm unable to pinch to zoom in the preview?
+- [ ] adjusting the window / other actions that resize the editor panel, it should always keep the caret at roughly the same position. So there should be a rescrolling action after.
