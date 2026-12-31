@@ -6,7 +6,7 @@ fn Setting.display(f: Setting, v: std.json.Value) -> str {
         .Count { initial, .. } => "${v.as_i64() ?? initial}",
         .Select(items) => v.as_str() ?? items[0].clone(),
         .Text => {
-            let text = v.as_str() ?? ""
+            let text = v.as_str() ?? ai_text_default(f.name)
             if text.is_empty() { "Default" }
             else if text.contains("\n") || text.len() > 42 { "Edit…" } else { text }
         },
@@ -103,6 +103,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
 }
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
     if (try action.strip_prefix("settings.target.")) is .Ok(id) { w.reveal_setting(id);return }
+    if action.starts_with("settings.ai.") { w.ai_configure(action);return }
     if action=="settings.downloads" { w.open_downloads();return }
     if service_action(action) { w.inspect_services();return }
     if (try action.strip_prefix("settings.reference.")) is .Ok(id) {
@@ -142,6 +143,7 @@ fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
     let name = action.strip_prefix("settings.") ?? ""
     for f in settings_fields() {
         if f.name != name { continue }
+        if f.group=="AI assistant" { w.settings_form("AI assistant",name);return }
         if f.kind is .Select(_) {
             let row=pref_row(f,w.prefs)
             w.offer(.Preference(name.clone()),row.label,row.menu_items(),"list",false,false,row.value)

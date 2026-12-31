@@ -654,6 +654,23 @@ describe each surface independently. `presented` includes a previous image
 during replacement. `painted` requires the current one. The `image` command
 only samples the first four pixels of the texture in the isolated driver.
 
+## AI provider verification
+
+Normal `drive` sessions refuse assistant requests and Keychain operations.
+The separate fixture build uses the Blood UI in-memory credential host,
+a disposable key and a test-only loopback transport. Running
+`make OFFLINE=1 fixtures` from `blood` enables the following checks.
+
+```sh
+python3 -B tests/ai_fixture.py
+python3 -B tests/ai_settings.py --binary out/ttt-fixtures --capture
+python3 -B tests/ai_settings.py --binary out/ttt-fixtures --interactive --capture
+```
+
+These checks cover the request paths and payloads against a local HTTP
+server. They do not spend API credits, read personal keys or verify a
+particular account's access to a model.
+
 ## Terminal sessions
 
 The terminal in drive mode starts interactive `/bin/sh` in the workspace

@@ -247,7 +247,7 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 - [x] I noticed that the comfy background colour does not match the transparent window colour at all. And this is only visible on my screen, not in the normal mac os screenshot. Mac OS is adding some HDR adjustment to the colours. I added a HDR screenshot. can you colour-match the comfy background? the amount differs based on the type of window effect (soft blur / window) + the amount of window opacity.
 - [x] Use native macOS scrollbars for the editor, sidebar and Problems.
 - [x] Show a draggable scrollbar in the file explorer when its rows overflow.
-- [ ] impl generic AI/LMM integration for use in later features (see below and also consider other uses)
+- [x] Add shared AI providers, Keychain credentials and model discovery for inline edits and Git messages.
 - [ ] Auto suggest a commit desc if we have an AI provider hooked up
 - [ ] implement AI suggestion box, at cursor I can cmd+I and then an inline textbox should appear asking for us to prompt a connected agent (e.g. API credits from openAI?). Also add opencode and lmstudio (or the agentic version?) integration. Figure out a good way to give various contexts to the AI e.g. workspace files, or selection for context, or the whole file + hole at the invocation point
 - [x] Do not underline matched brackets when highlighting the cursor pair.

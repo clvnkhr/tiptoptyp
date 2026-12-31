@@ -8,6 +8,7 @@ fn Layout.name(x: Layout) -> str {
 }
 
 struct Workspace {
+    connection:AIConnection=AIConnection {}
     groups:EditorGroups=EditorGroups {}
     fx_enabled:bool=true
     id: u64

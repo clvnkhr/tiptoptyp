@@ -47,7 +47,7 @@ fn SettingsPane.refresh(mut p:SettingsPane) {
             if f.kind=="guide" && guide_matches(f,query) { rows.push((0u64,i)) }
             continue
         }
-        if f.kind=="guide" { continue }
+        if f.kind=="guide" || f.kind=="ai_note" && !query.is_empty() { continue }
         if query.is_empty() {
             if f.group!=p.group || f.kind=="reference" { continue }
             if f.name=="window_background.opacity_end_percent" || f.name=="window_background.blur_end_radius" {
@@ -127,6 +127,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
         p.downloads=.Some(move page)
     }
     p.paper=page_sample(s.theme,s.prefs)
+    if p.group=="AI assistant" { p.stage.down=.None }
     p.data=move model
     if p.draft is .Some(d) && !p.data.rows.any({ v=>v.name==d.key }) { p.draft=.None }
     p.stage.inherit_captures(s.stage)
@@ -146,6 +147,7 @@ fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Setti
 fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     if i>=p.data.rows.len() { return }
     let f=p.data.rows[i].clone()
+    if f.kind=="inactive" || f.kind=="ai_note" { return }
     if (try f.name.strip_prefix("settings.reference.")) is .Ok(id) { p.read_reference(if id=="open" { "typst" } else { id });return }
     if f.name=="quick_fix_keys" {
         if p.data.rows.find_index({ row=>row.name=="shortcut.quick_fix.rule.reference_ties" }) is .Some(n) {
@@ -336,6 +338,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
                 s.abandon_detail(mut p)
                 p.fx.demo.lens.clear(p.stage.host.host_handle())
                 p.stage.close();s.settings=.None
+                s.emit("settings.ai.closed")
                 if s.stage.headless { s.window_focus(true) }
                 s.stage.dirty=true
                 return

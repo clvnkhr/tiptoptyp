@@ -291,7 +291,7 @@ fn interactive(path: str, move run: CaptureRun, can_autosave: bool, move prefs: 
     0
 }
 
-fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Process } {
+fn run(args: Vec<str>) -> u8 needs { Native, Platform, ui.desktop.KeychainSys, std.sys.Fs, std.sys.Stdio, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Process } {
     if args.len()==1 && (args[0]=="--history-read" || args[0]=="--history-write") { return archive_worker(args[0]=="--history-write") }
     if args.len()==1 && args[0]=="--overleaf-worker" { return leaf_worker() }
     if args.len()==1 && args[0]=="--unicode-worker" { return unicode_entry() }
@@ -300,6 +300,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
     if args.len()==1 && args[0]=="--symbol-worker" { return ink_entry() }
     if args.len()==2 && args[0]=="bench" && args[1]=="history" { return history_probe() }
     if args.len()==2 && args[0]=="--bibliography-worker" { return bibliography_entry(args[1]) }
+    if args.len()==1 && args[0]=="--assistant-worker" { return ai_entry() }
     if args.len()==1 && args[0]=="--citation-lookup" { return citation_worker() }
     if args.len()==1 && args[0]=="--citation-plan" { return citation_plan_entry() }
     if args.len()==1 && args[0]=="--download-scan" { return download_scan_entry() }
@@ -447,7 +448,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
     interactive(path,move run,autosave,move prefs,move storage)
 }
 pub fn main() -> u8 {
-    provide { std.sys.Host, Platform, ui.WindowHost, ui.desktop.DesktopSys, pty.PtySys, std.os.Libc } {
+    provide { std.sys.Host, Platform, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.KeychainSys, pty.PtySys, std.os.Libc } {
         provide { ui.desktop.Host.Live } {
             provide { Native.Blood } { run(std.os.args()) }
         }

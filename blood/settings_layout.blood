@@ -20,6 +20,7 @@ fn section_icon(group:str) -> str {
         "Grammar & spelling"=>"textformat.abc",
         "Autofixing"=>"wand.and.stars",
         "Writing"=>"pencil.line",
+        "AI assistant"=>"text.bubble.fill",
         "Preview"=>"doc.richtext",
         "Typst tools"=>"wrench.and.screwdriver",
         "TeX tools"=>"textformat.123",
@@ -116,6 +117,7 @@ fn PrefRow.stacked(f:PrefRow,w:f32) -> bool {
 fn SettingsPane.row_height(p:SettingsPane,f:PrefRow,w:f32) -> f32 {
     if f.kind=="markers" && p.markers() { return 335.0 }
     let header=if p.searching() { 24.0f32 } else { 0.0f32 }
+    if f.kind=="ai_note" { return 36.0+16.0*ai_note_lines(f.value,w).len().to_f32() }
     if f.kind=="effects" { return header+p.fx.height(w) }
     if f.kind=="preamble" && p.markdown.expanded { return header+266.0 }
     let h=header+pref_pitch()
@@ -286,7 +288,8 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
                     if !(p.search.highlight is .Idle) { sh.fill(area,c.accent.with_alpha(0.15),7.0) }
                     sh.stroke(area,c.accent.with_alpha(0.7),7.0)
                 }
-                if f.kind=="markers" && p.markers() { p.comments.draw(mut sh,mut p.stage.frame,owner,y,c) }
+                if f.kind=="ai_note" { sh.ai_notice(f,y,h,c) }
+                else if f.kind=="markers" && p.markers() { p.comments.draw(mut sh,mut p.stage.frame,owner,y,c) }
                 else if f.kind=="effects" { p.fx.draw(mut sh,mut p.stage.frame,y,c) }
                 else if f.kind=="preamble" { p.markdown.draw(mut sh,mut p.stage.frame,index,y,c,field_presentation(owner is .Some(.Markdown))) }
                 else if p.draft is .Some(active) && active.key==f.name && std.mem.replace(mut p.draft,.None) is .Some(d) {

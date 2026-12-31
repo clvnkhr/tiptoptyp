@@ -97,7 +97,81 @@ static NSString *httpsGet(NSString *url, NSString *accept, BOOL registry) {
 #endif
 }
 
+// A short-lived worker owns one authenticated exchange. Never forward a
+// bearer token through a redirect, proxy or a different authority. The
+// provider and its response schema live in Blood.
+static NSString *modelExchange(TTDict spec, NSString *body) {
+    NSString *url=spec[@"url"], *key=spec[@"bearer"];
+    NSURLComponents *parts=[NSURLComponents componentsWithString:url];
+    if (!parts.host.length || parts.user || parts.password || parts.query || parts.fragment ||
+        url.length>384 || key.length>4096 || body.length>1024*1024 ||
+        [key rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound)
+        return @"";
+    BOOL local=[parts.scheme isEqual:@"http"] && [parts.host isEqual:@"127.0.0.1"] &&
+        parts.port.intValue>0 && parts.port.intValue<=65535;
+    if (!local && (![parts.scheme isEqual:@"https"] || parts.port)) return @"";
+#ifdef TTT_AI_FIXTURE
+    // This binary sends only fixture data to the test's loopback server.
+    // The production executable has no address override.
+    int port=NSProcessInfo.processInfo.environment[@"TTT_AI_FIXTURE_PORT"].intValue;
+    if (port<=0 || port>65535) return @"";
+    url=[NSString stringWithFormat:@"http://127.0.0.1:%d/%@%@",port,parts.host,parts.path];
+    local=YES;
+#else
+    if (TTIsolated()) return @"";
+#endif
+    static dispatch_once_t once;
+    static CURLcode initialized;
+    dispatch_once(&once, ^{ initialized=curl_global_init(CURL_GLOBAL_DEFAULT); });
+    if (initialized!=CURLE_OK) return @"";
+    CURL *h=curl_easy_init();
+    if (!h) return @"";
+    struct curl_slist *headers=curl_slist_append(NULL,"Content-Type: application/json");
+    BOOL ok=headers!=NULL;
+    if (ok && key.length) {
+        struct curl_slist *auth=curl_slist_append(headers,[[@"Authorization: Bearer " stringByAppendingString:key] UTF8String]);
+        if (auth) headers=auth;
+        else ok=NO;
+    }
+    NSMutableData *buf=[NSMutableData data];
+    HTTPBody response={buf,2*1024*1024};
+    NSData *encoded=[body dataUsingEncoding:NSUTF8StringEncoding];
+    long status=0;
+    if (ok && !curl_easy_setopt(h,CURLOPT_URL,url.UTF8String) &&
+        (local || !curl_easy_setopt(h,CURLOPT_OPENSOCKETFUNCTION,openPublic)) &&
+        !curl_easy_setopt(h,CURLOPT_PROXY,"") &&
+        !curl_easy_setopt(h,CURLOPT_FOLLOWLOCATION,0L) &&
+        !curl_easy_setopt(h,CURLOPT_CONNECTTIMEOUT,8L) &&
+        !curl_easy_setopt(h,CURLOPT_TIMEOUT,body.length ? 120L : 15L) &&
+        !curl_easy_setopt(h,CURLOPT_NOSIGNAL,1L) &&
+        !curl_easy_setopt(h,CURLOPT_HTTPHEADER,headers) &&
+        !curl_easy_setopt(h,CURLOPT_USERAGENT,"tiptoptyp/0.1") &&
+        !curl_easy_setopt(h,CURLOPT_ACCEPT_ENCODING,"") &&
+        !curl_easy_setopt(h,CURLOPT_WRITEFUNCTION,collectBody) &&
+        !curl_easy_setopt(h,CURLOPT_WRITEDATA,&response) &&
+        (!body.length || (encoded.length && !curl_easy_setopt(h,CURLOPT_POSTFIELDS,encoded.bytes) &&
+                           !curl_easy_setopt(h,CURLOPT_POSTFIELDSIZE,(long)encoded.length)))) {
+        CURLcode rc=curl_easy_perform(h);
+        if (rc==CURLE_OK) curl_easy_getinfo(h,CURLINFO_RESPONSE_CODE,&status);
+        else if (rc==CURLE_OPERATION_TIMEDOUT) status=408;
+    }
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(h);
+    // Error bodies can echo request data, file excerpts or access tokens.
+    NSString *json=status==200 ? [[NSString alloc] initWithData:buf encoding:NSUTF8StringEncoding] : nil;
+    return TTJSON(@{@"status":@(status),@"body":json ?: @""});
+}
+
 NSString *TTWeb(NSString *op, TTDict spec, NSString *body) {
+    if ([op isEqual:@"web.ai"]) return modelExchange(spec,body);
+    if ([op isEqual:@"web.ai.environment"]) {
+#ifdef TTT_AI_FIXTURE
+        return @"";
+#else
+        if (TTIsolated() || ![@[@"OPENAI_API_KEY",@"OPENCODE_API_KEY",@"LM_API_TOKEN"] containsObject:body]) return @"";
+        return NSProcessInfo.processInfo.environment[body] ?: @"";
+#endif
+    }
     if ([op isEqual:@"web.packages"]) return httpsGet(@"https://packages.typst.org/preview/index.json",@"application/json",YES);
     if ([op isEqual:@"web.get"]) return httpsGet(body,spec[@"accept"],NO);
     if ([op isEqual:@"web.offline"]) {

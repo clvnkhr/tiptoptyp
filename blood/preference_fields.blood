@@ -15,6 +15,14 @@ fn setting(group: str, name: str, label: str, move kind: Kind) -> Setting {
 fn settings_fields() -> Vec<Setting> {
     let triggers: Vec<str> = ["DoubleClick", "Click", "ModifierClick", "Disabled"]
     [
+        setting("AI assistant","ai_provider","AI provider",.Select(["Off","OpenAI","OpenCode","LM Studio","OpenAI-compatible"])),
+        setting("AI assistant","ai_studio_endpoint","LM Studio base URL",.Text),
+        setting("AI assistant","ai_compatible_endpoint","Server base URL",.Text),
+        setting("AI assistant","ai_openai_model","OpenAI model ID",.Text),
+        setting("AI assistant","ai_opencode_model","OpenCode model ID",.Text),
+        setting("AI assistant","ai_studio_model","LM Studio model ID",.Text),
+        setting("AI assistant","ai_compatible_model","Model ID",.Text),
+        setting("AI assistant","ai_commit_suggestions","Suggest Git commit messages",.Toggle(true)),
         setting("Appearance", "interface_theme", "Appearance", .Select(["System","Light","Dark"])),
         setting("Appearance", "ui_scale_percent", "Interface scale (%)", .Count { min: 75, max: 150, initial: 100 }),
         setting("Appearance", "typst_overrides", "Typst syntax", .Json("{}")),
@@ -199,6 +207,7 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
         },
         .Text => {
             let .Some(text)=v.as_str() else { return "Expected text" }
+            if f.group=="AI assistant" { return ai_field_problem(f.name,text) }
             if f.name=="markdown_preamble" { return markdown_error(text) }
         },
         .Json(example) => {

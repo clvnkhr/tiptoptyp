@@ -97,6 +97,7 @@ fixtures: prepare-ui mac-tools
 	python3 -B deployment.py --check out/ttt-fixtures arm64
 	@strings out/ttt-fixtures | grep -q 'TTT_GITHUB_FIXTURE' || { echo "Test-only provider missing"; exit 1; }
 	@strings out/ttt-fixtures | grep -q 'TTT_CITATION_FIXTURE' || { echo "Test-only citation transport missing"; exit 1; }
+	@strings out/ttt-fixtures | grep -q 'TTT_AI_FIXTURE_PORT' || { echo "Test-only model transport missing"; exit 1; }
 
 run: dev
 	out/tiptoptyp-dev $(ARGS)

@@ -55,6 +55,11 @@ fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,
         sh.segment(mut frame,rect(row.right()-width,row.y+if stacked && !is_page { 21.0 } else { 0.0 },width,row.h),f,index,c)
         return
     }
+    if f.kind=="inactive" {
+        sh.text(rect(row.x,y+5.0,row.w*0.55,23.0),name,c.muted,12.8)
+        sh.text(rect(row.x+row.w*0.55,y+5.0,row.w*0.45-8.0,23.0),f.value,c.muted,12.4,ui.FACE_REGULAR,.Right)
+        return
+    }
     frame.setting_hit(b,row,"settings.item","",name,index)
     if f.kind=="check" {
         sh.text(rect(row.x,y+5.0,row.w-40.0,23.0),name,c.ink,12.8)

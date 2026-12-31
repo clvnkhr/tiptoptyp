@@ -115,12 +115,13 @@ fn theme_row(p: Preferences, dark: bool, themes: Vec<Theme>) -> PrefRow {
 }
 fn Workspace.settings_form(w: Workspace, group: str, anchor:str="",edit:bool=false) needs { Native } {
     let sections: Vec<str> = ["Appearance","Editor","Effects","Comment controls","Grammar & spelling","Autofixing",
-        "Writing","Preview","Typst tools","TeX tools","Resources","Shortcuts","Snippets","Templates","Help & Tips"]
+        "Writing","AI assistant","Preview","Typst tools","TeX tools","Resources","Shortcuts","Snippets","Templates","Help & Tips"]
     let rows=w.prefs.provider_controls()
+    w.ai_rows(mut rows)
     rows.push(PrefRow { group:"TeX tools",name:"quick_fix_keys",label:"Quick Fix keys",value:"Customize…" })
     let appearance: Vec<PrefRow> = []
     for f in settings_fields() {
-        if f.name=="window_background.blur" { continue }
+        if f.name=="window_background.blur" || f.group=="AI assistant" { continue }
         if f.name=="rainbow_brackets" { w.prefs.bracket_rows(mut rows,w.console.palette.dark);continue }
         let row = pref_row(f,w.prefs)
         if f.name=="editor_effects" { row.kind="effects";row.value=std.json.encode(w.prefs.effects()) }
@@ -164,6 +165,14 @@ fn Preferences.window_effect(mut p:Preferences,value:str) -> bool {
     true
 }
 fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
+    if key=="settings.ai.models" {
+        let p=w.prefs.ai()
+        if !w.connection.select(p,value) { return }
+        let chosen=w.prefs.clone()
+        chosen.set(p.provider.model_key(),.Str(value.clone()))
+        if !w.install_preferences(move chosen) { w.settings_form("") }
+        return
+    }
     if key=="reference.copy" { tell("copy",value);return }
     if key=="reference.link" {
         if approved_guide_link(value) {

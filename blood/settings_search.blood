@@ -66,6 +66,7 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
         if !part.is_empty() && f.labels.any({ v=>compact_marker(v.ascii_lower_str()).contains(part) }) { return 1 }
     }
     let keywords=match name {
+        "ai_provider"=>"openai opencode lm studio lmstudio api key endpoint model assistant",
         "settings.toolchain_status"=>"toolchain status service health installed tools",
         "settings.project_root"=>"workspace folder directory project root",
         "settings.refresh_binary_status"=>"refresh binary status refresh tools check executables",
@@ -216,7 +217,7 @@ fn SettingsPane.form_key(mut p:SettingsPane,k:Chord) -> bool {
 test "Settings ranks visible names, aliases and exact keys before incidental matches" {
     let p=Preferences {}
     let rows=settings_fields().map { f=>pref_row(f,p) }
-    for pair in [("line","line_numbers"),("wrap lines","line_wrap"),("backend","preview_preference"),
+    for pair in [("line","line_numbers"),("openai","ai_provider"),("lm studio","ai_provider"),("wrap lines","line_wrap"),("backend","preview_preference"),
         ("tex-fmt","tex.formatter"),("compiler","typst"),("formatterprosewrap","tinymist_configuration"),
         ("harper","english_grammar"),("ltex","ltex.enabled"),("dark images","dark_images"),("appearance","interface_theme")] {
         let best=99u64

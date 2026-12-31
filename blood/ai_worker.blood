@@ -1,0 +1,108 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+enum AIOperation { Models,Generate(AIRequest),SaveKey(str),ForgetKey }
+@derive(std.Json)
+struct AIJob { profile:AIProfile,operation:AIOperation }
+@derive(std.Json)
+struct AIExchange { url:str,bearer:str }
+
+const AI_CREDENTIAL_SERVICE:str="org.tiptoptyp.assistant"
+
+fn ai_valid_key(secret:str) -> bool {
+    if secret.len()<4 || secret.len()>4096 { return false }
+    for c in secret.chars() { if c<=32 || c>=127 { return false } }
+    true
+}
+fn ai_write_key(p:AIProfile,token:str) -> AIAnswer needs { ui.desktop.CredentialHost } {
+    let secret=token.trim()
+    if !ai_valid_key(secret) { return .Failed("Copy a single API key first.") }
+    if (try ui.desktop.CredentialHost.set(AI_CREDENTIAL_SERVICE,p.account(),secret)) is .Ok(_) { return .Saved }
+    .Failed("Keychain could not save this key. Check Keychain access and try again.")
+}
+fn ai_forget_key(p:AIProfile) -> AIAnswer needs { ui.desktop.CredentialHost } {
+    match try ui.desktop.CredentialHost.delete(AI_CREDENTIAL_SERVICE,p.account()) {
+        .Ok(_)|.Err(.NotFound)=>.Removed,
+        .Err(_)=>.Failed("Keychain could not remove this key."),
+    }
+}
+fn ai_read_key(p:AIProfile) -> Option<str> needs { ui.desktop.CredentialHost } {
+    let result=try ui.desktop.CredentialHost.get(AI_CREDENTIAL_SERVICE,p.account())
+    match result {
+        .Ok(bytes)=>.Some(std.text.from_utf8_lossy(bytes.view_of())),
+        .Err(.NotFound)=>.Some(""),
+        .Err(_)=>.None,
+    }
+}
+fn ai_exchange(p:AIProfile,key:str,body:str) -> HttpPage needs { Native } {
+    let metadata=AIExchange { url:p.endpoint(body.is_empty()),bearer:key.clone() }
+    let raw=invoke("web.ai",std.json.encode(metadata),body)
+    std.json.decode<HttpPage>(raw) ?? HttpPage {}
+}
+fn ai_catalog(p:AIProfile,key:str) -> AIAnswer needs { Native } {
+    let reply=ai_exchange(p,key,"")
+    if reply.status!=200 { return .Failed(ai_status(reply.status)) }
+    ai_models(parse(reply.body),p.provider)
+}
+fn ai_generate(mut p:AIProfile,key:str,request:AIRequest) -> AIAnswer needs { Native } {
+    if request.input.trim_view().is_empty() || request.input.len()>524288 { return .Failed("Reduce the size of the document context.") }
+    if p.model.is_empty() {
+        if !(p.provider is .Studio | .Compatible) { return .Failed("Choose a model in AI settings.") }
+        let models=ai_catalog(p,key)
+        if models is .Failed(_) { return move models }
+        let .Models(ids)=models else { return .Failed("No model available.") }
+        if ids.len()!=1 { return .Failed("Multiple models are available. Choose one in AI settings.") }
+        p.model=ids[0].clone()
+    }
+    let reply=ai_exchange(p,key,request.encode(p))
+    if reply.status!=200 { return .Failed(ai_status(reply.status)) }
+    ai_completion(p.wire(),parse(reply.body))
+}
+fn ai_worker(move job:AIJob) -> AIAnswer needs { Native,ui.desktop.CredentialHost } {
+    let p=move job.profile
+    if !ai_address(p.provider,p.address) { return .Failed("Check your provider and base URL in AI settings.") }
+    if job.operation is .SaveKey(token) { return ai_write_key(p,token) }
+    if job.operation is .ForgetKey { return ai_forget_key(p) }
+    let .Some(key)=ai_read_key(p) else { return .Failed("Keychain access failed. Allow access or reconnect the provider.") }
+    let name=p.provider.environment()
+    if key.is_empty() && !name.is_empty() && p.address==p.provider.default_base() {
+        key=send("web.ai.environment",name).trim()
+    }
+    if key.is_empty() && (p.provider==.OpenAI || p.provider==.OpenCode) {
+        return .Failed("Save a ${p.provider.title()} key in AI settings or set $name.")
+    }
+    if !key.is_empty() && !ai_valid_key(key) { return .Failed("The API key is invalid. Reconnect in AI settings.") }
+    if job.operation is .Models { return ai_catalog(p,key) }
+    let error=p.problem()
+    if !error.is_empty() { return .Failed(move error) }
+    let .Generate(q)=job.operation else { return .Failed("Unexpected model request.") }
+    ai_generate(mut p,key,q)
+}
+fn ai_entry() -> u8 needs { Native,std.sys.Stdio,ui.desktop.KeychainSys } {
+    let .Ok(data)=try std.sys.Stdio.read_all_bytes(2097152) else { return 1 }
+    let .Ok(json)=try std.bytes.Bytes.into_str(move data) else { return 1 }
+    let .Ok(job)=try std.json.decode<AIJob>(json) else { return 1 }
+    // Only the test build can substitute a loopback server. A disposable
+    // key in a fresh memory store also proves which scopes use a bearer.
+    if send("web.offline","")=="fixture" {
+        provide { ui.desktop.CredentialHost.Memory } {
+            let _=ai_write_key(job.profile,"fixture-only-key")
+            print_line(std.json.encode(ai_worker(move job)))
+        }
+    } else {
+        provide { ui.desktop.CredentialHost.Live } {
+            print_line(std.json.encode(ai_worker(move job)))
+        }
+    }
+    0
+}
+fn AIJob.launch(j:AIJob,token:u64) -> str needs { Native } {
+    if send("web.offline","")=="yes" { return "AI requests are disabled in isolated sessions." }
+    let command=Process {feature:.Assistant,token,tool:send("executable",""),args:["--assistant-worker"],seconds:148}
+    command.launch(std.json.encode(j))
+}
+fn ai_result(e:Event) -> AIAnswer needs { Native } {
+    if e.value!="0" { return .Failed("The assistant stopped. Try again.") }
+    let out=string(parse(send("payload","")),"out")
+    std.json.decode<AIAnswer>(out) ?? AIAnswer.Failed("The assistant returned an invalid reply.")
+}

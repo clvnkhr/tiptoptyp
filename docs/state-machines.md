@@ -3234,3 +3234,23 @@ edited input. Dismissal withdraws the ticket. A repeated or obsolete reply
 cannot create a file or apply a rename. Symbol changes still pass the
 project scan and per-file review. Go to Page activates the preview's page
 field. A reverse source jump returns key focus to the document.
+
+### Blood AI providers
+
+Settings own a connection phase and a separately retained list of model
+IDs. Each request has a window, process token, provider, endpoint, model and
+operation. A catalog refresh keeps the last good list usable. Switching
+accounts drops the list. Model changes, cancel, closing Settings and provider
+changes retire outstanding discovery. A Keychain update in flight finishes
+against its original account. A second write cannot start before it settles.
+A removal requires two actions against the same profile. The workspace admits
+only an exact pending token before reading payloads. A late result for an old
+account cannot populate a new one or reopen the window.
+
+The one-shot worker gets structured input on stdin, reads credentials via
+Blood UI and accepts only authenticated requests at the chosen endpoint.
+Local servers can operate without a key. Credentials, prompts and responses
+stay out of command arguments and tracing. The model list supplies IDs only.
+Responses cannot change the transport address, request tools or follow a
+redirect. Failed HTTP bodies are discarded. See `blood/ai_tests.blood`,
+`blood/tests/ai_fixture.py` and `blood/tests/ai_settings.py`.

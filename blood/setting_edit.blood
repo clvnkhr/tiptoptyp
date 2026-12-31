@@ -18,7 +18,7 @@ fn Setting.input_kind(f:Setting) -> Option<SettingInput> {
 fn Setting.edit_value(f:Setting,current:std.json.Value) -> str {
     match f.kind {
         .Count { initial,.. }=>"${current.as_i64() ?? initial}",
-        .Text=>current.as_str() ?? "",
+        .Text=>current.as_str() ?? ai_text_default(f.name),
         .Json(example)=>if !current.is_null() { std.json.encode_pretty(current) }
             else if f.name=="harper_rule_overrides" { std.json.encode_pretty(harper_quiet()) }
             else { example.clone() },

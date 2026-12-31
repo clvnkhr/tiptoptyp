@@ -170,6 +170,33 @@ The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
 allow saving a copy and skip printer discovery and submission.
 
+## AI assistant
+
+AI starts off. In **Settings → AI assistant**, choose a provider. Choosing one does
+not contact its server. Use **Load models** to check the connection and pick an ID,
+or enter a model ID directly. Each provider keeps its own ID.
+
+| Provider | Setup |
+| --- | --- |
+| [OpenAI](https://developers.openai.com/api/docs/guides/text) | Use an API key with Responses access. The default is [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini). Requests use `store=false`. [Provider retention rules](https://developers.openai.com/api/docs/guides/your-data) still apply. |
+| [OpenCode](https://opencode.ai/docs/console/api/inference/) | Use a Console key with inference access and Models Read for discovery. Choose a paid GPT Responses or Chat Completions model. The [catalog](https://opencode.ai/docs/console/api/models) can include models that require other protocols. This client uses Console inference directly and runs no agent commands. |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat/chat-completions) | Start the local server and load a model. The default base URL is `http://127.0.0.1:1234/v1`. The address must stay on this Mac. [Authentication](https://lmstudio.ai/docs/developer/core/authentication) is optional. |
+| OpenAI-compatible | Use a Chat Completions server with a public HTTPS base URL or HTTP on `127.0.0.1` with a port. The default is `http://127.0.0.1:11434/v1`. |
+
+For a key, copy it and click **Save or replace API key → From clipboard**. The
+assistant stores the key in macOS Keychain for that specific provider and
+address. Clear your clipboard afterward. **Forget API key** removes that
+entry after a second click. With no entry, the default endpoints can read
+`OPENAI_API_KEY`, `OPENCODE_API_KEY` or `LM_API_TOKEN` from the app's launch
+environment. API credentials do not go in Settings JSON. The local and
+compatible providers can auto-select a single model from `/models`. With
+several choices, set the model ID explicitly.
+
+Cloud requests may incur charges. Choose a server you trust and keep
+confidential text out of requests. Disable Git suggestions before choosing
+a provider if you only want to send prompts explicitly. Switching to **Off**
+stops new requests and preserves the model choices and keys.
+
 ## Split editors
 
 Press Command-Backslash to open the current document beside itself.

@@ -9,6 +9,7 @@ fn schedule(action: str, ms: u64, token: u64) needs { Native } {
 
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.retire_menu()
+    w.connection.changed(w.prefs.ai())
     w.cancel_format()
     w.fx_enabled=w.prefs.read("editor_effects.enabled").as_bool() ?? true
     w.writing.options=w.prefs.ltex()
@@ -271,6 +272,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="group.scroll" || a=="group.size" { w.group_position(e);return }
     if a=="syntax.request" { schedule("syntax.tick",e.start,e.token);return }
     if a=="syntax.tick" { post("syntaxTick",e.token);return }
+    if a=="done" && w.connection_reply(e) { return }
     if a=="done" && w.inspected_drop(e) { return }
     if a=="files.imported" { w.import_done(e);return }
     if a.starts_with("downloads.") { w.download_event(e);return }

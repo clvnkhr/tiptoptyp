@@ -1,0 +1,215 @@
+namespace tiptoptyp
+
+// A provider switch retires reads. A Keychain write already in progress
+// completes against its original account and can never update a different one.
+@derive(Copy,Eq)
+enum AIAdmin { Catalog,Save,Remove }
+struct AIConnectionTicket { token:u64,profile:AIProfile,kind:AIAdmin }
+enum AIConnectionPhase {
+    Idle
+    Working(AIConnectionTicket)
+    Confirm(AIProfile)
+    Notice { profile:AIProfile,message:str,error:bool }
+}
+struct AIModelList { account:str,models:Vec<str> }
+struct AIConnection {
+    phase:AIConnectionPhase=.Idle
+    catalog:Option<AIModelList>=.None
+}
+
+fn AIConnection.changed(mut a:AIConnection,p:AIProfile,close:bool=false) needs { Native } {
+    if a.catalog is .Some(list) && list.account!=p.account() { a.catalog=.None }
+    match a.phase {
+        .Working(t) if t.kind==.Catalog && (close || t.profile!=p)=>{ cancel(t.token);a.phase=.Idle },
+        .Confirm(old) if close || p!=old=>a.phase=.Idle,
+        .Notice { profile,.. } if profile.account()!=p.account()=>a.phase=.Idle,
+        _=>{},
+    }
+}
+fn AIConnection.accepts(a:AIConnection,token:u64) -> bool {
+    a.phase is .Working(t) && t.token==token
+}
+fn AIConnection.done(mut a:AIConnection,p:AIProfile,token:u64,result:AIAnswer) {
+    if !a.accepts(token) { return }
+    let .Working(t)=std.mem.replace(mut a.phase,.Idle) else { return }
+    if t.profile.account()!=p.account() { return }
+    let info=match result {
+        .Saved if t.kind==.Save=>"Key saved in Keychain.",
+        .Removed if t.kind==.Remove=>"Key removed from Keychain.",
+        .Models(items) if t.kind==.Catalog=>{
+            let n=items.len()
+            a.catalog=.Some(AIModelList { account:p.account(),models:items.clone() })
+            if n==1 { "Connected  ·  1 model" } else { "Connected  ·  $n models" }
+        },
+        .Failed(message)=>{
+            a.phase=.Notice { profile:p.clone(),message:message.clone(),error:true }
+            return
+        },
+        _=>return,
+    }
+    if t.kind!=.Catalog { a.catalog=.None }
+    a.phase=.Notice { profile:p.clone(),message:move info,error:false }
+}
+fn Workspace.connection_reply(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !w.connection.accepts(e.token) { return false }
+    w.connection.done(w.prefs.ai(),e.token,ai_result(e))
+    if send("settingsVisible","")=="yes" { w.settings_form("") }
+    true
+}
+fn Workspace.ai_configure(mut w:Workspace,action:str) needs { Native } {
+    if action=="settings.ai.open" { w.settings_form("AI assistant");return }
+    let p=w.prefs.ai()
+    if action=="settings.ai.closed" { w.connection.changed(p,true);return }
+    if send("settingsVisible","")!="yes" || p.provider==.Off || !ai_address(p.provider,p.address) { return }
+    if w.connection.phase is .Working(t) {
+        if action=="settings.ai.stop" && t.kind==.Catalog {
+            cancel(t.token)
+            w.connection.phase=.Idle
+            w.settings_form("")
+        }
+        return
+    }
+    let op:AIOperation=.Models
+    let kind:AIAdmin=.Catalog
+    match action {
+        "settings.ai.fetch"=>{},
+        "settings.ai.forget"=>{
+            w.connection.phase=.Confirm(move p)
+            w.settings_form("")
+            return
+        },
+        "settings.ai.remove"=>{
+            if !(w.connection.phase is .Confirm(old) && old==p) { return }
+            kind=.Remove
+            op=.ForgetKey
+        },
+        "settings.ai.paste"=>{
+            let secret=send("clipboard","").trim()
+            if !ai_valid_key(secret) {
+                w.connection.phase=.Notice { profile:move p,message:"Copy a single API key first.",error:true }
+                w.settings_form("")
+                return
+            }
+            kind=.Save
+            op=.SaveKey(move secret)
+        },
+        _=>return,
+    }
+    let token=w.fresh()
+    let job=AIJob { profile:p.clone(),operation:move op }
+    let issue=job.launch(token)
+    w.connection.phase=if issue.is_empty() { .Working(AIConnectionTicket { token,profile:move p,kind }) }
+        else { .Notice { profile:move p,message:if send("web.offline","")=="yes" { move issue } else { "Could not start the connection." },error:true } }
+    w.settings_form("")
+}
+fn AIConnection.select(a:AIConnection,p:AIProfile,value:str) -> bool {
+    a.catalog is .Some(list) && list.account==p.account() && list.models.contains(value)
+}
+fn ai_text_default(name:str) -> str {
+    match name {
+        "ai_studio_endpoint"=>AIProvider.Studio.default_base(),
+        "ai_compatible_endpoint"=>AIProvider.Compatible.default_base(),
+        "ai_opencode_model"=>AIProvider.OpenCode.default_model(),
+        "ai_openai_model"=>AIProvider.OpenAI.default_model(),
+        _=>"",
+    }
+}
+fn ai_field_problem(key:str,raw:str) -> str {
+    if key.ends_with("_model") {
+        let value=raw.trim()
+        if value.is_empty() && (key=="ai_studio_model" || key=="ai_compatible_model") { return "" }
+        if !ai_identifier(value) { return "Enter a model ID. Use Keychain for API keys." }
+    }
+    if key.ends_with("_endpoint") {
+        let p:AIProvider=if key=="ai_studio_endpoint" { .Studio } else { .Compatible }
+        return AIProfile { provider:p,address:ai_base(raw) }.problem()
+    }
+    ""
+}
+
+fn ai_note(title:str,body:str,symbol:str="sparkles",error:bool=false) -> PrefRow {
+    PrefRow { kind:"ai_note",name:"ai.note.$symbol",group:"AI assistant",label:title.clone(),
+        value:body.clone(),labels:[symbol.clone()],low:if error { 1 } else { 0 } }
+}
+fn Workspace.ai_rows(w:Workspace,mut rows:Vec<PrefRow>) {
+    let p=w.prefs.ai()
+    let provider=p.provider
+    let a:view AIConnection=w.connection
+    let group="AI assistant"
+    let env=if p.address==provider.default_base() { provider.environment() } else { "" }
+    let about=match provider {
+        .Off=>"AI is off. Choose a provider to edit at the cursor and suggest Git messages. You review each change.",
+        .Studio=>"Connect to the local LM Studio server. Choose a model below, or leave the ID empty to use the only available model.",
+        .Compatible=>"Connect a Chat Completions server. Use an HTTPS base URL or an HTTP server on this Mac.",
+        .OpenAI=>"Send prompts and chosen context to api.openai.com. Responses use store=false. API charges may apply.",
+        .OpenCode=>"Use OpenCode Console credits at opencode.ai. Choose a paid Responses or Chat Completions model.",
+    }
+    rows.push(ai_note("Inline editing    ⌘I",about))
+    let git=PrefRow { group:group.clone(),name:"",label:"" }
+    for f in settings_fields() {
+        if f.group!=group { continue }
+        if f.name=="ai_commit_suggestions" { git=pref_row(f,w.prefs);continue }
+        if f.name=="ai_provider" { rows.push(pref_row(f,w.prefs));continue }
+        if provider==.Off { continue }
+        if f.name==provider.base_key() || f.name==provider.model_key() {
+            let row=pref_row(f,w.prefs)
+            if f.name==provider.model_key() && p.model.is_empty() { row.value="Automatic" }
+            rows.push(move row)
+        }
+    }
+    if provider!=.Off {
+        if a.catalog is .Some(list) && list.account==p.account() {
+            rows.push(PrefRow { group:group.clone(),name:"settings.ai.models",label:"Available models",kind:"choice",
+                choices:list.models.clone(),labels:list.models.clone(),value:if list.models.contains(p.model) { p.model.clone() } else { "Choose…" } })
+        }
+        let busy=a.phase is .Working(_)
+        let loading=a.phase is .Working(t) && t.kind==.Catalog
+        rows.push(PrefRow { group:group.clone(),name:if loading { "settings.ai.stop" } else { "settings.ai.fetch" },
+            kind:if busy && !loading { "inactive" } else { "action" },
+            label:"Connection",value:if loading { "Stop loading" } else { "Load models" } })
+        let confirm=a.phase is .Confirm(account) && account==p
+        let kind=if busy { "inactive" } else { "action" }
+        rows.push(PrefRow { group:group.clone(),kind:kind.clone(),name:"settings.ai.paste",label:"Save or replace API key",value:"From clipboard" })
+        rows.push(PrefRow { group:group.clone(),kind:move kind,name:if confirm { "settings.ai.remove" } else { "settings.ai.forget" },
+            label:"Forget API key",value:if confirm { "Confirm removal" } else { "Remove…" } })
+        let auth=if env.is_empty() { "Keys are stored in Keychain for this server only." } else { "Keychain takes priority over $env." }
+        let status=match a.phase {
+            .Working(t)=>match t.kind { .Catalog=>"Loading models…",.Save=>"Saving key…",.Remove=>"Removing key…" },
+            .Notice { message,.. }=>message.clone(),
+            .Confirm(_)=>"Remove this server’s key from Keychain?",
+            .Idle=>if provider is .Compatible | .Studio { "Optional authentication" } else { "Authentication" },
+        }
+        let error=a.phase is .Notice {error:true,..}
+        rows.push(if error { ai_note("Connection issue",status,"exclamationmark.triangle",true) } else { ai_note(status,auth,"key") })
+    }
+    rows.push(move git)
+    rows.push(ai_note("What gets sent","Git suggestions send staged changes or a file summary when you focus an empty message. Inline edits send the context you choose.","hand.raised"))
+}
+
+fn ai_note_lines(text:str,width:f32) -> Vec<str> {
+    let columns=std.num.max(16u64,(ui.nonneg_f32(width-76.0)/6.35).to_u64())
+    let rows:Vec<str>=[]
+    let line=""
+    for part in text.split(" ") {
+        if !line.is_empty() && line.char_count()+part.char_count()+1>columns {
+            rows.push(move line)
+            line=""
+        }
+        if !line.is_empty() { line.push(" ") }
+        line.push(part)
+    }
+    if !line.is_empty() { rows.push(move line) }
+    move rows
+}
+fn Sheet.ai_notice(mut sh:Sheet,f:PrefRow,y:f32,h:f32,c:Swatches) {
+    let tint=if f.low==1 { c.error } else { c.accent }
+    let area=rect(7.0,y+4.0,sh.bounds.w-17.0,h-8.0)
+    sh.fill(area,tint.with_alpha(0.074),10.0)
+    sh.symbol(rect(16.0,y+9.0,22.0,19.0),f.labels[0],tint,13.0)
+    sh.text(rect(45.0,y+8.0,area.w-49.0,20.0),f.label,c.ink,12.4,ui.FACE_SEMIBOLD)
+    let top=y+27.0
+    for line in ai_note_lines(f.value,sh.bounds.w) {
+        sh.text(rect(45.0,top,area.w-49.0,16.0),line,c.ink.with_alpha(0.83),11.8)
+        top+=16.0
+    }
+}

@@ -1,0 +1,89 @@
+namespace tiptoptyp
+
+test "AI routes bind built-in credentials and opt in to loopback endpoints only by numeric port" {
+    let prefs=Preferences {}
+    assert prefs.ai().provider==.Off && !prefs.ai().problem().is_empty()
+    prefs.set("ai_provider",.Str("LM Studio"))
+    prefs.set("ai_studio_endpoint",.Str("http://localhost:4300/v1/"))
+    let a=prefs.ai()
+    assert a.problem().is_empty() && a.endpoint(false)=="http://127.0.0.1:4300/v1/chat/completions"
+    for addr in ["http://127.0.0.1:0/v1","http://127.0.0.1:65536/v1","http://127.0.0.1.example.com:90",
+            "https://my.example.org/v1","http://127.0.0.1:80@evil.org/v1","http://user@127.0.0.1:1234/v1","http://127.0.0.1:1234/../x"] {
+        assert !ai_address(.Studio,addr)
+    }
+    assert !ai_address(.OpenAI,a.address) && !ai_address(.OpenCode,"https://api.openai.com/v1")
+    assert ai_address(.Compatible,"https://api.example.org/openai/v1")
+    for addr in ["https://10.10.0.1/v1","https://api.example.org/?token=secret","http://example.org","https://user:key@host.example.org/v1"] {
+        assert !ai_address(.Compatible,addr)
+    }
+    prefs.set("ai_provider",.Str("OpenAI"))
+    let open=prefs.ai()
+    assert open.wire()==.Responses && open.endpoint(false)=="https://api.openai.com/v1/responses"
+    prefs.set("ai_provider",.Str("OpenCode"))
+    assert prefs.ai().endpoint(false)=="https://opencode.ai/inference/openai/v1/responses"
+    prefs.set("ai_opencode_model",.Str("kimi-k3"))
+    assert prefs.ai().endpoint(false)=="https://opencode.ai/inference/openai/v1/chat/completions"
+    prefs.set("ai_provider",.Str("Unknown"))
+    assert prefs.ai().provider==.Off
+}
+
+test "AI Keychain scopes distinguish providers and endpoints with no plaintext settings" {
+    provide { ui.desktop.CredentialHost.Memory } {
+        let p=AIProfile {provider:.Studio,address:AIProvider.Studio.default_base()}
+        let other=AIProfile {provider:.Studio,address:"http://127.0.0.1:2222/v1"}
+        let alt=AIProfile {provider:.Compatible,address:p.address.clone()}
+        assert ai_read_key(p)==.Some("")
+        assert ai_write_key(p,"two keys") is .Failed(_)
+        assert ai_write_key(p,"test\ninjected") is .Failed(_)
+        assert ai_write_key(p,"  test-key-one\n")==.Saved
+        assert ai_read_key(p)==.Some("test-key-one") && ai_read_key(other)==.Some("") && ai_read_key(alt)==.Some("")
+        assert ai_write_key(p,"test-key-two")==.Saved && ai_read_key(p)==.Some("test-key-two")
+        assert !std.json.encode(p).contains("test-key")
+        ui.desktop.MemoryCredentialCtrl.set_next_error(.Some(.AccessDenied))
+        assert ai_read_key(p).is_none()
+        assert ai_forget_key(p)==.Removed && ai_forget_key(p)==.Removed && ai_read_key(p)==.Some("")
+    }
+}
+test "AI completion decodes assistant text only and rejects partial, tool and refusal output" {
+    let result=parse(r#"{"status":"completed","output":[{"type":"reasoning","text":"hidden"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"x"},{"type":"output_text","text":" α"}]}]}"#)
+    assert ai_completion(.Responses,result)==.Suggestion("x α")
+    let chat=parse(r#"{"choices":[{"finish_reason":"stop","message":{"role":"assistant","reasoning_content":"hidden","content":"<think>private</think>\nAnswer"}}]}"#)
+    assert ai_completion(.Chat,chat)==.Suggestion("Answer")
+    let refusal=parse(r#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"no"}]}]}"#)
+    assert ai_completion(.Responses,refusal) is .Failed(_)
+    assert ai_completion(.Responses,parse(r#"{"status":"incomplete","output_text":"PART"}"#)) is .Failed(_)
+    for reason in ["length","content_filter","tool_calls",""] {
+        let truncated=parse("{\"choices\":[{\"finish_reason\":\"$reason\",\"message\":{\"content\":\"PART\",\"role\":\"assistant\"}}]}")
+        assert ai_completion(.Chat,truncated) is .Failed(_)
+    }
+    let data=parse(r#"{"data":[{"id":"embedding-v1"},{"id":"test"},{"id":"test"},{"id":"two words"},{"id":"test-2"}]}"#)
+    assert ai_models(data)==.Models(["test","test-2"])
+    let catalog=parse(r#"{"data":[{"id":"gpt-5.4-mini","api":{"responses":{}}},{"id":"qwen","api":{"messages":{}}},{"id":"kimi-k3","api":{"chat-completions":{}}},{"id":"gpt-image-2"},{"id":"chat-free"}]}"#)
+    assert ai_models(catalog,.OpenCode)==.Models(["gpt-5.4-mini","kimi-k3"])
+    let profile=AIProfile {provider:.OpenAI,model:"gpt-5.4-mini",address:AIProvider.OpenAI.default_base()}
+    let req=AIRequest {task:.Rewrite,input:"quote \" and slash \\ and 二"}
+    let posted=parse(req.encode(profile))
+    assert string(posted,"input")==req.input && field(posted,"store").as_bool()==.Some(false)
+}
+
+test "AI catalog admits one reply for its account and retires it when credentials change" {
+    let p=AIProfile { provider:.Studio,model:"test",address:AIProvider.Studio.default_base() }
+    let b=AIProfile { provider:.OpenCode,address:AIProvider.OpenCode.default_base() }
+    let a=AIConnection { phase:.Working(AIConnectionTicket { token:3,profile:p.clone(),kind:.Catalog }) }
+    a.done(p,2,.Models(["stale"]))
+    assert a.accepts(3) && a.catalog.is_none()
+    a.done(p,3,.Models(["test"]))
+    assert a.select(p,"test") && !a.select(b,"test") && !a.select(p,"unlisted")
+    a.done(p,3,.Models(["late"]))
+    assert a.select(p,"test") && !a.select(p,"late")
+    a.phase=.Working(AIConnectionTicket { token:4,profile:p.clone(),kind:.Catalog })
+    a.done(p,4,.Failed("Unavailable"))
+    assert a.select(p,"test") && a.phase is .Notice {error:true,..}
+    a.phase=.Working(AIConnectionTicket { token:5,profile:p.clone(),kind:.Save })
+    a.done(b,5,.Saved)
+    assert a.phase is .Idle && !a.select(b,"test")
+    a.phase=.Working(AIConnectionTicket { token:6,profile:p.clone(),kind:.Remove })
+    a.done(p,6,.Removed)
+    assert a.catalog.is_none()
+    assert !ai_identifier("sk-test") && !ai_identifier("sk_fake") && ai_identifier("openai/gpt-5.4-mini")
+}
