@@ -2458,9 +2458,11 @@ the textures on success or failure, leaving the editor's geometry intact.
 
 A capture reserves a private staging file in the selected directory. The
 renderer writes only the requested viewport. Publication checks the PNG
-signature, ownership and link count. Timestamped requests use exclusive
-rename. Latest mode can replace a previous PNG only within the separate
-Blood gallery. A failed render releases the reservation and staging file.
+signature, ownership and link count. A timestamped capture uses exclusive
+rename. On a name collision it retries publication up to 32 times with
+fresh serial numbers, preserving both the staged frame and the existing
+file. Latest mode can replace a previous PNG only within the separate
+Blood gallery. Failure releases the reservation and removes the staging file.
 
 Settings explanations start with a row and its current rectangle. A new
 hover receives a serial from the window. Only the matching delayed reply

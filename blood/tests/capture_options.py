@@ -37,6 +37,18 @@ def run(opts, base, *arguments, code=0, env=None):
     return paths
 
 
+def concurrent_publication(base, first, second):
+    probe = base / "capture-conflict"
+    source = Path(__file__).resolve().with_name("capture_conflict.m")
+    subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Werror", "-O2", "-Wl,-dead_strip",
+                    source, "-framework", "Foundation", "-framework", "CoreGraphics", "-liconv", "-o", probe],
+                   check=True, timeout=30)
+    result = subprocess.check_output([probe, first, second], text=True, cwd=base, timeout=10)
+    path = Path(result.strip())
+    assert path.parent == base / ".tiptoptyp/screenshots/blood" and image(path) == image(second)
+    print("PASS two simultaneous numbered captures preserve both images", flush=True)
+
+
 def queue(opts, base):
     args = ["--ui-screenshot-step", "ocean-light, settings-window, off, 0",
             "--ui-screenshot-step=forest-dark, main, 0, 0",
@@ -55,6 +67,7 @@ def queue(opts, base):
     single, = run(opts, base, "--ui-theme=ocean-light", "--ui-theme-invert", "--ui-theme-hue-shift=-45",
                   "--ui-snapshot-scene=settings-window", "--ui-screenshot-settle=0")
     assert image(single) == image(c)
+    concurrent_publication(base, a, b)
     print("PASS ordered batch, fresh themes, exact transformed pixels, repeated latest name and detached preview", flush=True)
     one, two = run(opts, base, "--no-ui-screenshots", "--ui-screenshots", "--ui-screenshot", "main:My view",
                    "--ui-screenshot=Settings:Notes / A", "--ui-screenshot-subdir", "screenshots/a b/QA",

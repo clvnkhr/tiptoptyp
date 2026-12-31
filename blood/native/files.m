@@ -363,8 +363,13 @@ static NSString *importTheme(NSString *path) {
 // in the same directory, never following a user-supplied directory symlink.
 static NSString *reservedPNG, *captureName;
 static int captureFolder = -1;
-static BOOL captureLatest;
+// A nil label denotes the explicit, replaceable latest name.
+static NSString *numberedLabel;
 static unsigned long long captureSerial;
+static NSString *nextCaptureName(void) {
+    return [NSString stringWithFormat:@"%013llu-%04llu-%@.png",
+        (unsigned long long)(NSDate.date.timeIntervalSince1970 * 1000),++captureSerial,numberedLabel];
+}
 static BOOL pngComponent(NSString *name) {
     NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789-"];
     return name.length && [name rangeOfCharacterFromSet:allowed.invertedSet].location == NSNotFound;
@@ -395,10 +400,8 @@ static NSString *capturePath(TTDict spec, NSString *label) {
     close(fd);
     captureFolder = parent;
     reservedPNG = [dir stringByAppendingPathComponent:tmp];
-    captureLatest = latest;
-    captureName = latest ? [NSString stringWithFormat:@"%@--%@.png",label,variant] :
-        [NSString stringWithFormat:@"%013llu-%04llu-%@.png",
-            (unsigned long long)(NSDate.date.timeIntervalSince1970 * 1000),++captureSerial,label];
+    numberedLabel = latest ? nil : label;
+    captureName = latest ? [NSString stringWithFormat:@"%@--%@.png",label,variant] : nextCaptureName();
     return reservedPNG;
 }
 static BOOL ownedPNG(int parent, const char *name, BOOL writing) {
@@ -418,7 +421,15 @@ static NSString *finishCapture(NSString *path, BOOL success) {
     NSString *result = @"";
     if (success && ownedPNG(captureFolder,tmp,YES)) {
         int status = renameatx_np(captureFolder,tmp,captureFolder,name,RENAME_EXCL);
-        if (status && errno == EEXIST && captureLatest && ownedPNG(captureFolder,name,NO)) {
+        // Two CLI processes can reach the same label and serial in one
+        // millisecond. Keep the completed image and retry only the exclusive
+        // publication, without inspecting or overwriting the winning file.
+        if (numberedLabel) {
+            for (int retry = 0; status && errno == EEXIST && retry < 32; ++retry) {
+                captureName = nextCaptureName();
+                status = renameatx_np(captureFolder,tmp,captureFolder,captureName.fileSystemRepresentation,RENAME_EXCL);
+            }
+        } else if (status && errno == EEXIST && ownedPNG(captureFolder,name,NO)) {
             status = renameat(captureFolder,tmp,captureFolder,name);
         }
         if (!status) result = [path.stringByDeletingLastPathComponent stringByAppendingPathComponent:captureName];
@@ -426,7 +437,7 @@ static NSString *finishCapture(NSString *path, BOOL success) {
     if (!result.length) unlinkat(captureFolder,tmp,0);
     close(captureFolder);
     captureFolder = -1;
-    reservedPNG = captureName = nil;
+    reservedPNG = captureName = numberedLabel = nil;
     return result;
 }
 

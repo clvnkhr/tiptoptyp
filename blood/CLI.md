@@ -321,6 +321,8 @@ blood/out/ttt --ui-screenshot-exit --ui-screenshot-latest \
 Captures default to `.tiptoptyp/screenshots/blood` in the working directory.
 The subdirectory flag selects a relative directory inside `.tiptoptyp`.
 A normal filename includes milliseconds, a request number and the view label.
+If two sessions choose the same filename, the second keeps its rendered
+image and tries the next number. Each session reports its own final path.
 Latest mode requires a named theme or step and replaces the corresponding
 PNG under `.tiptoptyp/screenshots/blood/latest`, separate from the Rust gallery.
 A later subdirectory flag switches back to timestamped files. Each request
