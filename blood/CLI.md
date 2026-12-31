@@ -565,6 +565,12 @@ for that isolated stage. Tint-only changes leave this count alone.
 radius divided by 50. At most one is active. In the native probe,
 `blurRadius` reports the applied radius and `tintedFrost` detects an
 unwanted material view.
+`white_level_percent` is null during normal presentation, when the effect
+is off or at zero strength, and during full screen. With **Reduce HDR
+highlights** active, it gives the chosen white level (50–100). The raw
+Metal PNG includes the shared tint. The probe's `--chart` output includes
+the native attenuation layer over a fixed gradient. It cannot reproduce
+display brightness or sample another window.
 `effect_from` and `effect_to` describe the strength at each end of the fade.
 `effect_vertical` selects top-to-bottom or left-to-right, independently of
 the tint direction. Results include raw and inspected paths in

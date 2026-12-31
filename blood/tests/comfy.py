@@ -1,8 +1,9 @@
 """Measure actual RGBA coverage, including paper under a translucent gradient."""
 
 import argparse
+import json
 from collections import Counter
-from document import configure, workspace
+from document import configure, wait_for, workspace
 from resize import settled
 from window_alignment import PROFILE, pixels
 
@@ -56,6 +57,9 @@ def measure(s, opts, label, shared=True, tinted=False):
             assert abs(src[3] - 255 * b["start"]) <= 1, (label, samples, b)
         if shared:
             assert src == paper, (label, samples)
+            if b["white_level_percent"] == 75 and not b["dark"] and src[3] > 0:
+                # At ten percent opacity, 75% linear white is ~225 sRGB.
+                assert 220 <= max(src[:3]) <= 230, (label, samples)
         else:
             assert paper[3] == 255, (label, samples)
             if tinted:
@@ -110,8 +114,40 @@ def clear_backdrop(opts, engine):
                 )
                 alpha = body.most_common(1)[0][0]
                 assert abs(alpha - 255 * b["start"]) <= 1, (label, body.most_common(4))
+                assert b["white_level_percent"] is None
+                s.button("Reduce HDR highlights")
+
+                def white_level():
+                    return s.post("frame")["frame"]["backdrop"]["white_level_percent"]
+
+                wait_for("reduce brightness", lambda: white_level() == 80)
+                control = next(c for c in s.post("controls")["controls"]
+                               if c["hint"] == "Background white level" and c["name"] == "settings.slider")
+                s.post("click", control["x"], control["y"])
+                wait_for("set background white", lambda: white_level() == 75)
                 s.key("cmd+w")
+                wait_for("shared editor limit", lambda: white_level() == 75)
+                toned = measure(s, opts, label + "-limited")
+                assert toned == dict(b, white_level_percent=75)
+                if theme == "Light" and opacity == 10:
+                    s.trigger("preview.popout")
+                    assert s.post("preview-window", "frame")["frame"]["backdrop"] == toned
+                    s.post("preview-window", "close")
+                    for _ in range(2):
+                        s.trigger("window.toggle_fullscreen")
+                        assert white_level() is None
+                        s.key("cmd+ctrl+f")
+                        assert white_level() == 75
+                    saved = json.loads(json.loads((s.path.parent / "prefs/app.ron").read_text())["tiptoptyp.settings.v1"])
+                s.key("cmd+,")
+                s.button("Reduce HDR highlights")
+                wait_for("restore native range", lambda: white_level() is None)
+                s.key("cmd+w")
+                wait_for("editor returns to normal", lambda: white_level() is None)
                 assert s.source() == TYPST
+    with workspace("Reopen.typ", TYPST, opts, profile=saved) as fresh:
+        assert fresh.post("frame")["frame"]["backdrop"]["white_level_percent"] == 75
+    print("PASS background white level, detached preview, fullscreen, restoration and restart", flush=True)
 
 
 def check(opts):

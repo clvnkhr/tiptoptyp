@@ -25,6 +25,7 @@ PATCHES = (("pkg/ui/mac/shell_mac.m", ROOT / "patches/ui-clear.patch"),
            ("pkg/ui/mac/shell_mac.m", ROOT / "patches/ui-native-scroll.patch"),
            ("pkg/ui/host/abi.blood", ROOT / "patches/ui-scroll-host.patch"),
            ("pkg/ui/mac/shell_mac.m", ROOT / "patches/ui-soft-blur.patch"),
+           ("pkg/ui/host/abi.blood", ROOT / "patches/ui-backdrop-host.patch"),
            ("pkg/ui/window/shell.blood", ROOT / "patches/ui-native-image.patch"),
            ("pkg/ui/terminal/render.blood", ROOT / "patches/terminal-glyphs.patch"))
 

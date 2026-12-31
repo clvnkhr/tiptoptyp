@@ -139,14 +139,18 @@ fn SettingsPane.row_top(p:SettingsPane,pos:u64) -> f32 {
 struct PaperSwatch { bg:ui.Color=ui.Color.clear(),fg:ui.Color=ui.Color.clear() }
 fn page_sample(theme:Theme,prefs:Preferences) -> PaperSwatch {
     let (bg,fg)=page_colors(theme,prefs)
-    PaperSwatch { bg:ui.Color.srgb(bg[0].to_u8(),bg[1].to_u8(),bg[2].to_u8(),1.0),
-        fg:ui.Color.srgb(fg[0].to_u8(),fg[1].to_u8(),fg[2].to_u8(),1.0) }
+    let paper=if shared_background(theme,prefs) { ui.Color.clear() } else {
+        ui.Color.srgb(bg[0].to_u8(),bg[1].to_u8(),bg[2].to_u8(),1.0)
+    }
+    PaperSwatch { bg:paper,fg:ui.Color.srgb(fg[0].to_u8(),fg[1].to_u8(),fg[2].to_u8(),1.0) }
 }
 fn Sheet.page_sample(mut sh:Sheet,y:f32,c:Swatches,paper:PaperSwatch) {
     let x=sh.bounds.w-114.0
     let r=rect(x,y+7.0,90.0,120.0)
-    sh.fill(rect(x,y+9.0,90.0,120.0),c.ink.with_alpha(0.10),5.0)
-    sh.fill(r,paper.bg,5.0)
+    if paper.bg.a>0.0 {
+        sh.fill(rect(x,y+9.0,90.0,120.0),c.ink.with_alpha(0.10),5.0)
+        sh.fill(r,paper.bg,5.0)
+    }
     sh.stroke(r,c.muted.with_alpha(0.3),5.0)
     sh.text(rect(x+9.0,y+17.0,77.0,16.0),"Energy estimate",paper.fg,9.0,ui.FACE_SEMIBOLD)
     sh.text(rect(x+9.0,y+35.0,74.0,14.0),"Let A generate a",paper.fg,8.8)
@@ -157,6 +161,17 @@ fn Sheet.page_sample(mut sh:Sheet,y:f32,c:Swatches,paper:PaperSwatch) {
         sh.fill(rect(x+10.0+12.0*a,y+102.0-3.5*a,9.0,6.0+3.5*a),c.accent.with_alpha(0.44+0.11*a),1.5)
     }
     sh.text(rect(x+8.0,y+111.0,74.0,12.0),"1",paper.fg,7.0,ui.FACE_REGULAR,.Center)
+}
+test "the Settings page sample shares editor white level and alpha only for matching Comfy paper" {
+    let t=default_palette()
+    let p=Preferences {}
+    p.put("window_background.reduce_hdr_highlights",.Bool(true))
+    assert page_sample(t,p).bg.a==0.0
+    p.put("comfy_background",.Bool(false))
+    assert page_sample(t,p).bg.a==1.0
+    p.put("comfy_background",.Bool(true))
+    p.put("document_theme",.Str(if t.dark { "Light" } else { "Dark" }))
+    assert page_sample(t,p).bg.a==1.0 && shared_background(t,p,true)
 }
 test "Settings keeps search and sidebar clear of the title area with room for a compact form" {
     for size in [rect(0.0,0.0,360.0,280.0),rect(0.0,0.0,730.0,560.0),rect(0.0,0.0,480.0,320.0)] {

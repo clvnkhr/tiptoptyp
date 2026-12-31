@@ -31,6 +31,7 @@ def measure(binary, event, actual, controls, heading):
     assert actual["alpha"] == int(not frame["transparent"])
     assert math.isclose(actual["glass"], frame["backdrop"]["glass"], abs_tol=.001)
     b = frame["backdrop"]
+    assert actual["whiteLevel"] == (b["white_level_percent"] or 0)
     assert not actual["tintedFrost"] and actual["blurRadius"] == round(b["frost"]*50), actual
     assert not (b["glass"] and b["frost"])
     assert actual["mask"] == (b["effect_from"] != b["effect_to"])
@@ -219,6 +220,14 @@ def check(opts):
             slider(s, opacity)
             current = snap(f"soft-{opacity}", "settings")
             assert current["backdrop"]["frost"] == b["frost"] > 0
+        s.button("Reduce HDR highlights")
+        wait_for("SDR mode", lambda: s.post("frame")["frame"]["backdrop"]["white_level_percent"] == 80)
+        for name in ("Soft blur", "Glass", "Off", "Soft blur"):
+            s.button(name)
+            current = snap("range-" + name.lower().replace(" ", "-"), "settings")
+            assert current["backdrop"]["white_level_percent"] == (None if name == "Off" else 80)
+        s.button("Reduce HDR highlights")
+        wait_for("automatic range", lambda: s.post("frame")["frame"]["backdrop"]["white_level_percent"] is None)
         s.post("resize", 360, 458)
         snap("narrow", "settings")
         s.button("settings.group")

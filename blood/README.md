@@ -1372,6 +1372,17 @@ system. No pixels behind the app are read. A missing variable blur filter
 falls back to uniform blur at the stronger endpoint. If the system cannot
 set that radius, the clear window keeps the requested tint alone.
 
+Turn on **Settings → Appearance → Window → Reduce HDR highlights**
+if bright windows show through too strongly. **Background white level**
+starts at 80% and accepts 50–100%. The setting applies while Soft blur
+or Glass is active. It requests standard dynamic range where supported,
+limits bright colors in the shared tint and attenuates the background
+behind it. At 100% the range request remains and attenuation stops.
+The editor and matching Comfy paper, including the Appearance sample,
+share this setting. Text, images and opaque document fills keep their
+colors. Switching reduction off restores native presentation. This
+control leaves display settings unchanged.
+
 With **Comfy background** and matching
 light or dark pages the paper shares the editor’s window tint, including
 its opacity and fade. Document ink and colored page fills stay visible.

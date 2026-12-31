@@ -50,6 +50,8 @@ fn SettingsPane.refresh(mut p:SettingsPane) {
         if f.kind=="guide" || f.kind=="ai_note" && !query.is_empty() { continue }
         if query.is_empty() {
             if f.group!=p.group || f.kind=="reference" { continue }
+            if f.name=="window_background.white_level_percent" && p.focused_row()!=f.name &&
+                !p.data.rows.any({ r=>r.name=="window_background.reduce_hdr_highlights" && r.value=="On" }) { continue }
             if f.name=="window_background.opacity_end_percent" || f.name=="window_background.blur_end_radius" {
                 let key=if f.name.ends_with("radius") { "window_background.blur_fade" } else { "window_background.transparency_fade" }
                 if p.focused_row()!=f.name && p.data.rows.any({ r=>r.name==key && r.value=="none" }) { continue }

@@ -2167,6 +2167,14 @@ the stronger uniform radius. If the system lacks both interfaces, the
 window keeps the requested tint alone. Leaving Soft blur or closing the
 window detaches the filter and clears the radius. Off retains the
 material choice and both strength settings.
+A stage retains the original palette color separately from its rendered
+tint. With HDR reduction enabled, the host applies the effective white
+level and the material in one update. Standard range and the neutral
+layer below Metal are active only for a nonzero effect. The stage limits
+bright tint components proportionally, preserving their alpha. Matching
+Comfy paper uses that same tint. The document raster and syntax colors
+are independent. At 100% only the standard range request remains. Leaving
+the effect removes the layer and restores automatic tone mapping.
 An accepted full-screen notification suspends both effects and removes
 the traffic-light inset. Leaving full screen reapplies the latest requested
 values, even if the preferences changed while full screen was active.

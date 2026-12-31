@@ -74,7 +74,42 @@ static bool verify_soft(MacShell *s, CGFloat from, CGFloat to, bool vertical) {
     return true;
 }
 
-static bool verify_backing(uint64_t host, bool dark, bool clear, float from, float to, bool vertical, bool frost) {
+static bool verify_range(MacShell *s, uint64_t white) {
+    if (s->range_limited != (white != 0) || s->white_level != white) return false;
+    CAMetalLayer *metal = (CAMetalLayer *)s->metal_view.layer;
+    if (!metal || metal.wantsExtendedDynamicRangeContent) return false;
+    if (@available(macOS 15.0, *)) {
+        if (![metal.toneMapMode isEqual:(white ? CAToneMapModeIfSupported : CAToneMapModeAutomatic)]) return false;
+    }
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        if (![metal.preferredDynamicRange isEqual:CADynamicRangeStandard] ||
+            metal.contentsHeadroom != (white ? 1.0 : 0.0)) return false;
+    }
+#endif
+    NSView *shade = s->backdrop_shade;
+    if (!white || white == 100) return !shade;
+    NSView *root = s->window.contentView;
+    NSArray *views = root.subviews;
+    NSUInteger slot = [views indexOfObject:shade];
+    if (!shade || shade.hidden || shade.superview != root || !CGRectEqualToRect(shade.frame, root.bounds) ||
+        slot >= [views indexOfObject:s->metal_view] || (s->glass_view && slot <= [views indexOfObject:s->glass_view]) ||
+        [shade hitTest:NSMakePoint(5,5)] || shade.isAccessibilityElement) return false;
+    // Render the actual native attenuation layer on a known white target.
+    // Neither the display nor other windows are read.
+    uint8_t pixel[4] = {};
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(pixel,1,1,8,4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) return false;
+    CGContextSetRGBFillColor(ctx,1,1,1,1);
+    CGContextFillRect(ctx,CGRectMake(0,0,1,1));
+    [shade.layer renderInContext:ctx];
+    CGContextRelease(ctx);
+    return pixel[0]==pixel[1] && pixel[1]==pixel[2] && pixel[3]==255 && fabs(pixel[0]-white*2.55) <= 1;
+}
+
+static bool verify_backing(uint64_t host, bool dark, bool clear, float from, float to, bool vertical, bool frost, uint64_t white) {
     float glass = fmaxf(from,to);
     GlassKnobs first = {.glass_opacity = frost ? 0 : from, .frost_opacity = frost ? from : 0,
                          .style = clear ? GlassStyle_Clear : GlassStyle_Regular,
@@ -83,12 +118,13 @@ static bool verify_backing(uint64_t host, bool dark, bool clear, float from, flo
     if (frost) last.frost_opacity = to;
     else last.glass_opacity = to;
     GlassKnobs samples[4] = {first, vertical ? first : last, vertical ? last : first, last};
-    if (!blood_ui_set_theme(host, !dark) || !blood_ui_set_glass(host, samples, from == to ? 1 : 4)) return false;
+    if (!blood_ui_set_theme(host, !dark) || !blood_ui_set_backdrop(host, samples, from == to ? 1 : 4, white)) return false;
     BORROW_SHELL(s, host);
     if (!s || !s->window || s->window.visible || s->window.keyWindow ||
         s->metal_view.layer.opaque || s->content_bg.hidden != clear ||
         s->window.opaque == clear || s->window.backgroundColor.alphaComponent != (clear ? 0 : 1) ||
         ![s->window.appearance.name isEqualToString:(dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)]) return false;
+    if (!verify_range(s,white)) { fprintf(stderr,"Native white level failed at %llu\n",white); return false; }
     if (frost && glass > 0.002f) return verify_soft(s,from,to,vertical);
     if (s->blur_radius || s->blur_fade || !verify_gradient(s, from, to, vertical)) return false;
     NSView *selected = s->glass_view;
@@ -137,20 +173,26 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     bool dark=[b[@"dark"] boolValue], clear=[frame[@"transparent"] boolValue];
     float from=[b[@"effect_from"] floatValue], to=[b[@"effect_to"] floatValue];
     bool vertical=[b[@"effect_vertical"] boolValue];
-    if (!verify_backing(host, false, true, 0, 0, false, false) || !verify_backing(host, true, false, 0, 0, false, false) ||
-        !verify_backing(host, true, true, 0.6f, 0.6f, false, false) || !verify_backing(host, false, true, 0.7f, 0, true, false) ||
-        !verify_backing(host, false, true, 0, 0.5f, false, false) || !verify_backing(host, true, true, 0.3f, 0.8f, true, false) ||
-        !verify_backing(host, true, true, 0, 0, false, false) || !verify_backing(host, true, false, 0, 0, false, false) ||
-        !verify_backing(host, false, true, 0.5f, 0.5f, false, true) ||
-        !verify_backing(host, true, true, 0.5f, 0.5f, false, true) ||
-        !verify_backing(host, true, true, 0.6f, 0.6f, false, true) ||
-        !verify_backing(host, false, true, 1.0f, 1.0f, false, true) ||
-        !verify_backing(host, true, true, 1.0f, 1.0f, false, true) ||
-        !verify_backing(host, false, true, 0.7f, 0, true, true) ||
-        !verify_backing(host, true, true, 0, 0.5f, false, false) ||
-        !verify_backing(host, false, true, 0, 0.5f, false, true) ||
-        !verify_backing(host, true, true, 0.3f, 0.8f, true, true) ||
-        !verify_backing(host, dark, clear, from, to, vertical, [b[@"frost"] floatValue] > 0)) {
+    uint64_t white=[b[@"white_level_percent"] isKindOfClass:NSNumber.class] ? [b[@"white_level_percent"] unsignedLongLongValue] : 0;
+    if (!verify_backing(host, false, true, 0, 0, false, false, 0) || !verify_backing(host, true, false, 0, 0, false, false, 0) ||
+        !verify_backing(host, true, true, 0.6f, 0.6f, false, false, 0) || !verify_backing(host, false, true, 0.7f, 0, true, false, 0) ||
+        !verify_backing(host, false, true, 0, 0.5f, false, false, 0) || !verify_backing(host, true, true, 0.3f, 0.8f, true, false, 0) ||
+        !verify_backing(host, true, true, 0, 0, false, false, 0) || !verify_backing(host, true, false, 0, 0, false, false, 0) ||
+        !verify_backing(host, false, true, 0.5f, 0.5f, false, true, 0) ||
+        !verify_backing(host, true, true, 0.5f, 0.5f, false, true, 0) ||
+        !verify_backing(host, true, true, 0.6f, 0.6f, false, true, 0) ||
+        !verify_backing(host, false, true, 1.0f, 1.0f, false, true, 0) ||
+        !verify_backing(host, true, true, 1.0f, 1.0f, false, true, 0) ||
+        !verify_backing(host, false, true, 0.7f, 0, true, true, 0) ||
+        !verify_backing(host, true, true, 0, 0.5f, false, false, 0) ||
+        !verify_backing(host, false, true, 0, 0.5f, false, true, 0) ||
+        !verify_backing(host, true, true, 0.3f, 0.8f, true, true, 0) ||
+        !verify_backing(host, false, true, 0.5f, 0.5f, false, true, 80) ||
+        !verify_backing(host, false, true, 0.5f, 0.5f, false, true, 75) ||
+        !verify_backing(host, true, true, 0.6f, 0, true, true, 50) ||
+        !verify_backing(host, false, true, 0, 0.5f, false, false, 75) ||
+        !verify_backing(host, true, true, 0.6f, 0.6f, false, false, 100) ||
+        !verify_backing(host, dark, clear, from, to, vertical, [b[@"frost"] floatValue] > 0, white)) {
         fprintf(stderr, "Blood UI backing transition failed\n");
         return nil;
     }
@@ -160,15 +202,17 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     [root.superview layoutSubtreeIfNeeded];
     CGFloat w=NSWidth(root.bounds), h=NSHeight(root.bounds);
     CGFloat height=full ? 0 : h-NSHeight(window.contentLayoutRect);
-    if (s->glass_mask || s->blur_fade) {
+    if (s->glass_mask || s->blur_fade || s->backdrop_shade) {
         NSRect initial = window.frame;
         [window setFrame:NSInsetRect(initial, 9, 7) display:NO];
         [root.superview layoutSubtreeIfNeeded];
-        if (NSWidth(root.bounds) == w || !(s->blur_fade ? verify_soft(s,from,to,vertical) : verify_gradient(s,from,to,vertical))) return nil;
+        if (NSWidth(root.bounds) == w || !verify_range(s,white) ||
+            !([b[@"frost"] floatValue] > 0 ? verify_soft(s,from,to,vertical) : verify_gradient(s,from,to,vertical))) return nil;
         [window setFrame:initial display:NO];
         [root.superview layoutSubtreeIfNeeded];
         if (NSWidth(root.bounds) != w || NSHeight(root.bounds) != h ||
-            !(s->blur_fade ? verify_soft(s,from,to,vertical) : verify_gradient(s,from,to,vertical))) return nil;
+            !verify_range(s,white) ||
+            !([b[@"frost"] floatValue] > 0 ? verify_soft(s,from,to,vertical) : verify_gradient(s,from,to,vertical))) return nil;
     }
     CGImageSourceRef stream=CGImageSourceCreateWithURL((__bridge CFURLRef)source,NULL);
     if (!stream) return nil;
@@ -192,7 +236,10 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     CGContextAddPath(ctx,mask);
     CGPathRelease(mask);
     CGContextClip(ctx);
-    if (chart) draw_chart(ctx,root.bounds,dark);
+    if (chart) {
+        draw_chart(ctx,root.bounds,dark);
+        [s->backdrop_shade.layer renderInContext:ctx];
+    }
     CGContextDrawImage(ctx,root.bounds,image);
     CGImageRelease(image);
     NSMutableArray *positions=[NSMutableArray array];
@@ -233,7 +280,7 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     if (![data writeToURL:output options:NSDataWritingWithoutOverwriting error:NULL]) return nil;
     return @{@"raw":source.path, @"path":output.path, @"centersAndSizes":positions, @"titleHeight":@(height),
              @"alpha":@(window.backgroundColor.alphaComponent), @"glass":@(s->glass_view.alphaValue),
-             @"blurRadius":@(blur_radius(s)), @"tintedFrost":@(s->frost_view != nil),
+             @"whiteLevel":@(s->white_level), @"blurRadius":@(blur_radius(s)), @"tintedFrost":@(s->frost_view != nil),
              @"simulatedFullscreen":@(full), @"mask":@(s->glass_mask != nil || s->blur_fade != nil), @"nativeGlass":@(s->glass_native), @"visible":@(window.visible), @"fits":@(fits),
              @"conflicts":frame[@"conflicts"], @"fixture":chart?@"gradient":@"transparent"};
 }

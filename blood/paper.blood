@@ -318,6 +318,9 @@ fn rgb(t:Theme,name:str) -> Vec<u64> {
 fn page_dark(t:Theme,prefs:Preferences) -> bool {
     match prefs.text("document_theme","FollowInterface") { "Light"=>false,"Dark"=>true,_=>t.dark }
 }
+fn shared_background(t:Theme,prefs:Preferences,inverted:bool=false) -> bool {
+    prefs.enabled("comfy_background",true) && (page_dark(t,prefs)!=inverted)==t.dark
+}
 fn page_colors(t:Theme,prefs:Preferences,inverted:bool=false) -> (Vec<u64>,Vec<u64>) {
     let dark=page_dark(t,prefs)!=inverted
     let bg:Vec<u64>=if dark { [0,0,0] } else { [255,255,255] }
@@ -383,7 +386,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     if box.w<5.0 || box.h<5.0 { p.painted=false;return }
     let sheet=Sheet { bounds:box }
     let (bg,fg)=page_colors(theme,prefs,p.inverted)
-    let shared=prefs.enabled("comfy_background",true) && (page_dark(theme,prefs)!=p.inverted)==theme.dark
+    let shared=shared_background(theme,prefs,p.inverted)
     if !shared {
         let ink=ui.Color.srgb(bg[0].to_u8(),bg[1].to_u8(),bg[2].to_u8(),1.0)
         sheet.fill(rect(0.0,0.0,box.w,box.h),ink)

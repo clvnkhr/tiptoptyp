@@ -87,12 +87,13 @@ fn appearance_rank(key: str) -> u64 {
         "window_background.opacity_end_percent" => 9,
         "window_background.material" => 10,
         "window_background.blur_radius" => 11,
-        "window_background.blur_fade" => 12,
-        "window_background.blur_end_radius" => 13,
-        "document_theme" => 14, "comfy_background" => 15, "comfy_text" => 16, "dark_images" => 17,
-        "theme_hue_shift_degrees"=>19, "theme_colors.luminosity"=>20,
-        "theme_colors.brightness"=>21, "theme_colors.contrast"=>22, "theme_colors.saturation"=>23,
-        _ => 24,
+        "window_background.reduce_hdr_highlights" => 12, "window_background.white_level_percent" => 13,
+        "window_background.blur_fade" => 14,
+        "window_background.blur_end_radius" => 15,
+        "document_theme" => 16, "comfy_background" => 17, "comfy_text" => 18, "dark_images" => 19,
+        "theme_hue_shift_degrees"=>20, "theme_colors.luminosity"=>21,
+        "theme_colors.brightness"=>22, "theme_colors.contrast"=>23, "theme_colors.saturation"=>24,
+        _ => 25,
     }
 }
 fn theme_row(p: Preferences, dark: bool, themes: Vec<Theme>) -> PrefRow {

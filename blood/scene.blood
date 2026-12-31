@@ -268,6 +268,7 @@ struct Stage {
     scene:ui.Scene<ViewEvent>
     frame:Frame = Frame {}
     backdrop:Backdrop = Backdrop {}
+    background_ink:ui.Color=ui.Color.clear()
     applied:Option<Backdrop>=.None
     fullscreen:bool=false
     material_count:u64=0

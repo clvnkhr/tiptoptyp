@@ -12,6 +12,7 @@ struct Backdrop {
     effect_from:f32=0.0
     effect_to:f32=0.0
     effect_vertical:bool=false
+    white_level_percent:Option<u64>=.None
     dark:bool=false
 }
 fn Backdrop.translucent(b:Backdrop) -> bool { b.start<1.0 || b.end<1.0 }
@@ -46,6 +47,9 @@ fn backdrop(prefs:Preferences,dark:bool) -> Backdrop {
         b.effect_vertical=direction=="up" || direction=="down"
         let peak=std.num.max(main,far)
         if soft { b.frost=peak } else { b.glass=peak }
+        if peak>0.0 && (field(fields,"reduce_hdr_highlights").as_bool() ?? false) {
+            b.white_level_percent=.Some(std.num.clamp(field(fields,"white_level_percent").as_u64() ?? 80,50u64,100u64))
+        }
     }
     b
 }
@@ -59,8 +63,17 @@ fn Backdrop.knobs(b:Backdrop) -> ui.GlassKnobs {
     }
     k
 }
+// Only the shared tint is limited. Scale bright linear RGB components
+// together so dark themes, document ink and independent paper keep their color.
+fn Backdrop.tint(b:Backdrop,base:ui.Color) -> ui.Color {
+    let .Some(level)=b.white_level_percent else { return base }
+    let white=level.to_f32()/100.0
+    let peak=std.num.max(base.r,std.num.max(base.g,base.b))
+    if peak<=white { return base }
+    let scale=white/peak
+    ui.Color { r:base.r*scale,g:base.g*scale,b:base.b*scale,a:base.a }
+}
 // The patched host accepts four strength samples in TL, TR, BL, BR order.
-// Standard set_glass remains the uniform and zero-strength path.
 fn Backdrop.corners(b:Backdrop) -> [ui.GlassKnobs;4] {
     let first=b.knobs()
     let last=first
@@ -79,24 +92,26 @@ fn Backdrop.displayed(b:Backdrop,fullscreen:bool) -> Backdrop {
     if fullscreen { Backdrop { dark:b.dark } } else { b }
 }
 fn Backdrop.same_material(b:Backdrop,previous:Backdrop) -> bool {
-    b.translucent()==previous.translucent() && b.frost==previous.frost && b.effect_from==previous.effect_from &&
+    b.white_level_percent==previous.white_level_percent && b.translucent()==previous.translucent() && b.frost==previous.frost && b.effect_from==previous.effect_from &&
         b.effect_to==previous.effect_to && (b.effect_from==b.effect_to || b.effect_vertical==previous.effect_vertical)
 }
-fn Stage.apply_backing(mut stage:Stage,bg:ui.Color) needs { ui.WindowHost } {
+fn Stage.apply_backing(mut stage:Stage) needs { ui.WindowHost } {
     let b=stage.backdrop.displayed(stage.fullscreen)
     if !(stage.applied is .Some(previous) && b.same_material(previous)) {
+        let white=b.white_level_percent ?? 0u64
         let ok=if b.effect_from==b.effect_to {
             let one:[ui.GlassKnobs;1]=[b.knobs()]
-            ui.WindowHost.set_glass(stage.host.host_handle(),one)==1
+            ui.WindowHost.set_backdrop(stage.host.host_handle(),one,white)==1
         } else {
             let corners=b.corners()
-            ui.WindowHost.set_glass(stage.host.host_handle(),corners)==1
+            ui.WindowHost.set_backdrop(stage.host.host_handle(),corners,white)==1
         }
         if ok {
             stage.applied=.Some(b)
             if stage.headless { stage.material_count+=1 }
         } else { stage.applied=.None }
     }
+    let bg=b.tint(stage.background_ink)
     stage.frame.color=bg.with_alpha(b.start)
     stage.frame.gradient=if b.start==b.end { .None } else {
         .Some(ui.Gradient { from:stage.frame.color,to:bg.with_alpha(b.end),vertical:b.vertical })
@@ -109,13 +124,13 @@ fn Stage.backing(mut stage:Stage,theme:Theme,b:Backdrop) needs { ui.WindowHost }
     }
     stage.backdrop=b
     stage.palette=theme.id.clone()
-    stage.apply_backing(theme.ink("background"))
+    stage.background_ink=theme.ink("background")
+    stage.apply_backing()
 }
 fn Stage.fullscreen_changed(mut stage:Stage,full:bool) needs { ui.WindowHost } {
     if full==stage.fullscreen { return }
     stage.fullscreen=full
-    let base=stage.frame.color
-    stage.apply_backing(base)
+    stage.apply_backing()
 }
 // The patched Mac host sends this event after the system confirms the
 // transition, including transitions started by the green window button.
@@ -160,6 +175,28 @@ test "clear backing is independent of soft blur and considers both gradient ends
     p.put("window_background.enabled",.Bool(false))
     let solid=backdrop(p,false)
     assert !solid.translucent() && solid.glass==0.0
+}
+test "HDR reduction follows the material and preserves opacity, darkness and saved choices" {
+    let p=Preferences {}
+    assert p.window_effect("SoftBlur")
+    let old=backdrop(p,false)
+    assert old.white_level_percent.is_none()
+    p.put("window_background.reduce_hdr_highlights",.Bool(true))
+    p.put("window_background.opacity_percent",.from_u64(0))
+    let b=backdrop(p,false)
+    let fg=ui.Color { r:1.0,g:0.75,b:0.5,a:0.5 }
+    let dim=ui.Color { r:0.4,g:0.3,b:0.2,a:1.0 }
+    assert !b.same_material(old) && b.white_level_percent==.Some(80) && b.start==0.0
+    assert b.tint(fg).r==0.8 && b.tint(fg).b==0.4 && b.tint(fg).a==0.5
+    assert b.tint(dim)==dim && b.displayed(true).tint(fg)==fg
+    p.put("window_background.white_level_percent",.from_u64(55))
+    assert p.window_effect("Glass") && backdrop(p,false).white_level_percent==.Some(55)
+    assert p.window_effect("Off") && backdrop(p,false).white_level_percent.is_none()
+    assert p.window_effect("SoftBlur") && backdrop(p,false).white_level_percent==.Some(55)
+    p.put("window_background.blur_radius",.from_u64(0))
+    assert backdrop(p,false).white_level_percent.is_none()
+    p.put("window_background.white_level_percent",.from_u64(49))
+    assert !p.validate().is_empty()
 }
 test "glass fades are independent of tint direction and keep a clear endpoint" {
     let p=Preferences {}
