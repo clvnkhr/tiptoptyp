@@ -591,6 +591,9 @@ The viewer never edits the source files or flattens alpha.
 
 The script reads the Rust gallery manifest, copies its retained references
 and renders the same 25 scene and theme pairs in isolated Blood UI windows.
+The Rust `rename-dialog` reference pairs with Blood's `rename-inline` scene.
+Both keep their original image names. The viewer measures the field by
+invoking Rename from the Files context menu in a second session.
 The default uses PDFium. `--interactive` requests Tinymist partial preview.
 The PDFium preview and outline scenes always use PDFium. One extra `#` in
 the temporary diagnostic example triggers a real compiler error.

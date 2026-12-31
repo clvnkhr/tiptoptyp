@@ -8,15 +8,25 @@ import shutil
 import struct
 import subprocess
 import tempfile
+from typing import NamedTuple
 
 from document import ROOT, configure, opened, wait_for
 from explorer import menu as file_actions
 from menus import menu, point
+from parity import SCENE_REPLACEMENTS
 from scenes import control_bounds, region
 from window_alignment import SOURCE, pixels
 
 REFERENCES = ROOT / "docs/ui-snapshots"
 CAPTURES = ROOT / ".tiptoptyp/screenshots/blood"
+
+
+class Pair(NamedTuple):
+    rust_image: str
+    rust_scene: str
+    blood_image: str
+    blood_scene: str
+    theme: str
 
 
 def manifest():
@@ -31,7 +41,11 @@ def manifest():
     for name in requested:
         stem, slug = Path(name).stem.split("--")
         assert Path(name).name == name and name.endswith(".png")
-        yield name, scenes[stem], themes[slug]
+        reference = scenes[stem]
+        scene = SCENE_REPLACEMENTS.get(reference, reference)
+        blood_name = name.replace(reference + "--", scene + "--")
+        assert reference == scene or blood_name != name, name
+        yield Pair(name, reference, blood_name, scene, themes[slug])
 
 
 def selection(s, scene, text):
@@ -70,6 +84,10 @@ def selection(s, scene, text):
     if scene == "explorer-context-menu":
         file_actions(s, s.path.name)
         return menu(s, "File actions")["bounds"]
+    if scene == "rename-inline":
+        file_actions(s, s.path.name, "rename")
+        wait_for("Editable file name", lambda: s.menu_open("Rename"))
+        return menu(s, "Rename")["bounds"]
     assert scene == "workspace-chooser"
     s.trigger("file.recent")
     bounds = menu(s, "Local workspaces")["bounds"]
@@ -81,7 +99,7 @@ def selection(s, scene, text):
 def focus(opts, scene, theme, work, source, text, path):
     """Center inline Blood views whose Rust equivalents are separate surfaces."""
     if scene not in ("file-menu", "edit-menu", "editor-context-menu", "explorer-context-menu",
-                     "workspace-chooser", "find-replace", "preview-controls", "diagnostic-tooltip"):
+                     "workspace-chooser", "find-replace", "preview-controls", "diagnostic-tooltip", "rename-inline"):
         return None
     if scene == "workspace-chooser":
         # Opening the current project supplies the first row. Seeding it a
@@ -184,10 +202,16 @@ def compare(opts):
     references = folder / "rust"
     references.mkdir()
     rows = []
-    for name, scene, theme in manifest():
+    jobs = list(manifest())
+    available = set(json.loads(subprocess.check_output([opts.binary, "scenes"], timeout=5)))
+    missing = {job.blood_scene for job in jobs} - available
+    assert not missing, missing
+    assert len({job.blood_image for job in jobs}) == len(jobs), "Duplicate capture name"
+    for original, reference, name, scene, theme in jobs:
         report = capture(opts, folder, name, scene, theme)
-        shutil.copyfile(REFERENCES / "latest" / name, references / name)
-        row = {"scene": scene, "theme": theme, **report, "rust": describe(opts.binary, references / name, folder),
+        shutil.copyfile(REFERENCES / "latest" / original, references / original)
+        row = {"scene": scene, "reference": reference, "theme": theme, **report,
+               "rust": describe(opts.binary, references / original, folder),
                "blood": describe(opts.binary, folder / name, folder)}
         rows.append(row)
         print("Matched", name, report["renderer"] or "UI", flush=True)

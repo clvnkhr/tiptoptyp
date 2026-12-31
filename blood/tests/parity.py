@@ -12,6 +12,8 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = "c33d36b4870e764fd4134fd8bc44c0e3035bf838"
+# The reference bundle is frozen. Keep its names out of the editor's CLI.
+SCENE_REPLACEMENTS = {"rename-dialog": "rename-inline"}
 
 
 def read(path):
@@ -446,13 +448,19 @@ def inventory_cli(out):
     assert len(set(scenes)) == n
     mapped = set(re.findall(r'"([^"]+)"', blood("snapshot_setup").split("fn snapshot_menu", 1)[0]))
     supported = set(scenes) & mapped
+    assert SCENE_REPLACEMENTS.keys() == set(scenes) - mapped, "Review changed reference scenes"
+    assert set(SCENE_REPLACEMENTS.values()) <= mapped - supported
     out.extend(["", "## Test scenes and launch options", "",
-                f"{len(supported)} of {len(scenes)} [Rust scene names](../src/screenshot.rs) are registered in "
-                "[Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. "
+                f"All {len(scenes)} [Rust scenes](../src/screenshot.rs) have a [Blood capture](../blood/snapshot_setup.blood). "
+                f"{len(supported)} use the same name. The [comparison gallery](../blood/tests/reference_gallery.py) "
+                "pairs the original Rename dialog with the in-place name editor. "
                 "The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input."])
     table(out, ["Viewport scene", "Blood capture"])
-    for name in sorted(set(scenes) | mapped):
-        row(out, f"`{name}`", "Registered" if name in supported else "Additional" if name in mapped else "Missing")
+    for name in sorted((set(scenes) | mapped) - set(SCENE_REPLACEMENTS.values())):
+        if name in SCENE_REPLACEMENTS:
+            row(out, f"`{name}`", f"Replaced by `{SCENE_REPLACEMENTS[name]}`")
+        else:
+            row(out, f"`{name}`", "Registered" if name in supported else "Additional")
     icons = re.findall(r'\b([A-Z][a-zA-Z]+),', rust("app/icons").split("ui_icons! {", 1)[1].split("}", 1)[0])
     samples = re.findall(r'\("([^"]+)","([^"]+)"\)', blood("snapshot_icons").split("fn Sheet.paint_symbols", 1)[0])
     assert len(set(icons)) == len(icons) == 48 and [name.replace(" ", "").lower() for name, _ in samples] == [i.lower() for i in icons]

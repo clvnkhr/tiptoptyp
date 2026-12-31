@@ -171,7 +171,8 @@ function show(value){
     s.fig.querySelector('p').textContent=f.width+' × '+f.height+' px   ·   Alpha '+f.alpha.join('–')+
       (s.key==='blood'&&row.painted?'   ·   '+row.renderer:'');
   }
-  const detail=row.scene==='diagnostic-tooltip'?'An extra # in the test copy triggers the Blood diagnostic. ':'';
+  const detail=row.scene==='diagnostic-tooltip'?'An extra # in the test copy triggers the Blood diagnostic. ':
+    row.scene==='rename-inline'?'Blood edits the file name inside Files. Rust opens a separate Rename dialog. ':'';
   find('#note').textContent=detail+(row.focus?'Fit content shows the area measured by the CLI. Select Full frame to see its position in Blood. ':'Fit content hides transparent outer margins. ')+ 'The original PNGs preserve transparency.';
   layout();
 }

@@ -630,7 +630,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-73 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+All 74 [Rust scenes](../src/screenshot.rs) have a [Blood capture](../blood/snapshot_setup.blood). 73 use the same name. The [comparison gallery](../blood/tests/reference_gallery.py) pairs the original Rename dialog with the in-place name editor. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -678,8 +678,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `preview-window` | Registered |
 | `problems-panel` | Registered |
 | `rainbow-brackets` | Registered |
-| `rename-dialog` | Missing |
-| `rename-inline` | Additional |
+| `rename-dialog` | Replaced by `rename-inline` |
 | `save-dialog` | Registered |
 | `settings-colors` | Registered |
 | `settings-compiler` | Additional |
