@@ -38,3 +38,45 @@ test "list motion clamps single rows, pages, stale offsets and empty ranges" {
     assert ListMove.End.index(77,0,100)==0 && ListMove.Home.index(99,3,1)==0
     assert ScrollRows.Up(3).index(100,7)==4 && ScrollRows.Down(2).index(1,0)==0
 }
+
+// Some surfaces navigate discrete records (completion choices, graph
+// nodes, review rows). A sample is a distance, not a row. Retain the
+// fractional distance only in the owning list, separately for each axis.
+struct RowWheel {
+    distance:f32=0.0
+    row:u64=0
+    pitch:f32=0.0
+}
+fn RowWheel.steps(mut w:RowWheel,dy:f32,pitch:f32) -> u64 {
+    if dy==0.0 || !dy.is_finite() || !pitch.is_finite() || pitch<1.0 { return 0 }
+    if w.distance*dy<0.0 || w.pitch!=pitch { w.distance=0.0 }
+    w.pitch=pitch
+    w.distance+=std.num.clamp(dy,-1000000.0,1000000.0)
+    let count=(w.distance.abs()/pitch).to_u64()
+    w.distance-=count.to_f32()*pitch*(if dy>0.0 { 1.0 } else { -1.0 })
+    count
+}
+fn RowWheel.advance(mut w:RowWheel,current:u64,last:u64,dy:f32,pitch:f32) -> u64 {
+    // A key, a thumb drag or a shorter list can change the origin.
+    if w.row!=current { w.distance=0.0 }
+    let moved=scroll_rows(dy,w.steps(dy,pitch))
+    let next=moved.index(current,last)
+    if dy<0.0 && next==0 || dy>0.0 && next==last { w.distance=0.0 }
+    w.row=next
+    next
+}
+test "small wheel samples accumulate only in one direction and one viewport" {
+    let w=RowWheel {}
+    for _ in 0..75 { assert w.advance(2,6,0.25,19.0)==2 }
+    assert w.advance(2,6,0.25,19.0)==3
+    assert w.advance(3,6,18.0,19.0)==3
+    assert w.advance(3,6,-1.0,19.0)==3
+    assert w.advance(3,6,-18.0,19.0)==2
+    assert w.advance(2,6,18.0,19.0)==2
+    assert w.advance(5,6,1.0,19.0)==5
+    assert w.advance(5,6,17.0,19.0)==5
+    assert w.advance(5,6,3.0,21.0)==5
+    assert w.advance(5,6,550.0,19.0)==6 && w.distance==0.0
+    assert w.advance(6,6,-550.0,19.0)==0 && w.distance==0.0
+    assert w.advance(0,0,3.0,19.0)==0 && w.distance==0.0
+}

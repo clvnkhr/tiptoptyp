@@ -79,26 +79,31 @@ fn review_part(mut sheet:Sheet,p:Swatches,b:ui.Rect,part:ReviewPart,source:str,r
     let line=part.span.text(source).replace("\t","  ")
     sheet.text(rect(b.x+64.0,b.y,b.w-70.0,b.h),line,p.ink,12.0,ui.FACE_USER)
 }
-fn ReviewView.draw_rows(v:ReviewView,mut sheet:Sheet,p:Swatches,box:ui.Rect,first:u64,visible:u64) {
-    let count=v.rows.len()
-    let unit=19.0f32
+fn ReviewView.draw_rows(v:ReviewView,mut parent:Sheet,p:Swatches,box:ui.Rect,rows:RowViewport) {
+    if box.h<=0.0 || box.w<=0.0 { return }
+    let bounds=ui_box(parent.bounds,box)
+    let sheet=Sheet { bounds }
+    let unit=rows.pitch
     let pane=if v.split { box.w*0.5 } else { box.w }
-    for i in first..std.num.min(count,first+visible) {
+    let first=rows.first()
+    let partial=rows.partial()
+    for i in first..std.num.min(v.rows.len(),rows.stop()) {
         let line:view ReviewLine=v.rows[i]
-        let y=box.y+(i-first).to_f32()*unit
-        if line.old is .Some(a) { review_part(mut sheet,p,rect(box.x,y,pane,unit),a,v.text.original,true,line.changed) }
-        if line.new is .Some(b) { review_part(mut sheet,p,rect(if v.split { box.x+pane } else { box.x },y,pane,unit),b,v.text.proposal,false,line.changed) }
+        let y=(i-first).to_f32()*unit-partial
+        if line.old is .Some(a) { review_part(mut sheet,p,rect(0.0,y,pane,unit),a,v.text.original,true,line.changed) }
+        if line.new is .Some(b) { review_part(mut sheet,p,rect(if v.split { pane } else { 0.0 },y,pane,unit),b,v.text.proposal,false,line.changed) }
     }
-
+    parent.clipped_ink(move sheet,field_clip(parent.bounds,bounds))
+}
+fn RowViewport.show_change(mut rows:RowViewport,at:u64,context:u64) {
+    rows.position((at-std.num.min(context,at)).to_f32()*rows.pitch)
 }
 fn Dialog.review_draw(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:f32,h:f32) {
     let .Review(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
     let box=rect(18.0,95.0,w-36.0,ui.nonneg_f32(h-156.0))
-    let unit=19.0f32
-    d.visible=std.num.max(1u64,(box.h/unit).to_u64())
-    if v.layout(box.w) && d.selected<v.blocks.len() { d.first=v.blocks[d.selected]-std.num.min(4u64,v.blocks[d.selected]) }
-    let count=v.rows.len()
-    d.first=std.num.min(d.first,count-std.num.min(count,d.visible))
+    let changed=v.layout(box.w)
+    d.review_rows.fit(v.rows.len(),19.0,box.h)
+    if changed && d.selected<v.blocks.len() { d.review_rows.show_change(v.blocks[d.selected],4) }
     let pane=if v.split { box.w*0.5 } else { box.w }
     sheet.fill(box,p.surface.with_alpha(0.50))
     sheet.stroke(box,p.line)
@@ -108,8 +113,8 @@ fn Dialog.review_draw(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:
         sheet.text(rect(box.x+pane+8.0,65.0,pane-8.0,26.0),"Proposed",p.muted,12.0,ui.FACE_SEMIBOLD)
         sheet.fill(rect(box.x+pane,box.y,1.0,box.h),p.line)
     }
-    v.draw_rows(mut sheet,p,box,d.first,d.visible)
-    sheet.rows_track(mut frame,box,count,d.first,d.visible)
+    v.draw_rows(mut sheet,p,box,d.review_rows)
+    sheet.row_scroll(mut frame,box,d.review_rows,.Dialog(0))
     if w>500.0 && v.blocks.len()>1 {
         sheet.button(mut frame,rect(18.0,h-45.0,38.0,28.0),"review.previous","↑",p,false)
         sheet.button(mut frame,rect(62.0,h-45.0,38.0,28.0),"review.next","↓",p,false)
@@ -143,10 +148,11 @@ fn Dialog.review_pick(mut d:Dialog,action:str) {
     let n=v.blocks.len()
     if n==0 { return }
     d.selected=(d.selected+if action=="review.next" { 1u64 } else { n-1 })%n
-    d.first=v.blocks[d.selected]-std.num.min(4u64,v.blocks[d.selected])
+    d.review_rows.show_change(v.blocks[d.selected],4)
 }
 fn Dialog.scroll_rows(mut d:Dialog,dy:f32) {
-    let n=match d.kind { .CiteSearch { results,.. }=>results.len(),.Files(b)=>b.entries.len(),.Review(v)=>v.rows.len(),.Disk(v)=>v.view.rows.len(),_=>0u64 }
+    if d.kind is .Review(_) | .Disk(_) { d.review_rows.position(d.review_rows.top+dy);return }
+    let n=match d.kind { .CiteSearch { results,.. }=>results.len(),.Files(b)=>b.entries.len(),_=>0u64 }
     let pos=std.num.clamp(d.first.to_f32()+(d.partial+dy)/25.0,0.0,(n-std.num.min(n,d.visible)).to_f32())
     d.first=pos.to_u64()
     d.partial=(pos-d.first.to_f32())*25.0

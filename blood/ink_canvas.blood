@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 struct Drawing {
+    rows_wheel:RowWheel=RowWheel {}
     ink:Ink=Ink {}
     undo:Vec<Ink>=[]
     redo:Vec<Ink>=[]
@@ -15,6 +16,7 @@ struct Drawing {
     result:InkResponse=InkResponse {owner:0,generation:0}
     origin:InkPoint=InkPoint {}
     first:u64=0
+    shown:u64=0
 }
 fn Drawing.remember(mut d:Drawing) {
     if d.undo.len()>=32 { d.undo.drop_front(1) }
@@ -83,6 +85,7 @@ fn Screen.ink_refresh(mut s:Screen,run:bool) {
     let shown=s.chrome.sidebar && s.drawing.points>0 && s.shelves.open.contains("Draw symbol") && s.owner!=0
     if !shown || s.drawing.tex!=tex || s.drawing.result.owner!=s.owner {
         s.drawing.first=0
+        s.drawing.rows_wheel=RowWheel {}
         s.drawing.result=InkResponse {owner:0,generation:0}
     }
     s.drawing.error=""
@@ -98,6 +101,7 @@ fn Screen.ink_response(mut s:Screen,json:str) {
     if reply.owner!=s.owner || reply.generation!=s.drawing.generation || !s.drawing.working { return }
     s.drawing.working=false
     s.drawing.first=0
+    s.drawing.rows_wheel=RowWheel {}
     s.drawing.error=reply.error.clone()
     s.drawing.result=move reply
     if s.drawing.error.is_empty() && s.drawing.result.choices.is_empty() { s.drawing.error="Try another shape" }

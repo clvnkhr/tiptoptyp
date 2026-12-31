@@ -10,11 +10,11 @@ fn UndoLabels.mode(l:UndoLabels) -> str {
 fn UndoGraph.labels(g:UndoGraph,k:f32) -> UndoLabels {
     if g.order.is_empty() || g.bounds.w==0.0 { return .Hover }
     let last=g.left
-    for row in g.start..std.num.min(g.order.len(),g.start+g.visible+1) {
+    for row in g.rows.first()..g.rows.stop() {
         last=std.num.max(last,g.pos[g.order[row]].lane)
     }
     let x=(33.0+(last-g.left).to_f32()*22.0)*k
-    let room=g.bounds.w-x-8.0*k
+    let room=g.bounds.w-x-g.margin(k)
     if room>=140.0*k { .Full(x) }
     else if room>=86.0*k { .Caption(x) }
     else { .Hover }
@@ -40,11 +40,11 @@ fn UndoBatch.label(batch:UndoBatch,mode:UndoLabels,i:u64,first:bool,node:u64) ->
     if stamp.len()==19 && prev.len()==19 && stamp[0..16]==prev[0..16] { .Caption(x) } else { mode }
 }
 enum UndoEmphasis { Normal,Current,Selected }
-fn Sheet.undo_caption(mut sh:Sheet,layout:UndoLabels,note:UndoNote,cy:f32,k:f32,emphasis:UndoEmphasis,t:Theme) -> ui.Rect {
+fn Sheet.undo_caption(mut sh:Sheet,layout:UndoLabels,note:UndoNote,cy:f32,k:f32,margin:f32,emphasis:UndoEmphasis,t:Theme) -> ui.Rect {
     let x=match layout { .Full(left) | .Caption(left)=>left,.Hover=>return blank() }
     let p=t.swatches()
     let h=19.0*k
-    let b=rect(x,cy-h*0.5,sh.bounds.w-x-8.0*k,h)
+    let b=rect(x,cy-h*0.5,sh.bounds.w-x-margin,h)
     let room=b.w-17.0*k
     if !(emphasis is .Normal) {
         sh.fill(b,p.accent.with_alpha(if emphasis is .Current { 0.13 } else { 0.20 }),6.0*k)
@@ -77,11 +77,11 @@ fn Screen.undo_hint(s:Screen) -> Option<UndoHint> {
     if node>=g.pos.len() { return .None }
     let point=g.pos[node]
     let row=point.row
-    if !batch.page.covers(g.tree.key,row,row+1) || row<g.start || row>g.start+g.visible ||
+    if !batch.page.covers(g.tree.key,row,row+1) || row<g.rows.first() || row>=g.rows.stop() ||
         point.lane<g.left || point.lane>=g.left+g.columns { return .None }
     let k=s.scale
-    let cy=g.bounds.y+(12.0+20.0*(row-g.start).to_f32())*k
-    if cy-10.0*k>=g.bounds.bottom() { return .None }
+    let cy=g.bounds.y+(12.0+20.0*(row-g.rows.first()).to_f32())*k-g.rows.partial()
+    if cy-10.0*k>=g.bounds.bottom() || cy+10.0*k<=g.bounds.y { return .None }
     let i=row-batch.page.first
     let note:view UndoNote=batch.notes[i]
     let width=std.num.min(314.0*k,s.layout.footer.w-14.0)
@@ -131,6 +131,6 @@ fn Screen.paint_undo_hint(mut s:Screen,p:Swatches) {
 }
 fn UndoGraph.occupied(g:UndoGraph,k:f32) -> ui.Rect {
     let b=g.bounds
-    if b.h==0.0 || g.order.len()<2 || g.start>=g.order.len() { return blank() }
-    rect(b.x,b.y,b.w,std.num.min(b.h,(g.order.len()-g.start).to_f32()*20.0*k+3.0*k))
+    if b.h==0.0 || g.order.len()<2 || g.rows.first()>=g.order.len() { return blank() }
+    rect(b.x,b.y,b.w,std.num.min(b.h,g.order.len().to_f32()*20.0*k+3.0*k-g.rows.top))
 }

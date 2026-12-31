@@ -17,10 +17,8 @@ fn PreviewBar.layout(b:PreviewBar,area:ui.Rect,w:f32,h:f32) -> ui.Rect {
 fn PreviewBar.scroll_outline(mut b:PreviewBar,x:f32,y:f32,dy:f32) -> bool {
     if !b.open || !covers(b.bounds,x,y) { return false }
     if b.outline is .Shown(items) && dy!=0.0 {
-        let delta=std.num.max(1u64,(dy.abs()/b.pitch).to_u64())
         let shown=std.num.min(items.len(),b.visible_marks)
-        if dy>0.0 { b.first=std.num.min(b.first+delta,items.len()-shown) }
-        else { b.first-=std.num.min(delta,b.first) }
+        b.first=b.rows_wheel.advance(b.first,items.len()-shown,dy,b.pitch)
     }
     true
 }

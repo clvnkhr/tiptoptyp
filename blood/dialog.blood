@@ -30,6 +30,7 @@ struct Dialog {
     focused:bool=true
     active:u64 = 0
     selected:u64 = 0
+    review_rows:RowViewport=RowViewport {}
     partial:f32=0.0
     first:u64 = 0
     visible:u64 = 1
@@ -204,8 +205,8 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
             return
         }
         match k.code {
-            63232=>d.scroll_rows(-25.0),63233=>d.scroll_rows(25.0),
-            63276=>d.scroll_rows(-25.0*d.visible.to_f32()),63277=>d.scroll_rows(25.0*d.visible.to_f32()),
+            63232=>d.scroll_rows(-d.review_rows.pitch),63233=>d.scroll_rows(d.review_rows.pitch),
+            63276=>d.scroll_rows(-d.review_rows.height),63277=>d.scroll_rows(d.review_rows.height),
             63234=>d.review_pick("review.previous"),63235=>d.review_pick("review.next"),
             _=>{},
         }

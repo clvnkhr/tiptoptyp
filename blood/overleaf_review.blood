@@ -5,14 +5,14 @@ struct LinkPrompt { window:u64,token:u64,folder:str }
 enum LinkPhase { Reading(str),Choosing(LinkChoices),Writing(u64),Failed(str) }
 struct LinkDialog { job:LinkPrompt,state:LinkPhase=.Reading("Connecting to Overleaf…") }
 struct LinkChoices {
+    list_wheel:RowWheel=RowWheel {}
+    viewport:RowViewport=RowViewport {}
     sheet:LinkSheet
     answers:Vec<str>
     index:u64=0
     first:u64=0
     page:u64=1
     preview:Option<ReviewView>=.None
-    offset:u64=0
-    lines:u64=1
     clipped:bool=false
     undecided:u64=0
 }
@@ -21,13 +21,13 @@ fn LinkDialog.report(v:LinkDialog) -> str {
         .Reading(msg)=>"{\"phase\":\"reading\",\"message\":${quote(msg)}}",
         .Failed(msg)=>"{\"phase\":\"failed\",\"message\":${quote(msg)}}",
         .Writing(ticket)=>"{\"phase\":\"writing\",\"ticket\":$ticket}",
-        .Choosing(c)=>"{\"phase\":\"review\",\"ticket\":${c.sheet.ticket},\"index\":${c.index},\"first\":${c.first},\"offset\":${c.offset},\"answers\":${std.json.encode(c.answers)},\"ready\":${std.json.encode(c.undecided==0)},\"preview\":${std.json.encode(c.preview.is_some())}}",
+        .Choosing(c)=>"{\"phase\":\"review\",\"ticket\":${c.sheet.ticket},\"index\":${c.index},\"first\":${c.first},\"offset\":${c.viewport.first()},\"top\":${c.viewport.top},\"answers\":${std.json.encode(c.answers)},\"ready\":${std.json.encode(c.undecided==0)},\"preview\":${std.json.encode(c.preview.is_some())}}",
     }
 }
 fn LinkChoices.show(mut c:LinkChoices,token:u64,index:u64) needs { Platform } {
     if index>=c.answers.len() { return }
     c.index=index
-    c.offset=0
+    c.viewport=RowViewport {}
     c.clipped=false
     c.preview=.None
     if index<c.first { c.first=index }
@@ -138,13 +138,11 @@ fn Dialog.link_scroll(mut d:Dialog,x:f32,dy:f32) {
     if !(d.kind is .Link(v) && v.state is .Choosing(_)) { return }
     let .Link(review)=std.mem.replace(mut d.kind,.Confirm) else { return }
     let .Choosing(c)=std.mem.replace(mut review.state,.Reading("")) else { return }
-    let shift=std.num.max(1u64,(dy.abs()/25.0).to_u64())
     if x<link_list_width(d.width.to_f32()) {
         let n=c.answers.len()
-        c.first=if dy>0.0 { std.num.min(c.first+shift,n-std.num.min(n,c.page)) } else { c.first-std.num.min(c.first,shift) }
-    } else if c.preview is .Some(p) {
-        let n=p.rows.len()
-        c.offset=if dy>0.0 { std.num.min(c.offset+shift,n-std.num.min(n,c.lines)) } else { c.offset-std.num.min(c.offset,shift) }
+        c.first=c.list_wheel.advance(c.first,n-std.num.min(n,c.page),dy,49.0)
+    } else if c.preview.is_some() {
+        c.viewport.position(c.viewport.top+dy)
     }
     review.state=.Choosing(move c)
     d.kind=.Link(move review)

@@ -9,6 +9,7 @@ import tempfile
 
 from document import configure, opened, wait_for
 from scenes import standalone, region
+from scroll_tracks import drag, tracks
 from sticky import units
 from window_alignment import pixels
 
@@ -235,6 +236,21 @@ def scrolling(opts):
         s.button("git.marker.0")
         v = panel(s)
         assert v["split"] and v["rows"] > v["visible"] and v["first"] == 0
+        x, y = point(s, "chunk.surface")
+        s.post("window", "wheel", "editor", x, y, 0, 0.25)
+        assert panel(s)["first"] == 0 and abs(panel(s)["top"] - .25) < .01
+        s.post("window", "wheel", "editor", x, y, 0, 1.25, 15)
+        assert panel(s)["first"] == 1 and abs(panel(s)["top"] - 19) < .01
+        s.post("window", "wheel", "editor", x, y, 0, -8.75)
+        assert panel(s)["first"] == 0 and abs(panel(s)["top"] - 10.25) < .01
+        if opts.capture:
+            print("Capture", "chunk-fraction", s.post("snapshot")["path"], flush=True)
+        rail, = tracks(s)
+        drag(s, rail, .04, .99)
+        end = panel(s)
+        assert end["first"] >= v["rows"] - v["visible"] - 1 and end["ticket"] == v["ticket"], end
+        drag(s, rail, .96, .01)
+        assert panel(s)["top"] == 0 and s.source() == new
         s.post("wheel", 0, 450, *point(s, "chunk.surface"))
         assert panel(s)["first"] > 5
         s.post("resize", 640, 480)

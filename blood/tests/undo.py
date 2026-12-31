@@ -104,6 +104,23 @@ def follow(opts):
         h = s.post("history")
         assert h["start"] > 0 and h["visible"][-1] == 27
         point = s.controls()["undo.27"]
+        s.post("window", "wheel", "editor", point["x"], point["y"], 0, -.25)
+        assert abs(s.post("history")["top"] - (h["top"] - .25)) < .01
+        s.post("window", "wheel", "editor", point["x"], point["y"], 0, -1.25, 16)
+        assert abs(s.post("history")["top"] - (h["top"] - 20.25)) < .01
+        # Drag the scrollbar inside this history shelf. Moving the thumb
+        # must not restore an edit or activate the adjacent caption.
+        from scroll_tracks import drag, tracks
+
+        rail = next(t for t in tracks(s) if 0 < t["x"] - point["x"] < 230
+                    and abs(t["y"] - point["y"]) < t["height"]/2)
+        drag(s, rail, .82, .05)
+        assert s.post("history")["top"] == 0
+        drag(s, rail, .03, .99)
+        assert s.post("history")["top"] == h["top"]
+        assert s.post("history")["tree"] == h["tree"]
+        if opts.capture:
+            print("Capture", "history-track", s.post("snapshot")["path"], flush=True)
         s.post("wheel", 0, -1300, point["x"], point["y"])
         assert s.post("history")["start"] == 0
         time.sleep(.33)
@@ -125,7 +142,7 @@ def follow(opts):
         assert s.source() == "0"
         s.key("cmd+z")
         assert s.source() == ""
-    print("PASS reveal current, preserve manual scroll, caret boundary and alternate redo")
+    print("PASS reveal current, fractional scroll, thumb reversal, caret boundary and alternate redo")
 
 
 def expand(s):

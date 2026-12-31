@@ -2,11 +2,11 @@ namespace tiptoptyp
 
 enum VersionDisplay { Live, Building(u64), PDF(u64), Failed(str) }
 struct VersionPane {
+    viewport:RowViewport=RowViewport {}
+    menu_wheel:RowWheel=RowWheel {}
     info:VersionPair
     view:ReviewView
     phase:VersionDisplay=.Live
-    first:u64=0
-    visible:u64=1
     block:u64=0
     menu:Option<u64>=.None
     skip:u64=0
@@ -18,7 +18,7 @@ fn Screen.version_report(s:Screen) -> str {
     let error=if v.phase is .Failed(reason) { reason.clone() } else { "" }
     let side:Option<u64>=if v.phase is .PDF(n) { .Some(n) } else { .None }
     let p:view VersionPair=v.info
-    "{\"visible\":true,\"ticket\":${p.ticket},\"count\":${p.labels.len()},\"older\":${std.json.encode(p.older)},\"newer\":${std.json.encode(p.newer)},\"hunks\":${v.view.diff.hunks.len()},\"rows\":${v.view.rows.len()},\"split\":${v.view.split},\"first\":${v.first},\"rendering\":${v.phase is .Building(_)},\"side\":${std.json.encode(side)},\"failure\":${quote(error)}}"
+    "{\"visible\":true,\"ticket\":${p.ticket},\"count\":${p.labels.len()},\"older\":${std.json.encode(p.older)},\"newer\":${std.json.encode(p.newer)},\"hunks\":${v.view.diff.hunks.len()},\"rows\":${v.view.rows.len()},\"split\":${v.view.split},\"first\":${v.viewport.first()},\"top\":${v.viewport.top},\"rendering\":${v.phase is .Building(_)},\"side\":${std.json.encode(side)},\"failure\":${quote(error)}}"
 }
 fn Screen.version_dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     if op=="versionPair" {
@@ -113,7 +113,7 @@ fn VersionPane.dropdown(mut v:VersionPane,mut frame:Frame,b:ui.Rect,p:Swatches) 
         sh.text(rect(12.0,y,width-24.0,26.0),title,p.ink,12.0,ui.FACE_MEDIUM)
         frame.hit(rect(sh.bounds.x+row.x,sh.bounds.y+row.y,row.w,row.h),"versions.choice.${version_name(side)}.$i","$i",title)
     }
-    sh.rows_track(mut frame,rect(0.0,4.0,width,h-8.0),n,v.skip,v.shown,.Versions(true))
+    sh.rows_track(mut frame,rect(0.0,4.0,width,h-8.0),n,v.skip,v.shown,.Versions(v.info.ticket,.Some(side)))
     frame.sheets.push(move sh)
 }
 fn VersionPane.seek(mut v:VersionPane,forward:bool) {
@@ -121,7 +121,7 @@ fn VersionPane.seek(mut v:VersionPane,forward:bool) {
     if n==0 { return }
     v.block=(v.block+if forward { 1u64 } else { n-1 })%n
     let row=v.view.blocks[v.block]
-    v.first=row-std.num.min(3u64,row)
+    v.viewport.show_change(row,3)
 }
 fn Screen.draw_versions(mut s:Screen,b:ui.Rect) {
     if b.w<=0.0 || b.h<=0.0 { return }
@@ -129,13 +129,9 @@ fn Screen.draw_versions(mut s:Screen,b:ui.Rect) {
     let sh=Sheet { bounds:b }
     let p=s.theme.swatches()
     let box=rect(0.0,100.0,b.w,b.h-100.0)
-    v.visible=std.num.max(1u64,(box.h/19.0).to_u64())
-    if v.view.layout(box.w,440.0) && v.block<v.view.blocks.len() {
-        let row=v.view.blocks[v.block]
-        v.first=row-std.num.min(3u64,row)
-    }
-    let total=v.view.rows.len()
-    v.first=std.num.min(v.first,total-std.num.min(total,v.visible))
+    let changed=v.view.layout(box.w,440.0)
+    v.viewport.fit(v.view.rows.len(),19.0,box.h)
+    if changed && v.block<v.view.blocks.len() { v.viewport.show_change(v.view.blocks[v.block],3) }
     s.stage.frame.hit(b,"versions.panel")
     s.stage.frame.hit(rect(b.x,b.y+box.y,b.w,box.h),"versions.diff")
     sh.fill(rect(0.0,0.0,b.w,98.0),p.surface.with_alpha(0.42))
@@ -157,20 +153,21 @@ fn Screen.draw_versions(mut s:Screen,b:ui.Rect) {
     }
     sh.button(mut s.stage.frame,rect(b.w-64.0,6.0,58.0,24.0),"versions.close","Close",p)
     for side in 0..2 { v.side(mut sh,mut s.stage.frame,side,b.w/2.0,p) }
-    v.view.draw_rows(mut sh,p,box,v.first,v.visible)
-    if v.menu.is_none() { sh.rows_track(mut s.stage.frame,box,v.view.rows.len(),v.first,v.visible,.Versions(false)) }
-    s.stage.frame.sheets.push(move sh)
+    v.view.draw_rows(mut sh,p,box,v.viewport)
+    if v.menu.is_none() { sh.row_scroll(mut s.stage.frame,box,v.viewport,.Versions(v.info.ticket,.None)) }
+    s.stage.frame.finish_form(move sh)
     v.dropdown(mut s.stage.frame,b,p)
     s.versions=.Some(move v)
 }
 fn Screen.scroll_versions(mut s:Screen,dy:f32) {
     if dy==0.0 { return }
     let .Some(v)=std.mem.replace(mut s.versions,.None) else { return }
-    let steps=std.num.max(1u64,(dy.abs()/19.0).to_u64())
     if v.menu.is_some() {
-        if dy>0.0 { v.skip+=steps } else { v.skip-=std.num.min(steps,v.skip) }
-    } else if dy>0.0 { v.first+=steps }
-    else { v.first-=std.num.min(steps,v.first) }
+        let n=v.info.labels.len()+if v.info.undo.is_some() { 0u64 } else { 1u64 }
+        v.skip=v.menu_wheel.advance(v.skip,n-std.num.min(n,v.shown),dy,26.0)
+    } else {
+        v.viewport.position(v.viewport.top+dy)
+    }
     s.versions=.Some(move v)
     s.stage.dirty=true
 }
@@ -188,6 +185,7 @@ fn Screen.version_pick(mut s:Screen,h:Hot) {
         let picked=if side==0 { v.info.older.selected } else { v.info.newer.selected }
         let i=picked ?? v.info.labels.len()
         v.skip=i-std.num.min(i,3u64)
+        v.menu_wheel=RowWheel {}
     } else if a.starts_with("versions.choice.") && menu==.Some(side) {
         s.emit("versions.select","",side,integer(h.value,v.info.labels.len()+1),v.info.ticket)
     } else if a.ends_with(".pdf") { s.emit("versions.pdf","",side,0,v.info.ticket) }
@@ -208,9 +206,10 @@ fn Screen.version_key(mut s:Screen,code:i32,mods:u64) -> bool {
         }
         return true
     }
-    let page=v.visible.to_f32()*19.0
-    if code==63232 { s.scroll_versions(-19.0);return true }
-    if code==63233 { s.scroll_versions(19.0);return true }
+    let step=if v.menu.is_some() { 26.0f32 } else { 19.0f32 }
+    let page=if v.menu.is_some() { step*v.shown.to_f32() } else { v.viewport.height }
+    if code==63232 { s.scroll_versions(-step);return true }
+    if code==63233 { s.scroll_versions(step);return true }
     if code==63276 { s.scroll_versions(-page);return true }
     if code==63277 { s.scroll_versions(page);return true }
     mods==0 || mods==2

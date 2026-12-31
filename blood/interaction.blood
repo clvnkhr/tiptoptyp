@@ -98,10 +98,10 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64,notch:u64=0) {
     if s.context_menu.is_some() {
         s.stage.down=.None
         if dy!=0.0 && std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
-            menu.child=.None
-            let n=std.num.max(1u64,(dy.abs()/(24.0*s.scale)).to_u64())
-            if dy>0.0 { menu.index+=std.num.min(n,menu.rows.len()-1-menu.index) }
-            else { menu.index-=std.num.min(n,menu.index) }
+            let pos=menu.layout(s.stage.width.to_f32(),s.stage.height.to_f32(),s.scale)
+            let previous=menu.index
+            menu.index=menu.rows_wheel.advance(previous,std.num.max(menu.rows.len(),1u64)-1,dy,pos.pitch)
+            if menu.index!=previous { menu.child=.None }
             s.context_menu=.Some(move menu)
             s.stage.dirty=true
         }
@@ -144,10 +144,9 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64,notch:u64=0) {
             }
             if s.stage.frame.hits[i].name.starts_with("ink.") {
                 if !s.drawing.fresh(s.owner) { return }
-                let step=(dy.abs()/(19.0*s.scale)).to_u64()
-                let delta=if dy==0.0 { 0u64 } else { std.num.max(1u64,step) }
-                if dy>0.0 { s.drawing.first+=std.num.min(delta,s.drawing.result.choices.len()) }
-                else { s.drawing.first-=std.num.min(delta,s.drawing.first) }
+                let n=s.drawing.result.choices.len()
+                let last=n-std.num.min(n,s.drawing.shown)
+                s.drawing.first=s.drawing.rows_wheel.advance(s.drawing.first,last,dy,19.0*s.scale)
                 s.stage.dirty=true
                 return
             }

@@ -1,9 +1,8 @@
 namespace tiptoptyp
 
-// Each edit gets an independent clip inside the scrollable parent. Keep
-// field ink with the original sheet until its border and background have
-// been drawn, even when the form contains other layers such as gradients.
-struct FieldInk { bounds:ui.Rect,fills:Vec<ui.PaintRect>,words:Vec<Glyph> }
+// Text fields, review rows and drawing captions each have their own clip.
+// Publish them after the parent fills and borders in the same overlay.
+struct ClippedInk { bounds:ui.Rect,fills:Vec<ui.PaintRect>,words:Vec<Glyph> }
 enum FieldKind { Single, Multiline }
 fn Stage.begin_form(mut st:Stage) needs { ui.WindowHost } {
     st.frame.hits.clear()
@@ -13,7 +12,7 @@ fn Stage.begin_form(mut st:Stage) needs { ui.WindowHost } {
 }
 fn Frame.finish_form(mut frame:Frame,move sheet:Sheet) {
     let overlay=sheet.overlay
-    let layers=std.mem.replace(mut sheet.fields,[])
+    let layers=std.mem.replace(mut sheet.clips,[])
     frame.sheets.push(move sheet)
     for layer in move layers {
         frame.sheets.push(Sheet { overlay,bounds:layer.bounds,fills:move layer.fills,words:move layer.words })
@@ -24,14 +23,14 @@ fn field_clip(parent:ui.Rect,b:ui.Rect) -> ui.Rect {
     let y=std.num.max(parent.y,b.y)
     rect(x,y,std.num.min(parent.right(),b.right())-x,std.num.min(parent.bottom(),b.bottom())-y)
 }
-fn Sheet.field_ink(mut parent:Sheet,move layer:Sheet,clip:ui.Rect) {
+fn Sheet.clipped_ink(mut parent:Sheet,move layer:Sheet,clip:ui.Rect) {
     let dx=layer.bounds.x-clip.x
     let dy=layer.bounds.y-clip.y
     if dx!=0.0 || dy!=0.0 {
         for glyph in mut layer.words { glyph.style.at.x+=dx;glyph.style.at.y+=dy }
         for shape in mut layer.fills { shape.at.x+=dx;shape.at.y+=dy }
     }
-    parent.fields.push(FieldInk { bounds:clip,fills:move layer.fills,words:move layer.words })
+    parent.clips.push(ClippedInk { bounds:clip,fills:move layer.fills,words:move layer.words })
 }
 fn multiline_bounds(parent:ui.Rect,r:ui.Rect) -> ui.Rect {
     let inside=field_inset(r,.Plain)
@@ -53,7 +52,7 @@ fn FieldEdit.paint(mut f:FieldEdit,mut sheet:Sheet,mut frame:Frame,r:ui.Rect,p:S
         .Single=>f.draw_single(mut layer,font,bounds,p,style,hint),
         .Multiline=>f.draw_rows(mut layer,font,bounds,p,style,hint),
     }
-    sheet.field_ink(move layer,clip)
+    sheet.clipped_ink(move layer,clip)
     if active {
         let cursor=f.ime()
         if cursor.active!=0u32 && cursor.x>=clip.x && cursor.x<=clip.right() && cursor.y<clip.bottom() && cursor.y+cursor.h>clip.y {

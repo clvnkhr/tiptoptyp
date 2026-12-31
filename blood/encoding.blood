@@ -10,6 +10,7 @@ fn legacy_choices() -> Vec<Choice> {
 }
 enum ImportPhase { Pending, Invalid(str), Decoded(str) }
 struct LegacyImport {
+    rows_wheel:RowWheel=RowWheel {}
     raw:Vec<u8>
     phase:ImportPhase=.Pending
     press:str=""
@@ -57,6 +58,7 @@ fn LegacyImport.report(v:LegacyImport) -> str {
 }
 fn LegacyImport.page(mut v:LegacyImport,page:u64) {
     if page==v.part || page>=v.parts { return }
+    v.rows_wheel=RowWheel {}
     v.part=page
     v.first=0
     v.area=TextArea {}

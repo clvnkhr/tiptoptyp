@@ -36,7 +36,7 @@ fn LinkChoices.draw_files(mut c:LinkChoices,mut frame:Frame,mut sh:Sheet,p:Swatc
         sh.text(rect(at.x+35.0,at.y+24.0,at.w-42.0,18.0),link_instruction(a),if a=="decide" { p.accent } else { p.muted },11.5)
         frame.hit(at,"overleaf.link.row","$i",row.path)
     }
-    sh.rows_track(mut frame,rect(b.x,b.y+41.0,b.w,b.h-51.0),n,c.first,c.page,.Link(false))
+    sh.rows_track(mut frame,rect(b.x,b.y+41.0,b.w,b.h-51.0),n,c.first,c.page,.Link(c.sheet.ticket,.None))
 }
 fn LinkChoices.draw_preview(mut c:LinkChoices,mut frame:Frame,mut sh:Sheet,p:Swatches,b:ui.Rect) {
     let row:view LinkDifference=c.sheet.rows[c.index]
@@ -57,12 +57,11 @@ fn LinkChoices.draw_preview(mut c:LinkChoices,mut frame:Frame,mut sh:Sheet,p:Swa
     }
     if split { sh.fill(rect(b.x+b.w*0.5,b.y,1.0,b.h),p.line.with_alpha(0.23)) }
     let .Some(v)=std.mem.replace(mut c.preview,.None) else { return }
-    if v.layout(box.w,430.0) && !v.blocks.is_empty() { c.offset=v.blocks[0]-std.num.min(3u64,v.blocks[0]) }
-    c.lines=std.num.max(1u64,(box.h/19.0).to_u64())
-    let n=v.rows.len()
-    c.offset=std.num.min(c.offset,n-std.num.min(c.lines,n))
-    v.draw_rows(mut sh,p,box,c.offset,c.lines)
-    sh.rows_track(mut frame,box,n,c.offset,c.lines,.Link(true))
+    let changed=v.layout(box.w,430.0)
+    c.viewport.fit(v.rows.len(),19.0,box.h)
+    if changed && !v.blocks.is_empty() { c.viewport.show_change(v.blocks[0],3) }
+    v.draw_rows(mut sh,p,box,c.viewport)
+    sh.row_scroll(mut frame,box,c.viewport,.Link(c.sheet.ticket,.Some(c.index)))
     c.preview=.Some(move v)
 }
 fn LinkChoices.draw_decision(c:LinkChoices,mut frame:Frame,mut sh:Sheet,p:Swatches,b:ui.Rect) {

@@ -608,7 +608,10 @@ Run `make native-scroll-test` from `blood/` to exercise both macOS scrollbar sty
 placement, idle and active thumb visibility, precision wheel bursts, drag
 reversal and retirement in hidden windows. Run
 `python3 -B tests/scroll_tracks.py --binary out/ttt` for the matching app journeys.
-Add `--interactive` for Tinymist. Neither check moves the pointer. The optional
+Add `--interactive` for Tinymist. The `undo`, `git_diff_ui`, `versions`,
+`save_conflict` and `overleaf_link_ui` journeys check fine scrolling in
+the graph and comparison panes. See [the CLI examples](CLI.md#inspect-fractional-scrolling).
+These checks leave the system pointer alone. The optional
 visible-window journey can also be run with
 `python3 -B tests/native_scroll.py --binary out/tiptoptyp-dev`. It requires
 macOS input-posting permission and the test window to remain foreground.

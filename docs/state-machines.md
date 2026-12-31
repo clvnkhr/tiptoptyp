@@ -3199,6 +3199,18 @@ motion clock stops at the destination or on a new caret action, thumb
 drag, precision scroll, geometry change or departure. Trackpad momentum
 and Reduce Motion go directly to the requested offset.
 
+Undo History and the Git, saved version, disk conflict and Overleaf
+comparisons store the viewport offset in points. A resize recomputes
+the range and clamps the offset. Changing row height preserves the
+relative location inside the first row. The Undo thumb belongs to one
+document revision. The other thumbs belong to their review ticket,
+selector or comparison file. A new owner discards late drags.
+
+Lists that move one choice at a time accumulate wheel distance locally.
+The list and its detail view keep separate remainders. A reversal,
+change of pitch or origin, drag or movement into a clamped edge clears
+the old remainder.
+
 ### Blood split editors
 
 The window owns one document per file. A split retains document owners

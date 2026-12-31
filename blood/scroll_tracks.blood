@@ -16,7 +16,7 @@ fn Stage.event_input(mut stage:Stage,event:ui.engine.HostEvent) -> Option<ui.Inp
     stage.host.event_input(sample[0],stage.x,stage.y)
 }
 @derive(Copy,Eq)
-enum PaneScrollTarget { Editor, Group(u64,u64), Rail(u64), Commit(DraftKey), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(bool), Link(bool), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
+enum PaneScrollTarget { Editor, Group(u64,u64), Rail(u64), History(Key), Commit(DraftKey), Panel(u64), Menu, Import, Status(bool), Suggestions(u64), Context, Paper(bool), Outline(bool), Chunk(u64), Versions(u64,Option<u64>), Link(u64,Option<u64>), Settings, SyntaxList, SyntaxBody, Downloads, Services, Packages, Guide, Tool, Dialog(u64), Table }
 struct ScrollTrack { box:ui.Rect, maximum:f32, visible:f32, thumb:f32, value:f32, target:PaneScrollTarget }
 @derive(Copy)
 struct ScrollChange { target:PaneScrollTarget,value:f32 }
@@ -109,7 +109,7 @@ fn Stage.tracks_overlay(mut st:Stage) needs { ui.WindowHost } {
     let base=Sheet { bounds:rect(0.0,0.0,st.width.to_f32(),st.height.to_f32()) }
     let ink=st.bars.tint.with_alpha(0.52)
     for t in st.frame.tracks {
-        if t.target is .Menu | .Import | .Status(_) | .Context | .Versions(true) | .Chunk(_) | .Suggestions(_) {
+        if t.target is .Menu | .Import | .Status(_) | .Context | .Versions(_,.Some(_)) | .Chunk(_) | .Suggestions(_) {
             let sh=Sheet { overlay:true,bounds:t.box }
             sh.fill(rect(t.box.w-6.0,t.top()-t.box.y,4.0,t.thumb),ink,2.0)
             st.frame.sheets.push(move sh)
@@ -160,10 +160,10 @@ fn Stage.move_menu(mut st:Stage,change:ScrollChange) -> bool {
         match change.target {
             .Menu=>d.seek(change.value),
             .Import=>if std.mem.replace(mut d.legacy,.None) is .Some(v) {
-                v.first=row;v.press="";d.legacy=.Some(move v)
+                v.first=row;v.press="";v.rows_wheel=RowWheel {};d.legacy=.Some(move v)
             },
             .Status(detail)=>if std.mem.replace(mut d.reader,.None) is .Some(r) {
-                if detail { r.start=row } else { r.first=row }
+                if detail { r.start=row;r.detail_wheel=RowWheel {} } else { r.first=row;r.list_wheel=RowWheel {} }
                 r.press=""
                 d.reader=.Some(move r)
             },
@@ -183,29 +183,34 @@ fn Screen.scroll_set(mut s:Screen,change:ScrollChange) {
             s.editors.others[i].area.scroll=value
             s.emit("group.scroll","",group,value.to_u64(),owner)
         },
-        .Versions(menu)=>if std.mem.replace(mut s.versions,.None) is .Some(v) {
-            let row=std.f32.round(value).to_u64()
-            if menu { v.skip=row } else { v.first=row }
+        .Versions(ticket,menu)=>if std.mem.replace(mut s.versions,.None) is .Some(v) {
+            if v.info.ticket==ticket && menu==v.menu {
+                if menu.is_some() { v.skip=std.f32.round(value).to_u64();v.menu_wheel=RowWheel {} }
+                else { v.viewport.position(value) }
+            }
             s.versions=.Some(move v)
         },
         .Chunk(token)=>if std.mem.replace(mut s.chunk,.None) is .Some(c) {
-            if c.owner.ticket==token { c.first=std.f32.round(value).to_u64() }
+            if c.owner.ticket==token { c.viewport.position(value) }
             s.chunk=.Some(move c)
         },
         .Outline(asset)=>{
             let row=std.f32.round(value).to_u64()
-            if asset { s.asset.bar.first=row } else { s.paper.bar.first=row }
+            if asset { s.asset.bar.first=row;s.asset.bar.rows_wheel=RowWheel {} }
+            else { s.paper.bar.first=row;s.paper.bar.rows_wheel=RowWheel {} }
         },
         .Paper(asset)=>{
             if asset { s.asset.scroll_input(0.0,0.0,0.0,value-s.asset.scroll,0) }
             else { s.emit("preview.manual");s.paper.scroll_input(0.0,0.0,0.0,value-s.paper.scroll,0) }
         },
         .Context=>if std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
+            menu.rows_wheel=RowWheel {}
             menu.seek(std.f32.round(value).to_u64(),s.stage,s.scale)
             s.context_menu=.Some(move menu)
         },
         .Suggestions(id)=>if std.mem.replace(mut s.suggestions,.None) is .Some(m) {
             if m.list.token==id {
+                m.rows_wheel=RowWheel {}
                 m.first=std.f32.round(value).to_u64()
                 m.index=std.num.clamp(m.index,m.first,m.first+m.visible-1)
             }
@@ -214,6 +219,7 @@ fn Screen.scroll_set(mut s:Screen,change:ScrollChange) {
         .Commit(key)=>if s.focus==.GitMessage && key==s.commit.scroll_key(s.owner) {
             s.commit.seek(std.f32.round(value).to_u64())
         },
+        .History(key)=>if key==s.graph.tree.key && key.owner==s.owner { s.graph.position(value) },
         .Rail(i)=>s.position_shelf(i,value),
         .Panel(i)=>if i<s.lists.len() && s.panel_index()==i {
             s.lists[i].position(value)
@@ -232,6 +238,24 @@ test "scroll tracks preserve grip and clamp both endpoints" {
     assert t.grip(120.0)==20.0
 }
 
+test "old comparison and graph thumb events cannot follow a replacement owner" {
+    let bars=ScrollBars {}
+    let key=Key { owner:1,revision:2 }
+    let pairs:[(PaneScrollTarget,PaneScrollTarget);5]=[
+        (.Versions(1,.None),.Versions(2,.None)),
+        (.Versions(2,.Some(0)),.Versions(2,.Some(1))),
+        (.Link(1,.Some(0)),.Link(1,.Some(1))),
+        (.Link(1,.None),.Link(2,.None)),
+        (.History(key),.History(Key { owner:1,revision:3 })),
+    ]
+    for pair in pairs {
+        let old=pair.0
+        let track=ScrollTrack { box:rect(10.0,20.0,16.0,100.0),maximum:200.0,visible:100.0,thumb:33.0,value:0.0,target:old }
+        let ticket=bars.next(old)
+        bars.live=[ScrollBinding { ticket,track:move track }]
+        assert bars.next(old)==ticket && bars.next(pair.1)!=ticket
+    }
+}
 test "native requests follow the exact pane through redraw and expire on owner departure" {
     let b=ScrollBars {}
     b.bind(1,"/one")
@@ -320,11 +344,13 @@ fn SettingsPane.move_track(mut p:SettingsPane,change:ScrollChange) {
     p.stage.dirty=true
 }
 fn Dialog.move_track(mut d:Dialog,change:ScrollChange) {
-    if change.target is .Link(detail) && d.kind is .Link(v) && v.state is .Choosing(_) {
+    if change.target is .Link(ticket,index) && d.kind is .Link(v) && v.state is .Choosing(_) {
         let .Link(review)=std.mem.replace(mut d.kind,.Confirm) else { return }
         let .Choosing(c)=std.mem.replace(mut review.state,.Reading("")) else { return }
-        let row=std.f32.round(change.value).to_u64()
-        if detail { c.offset=row } else { c.first=row }
+        if c.sheet.ticket==ticket {
+            if index.is_none() { c.first=std.f32.round(change.value).to_u64();c.list_wheel=RowWheel {} }
+            else if index==.Some(c.index) && c.preview.is_some() { c.viewport.position(change.value) }
+        }
         review.state=.Choosing(move c)
         d.kind=.Link(move review)
         return
@@ -332,6 +358,7 @@ fn Dialog.move_track(mut d:Dialog,change:ScrollChange) {
     let .Dialog(owner)=change.target else { return }
     if d.kind is .Files(b) && b.generation!=owner { return }
     d.pointer.clear()
+    if d.kind is .Review(_) | .Disk(_) { d.review_rows.position(change.value);return }
     d.first=std.f32.round(change.value).to_u64()
     d.partial=0.0
 }

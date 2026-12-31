@@ -14,6 +14,7 @@ enum Lookup { Idle, Waiting(PageRequest), Indexing(PageRequest), Scanning(PageRe
 struct BarPoint { x:f32,y:f32 }
 enum Bookmarks { Closed, Loading, Shown(Vec<Choice>), Missing }
 struct PreviewBar {
+    rows_wheel:RowWheel=RowWheel {}
     open:bool=false
     field:FieldEdit=FieldEdit {}
     page:FieldEdit=FieldEdit {}
@@ -176,6 +177,7 @@ fn Paper.read_outline(mut p:Paper) needs { Platform } {
     let rows=std.json.decode<Vec<Choice>>(result) ?? []
     p.bar.outline=if rows.is_empty() { .Missing } else { .Shown(move rows) }
     p.bar.first=0
+    p.bar.rows_wheel=RowWheel {}
 }
 test "page Find retains only its current lookup and consumes navigation exactly once" {
     let p=Paper { sizes:[PageSize { w:100.0,h:150.0 },PageSize { w:100.0,h:150.0 }],page:1,painted:true }

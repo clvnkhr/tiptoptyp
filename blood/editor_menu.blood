@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 struct EditorMenu {
+    rows_wheel:RowWheel=RowWheel {}
     offset:u64=0
     undo:Option<UndoTarget>=.None
     x:f32,y:f32,rows:Vec<Choice>,index:u64=0

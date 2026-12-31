@@ -66,6 +66,7 @@ fn Screen.ink_sidebar(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,p:Swatches
     let list=std.num.min(count,layout.slots)
     let first=std.num.min(s.drawing.first,count-list)
     s.drawing.first=first
+    s.drawing.shown=list
     for tool in [("ink.clear","trash","Clear drawing"),("ink.undo","arrow.uturn.backward","Undo stroke"),("ink.redo","arrow.uturn.forward","Redo stroke"),
         ("ink.previous","chevron.up","Previous suggestion"),("ink.next","chevron.down","Next suggestion")] {
         let page=tool.0=="ink.previous" || tool.0=="ink.next"
@@ -130,7 +131,7 @@ fn Screen.ink_sidebar(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,p:Swatches
             y+=pitch
         }
     }
-    sheet.field_ink(move labels,absolute)
+    sheet.clipped_ink(move labels,absolute)
 }
 
 test "draw pad uses the full shelf and floating suggestions cannot resize it" {

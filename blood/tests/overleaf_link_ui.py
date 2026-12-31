@@ -148,9 +148,20 @@ def expired(opts):
             s.post("open", str(main))
             assert s.source() == main.read_text()
             review(s, fixture, folder)
+            initial = state(s)
+            s.post("wheel", 0, .25, 100, 200)
+            assert state(s)["first"] == 0
+            s.post("wheel", 0, 48.75, 100, 200)
+            assert state(s)["first"] == 1
+            s.post("wheel", 0, -.25, 100, 200)
+            assert state(s)["first"] == 1 and state(s)["index"] == initial["index"]
             s.post("wheel", 0, 220, 100, 200)
             assert state(s)["first"] > 0 and state(s)["offset"] == 0
             s.post("wheel", 0, -800, 100, 200)
+            s.post("wheel", 0, .25, 400, 200)
+            partial = state(s)
+            assert partial["offset"] == 0 and abs(partial["top"] - .25) < .01, partial
+            assert partial["index"] == initial["index"] and partial["answers"] == initial["answers"]
             s.post("wheel", 0, 180, 400, 200)
             assert state(s)["first"] == 0 and state(s)["offset"] > 0
             s.button("overleaf.link.remote")

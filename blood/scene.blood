@@ -18,7 +18,7 @@ struct Sheet {
     bounds:ui.Rect
     fills:Vec<ui.PaintRect> = []
     words:Vec<Glyph> = []
-    fields:Vec<FieldInk> = []
+    clips:Vec<ClippedInk> = []
     images:Vec<Sprite> = []
     symbols:Vec<SymbolMark> = []
     overlay:bool = false

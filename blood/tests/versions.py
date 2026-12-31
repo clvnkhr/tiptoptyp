@@ -136,7 +136,12 @@ def drafts(opts):
         write(s, FIRST)
         s.replace(draft)
         history(s)
-        choose(s, INITIAL)
+        v = choose(s, INITIAL)
+        body = s.controls()["versions.diff"]
+        s.post("wheel", 0, .25, body["x"], body["y"])
+        partial = s.post("versions")
+        assert abs(partial["top"] - v["top"] - .25) < .01 and partial["first"] == v["first"], partial
+        assert partial["ticket"] == v["ticket"]
         s.key("pagedown")
         assert s.post("versions")["first"] > 0
         s.key("enter")

@@ -53,6 +53,10 @@ def compare(opts):
         assert m["draft"] == MERGED and m["split"] and not m["manual"] and m["changes"] == 3, m
         if opts.capture:
             s.snapshot("save-conflict")
+        s.post("wheel", 0, .25)
+        partial = info(s)
+        assert abs(partial["top"] - m["top"] - .25) < .01 and partial["first"] == m["first"]
+        assert partial["draft"] == m["draft"]
         s.button("review.previous")
         assert info(s)["first"] > 60
         s.key("right")

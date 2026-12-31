@@ -1,0 +1,60 @@
+namespace tiptoptyp
+
+// Content with a fixed row height scrolls in points. Keep both clipped
+// rows in the paint and hit range, and stop at the actual content edge.
+struct RowViewport {
+    count:u64=0
+    pitch:f32=1.0
+    height:f32=0.0
+    top:f32=0.0
+}
+fn RowViewport.maximum(v:RowViewport) -> f32 { ui.nonneg_f32(v.count.to_f32()*v.pitch-v.height) }
+fn RowViewport.first(v:RowViewport) -> u64 { std.num.min(v.count,(v.top/v.pitch).to_u64()) }
+fn RowViewport.stop(v:RowViewport) -> u64 {
+    std.num.min(v.count,std.f32.ceil((v.top+v.height)/v.pitch).to_u64())
+}
+fn RowViewport.partial(v:RowViewport) -> f32 { ui.nonneg_f32(v.top-v.first().to_f32()*v.pitch) }
+fn RowViewport.page(v:RowViewport) -> u64 { (v.height/v.pitch).to_u64() }
+fn RowViewport.position(mut v:RowViewport,y:f32) {
+    if y.is_finite() { v.top=std.num.clamp(y,0.0,v.maximum()) }
+}
+fn RowViewport.fit(mut v:RowViewport,n:u64,pitch:f32,height:f32) {
+    let next=std.num.max(1.0f32,pitch)
+    let top=if next==v.pitch { v.top } else { v.top/v.pitch*next }
+    v.count=n
+    v.pitch=next
+    v.height=ui.nonneg_f32(height)
+    v.position(top)
+}
+fn RowViewport.reveal(mut v:RowViewport,row:u64) {
+    if row>=v.count { return }
+    let y=row.to_f32()*v.pitch
+    if y<v.top { v.position(y) }
+    else if y+v.pitch>v.top+v.height { v.position(y-ui.nonneg_f32(v.height-v.pitch)) }
+}
+fn Sheet.row_scroll(sh:Sheet,mut frame:Frame,box:ui.Rect,rows:RowViewport,target:PaneScrollTarget) {
+    sh.scroll_track(mut frame,rect(box.right()-16.0,box.y,16.0,box.h),rows.maximum(),rows.top,rows.height,target)
+}
+test "fractional row scroll retains both clipped rows across resize and reversal" {
+    let rows=RowViewport {}
+    rows.fit(12,20.0,78.0)
+    assert rows.maximum()==162.0 && rows.page()==3
+    rows.position(19.75)
+    assert rows.first()==0 && rows.partial()==19.75 && rows.stop()==5
+    rows.position(rows.top+0.25)
+    assert rows.first()==1 && rows.partial()==0.0 && rows.stop()==5
+    rows.fit(12,30.0,117.0)
+    assert rows.top==30.0
+    rows.reveal(11)
+    assert rows.top==243.0 && rows.first()==8 && rows.stop()==12
+    rows.position(rows.top-0.25)
+    rows.reveal(10)
+    assert rows.top==242.75
+    rows.reveal(0)
+    assert rows.top==0.0
+    rows.fit(1,20.0,34.0)
+    rows.position(90.0)
+    assert rows.top==0.0 && rows.stop()==1
+    rows.fit(0,20.0,0.0)
+    assert rows.stop()==0 && rows.top==0.0
+}

@@ -3,12 +3,14 @@ namespace tiptoptyp
 @derive(std.Json)
 struct CompletionList { token:u64,rows:Vec<CompletionRow> }
 struct Suggestions {
+    rows_wheel:RowWheel=RowWheel {}
     list:CompletionList
     index:u64=0
     first:u64=0
     visible:u64=1
     bounds:ui.Rect=blank()
     samples:Vec<FontSample>=[]
+    pitch:f32=26.0
 }
 fn Suggestions.highlight(mut m:Suggestions,i:u64) {
     if i>=m.list.rows.len() { return }
@@ -78,9 +80,7 @@ fn Screen.suggest_scroll(mut s:Screen,x:f32,y:f32,dy:f32) -> bool {
         if dy==0.0 { return true }
         let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return false }
         let n=m.list.rows.len()
-        let delta=std.num.max(1u64,(dy.abs()/22.0).to_u64())
-        if dy>0.0 { m.first=std.num.min(n-m.visible,m.first+delta) }
-        else { m.first-=std.num.min(m.first,delta) }
+        m.first=m.rows_wheel.advance(m.first,n-m.visible,dy,m.pitch)
         m.index=std.num.clamp(m.index,m.first,m.first+m.visible-1)
         s.suggestions=.Some(move m)
         s.stage.dirty=true
@@ -99,6 +99,7 @@ fn Screen.draw_suggestions(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
     }
     let specimens=m.list.rows[0].mark is .Font(_)
     let step=if specimens { 29.0*k } else { 26.0*k }
+    m.pitch=step
     let after=ui.nonneg_f32(s.layout.code.bottom()-cursor.y-cursor.h-12.0)
     let before=ui.nonneg_f32(cursor.y-s.layout.code.y-12.0)
     let n=m.list.rows.len()

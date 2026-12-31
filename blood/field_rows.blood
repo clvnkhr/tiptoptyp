@@ -127,10 +127,12 @@ fn FieldEdit.wheel(mut f:FieldEdit,r:ui.Rect,dy:f32) -> bool {
     if dy==0.0 || r.h<=0.0 { return false }
     let .Multiline(map)=f.view else { return false }
     if map.rev!=f.doc.rev() || map.rows.len()<=map.visible { return false }
-    let step=std.num.max(1u64,std.f32.round(dy.abs()/18.0).to_u64())
-    let next=scroll_rows(dy,step).index(map.first,map.rows.len()-map.visible)
-    f.scroll=.Some(next)
-    next!=map.first
+    let last=map.rows.len()-map.visible
+    let next=f.rows_wheel.advance(map.first,last,dy,18.0)
+    if next!=map.first { f.scroll=.Some(next) }
+    // Own even a sub-row sample while the field can scroll. Let the
+    // containing pane take over only on a subsequent event at the edge.
+    if dy>0.0 { map.first<last } else { map.first>0 }
 }
 fn FieldEdit.measured(f:FieldEdit) -> bool {
     match f.view {

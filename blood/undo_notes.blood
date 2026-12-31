@@ -87,20 +87,20 @@ fn UndoGraph.accept(mut g:UndoGraph,move batch:UndoBatch) -> bool {
 }
 fn UndoGraph.request(mut g:UndoGraph,ticket:u64) -> Option<UndoPage> {
     let count=g.order.len()
-    if count<2 || g.bounds.h<=0.0 || g.bounds.w<=0.0 || g.start>=count {
+    if count<2 || g.bounds.h<=0.0 || g.bounds.w<=0.0 || g.rows.first()>=count {
         g.details=.None
         g.requested=.None
         g.hover=.None
         return .None
     }
-    let stop=std.num.min(count,g.start+std.num.min(g.visible+1,240u64))
+    let stop=std.num.min(g.rows.stop(),g.rows.first()+240)
     let key=g.tree.key
-    if g.details is .Some(batch) && batch.page.covers(key,g.start,stop) {
+    if g.details is .Some(batch) && batch.page.covers(key,g.rows.first(),stop) {
         g.requested=.None
         return .None
     }
-    if g.requested is .Some(page) && page.covers(key,g.start,stop) { return .None }
-    let first=g.start-std.num.min(g.start,8u64)
+    if g.requested is .Some(page) && page.covers(key,g.rows.first(),stop) { return .None }
+    let first=g.rows.first()-std.num.min(g.rows.first(),8u64)
     let ids:Vec<u64>=[]
     for i in first..std.num.min(count,stop+8) { ids.push(g.order[i]) }
     let page=UndoPage { key,ticket,first,ids:move ids }
@@ -163,7 +163,7 @@ test "only the requested history page for this exact owner can fill the graph" {
     g.fit(rect(0.0,0.0,218.0,128.0),1.0)
     let .Some(first)=g.request(10) else { assert false;return }
     // Six full rows, one clipped row and eight overscan rows on each side.
-    assert g.visible==6 && first.ids.len()==23 && g.request(11).is_none()
+    assert g.rows.page()==6 && first.ids.len()==23 && g.request(11).is_none()
     assert first.valid(key,1801) && !first.valid(Key { owner:9,revision:3 },1801)
     assert !first.valid(key,90)
     let notes:Vec<UndoNote>=[]
@@ -198,7 +198,7 @@ test "undo captions give space back to branch lanes and never displace the graph
         assert g.labels(k) is .Caption(_)
         g.fit(rect(0.0,480.0,130.0*k,115.0*k),k)
         assert g.labels(k) is .Hover
-        assert g.pos[2].lane==1 && g.pos[3].lane==0 && g.start==0
+        assert g.pos[2].lane==1 && g.pos[3].lane==0 && g.rows.first()==0
     }
     let p=Placement { footer:rect(0.0,657.0,1056.0,23.0) }
     let bar=rect(28.0,657.0,700.0,23.0)

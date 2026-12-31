@@ -14,9 +14,9 @@ struct UndoGraph {
     order:Vec<u64>=[]
     pos:Vec<UndoPoint>=[]
     lanes:u64=0
-    start:u64=0
+    rows:RowViewport=RowViewport {}
+    lane_wheel:RowWheel=RowWheel {}
     left:u64=0
-    visible:u64=0
     columns:u64=0
     seek:Option<u64>=.None
     bounds:ui.Rect=blank()
@@ -78,7 +78,7 @@ fn UndoGraph.load(mut g:UndoGraph,move tree:UndoTree) {
             if g.tree.parents[i]!=tree.parents[i] { keep=false;break }
         }
     }
-    if !keep { g.details=.None }
+    if !keep { g.details=.None;g.rows=RowViewport {};g.left=0;g.lane_wheel=RowWheel {} }
     g.requested=.None
     g.tree=move tree
     g.order=move order
@@ -99,23 +99,24 @@ fn visible_start(first:u64,count:u64,view:u64,seek:Option<u64>) -> u64 {
 }
 fn UndoGraph.fit(mut g:UndoGraph,box:ui.Rect,k:f32) {
     g.bounds=box
-    g.visible=(ui.nonneg_f32(box.h-4.0*k)/(20.0*k)).to_u64()
-    g.columns=(ui.nonneg_f32(box.w-8.0*k)/(22.0*k)).to_u64()
+    g.rows.fit(g.order.len(),20.0*k,box.h-4.0*k)
+    g.columns=(ui.nonneg_f32(box.w-g.margin(k))/(22.0*k)).to_u64()
     let index=g.seek
-    g.start=visible_start(g.start,g.order.len(),g.visible,index.map { move i=>g.pos[i].row })
+    if index is .Some(i) && i<g.pos.len() { g.rows.reveal(g.pos[i].row) }
     g.left=visible_start(g.left,g.lanes,g.columns,index.map { move i=>g.pos[i].lane })
     g.seek=.None
 }
-fn undo_scroll(n:u64,delta:f32,step:f32) -> u64 {
-    if delta==0.0 { return n }
-    let move_by=std.num.max(1u64,(std.num.min(delta.abs(),1.0e6)/step).to_u64())
-    if delta<0.0 { n-std.num.min(n,move_by) } else { n+move_by }
+fn UndoGraph.margin(g:UndoGraph,k:f32) -> f32 {
+    if g.rows.maximum()>0.0 { 17.0 } else { 8.0*k }
+}
+fn UndoGraph.position(mut g:UndoGraph,top:f32) {
+    g.hover=.None
+    g.seek=.None
+    g.rows.position(top)
 }
 fn UndoGraph.scroll(mut g:UndoGraph,dx:f32,dy:f32,k:f32) {
-    g.hover=.None
-    g.start=undo_scroll(g.start,dy,20.0*k)
-    g.left=undo_scroll(g.left,dx,22.0*k)
-    g.seek=.None
+    g.position(g.rows.top+dy)
+    if dx!=0.0 { g.left=g.lane_wheel.advance(g.left,g.lanes-std.num.min(g.lanes,g.columns),dx,22.0*k) }
 }
 fn UndoGraph.target(g:UndoGraph,h:Hot) -> Option<UndoTarget> {
     let key=g.tree.key
@@ -149,7 +150,7 @@ fn Screen.history_report(s:Screen) -> str {
     }
     let notes=if g.details is .Some(batch) { batch.notes.len() } else { 0u64 }
     let hint=if s.undo_hint() is .Some(card) { "{\"node\":${card.node},\"bounds\":${std.json.encode(tip_box(card.box))}}" } else { "null" }
-    "{\"labels\":${quote(g.labels(s.scale).mode())},\"notes\":$notes,\"hint\":$hint,\"archive\":${std.json.encode(s.archives)},\"tree\":${std.json.encode(g.tree)},\"visible\":${std.json.encode(visible)},\"lanes\":${g.lanes},\"start\":${g.start},\"comparison\":${std.json.encode(s.edit_pair())}}"
+    "{\"labels\":${quote(g.labels(s.scale).mode())},\"notes\":$notes,\"hint\":$hint,\"archive\":${std.json.encode(s.archives)},\"tree\":${std.json.encode(g.tree)},\"visible\":${std.json.encode(visible)},\"lanes\":${g.lanes},\"start\":${g.rows.first()},\"top\":${g.rows.top},\"comparison\":${std.json.encode(s.edit_pair())}}"
 }
 test "undo lanes reuse a column for siblings and follow each active checkpoint only once" {
     let g=UndoGraph {}
@@ -159,13 +160,16 @@ test "undo lanes reuse a column for siblings and follow each active checkpoint o
     assert !g.pos[2].active && !g.pos[3].active
     let box=rect(0.0,0.0,100.0,78.0)
     g.fit(box,1.0)
-    assert g.start==3
+    assert g.rows.top==46.0 && g.rows.first()==2
+    g.scroll(0.0,-0.25,1.0)
+    g.fit(box,1.0)
+    assert g.rows.top==45.75
     g.scroll(0.0,-99.0,1.0)
     g.fit(box,1.0)
-    assert g.start==0
+    assert g.rows.top==0.0
     g.load(UndoTree { parents:[0,0,1,1,1,4],current:4 })
     g.fit(box,1.0)
-    assert g.start==2
+    assert g.rows.top==26.0 && g.rows.first()==1
 }
 fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf:u64) {
     let k=s.scale
@@ -179,9 +183,9 @@ fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf
     let pair=s.edit_pair()
     let labels=g.labels(k)
     let side_color=s.theme.ink("error")
-    let top=y+2.0*k
-    let start=g.start
-    let stop=std.num.min(g.order.len(),start+g.visible+1)
+    let top=y+2.0*k-g.rows.partial()
+    let start=g.rows.first()
+    let stop=g.rows.stop()
     let x0=18.0*k
     let step=20.0*k
     let lane=22.0*k
@@ -230,16 +234,13 @@ fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf
         if !(labels is .Hover) && g.details is .Some(batch) && batch.page.index(g.tree.key.owner,row,n) is .Some(i) {
             let emphasis:UndoEmphasis=if selected { .Selected } else if current { .Current } else { .Normal }
             let mode=batch.label(labels,i,row==start,g.tree.current)
-            let area=sh.undo_caption(mode,batch.notes[i],cy,k,emphasis,s.theme)
+            let area=sh.undo_caption(mode,batch.notes[i],cy,k,g.margin(k),emphasis,s.theme)
             if batch.page.key==g.tree.key {
                 s.stage.frame.hit(ui_box(b,area),"undo.note.$n","${g.tree.key.owner}.${g.tree.key.revision}",hint,shelf)
             }
         }
     }
-    if g.visible<g.order.len() && g.visible>0 {
-        let unit=(bottom-y)/g.order.len().to_f32()
-        sh.fill(rect(b.w-6.0,y+unit*start.to_f32(),3.0,unit*g.visible.to_f32()),dim,1.5)
-    }
+    sh.row_scroll(mut s.stage.frame,rect(0.0,y,b.w,bottom-y),g.rows,.History(g.tree.key))
 }
 fn Screen.graph_key(mut s:Screen,code:i32,mods:u64) -> bool {
     s.graph.hover=.None

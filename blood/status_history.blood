@@ -1,6 +1,8 @@
 namespace tiptoptyp
 
 struct NoticeReader {
+    list_wheel:RowWheel=RowWheel {}
+    detail_wheel:RowWheel=RowWheel {}
     output:Vec<ScreenRow>=[]
     rows:Vec<Notice>
     prefs:Preferences
@@ -40,18 +42,18 @@ fn NoticeReader.report(r:NoticeReader) -> str {
 }
 fn NoticeReader.select(mut r:NoticeReader,index:u64) {
     if index>=r.rows.len() { return }
-    if r.selected!=index { r.start=0 }
+    if r.selected!=index { r.start=0;r.detail_wheel=RowWheel {} }
     r.selected=index
     if r.first>index { r.first=index }
     if r.first+r.visible<=index { r.first=index+1-r.visible }
 }
-fn NoticeReader.scroll(mut r:NoticeReader,detail:bool,delta:ScrollRows) {
+fn NoticeReader.scroll(mut r:NoticeReader,detail:bool,dy:f32) {
     if detail || !r.output.is_empty() {
         let max=r.lines-std.num.min(r.page,r.lines)
-        r.start=delta.index(r.start,max)
+        r.start=r.detail_wheel.advance(r.start,max,dy,if r.output.is_empty() { 19.0 } else { 18.0 })
     } else {
         let max=r.rows.len()-std.num.min(r.visible,r.rows.len())
-        r.first=delta.index(r.first,max)
+        r.first=r.list_wheel.advance(r.first,max,dy,28.0)
     }
 }
 fn NoticeReader.action(mut r:NoticeReader,k:Chord) -> bool {

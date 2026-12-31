@@ -2,14 +2,13 @@ namespace tiptoptyp
 
 // This is part of the editor frame. It never starts another window loop.
 struct HunkPanel {
+    viewport:RowViewport=RowViewport {}
     owner:HunkOwner
     count:u64
     kind:str
     origin:Change
     review:ReviewView
     bounds:ui.Rect=blank()
-    first:u64=0
-    visible:u64=1
 }
 fn Screen.open_chunk(mut s:Screen,move data:HunkPreview) {
     if s.owner!=data.owner.key.owner || s.git_generation!=data.owner.generation || s.diff.open() ||
@@ -42,7 +41,7 @@ fn Screen.chunk_key(mut s:Screen,code:i32,mods:u64) -> bool {
         let name=match code { 27=>"close",13=>"open",63234=>"previous",63235=>"next",_=>"" }
         if !name.is_empty() { s.chunk_action(name);return true }
         if s.chunk is .Some(c) && (code==63232 || code==63233 || code==63276 || code==63277) {
-            let amount=if code<=63233 { 19.0f32 } else { c.visible.to_f32()*19.0 }
+            let amount=if code<=63233 { 19.0f32 } else { c.viewport.height }
             return s.chunk_scroll(c.bounds.x+1.0,c.bounds.y+1.0,if code==63232 || code==63276 { -amount } else { amount })
         }
     }
@@ -52,11 +51,10 @@ fn Screen.chunk_key(mut s:Screen,code:i32,mods:u64) -> bool {
 fn Screen.chunk_scroll(mut s:Screen,x:f32,y:f32,dy:f32) -> bool {
     if s.chunk is .Some(m) && !covers(m.bounds,x,y) { s.chunk_action("close");return false }
     let .Some(c)=std.mem.replace(mut s.chunk,.None) else { return false }
-    let step=std.num.max(1u64,(dy.abs()/19.0).to_u64())
-    if dy>0.0 { c.first=std.num.min(c.review.rows.len()-std.num.min(c.review.rows.len(),c.visible),c.first+step) }
-    else if dy<0.0 { c.first-=std.num.min(c.first,step) }
+    let previous=c.viewport.top
+    c.viewport.position(previous+dy)
+    if c.viewport.top!=previous { s.stage.dirty=true }
     s.chunk=.Some(move c)
-    s.stage.dirty=true
     true
 }
 fn Screen.chunk_pointer(mut s:Screen,kind:str,hit:Option<Hot>) -> bool {
@@ -103,9 +101,8 @@ fn Screen.paint_chunk(mut s:Screen,p:Swatches) {
     let w=std.num.min(if c.review.text.split { 770.0f32 } else { 617.0f32 },width-24.0)
     c.layout(w)
     let n=c.review.rows.len()
-    c.visible=std.num.min(n,std.num.min(16u64,((height-122.0)/19.0).to_u64()))
-    c.first=std.num.min(c.first,n-c.visible)
-    let h=86.0+19.0*c.visible.to_f32()
+    c.viewport.fit(n,19.0,std.num.min(height-122.0,std.num.min(n,16u64).to_f32()*19.0))
+    let h=86.0+c.viewport.height
     let cursor=s.code.ime(box)
     let x=std.num.clamp(box.x+11.0,12.0,width-w-12.0)
     let prefer=cursor.y+cursor.h+6.0
@@ -125,9 +122,9 @@ fn Screen.paint_chunk(mut s:Screen,p:Swatches) {
         s.stage.chunk_button(mut sh,b,toolbar[i].0,toolbar[i].1,"",toolbar[i].2,token,p)
     }
     sh.fill(rect(10.0,36.0,w-20.0,0.5),p.line)
-    let body=rect(8.0,39.0,w-16.0,c.visible.to_f32()*19.0)
-    c.review.draw_rows(mut sh,p,body,c.first,c.visible)
-    sh.rows_track(mut s.stage.frame,body,n,c.first,c.visible,.Chunk(token))
+    let body=rect(8.0,39.0,w-16.0,c.viewport.height)
+    c.review.draw_rows(mut sh,p,body,c.viewport)
+    sh.row_scroll(mut s.stage.frame,body,c.viewport,.Chunk(token))
     sh.fill(rect(10.0,h-44.0,w-20.0,0.5),p.line)
     let narrow=w<440.0
     let actions=[("stage","plus","Stage",72.0f32),("unstage","minus","Unstage",86.0f32),
@@ -143,10 +140,10 @@ fn Screen.paint_chunk(mut s:Screen,p:Swatches) {
             "",if c.review.split { "Unified layout" } else { "Side by side" },token,p)
     }
     s.stage.chunk_button(mut sh,rect(w-110.0,h-36.0,99.0,28.0),"open","arrow.up.left.and.arrow.down.right","Full diff","Open diff editor",token,p)
-    s.stage.frame.sheets.push(move sh)
+    s.stage.frame.finish_form(move sh)
     s.chunk=.Some(move c)
 }
 fn Screen.chunk_report(s:Screen) -> str {
     let .Some(c)=s.chunk else { return "{\"chunk\":null}" }
-    "{\"chunk\":{\"ticket\":${c.owner.ticket},\"index\":${c.owner.index},\"count\":${c.count},\"kind\":${quote(c.kind)},\"split\":${c.review.split},\"bounds\":${std.json.encode(tip_box(c.bounds))},\"first\":${c.first},\"visible\":${c.visible},\"rows\":${c.review.rows.len()}}}"
+    "{\"chunk\":{\"ticket\":${c.owner.ticket},\"index\":${c.owner.index},\"count\":${c.count},\"kind\":${quote(c.kind)},\"split\":${c.review.split},\"bounds\":${std.json.encode(tip_box(c.bounds))},\"first\":${c.viewport.first()},\"top\":${c.viewport.top},\"visible\":${c.viewport.page()},\"rows\":${c.review.rows.len()}}}"
 }

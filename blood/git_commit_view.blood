@@ -56,7 +56,7 @@ fn CommitComposer.ghost(mut d:CommitComposer,mut sh:Sheet,font:FieldMetrics,r:ui
     let .Preview {key,field}=std.mem.replace(mut d.hint,.Idle) else { return }
     let ink=Sheet {bounds}
     field.draw_rows(mut ink,font,bounds,Swatches {ink:p.muted,..p},.Inactive,"")
-    sh.field_ink(move ink,clip)
+    sh.clipped_ink(move ink,clip)
     d.hint=.Preview {key,field:move field}
 }
 fn Sheet.draft_button(mut sh:Sheet,mut stage:Stage,box:ui.Rect,name:str,hint:str,icon:str,p:Swatches,request:u64) {

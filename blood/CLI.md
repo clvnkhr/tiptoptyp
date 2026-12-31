@@ -744,11 +744,22 @@ to an unopened include can advance the generation without advancing the
 document revision. Use [workspace_watch.py](tests/workspace_watch.py)
 to exercise repeated moves, replacements and changing page counts.
 
+## Inspect fractional scrolling
+
+Use `controls` to locate the row or `scroll.track` you want to exercise.
+`wheel 0 0.25 X Y` moves that pane by a quarter point. Read `top` from
+`history`, `chunk`, `versions` or `merge` to measure motion before a
+whole row leaves the viewport. In the first Overleaf comparison,
+`overleaf` reports the left list's first file in `first` and the right
+comparison's first row and point offset in `offset` and `top`.
+`drag X Y X Y2` on a thumb uses the same bounds and ownership checks
+as the native control. Neither command moves the system pointer.
+
 ## Disk conflicts
 
 On a disposable file, edit the source, replace the file externally and
 send `key cmd+s`. The modal command `merge` reports `editing`, `manual`,
-`draft`, `changes`, `first` and `split`. `button review.next` and
+`draft`, `changes`, `first`, `top` and `split`. `button review.next` and
 `button review.previous` visit changes. `button review.style` toggles
 the layout at full width. Use `["button","Edit Merge"]` followed by
 `select` and `text` to edit the draft. `key escape` cancels without saving.

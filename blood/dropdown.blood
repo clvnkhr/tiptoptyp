@@ -430,11 +430,12 @@ fn Stage.menu_wheel(mut st:Stage,dy:f32,x:f32=0.0,y:f32=0.0) -> bool {
     let .Some(d)=std.mem.replace(mut st.menu,.None) else { return false }
     if std.mem.replace(mut d.legacy,.None) is .Some(open) {
         open.press=""
-        if dy!=0.0 { open.scroll(dy>0.0,std.num.max(1u64,(dy.abs()/19.0).to_u64())) }
+        let steps=open.rows_wheel.steps(dy,19.0)
+        if steps>0 { open.scroll(dy>0.0,steps) }
         d.legacy=.Some(move open)
     } else if std.mem.replace(mut d.reader,.None) is .Some(log) {
         log.press=""
-        if dy!=0.0 { log.scroll(covers(log.detail,x,y),scroll_rows(dy,std.num.max(1u64,(dy.abs()/24.0).to_u64()))) }
+        if dy!=0.0 { log.scroll(covers(log.detail,x,y),dy) }
         d.reader=.Some(move log)
     } else { d.scroll(dy) }
     st.menu=.Some(move d)

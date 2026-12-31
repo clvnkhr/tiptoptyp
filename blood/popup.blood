@@ -117,7 +117,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
         "merge" if d.kind is .Disk(_)=>{
             let .Disk(v)=d.kind else { return "{}" }
             let f:view FieldEdit=d.fields[0]
-            return "{\"merge\":{\"editing\":${d.active==0},\"manual\":${v.manual},\"draft\":${quote(f.value())},\"changes\":${v.view.diff.hunks.len()},\"first\":${d.first},\"split\":${v.view.split}}}"
+            return "{\"merge\":{\"editing\":${d.active==0},\"manual\":${v.manual},\"draft\":${quote(f.value())},\"changes\":${v.view.diff.hunks.len()},\"first\":${d.review_rows.first()},\"top\":${d.review_rows.top},\"split\":${v.view.split}}}"
         },
         "definition" if d.kind is .Define=>{
             let r=d.fields[0].range().utf16(d.fields[0].value())
