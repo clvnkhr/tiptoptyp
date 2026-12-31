@@ -3,8 +3,11 @@
 Run `make -C blood` from the repository root. The resulting `blood/out/ttt` is
 the same executable as `blood/out/tiptoptyp`. With no subcommand it opens
 the regular editor. Use `--` before a file called `drive`, `commands` or `scenes`.
+Use `--version` to see the editor and Blood versions separately. Dev and Preview
+bundles also print the build ID shown in **Help → About tiptoptyp**.
 
 ```sh
+blood/out/ttt --version
 blood/out/ttt commands git
 blood/out/ttt compile docs/ui-snapshots/theme-fixture.typ /tmp/ttt-sample.pdf
 blood/out/ttt drive --pdfium docs/ui-snapshots/theme-fixture.typ <<'END'

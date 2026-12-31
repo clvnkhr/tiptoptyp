@@ -134,6 +134,10 @@ def run(opts, cpu):
                                    input=json.dumps({"workspace": str(project), "action": "status", "active": ""}),
                                    text=True, capture_output=True)
             assert json.loads(reply.stdout)["error"] == "Custom Git selected", reply.stdout[:400]
+        provenance = (resources / "toolchain/provenance/blood.txt").read_text()
+        pin = dict(line.split("=", 1) for line in provenance.splitlines())["version"]
+        version = f"tiptoptyp {info['CFBundleShortVersionString']} · Blood {pin}"
+        assert launch("--version").strip() == version + (f" · Dev {dev}" if dev else "")
         for _ in range(2):
             assert "PDFium ok" in launch("--check-runtime")
             catalog = launch("--check-toolchain")

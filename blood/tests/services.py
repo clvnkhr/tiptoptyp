@@ -1,7 +1,9 @@
 """Inspect service requirements and capture exactly the requested Blood windows."""
 import argparse
 from pathlib import Path
+import re
 import struct
+import subprocess
 import tempfile
 
 from document import ROOT, configure, workspace
@@ -32,6 +34,11 @@ def dimensions(path):
 
 
 def exercise(opts, frames):
+    manifest = (ROOT / "blood/package.blood").read_text()
+    pins_by_name = dict(re.findall(r'^    (version|toolchain): "([^"]+)"$', manifest, re.MULTILINE))
+    expected = f"tiptoptyp {pins_by_name['version']} · Blood {pins_by_name['toolchain']}"
+    version = subprocess.check_output([opts.binary, "--version"], text=True).strip()
+    assert version == expected or version.startswith(expected + " · "), version
     with workspace("Services.typ", SOURCE, opts, profile=PROFILE,
                    extra=("--ui-theme", "forest-dark" if opts.interactive else "ocean-light")) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
@@ -55,6 +62,7 @@ def exercise(opts, frames):
         for t in data["tools"]:
             if t["id"] in versions:
                 assert t["ready"] and t["target"] == versions[t["id"]], t
+                assert t["source"] == ("Node.js" if t["id"] == "harper" else "Bundled"), t
         s.button("services.project")
         assert Path(s.post("clipboard")["clipboard"]).samefile(s.path.parent)
         s.button("services.folder")
@@ -143,7 +151,14 @@ def external(opts):
             binary.chmod(0o600)
             s.key("cmd+r")
             tool = next(t for t in page(s)["services"]["tools"] if t["id"] == "tex-fmt")
-            assert tool["source"] == "Bundled" and tool["target"] and not marker.exists(), tool
+            assert tool["source"] == "Bundled" and tool["target"] == pins()["tex-fmt"] and not marker.exists(), tool
+        # A launcher override still wins if it happens to name the pinned
+        # binary. Inferring its provenance from a directory prefix is unsafe.
+        with workspace("Override.typ", SOURCE, opts, profile=PROFILE, env={"TIPTOPTYP_TEX_FMT": tool["path"]}) as s:
+            s.key("cmd+,")
+            status = inspect(s, "service status")
+            selected = next(t for t in status["tools"] if t["id"] == "tex-fmt")
+            assert selected["path"] == tool["path"] and selected["source"] == "External" and not selected["target"]
     print("PASS external tools and fallback reflect launcher resolution without executing an override")
 
 

@@ -2860,7 +2860,10 @@ independently.
 
 Opening Service status resolves the current editor and preview owners
 separately. Each snapshot has a serial number. Reading command paths and
-the built-in version pins does not start a helper. Explicit refresh,
+the built-in version pins does not start a helper. The launcher returns
+the executable path and its origin together. Only the bundled route gets
+the pinned executable version, even if an environment override names the
+same file. Explicit refresh,
 changing owners and preference edits rebuild the snapshot only while the
 page is present. An automatic update leaves the active guide, focus,
 scroll position and capture receipts in place. Leaving the page drops the

@@ -229,12 +229,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         },
         _ if action.starts_with("settings.") => w.configure(action),
         "application.about" => {
-            let dev = send("developmentBuild","")
-            let preview = send("previewBuild","")
-            let title = if !dev.is_empty() { "tiptoptyp · Dev $dev" }
-                else if !preview.is_empty() { "tiptoptyp · Preview $preview" }
-                else { "tiptoptyp" }
-            alert(title, "Typst and LaTeX editor · Blood edition")
+            alert("tiptoptyp${edition_tag()}", "Typst and LaTeX editor · v$EDITOR_VERSION\nBuilt with Blood $BLOOD_VERSION")
         },
         "developer.capture_ui" => {
             let file = send("capture", "main")

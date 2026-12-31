@@ -24,7 +24,8 @@ static NSString *decoded(NSData *data) {
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
         ?: [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding] ?: @"";
 }
-static NSString *executable(NSString *tool) {
+static NSString *resolveExecutable(NSString *tool, BOOL *bundled) {
+    if (bundled) *bundled = NO;
     NSFileManager *fm = NSFileManager.defaultManager;
     if (tool.isAbsolutePath) return [fm isExecutableFileAtPath:tool] ? tool : @"";
     if (!tool.length || [tool containsString:@"/"]) return @"";
@@ -32,7 +33,10 @@ static NSString *executable(NSString *tool) {
     NSString *override = NSProcessInfo.processInfo.environment[key];
     if (override.isAbsolutePath && [fm isExecutableFileAtPath:override]) return override;
     NSString *packaged = TTBundledTool(tool);
-    if ([fm isExecutableFileAtPath:packaged]) return packaged;
+    if ([fm isExecutableFileAtPath:packaged]) {
+        if (bundled) *bundled = YES;
+        return packaged;
+    }
     if (TTStandalone() && [@[@"typst",@"tinymist",@"tectonic",@"texlab",@"badness",@"tex-fmt",@"node"] containsObject:tool]) return @"";
     NSMutableArray *paths = [NSMutableArray arrayWithArray:[NSProcessInfo.processInfo.environment[@"PATH"] componentsSeparatedByString:@":"]];
     [paths addObjectsFromArray:@[@"/Library/TeX/texbin", @"/opt/homebrew/bin", @"/usr/local/bin", @"/usr/bin", @"/bin"]];
@@ -42,6 +46,9 @@ static NSString *executable(NSString *tool) {
         if ([fm isExecutableFileAtPath:file]) return file;
     }
     return @"";
+}
+static NSString *executable(NSString *tool) {
+    return resolveExecutable(tool, NULL);
 }
 
 // The universal /usr/bin/git shim loads libxcrun from the developer tools.
@@ -610,6 +617,11 @@ void TTStopTasks(TTContext *w, BOOL lastWindow) {
 }
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
     if ([op isEqual:@"tool"]) return executable(body);
+    if ([op isEqual:@"tool.resolve"]) {
+        BOOL bundled;
+        NSString *path = resolveExecutable(body, &bundled);
+        return TTJSON(@{@"path": path, @"bundled": @(bundled)});
+    }
     if ([op isEqual:@"appleGitUnderRosetta"]) return appleGitUnderRosetta() ? @"yes" : @"";
     if ([op isEqual:@"gitCeilings"]) return NSProcessInfo.processInfo.environment[@"GIT_CEILING_DIRECTORIES"] ?: @"";
     if ([op isEqual:@"biber.busy"]) return texTasks ? @"yes" : @"";

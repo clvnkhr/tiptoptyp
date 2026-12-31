@@ -67,7 +67,7 @@ fn initialize(root_uri: str, settings:str = "null") -> str {
     """
     {
         "processId": null,
-        "clientInfo": {"name":"tiptoptyp","version":"0.1.0"},
+        "clientInfo": {"name":"tiptoptyp","version":"$EDITOR_VERSION"},
         "rootUri": $root,
         "initializationOptions": $settings,
         "capabilities": {

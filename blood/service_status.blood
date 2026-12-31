@@ -3,6 +3,15 @@ namespace tiptoptyp
 // Resolve the same programs the launcher uses. Opening Settings must never
 // execute an arbitrary configured program to discover a version number.
 @derive(std.Json)
+struct ResolvedTool { path:str="",bundled:bool=false }
+fn ResolvedTool.origin(tool:ResolvedTool,custom:bool) -> str {
+    if custom { "Custom" }
+    else if tool.path.is_empty() { "Unavailable" }
+    else if tool.bundled { "Bundled" }
+    else { "External" }
+}
+
+@derive(std.Json)
 struct ToolCheck {
     id:str
     name:str
@@ -94,19 +103,14 @@ fn inspect_tool(t:GuideTool,p:Preferences,base:str) -> ToolCheck needs { Native 
             custom=program!=t.id
         },
     }
-    let path=if program.is_empty() { "" }
-        else if t.id=="ltex" && !custom { program.clone() }
-        else { send("tool",program) }
-    let ready=!path.is_empty() && send("kind",path)=="file" && deps
-    if source.is_empty() {
-        source=if custom { "Custom" }
-            else if path.is_empty() { "Unavailable" }
-            else if path.starts_with("$base/toolchain/bin/${t.id}-") { "Bundled" }
-            else { "External" }
-    }
+    let tool=if program.is_empty() { ResolvedTool {} }
+        else if t.id=="ltex" && !custom { ResolvedTool {path:program.clone(),bundled:true} }
+        else { std.json.decode<ResolvedTool>(send("tool.resolve",program)) ?? ResolvedTool {} }
+    let ready=!tool.path.is_empty() && send("kind",tool.path)=="file" && deps
+    if source.is_empty() { source=tool.origin(custom) }
     if source!="Bundled" && t.id!="harper" { target="" }
     ToolCheck { id:t.id.clone(),name:t.name.clone(),source:move source,ready,
-        path:if path.is_empty() { move program } else { move path },target:move target,setting:t.setting.clone() }
+        path:if tool.path.is_empty() { move program } else { move tool.path },target:move target,setting:t.setting.clone() }
 }
 fn ServiceInfo.available(d:ServiceInfo,id:str) -> bool { d.tools.any({ t=>t.id==id && t.ready }) }
 fn ServiceInfo.status(d:ServiceInfo,id:str) -> str {
@@ -167,6 +171,15 @@ fn Workspace.update_services(mut w:Workspace) needs { Native } {
         let data=w.service_info()
         post("servicesUpdated",data)
     }
+}
+test "service status follows launcher provenance without inferring it from path spelling" {
+    let tool=ResolvedTool {path:"/checkout/blood/out/tools/set/arm64/badness",bundled:true}
+    assert tool.origin(false)=="Bundled" && tool.origin(true)=="Custom"
+    tool.path="/checkout/toolchain/bin/typst-local"
+    tool.bundled=false
+    assert tool.origin(false)=="External"
+    tool.path=""
+    assert tool.origin(false)=="Unavailable" && tool.origin(true)=="Custom"
 }
 test "service availability distinguishes unsupported, disabled, missing and direct TeX builds" {
     let p=Preferences {}

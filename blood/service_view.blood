@@ -43,9 +43,9 @@ fn ServicePage.draw(mut page:ServicePage,mut frame:Frame,w:f32,h:f32,c:Swatches)
     page.limit=ui.nonneg_f32(249.0+bands+row*data.tools.len().to_f32()-b.h)
     page.offset=std.num.clamp(page.offset,0.0,page.limit)
     let y=9.0-page.offset
-    sh.text(rect(x,y,width,25.0),"tiptoptyp  ·  Blood 0.1.0",c.ink,16.0,ui.FACE_SEMIBOLD)
+    sh.text(rect(x,y,width,25.0),release_label(),c.ink,16.0,ui.FACE_SEMIBOLD)
     let target="${data.editor} editor   ·   ${data.preview} preview"
-    if !compact { sh.text(rect(x+188.0,y+2.0,width-188.0,22.0),target,c.muted,12.0,ui.FACE_REGULAR,.Right) }
+    if !compact { sh.text(rect(x+238.0,y+2.0,width-238.0,22.0),target,c.muted,12.0,ui.FACE_REGULAR,.Right) }
     y+=32.0
     for i in 0..data.states.len() {
         let r=rect(x+(i%cols).to_f32()*step,y+(i/cols).to_f32()*48.0,step-6.0,42.0)
