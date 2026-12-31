@@ -195,7 +195,7 @@ fn Screen.paint_tip(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
     card.measure(s.stage.field_metrics(13.0),s.stage.width.to_f32())
     let r=card.box
     let ink=match card.detail.severity {
-        1=>diagnostic_red(),2=>s.theme.ink("warning"),_=>p.ink,
+        1=>if s.theme.blood_palette() { p.error } else { diagnostic_red() },2=>s.theme.ink("warning"),_=>p.ink,
     }
     let sheet=Sheet { bounds:r,overlay:true }
     let bounds=rect(0.0,0.0,r.w,r.h)

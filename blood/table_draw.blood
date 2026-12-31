@@ -239,7 +239,7 @@ fn TablePane.draw(mut p:TablePane,t:Theme) needs { ui.WindowHost } {
     }
     let status=rect(12.0,h-38.0,w-293.0,25.0)
     if p.error.is_empty() { head.text(line_box(status,12.0),p.edit_hint(),c.muted,12.0) }
-    else { head.text(line_box(status,12.5),p.error,t.ink("error"),12.5) }
+    else { head.text(line_box(status,12.5),p.error,c.error,12.5) }
     head.fill(rect(8.0,h-49.0,w-16.0,1.0),c.line)
     p.stage.frame.finish_form(move head)
     p.stage.draw_menu(c)

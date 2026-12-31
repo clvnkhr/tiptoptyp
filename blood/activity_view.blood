@@ -51,7 +51,7 @@ fn PanelList.draw_activity(l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,
                     _=>p.muted,
                 }
                 sh.fill(rect(x,y+step*0.37,6.0*k,6.0*k),color,3.0*k)
-                sh.text(rect(x+10.0*k,y,width-11.0*k,step),entry.row.label,color,11.9*k,ui.FACE_MEDIUM)
+                sh.text(rect(x+10.0*k,y,width-11.0*k,step),entry.row.label,if entry.state=="Failed" { p.error } else { color },11.9*k,ui.FACE_MEDIUM)
                 frame.hit(box,"service",entry.row.value,entry.row.label,j)
             }
             x+=width

@@ -1284,8 +1284,9 @@ the same pane.
 
 **Blood Light** pairs warm ivory with dark red ink. **Blood Dark** uses
 a deep crimson background with amber and coral highlights. Both use Blood red
-(`#DC1F3A`) for the active preview eye, build control, caret and selection.
-Small accent text uses a higher-contrast shade where needed.
+(`#DC1F3A`) for the active preview eye, build control, caret, selection,
+error icons and diagnostic underlines. Small accent and error text uses
+a higher-contrast red on the tinted panels and editor.
 
 In Appearance choose **Icons**, **Text and icons** or **Text** and switch
 title bar menus on or off. Turn off **Compact layout controls** for five

@@ -21,7 +21,7 @@ fn Screen.recent_status(mut s:Screen,output:str="") {
     let rows:Vec<Notice>=if output.is_empty() { s.notices.items.clone() } else { [Notice { text:output.clone() }] }
     rows.reverse()
     if !s.notices.style.inputs { for row in mut rows { row.input="" } }
-    let log=NoticeReader { rows:move rows,prefs:s.prefs.clone(),error:s.theme.ink("error") }
+    let log=NoticeReader { rows:move rows,prefs:s.prefs.clone(),error:s.theme.error_text() }
     let model=if output.is_empty() { MenuRequest { action:"view.status_history",title:"Recent status",items:[] } }
         else { MenuRequest { action:"build.output",title:"Compiler output",items:[] } }
     let d=open_dropdown(move model,s.owner,s.notices.lane,s.stage.width.to_f32(),s.stage.height.to_f32())

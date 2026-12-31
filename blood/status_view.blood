@@ -92,7 +92,7 @@ fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform,ui.WindowHost }
         let item:view Notice=s.notices.items[row.index]
         let b=row.bounds
         let label=item.label(s.notices.style.inputs)
-        let ink=if item.error { s.theme.ink("error") } else { p.ink }
+        let ink=if item.error { p.error } else { p.ink }
         let dx=b.x-left
         let dy=b.y-top
         let width=std.num.min(b.w,row.span)

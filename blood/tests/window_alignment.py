@@ -1,5 +1,6 @@
 """Check Metal ink against the Mac traffic lights without ordering a window in."""
 import argparse
+from collections import Counter
 import json
 import math
 from pathlib import Path
@@ -48,11 +49,26 @@ def measure(binary, event, actual, controls, heading):
             rgba = data[4*x:4*x+4]
             assert max(abs(a-b) for a, b in zip(rgba, expected)) <= 2, (label, x, rgba.hex(), expected.hex())
         actual["background"] = data[:4].hex()
-        # Near the outside edge of the page, well away from text and controls.
-        i = 4*((h//2)*w+round(.95*w))
-        actual["page"] = data[i:i+4].hex()
-        assert max(abs(a-b) for a, b in zip(data[i:i+4], expected[:3]+bytes([255]))) <= 2, (
-            label, "page", actual["page"], expected.hex())
+        # Comfy paper and the editor share a 10% wash over the 80% window.
+        # Check the actual A4 margin, along with editor pixels on the same row.
+        panes = {c["name"]: c for c in controls if c["name"] in ("preview", "source")}
+        preview, editor = panes["preview"], panes["source"]
+        page = event["paperBounds"]
+        x = preview["x"] - preview["width"]/2 + page["x"] + .95*page["w"]
+        top = preview["y"] - preview["height"]/2 + page["y"]
+        y = h//2
+        assert top < y/scale < top+page["h"] and 0 < x*scale < w
+        i = 4*(y*w+round(x*scale))
+        sample = data[i:i+4]
+        left = round((editor["x"]-.3*editor["width"])*scale)
+        right = round((editor["x"]+.3*editor["width"])*scale)
+        row = Counter(data[j:j+4] for j in range(4*(y*w+left), 4*(y*w+right), 4))
+        source = row.most_common(1)[0][0]
+        actual["page"] = sample.hex()
+        actual["editor"] = source.hex()
+        expected_paper = expected[:3] + bytes([round(255*(.8+.2*.1))])
+        assert sample == source and max(abs(a-b) for a, b in zip(sample, expected_paper)) <= 2, (
+            label, "Comfy", sample.hex(), source.hex(), expected_paper.hex())
     dark = frame["backdrop"]["dark"]
     results = {}
 

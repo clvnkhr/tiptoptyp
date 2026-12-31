@@ -49,9 +49,13 @@ fn Theme.ink(t: Theme, key: str) -> ui.Color {
     }
     ui.Color.srgb(rgb.r,rgb.g,rgb.b,alpha)
 }
+fn Theme.blood_palette(t:Theme) -> bool { t.id=="blood-light" || t.id=="blood-dark" }
+fn Theme.error_text(t:Theme) -> ui.Color {
+    t.ink(if t.blood_palette() { "heading" } else { "error" })
+}
 fn Theme.swatches(t: Theme) -> Swatches {
-    let p=Swatches { error:t.ink("error"),ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }
-    if t.id=="blood-light" || t.id=="blood-dark" {
+    let p=Swatches { error:t.error_text(),ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }
+    if t.blood_palette() {
         // Keep the site's --bs-red on solid controls. The heading shade
         // gives smaller type more contrast on the tinted background.
         let black=ui.Color.srgb(0u8,0u8,0u8,1.0)
@@ -60,7 +64,7 @@ fn Theme.swatches(t: Theme) -> Swatches {
         let toward=if dark { black } else { white }
         p.primary=.Some(AccentFill { base:p.accent,ink:if dark { white } else { black },
             hover:p.accent.mix_srgb(toward,0.15),pressed:p.accent.mix_srgb(toward,0.28) })
-        p.accent=t.ink("heading")
+        p.accent=p.error
     }
     p
 }

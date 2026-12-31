@@ -26,7 +26,7 @@ fn UndoChange.ink(c:UndoChange,t:Theme) -> ui.Color {
     match c {
         .Initial=>t.swatches().muted,
         .Added(_)=>t.ink("success"),
-        .Removed(_)=>t.ink("error"),
+        .Removed(_)=>t.error_text(),
         .Replaced { .. }=>t.swatches().accent,
     }
 }
@@ -115,7 +115,7 @@ fn Screen.paint_undo_hint(mut s:Screen,p:Swatches) {
     let detail=if target.node==0 { "Before the first recorded change" } else { note.change.detail() }
     sh.text(rect(12.0*k,26.0*k,w-24.0*k,18.0*k),detail,p.muted,11.3*k)
     let add=s.theme.ink("success")
-    let remove=s.theme.ink("error")
+    let remove=p.error
     let y=52.0*k
     if target.node>0 { sh.fill(rect(12.0*k,y-4.0*k,w-24.0*k,0.5),p.line) }
     match note.change {

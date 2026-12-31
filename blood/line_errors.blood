@@ -117,7 +117,9 @@ fn TextArea.paint_error(a:TextArea,mut sh:Sheet,mut ruler:Sheet,mut frame:Frame,
     if width>=pt*3.1 {
         let space=width-pt-4.0
         let caption=short_caption(note.text,16.0+space*7.83/(size*0.54))
-        let ink=if t.dark { color.mix_srgb(t.ink("foreground"),0.34) } else { color }
+        let ink=if t.blood_palette() {
+            t.error_text().with_alpha(if note.link==.Waiting { 0.76 } else { 1.0 })
+        } else if t.dark { color.mix_srgb(t.ink("foreground"),0.34) } else { color }
         sh.symbol(rect(x,y,pt,a.height),"exclamationmark.circle.fill",color,size)
         sh.text(rect(x+pt+4.0,y,space,a.height),caption,ink,size,ui.FACE_MEDIUM)
         target=rect(b.x+x,b.y+y,std.num.min(width,pt*0.56*(note.text.char_count()+5).to_f32()),a.height)

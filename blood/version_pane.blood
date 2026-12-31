@@ -149,7 +149,7 @@ fn Screen.draw_versions(mut s:Screen,b:ui.Rect) {
         .Live=>if v.info.undo.is_some() { "Undo History Diff" } else if n==0 { "Local versions  ·  Identical" } else { "Local versions  ·  ${v.block+1} of $n" },
     }
     let arrows=n>1 && b.w>310.0
-    let color=if v.phase is .Failed(_) { s.theme.ink("error") } else { p.ink }
+    let color=if v.phase is .Failed(_) { p.error } else { p.ink }
     sh.text(rect(10.0,4.0,b.w-if arrows { 143.0 } else { 83.0 },29.0),title,color,13.0,ui.FACE_SEMIBOLD)
     if arrows {
         sh.button(mut s.stage.frame,rect(b.w-127.0,6.0,27.0,24.0),"versions.previous","↑",p)
