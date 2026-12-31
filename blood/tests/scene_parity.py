@@ -71,7 +71,12 @@ def compare(s, opts, scene, bounds=None, detached=False, path=None):
 
 
 def toolbar(opts):
-    with workspace("Toolbar.typ", SOURCE, opts, extra=("--ui-theme", opts.theme)) as s:
+    # During a menu tour the live document can acquire spelling marks before
+    # the fresh CLI process does. A rounded corner shows those underlying
+    # pixels. Use the same comment controls on both sides and compare every
+    # pixel, including the corner.
+    source = "// ttt: off\n" + SOURCE + "// ttt: on\n"
+    with workspace("Toolbar.typ", source, opts, extra=("--ui-theme", opts.theme)) as s:
         s.renderer(opts.renderer)
         for scene, key, title in TOOLBAR:
             point(s, key)
@@ -83,7 +88,7 @@ def toolbar(opts):
         s.key("shift+f10")
         compare(s, opts, "editor-context-menu", [menu(s, "Editor actions")["bounds"]])
         s.key("escape")
-        assert s.source() == SOURCE == s.path.read_text()
+        assert s.source() == source == s.path.read_text()
         print("PASS", opts.renderer, "all eight toolbar menus and editor context match driven Metal frames", flush=True)
         s.trigger("preview.popout")
         wait_for("detached", lambda: len(s.post("windows")["windows"]) == 2)
