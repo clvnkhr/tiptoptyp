@@ -17,7 +17,7 @@ fn Workspace.user_interface(mut w: Workspace, e: Event) needs { Native } {
     let model = match target {
         2 => {
             let hint=std.json.decode<TabViewport>(e.value) ?? TabViewport {}
-            w.title_controls(e.token,width,hint.full,hint.anchor)
+            w.title_controls(e.token,width,hint.full,hint.anchor,hint.left)
         },
         3 => w.panel_controls(e.token,width),
         5 => w.comparison_controls(e.token,width),

@@ -3,7 +3,7 @@ namespace tiptoptyp
 // The anchor is a document identity, never a tab index. Background status
 // updates can rebuild the title bar without losing a manual scroll position.
 @derive(std.Json)
-struct TabViewport { full:bool=false,anchor:u64=0 }
+struct TabViewport { full:bool=false,anchor:u64=0,left:f32=0.0 }
 @derive(Copy,Eq)
 struct TabSlot { owner:u64,x:f32,end:f32 }
 @derive(Copy)
@@ -60,7 +60,7 @@ fn TabStrip.insertion(t:TabStrip,x:f32,y:f32,b:ui.Rect,owner:u64) -> Option<TabI
     .Some(TabInsertion {owner:t.slots[t.slots.len()-1].owner,after:true})
 }
 fn Screen.tab_viewport(s:Screen) -> str {
-    std.json.encode(TabViewport {full:s.stage.fullscreen,anchor:s.strip.anchor})
+    std.json.encode(TabViewport {full:s.stage.fullscreen,anchor:s.strip.anchor,left:s.stage.title_left})
 }
 fn Screen.refresh_tabs(mut s:Screen) {
     s.pending.retain { m=>m.event.action!="ui.draw.2" }

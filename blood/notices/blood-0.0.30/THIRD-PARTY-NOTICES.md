@@ -230,7 +230,9 @@ tests in `sourcegraph/zoekt/index/*_test.go` using fresh synthetic data.
 The generated Wayland protocol client stubs in `pkg/ui/linux/third_party/`
 (`xdg-shell-client-protocol.h`, `xdg-shell-protocol.c`,
 `xdg-decoration-unstable-v1-client-protocol.h`, `xdg-decoration-unstable-v1-protocol.c`,
-`cursor-shape-v1-client-protocol.h`, and `cursor-shape-v1-protocol.c`) are produced from
+`cursor-shape-v1-client-protocol.h`, `cursor-shape-v1-protocol.c`,
+`viewporter-client-protocol.h`, `viewporter-protocol.c`,
+`fractional-scale-v1-client-protocol.h`, and `fractional-scale-v1-protocol.c`) are produced from
 upstream `wayland-protocols` XML definitions and retain their upstream MIT headers.
 
 - `xdg-shell`: Copyright © 2008-2013 Kristian Høgsberg; Copyright © 2013 Rafael Antognolli;
@@ -238,6 +240,8 @@ upstream `wayland-protocols` XML definitions and retain their upstream MIT heade
   Copyright © 2015-2017 Samsung Electronics Co., Ltd; Copyright © 2015-2017 Red Hat Inc.
 - `xdg-decoration-unstable-v1`: Copyright © 2018 Simon Ser
 - `cursor-shape-v1`: Copyright 2018 The Chromium Authors; Copyright 2023 Simon Ser
+- `viewporter`: Copyright © 2013-2016 Collabora, Ltd.
+- `fractional-scale-v1`: Copyright © 2022 Kenny Levinsen
 - Licensed under the MIT License (text below)
 - Source: <https://gitlab.freedesktop.org/wayland/wayland-protocols>
 

@@ -3,7 +3,7 @@ namespace tiptoptyp
 // The service journey checks both numbers against package.blood. The
 // edition tag identifies a particular signed build, even after relocation.
 const EDITOR_VERSION:str="0.1.0"
-const BLOOD_VERSION:str="0.0.28"
+const BLOOD_VERSION:str="0.0.30"
 fn release_label() -> str { "tiptoptyp $EDITOR_VERSION · Blood $BLOOD_VERSION" }
 fn edition_tag() -> str needs { Native } {
     let dev=send("developmentBuild","")

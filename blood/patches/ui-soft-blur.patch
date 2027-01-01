@@ -251,8 +251,8 @@
 +                (s->blur_window != s->window.windowNumber || (!s->blur_fade && !s->blur_radius)))
 +                apply_glass(s);
              (void)shell_sync_fullscreen_toolbar(s, s->window);
+             (void)shell_apply_traffic_lights(s);
              inbox_push(s, (HostEvent){ .kind = UI_EV_FOCUS, .t_ns = shell_now_ns(s) });
-             post_wakeup_event();
 @@ -2624,6 +2805,9 @@
      s->alert_pending_ev = (HostEvent){ 0 };
      (void)old_alert;

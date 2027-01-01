@@ -284,6 +284,7 @@ struct Stage {
     palette:str = ""
     headless:bool
     tabbed:bool
+    title_left:f32=0.0
     unified:bool
     width:u64
     height:u64
@@ -331,7 +332,8 @@ fn Stage.open(width:u64,height:u64,role:WindowRole,headless:bool,theme:ui.tokens
     scene.reserve_paint(2048)
     scene.reserve_paint_text(4096)
     scene.set_pixel_scale(if headless { 2.0 } else { host.ui_scale() })
-    .Some(Stage { host:move host,scene:move scene,width,height,headless,tabbed:main,unified,capture_name:spec.capture.clone() })
+    let title_left=if main { host.titlebar_insets().left } else { 0.0 }
+    .Some(Stage { host:move host,scene:move scene,width,height,headless,tabbed:main,title_left,unified,capture_name:spec.capture.clone() })
 }
 fn Stage.close(mut stage:Stage) needs { ui.WindowHost } {
     if !stage.headless && (stage.bars.pending || !stage.bars.live.is_empty()) {

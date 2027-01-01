@@ -325,11 +325,11 @@ fn Workspace.title_actions(w:Workspace,style:ToolbarStyle,density:TitleDensity) 
     else { tail.push(title_button(style,"view.layout","Layout","rectangle.split.2x1","Layout")) }
     move tail
 }
-fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool,anchor:u64=0) -> Controls {
+fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool,anchor:u64=0,left:f32=0.0) -> Controls {
     let b=w.controls(rev)
     b.kind=.Title
     b.scale=std.num.clamp(b.scale,0.875,1.25)
-    let reserved=if fullscreen { 9.0f32 } else { 86.0f32 }
+    let reserved=if fullscreen { 9.0f32 } else { std.num.max(86.0f32,left+9.0) }
     let available=(width.to_f32()-reserved)/b.scale
     let tiny=available<490.0
     let style:ToolbarStyle=if tiny { .Icons } else { match w.prefs.text("toolbar_style","Icons") {

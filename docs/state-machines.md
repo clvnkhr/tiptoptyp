@@ -3085,7 +3085,9 @@ Reconnecting starts a fresh scan. Remote deletions retained for recovery,
 ignored paths, symlinks, generated output and private metadata stay local.
 ### Blood tab strip and preview ownership
 
-The title bar keeps a document ID as its scroll anchor. A held press
+Blood UI supplies the leading clearance for the window controls when
+opening the editor. Full screen uses the compact inset. The title bar
+keeps a document ID as its scroll anchor. A held press
 remembers the exact offset within the tab. Movement beyond the click
 threshold lifts the filename, icon, pin and close button as one face. The
 moving edge must cross the center of the adjacent original slot. Displayed

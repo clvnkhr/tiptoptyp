@@ -148,7 +148,7 @@
 +}
  - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
      (void)sender;
-@@ -2249,26 +2343,28 @@
+@@ -2249,27 +2343,29 @@
      NSWindow *target = n ? (NSWindow *)n.object : nil;
      if (!target) return;
 -    bool wake = false;
@@ -177,10 +177,12 @@
          if (s && s->window == target) {
              s->entering_fullscreen = false;
 -            wake = shell_sync_fullscreen_toolbar(s, target) && !s->headless;
+-            (void)shell_apply_traffic_lights(s);
 -        }
 -    }
 -    if (wake) post_wakeup_event();
 +            (void)shell_sync_fullscreen_toolbar(s, target);
++            (void)shell_apply_traffic_lights(s);
 +            notify = !s->headless;
 +        }
 +    }

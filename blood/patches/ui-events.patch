@@ -37,7 +37,7 @@
      bool tabbed = false;
      {
 @@ -2446,7 +2466,7 @@
-     if (have) sync_close_menu_item(tabbed);
+     }
  }
  - (BOOL)windowShouldClose:(NSWindow *)sender {
 -    (void)sender;

@@ -1,12 +1,12 @@
 # tiptoptyp in Blood
 
-This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. Blood UI’s macOS host owns native scrollbars and file panels. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. A small Swift bridge in `native/AppleModel.swift` exposes Apple’s on-device model to the Blood assistant worker. The build runs independently of the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.30/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. Blood UI’s macOS host owns native scrollbars and file panels. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. A small Swift bridge in `native/AppleModel.swift` exposes Apple’s on-device model to the Blood assistant worker. The build runs independently of the Rust editor.
 
 [Feature parity audit](../docs/blood-parity.md) · [Rust and Blood inventories](../docs/blood-parity-inventory.md)
 
 ## Build and run
 
-Use [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on Apple Silicon with recent Command Line Tools for Xcode, Homebrew LLVM and Zstandard (`brew install llvm zstd`). The wrapper links Zstandard statically. Set `ZSTD_PREFIX` to use an alternate installation. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
+Use [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) on Apple Silicon with recent Command Line Tools for Xcode, Homebrew LLVM and Zstandard (`brew install llvm zstd`). The wrapper links Zstandard statically. Set `ZSTD_PREFIX` to use an alternate installation. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
 
 ```sh
 cd blood
@@ -17,7 +17,7 @@ out/tiptoptyp-dev --check-toolchain
 out/tiptoptyp-dev ../manual-tests/typst-preview.typ
 ```
 
-The build host needs the [Blood 0.0.28 toolchain](https://github.com/anomalyco/blood/blob/v0.0.28/docs/targets.md).
+The build host needs the [Blood 0.0.30 toolchain](https://github.com/anomalyco/blood/blob/v0.0.30/docs/targets.md).
 The app uses the compiler’s minimum supported override of macOS 14.4.
 Build with a macOS 26 or newer SDK to include Foundation Models on
 Apple silicon. The Swift bridge weakly links the framework, so earlier
@@ -137,7 +137,7 @@ architecture and confirm that a custom Git on PATH still takes precedence.
 
 The build verifies the locked Blood packages, stages a local workspace under
 `out/mac-ui`, and applies [the clear-window fix](patches/ui-clear.patch) to
-Blood UI 0.0.28 there. The patch keeps the backing transparent, routes
+Blood UI 0.0.30 there. The patch keeps the backing transparent, routes
 secondary presses on the Metal surface, and clips glass to the
 selected fade. [Soft blur](patches/ui-soft-blur.patch) applies a blur
 behind each clear window in the same host. A [terminal adjustment](patches/terminal-glyphs.patch) in
