@@ -15,7 +15,7 @@ fn AppleStatus.description(s:AppleStatus) -> str {
         .Ready=>"The model on this Mac is ready. No API key or internet connection is needed.",
         .Older=>"The built-in model requires macOS 26 or later.",
         .Unsupported=>"This build needs Apple silicon and the Foundation Models framework.",
-        .Ineligible=>"Check Apple Intelligence in System Settings. If it’s already on, allow time for setup. Device and region support can affect availability.",
+        .Ineligible=>"macOS reports that Tiptoptyp can’t use the on-device model on this Mac. Writing Tools may still work in other apps.",
         .Disabled=>"Turn on Apple Intelligence in System Settings, then check again.",
         .Preparing=>"macOS is preparing the on-device model. Tiptoptyp will use it when it’s ready.",
         .Unavailable=>"The model on this Mac is unavailable. Check Apple Intelligence in System Settings.",

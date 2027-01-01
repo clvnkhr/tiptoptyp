@@ -203,6 +203,23 @@ test "Apple readiness is local and never rewrites a saved choice or selects a se
     }
 }
 
+test "Apple settings and worker replies distinguish eligibility from a pending download" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    for code in ["ineligible","preparing","disabled","ineligible"] {
+        w.prefs.apple=apple_status(code)
+        let rows:Vec<PrefRow>=[]
+        w.ai_rows(mut rows)
+        assert rows[0].kind=="ai_note"
+        assert rows.any({ row=>row.name=="settings.ai.check" })
+        assert apple_result("{\"status\":\"$code\"}")==.Failed(rows[0].value.clone())
+        assert (rows[0].label=="Preparing Apple Intelligence")==(code=="preparing")
+        if code=="ineligible" {
+            assert rows[0].value.contains("Tiptoptyp") && rows[0].value.contains("Writing Tools")
+        }
+        assert w.prefs.commit_profile().is_none() && w.prefs.ai().provider==.Off
+    }
+}
+
 test "Apple model suggestions reject incomplete replies, opaque errors and empty text" {
     assert apple_result(r#"{"status":"ok","text":" λ + β "}"#)==.Suggestion(" λ + β ")
     for status in ["declined","language","busy","timeout","context","failed","disabled","preparing","unexpected"] {

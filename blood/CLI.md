@@ -676,8 +676,11 @@ only samples the first four pixels of the texture in the isolated driver.
 
 Run `out/ttt --check-apple-model` to query the system model without loading
 your preferences or submitting a prompt. It prints `ready`, `preparing`,
-`disabled`, `ineligible`, `older`, `unsupported` or `unavailable`. macOS
-supplies the eligibility decision. Recheck after setup completes.
+`disabled`, `ineligible`, `older`, `unsupported` or `unavailable`. With
+`preparing`, recheck after setup completes. With `ineligible`, macOS
+reports that Tiptoptyp cannot use the on-device model. System Writing
+Tools can still be available. The [availability check](https://developer.apple.com/documentation/foundationmodels/detecting-available-apple-foundation-models)
+doesn't identify the specific cause of ineligibility.
 
 Normal `drive` sessions refuse assistant requests and Keychain operations.
 The separate fixture build uses the Blood UI in-memory credential host,

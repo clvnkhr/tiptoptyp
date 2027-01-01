@@ -3385,7 +3385,9 @@ observation queues a fresh read on the main thread for each remaining
 window. The next read re-arms observation. Activation and Check again
 refresh the same state without a timer. Losing availability retires a
 pending Git draft, restores any inline prompt and invalidates its proposal.
-An availability change never switches to an HTTP provider.
+An availability change never switches to an HTTP provider. Settings and
+worker replies distinguish `deviceNotEligible` from `modelNotReady`. Only
+the latter signals that macOS is preparing the on-device model.
 
 The Apple branch enters the cancellable assistant worker before credential
 or network dispatch. It rechecks availability and creates one on-device
