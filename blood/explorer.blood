@@ -175,7 +175,7 @@ fn Workspace.explore(mut w: Workspace, value: str) needs { Native } {
             else { let _ = w.expanded.insert(pair.after.clone()); w.directory = pair.after.clone() }
         },
         "run" => tell("command", pair.after),
-        "at" => { w.select(Span.caret(integer(pair.after, 0))); tell("focus", "") },
+        "at" => { w.seek_source(Span.caret(integer(pair.after, 0))); tell("focus", "") },
         "include" => {
             if w.tabs.is_empty() { return }
             let p = std.path.join(dirname(w.tabs[w.active].path), pair.after)

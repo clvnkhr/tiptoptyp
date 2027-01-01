@@ -198,8 +198,38 @@ def check(opts, full=False):
     assert "ui.preview.bounds" in trace and original not in trace
 
 
+def centered(opts):
+    from synctex import click
+    source = ("\\documentclass[letterpaper]{article}\n\\begin{document}\n"
+              + "% space\n" * 90 + "Target word\n" + "% space\n" * 86 + "\\end{document}\n")
+    profile = {**PROFILE, "source_reveal_animation": dict(BASE, enabled=False)}
+    with workspace("Center.tex", source, opts, profile=profile) as s:
+        s.renderer("PDFium")
+        s.post("resize", 1100, 670)
+
+        def ratio():
+            ime = s.post("ime")
+            box = s.controls()["source"]
+            return 0.5 + (ime["y"] + ime["height"] / 2 - box["y"]) / box["height"]
+
+        click(s)
+        wait_for("centered inverse jump", lambda: s.selection()[0] > 0 and 1/3 <= ratio() <= 2/3)
+        if opts.capture:
+            s.snapshot("Centered SyncTeX jump")
+        for line in (151, 20, 121):
+            s.trigger("editor.goto_line")
+            s.post("text", str(line))
+            s.key("enter")
+            offset = sum(map(len, source.splitlines(True)[:line - 1]))
+            wait_for("line destination", lambda: s.selection()[0] == offset)
+            assert 1/3 <= ratio() <= 2/3, (line, ratio())
+    print("PASS middle-third Go to Line and SyncTeX with effects off", flush=True)
+
+
 if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
+    if not options.interactive:
+        centered(options)
     check(options)
     if options.interactive:
         check(options, True)

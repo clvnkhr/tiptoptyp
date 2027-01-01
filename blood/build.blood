@@ -35,6 +35,7 @@ fn compiler_log(token:u64,console:str) -> Option<CompilerLog> {
     .Some(CompilerLog { token,text:move text })
 }
 struct Builds {
+    preview_target:Option<PreviewTarget>=.None
     refresh:RefreshWait=.Idle
     log: Option<CompilerLog> = .None
     underfull:Vec<Diagnostic>=[]

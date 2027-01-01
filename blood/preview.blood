@@ -18,6 +18,24 @@ fn Workspace.refresh_preview(mut w:Workspace) needs { Native } {
     if w.interactive_source(i) && w.servers.any({ s=>s.name=="tinymist" && s.phase==.Failed }) { w.stop_server("tinymist") }
     w.sync_preview(.Once)
 }
+struct PreviewTarget { owner:u64,path:str }
+@derive(std.Json)
+struct PreviewSeed { owner:u64,ticket:u64,path:str }
+// Probe only on a preview target transition. This is independent of the
+// editor tab, the revision and the eventual renderer.
+fn Workspace.seed_preview(mut w:Workspace,i:u64) needs { Native } {
+    let d:view Document=w.tabs[i]
+    if w.builds.preview_target is .Some(prev) && prev.owner==d.owner && prev.path==d.path { return }
+    let owner=d.owner
+    let path=""
+    if !d.path.is_empty() && (d.lang==.Typst || d.lang==.TeX) {
+        let root=w.resolve_root(i)
+        if root.failure.is_empty() && !root.path.is_empty() { path=pdf_path(root.path) }
+    }
+    w.builds.preview_target=.Some(PreviewTarget { owner,path:d.path.clone() })
+    let ticket=w.fresh()
+    post("previewTarget",PreviewSeed { owner,ticket,path:move path })
+}
 fn Workspace.sync_preview(mut w: Workspace,demand:PreviewDemand=.Automatic) needs { Native } {
     w.queue_directory()
     if !w.tabs.is_empty() {
@@ -37,9 +55,11 @@ fn Workspace.sync_preview(mut w: Workspace,demand:PreviewDemand=.Automatic) need
     let .Some(i) = w.preview_index() else {
         w.builds.stop(false)
         for server in mut w.servers { server.cancel_pages() }
+        w.builds.preview_target=.None
         tell("previewClear", "")
         return
     }
+    w.seed_preview(i)
     let key = w.tabs[i].key()
     let lang = w.tabs[i].lang
     if !w.tabs[i].ready() { w.message(w.tabs[i].mi_error(),.Problem) }

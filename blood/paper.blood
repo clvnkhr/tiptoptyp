@@ -16,6 +16,7 @@ struct PageImage {
 struct PreviewReport {
     page:u64,count:u64,renderer:str,painted:bool,presented:bool,zoom:f32,requests:u64,admissions:u64,search:LookupReport
     owner:u64,revision:u64,renderer_id:u64,generation:u64
+    cached:bool=false
 }
 @derive(std.Json)
 struct PageSample { page:u64,w:f32,h:f32 }
@@ -23,6 +24,7 @@ struct PageSample { page:u64,w:f32,h:f32 }
 struct Samples { sizes:Vec<PageSample>,available:Vec<PageDensity> }
 struct VisiblePage { page:u64,box:ui.Rect,scale:f32 }
 struct Paper {
+    cached:bool=false
     asset:bool=false
     picture:Picture=Picture {}
     links:LinkCatalog=LinkCatalog {}
@@ -62,7 +64,7 @@ struct Paper {
     jump:Option<u64> = .None
 }
 fn Paper.report(p:Paper) -> str {
-    std.json.encode(PreviewReport { page:p.page,count:p.sizes.len(),zoom:p.zoom,renderer:p.renderer.clone(),painted:p.painted,presented:p.presented,requests:p.serial,admissions:p.admissions,
+    std.json.encode(PreviewReport { cached:p.cached,page:p.page,count:p.sizes.len(),zoom:p.zoom,renderer:p.renderer.clone(),painted:p.painted,presented:p.presented,requests:p.serial,admissions:p.admissions,
         search:p.bar.report(),owner:p.owner,revision:p.revision,renderer_id:p.token,generation:p.generation })
 }
 // Superseding a palette or an edition for the same owner keeps a
@@ -116,7 +118,27 @@ fn Paper.control(mut p:Paper,c:PreviewControl) {
         _=>{},
     }
 }
+fn Screen.cancel_seed(mut s:Screen) needs { Platform } {
+    if s.seeding.is_none() { return }
+    s.seeding=.None
+    let _=platform("pdf.cancelSeed","","")
+}
+fn Screen.receive_seed(mut s:Screen,ticket:u64) needs { Platform,ui.WindowHost } {
+    if !(s.seeding is .Some(req) && req.ticket==ticket) { return }
+    let .Some(req)=std.mem.replace(mut s.seeding,.None) else { return }
+    let _=s.preview("pdf.takeSeed",std.json.encode(req),req.path)
+}
 fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
+    if op=="previewTarget" {
+        let .Ok(req)=try std.json.decode<PreviewSeed>(json) else { return "" }
+        s.cancel_seed()
+        if s.paper.owner!=0 {
+            if s.paper.owner==req.owner && !s.paper.cached && !s.paper.sizes.is_empty() { return "" }
+            let _=s.preview("previewClear","","")
+        }
+        if !req.path.is_empty() && platform("pdf.seed",json,"")=="ok" { s.seeding=.Some(move req) }
+        return ""
+    }
     if op=="previewSettled" {
         if s.paper.geom.settle(integer(json,0)) { s.preview_dirty() }
         return ""
@@ -178,10 +200,12 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         if batch.sizes.is_empty() { return "error" }
         let replace=files.replace || s.paper.sizes.len()!=files.total
         if replace {
+            s.cancel_seed()
             let same=s.paper.owner==files.owner
             if same { s.paper.supersede() }
             else { s.reset_paper();s.paper=Paper { serial:s.paper.serial,page:1 } }
             s.paper.path=""
+            s.paper.cached=false
             s.paper.owner=files.owner
             s.paper.token=files.token
             s.paper.revision=files.revision
@@ -228,11 +252,13 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         }
         return ""
     }
-    if op!="pdf" && op!="image" && op!="previewClear" { return platform(op,json,body) }
-    if op!="previewClear" && !body.is_empty() && s.paper.path==body { return "ok" }
+    let cached=op=="pdf.takeSeed"
+    if !cached && op!="pdf" && op!="image" && op!="previewClear" { return platform(op,json,body) }
+    if op=="pdf" && !s.paper.cached && !body.is_empty() && s.paper.path==body && s.paper.owner==number(parse(json),"owner") { return "ok" }
     let response=platform(op,json,body)
     let sizes=std.json.decode<Vec<PageSize>>(response) ?? []
     if op!="previewClear" && sizes.is_empty() { return "error" }
+    s.cancel_seed()
     let serial=s.paper.serial
     let owner=number(parse(json),"owner")
     let same=s.paper.owner==owner && owner>0 && op=="pdf"
@@ -245,13 +271,14 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         s.paper.path=body.clone()
         s.page_clicks=JumpGesture {}
         s.paper.links=LinkCatalog {}
+        s.paper.cached=cached
         s.paper.revision=number(parse(json),"revision")
         s.paper.token=0
         s.paper.generation=0
         s.paper.sources=PageSources {}
         s.paper.cue.stop()
         s.paper.marker=.None
-        s.paper.renderer=if op=="pdf" { "PDFium" } else { "Image" }
+        s.paper.renderer=if op=="image" { "Image" } else { "PDFium" }
         s.refresh_bar()
     }
     s.preview_dirty()

@@ -39,7 +39,7 @@ fn Workspace.preview_hunk(mut w:Workspace,index:u64) needs { Native } {
     let new=block.new.text(w.tabs[w.active].canonical())
     let kind=if change.old.empty() { "Added" } else if change.new.empty() { "Removed" } else { "Modified" }
     w.dismiss_completions()
-    w.select(w.tabs[w.active].unmapped(Span.caret(at)))
+    w.seek_source(w.tabs[w.active].unmapped(Span.caret(at)))
     w.git.chunk=.Some(owner)
     post("git.chunk",HunkPreview { owner,count:w.git.diff.hunks.len(),kind:move kind,
         name:w.tabs[w.active].name(),origin,old:move old,new:move new })

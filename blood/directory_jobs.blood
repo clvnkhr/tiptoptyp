@@ -161,7 +161,7 @@ fn Workspace.follow_directory(mut w:Workspace,e:Event) needs { Native } {
     }
     if e.value=="include" { tell("focus","") }
     else if site.range.valid(w.tabs[w.active].source) && site.range.text(w.tabs[w.active].source).contains(key) {
-        w.select(Span.caret(site.range.start))
+        w.seek_source(Span.caret(site.range.start))
         if e.value=="preview" { tell("sourceDestination","") }
         else { tell("focus","") }
     } else { w.queue_directory(true) }

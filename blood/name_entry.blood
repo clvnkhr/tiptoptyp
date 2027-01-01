@@ -31,7 +31,7 @@ fn Workspace.apply_entry(mut w:Workspace,move action:EntryAction,name:str) needs
             let line=integer(name.trim(),0)
             if line>0 && w.active<w.tabs.len() {
                 let at=line_offset(w.tabs[w.active].source,line-1)
-                w.select(Span.caret(at))
+                w.seek_source(Span.caret(at))
             }
         },
         .Workspace(parent)=>{

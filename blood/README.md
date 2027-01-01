@@ -172,6 +172,19 @@ image or a detached preview. In `drive`, use `pinch FACTOR [X Y]` or
 
 Use a document path or a workspace folder, or launch without a path. Command-Shift-P opens Commands. Command-R compiles to a PDF beside the document. Automatic previews use private output. For a single compilation use `out/tiptoptyp-dev --compile input.typ new-output.pdf`. The command refuses to replace an existing file.
 
+Opening a preview source can show the last **Saved PDF** beside it while
+the current preview builds. TeX root directives select the matching PDF.
+The saved pages remain available on a compiler error. In the driver,
+check `preview.cached` to identify them. `wait preview` still waits for the
+current render.
+
+A source jump keeps the caret in the middle third of the editor whenever
+the document has enough lines. Scrollbars fade when idle. Hover at the
+right edge to show them, or turn off **Settings → Appearance → Auto-hide
+scrollbars**. When the branch is ahead of its upstream, the Git header
+shows a highlighted **Push** button with the outgoing commit count, even
+with the section collapsed.
+
 Use Command-P to print the open PDF or prepare a copy of the current source.
 The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions

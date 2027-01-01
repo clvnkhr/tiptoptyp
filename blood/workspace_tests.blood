@@ -203,6 +203,9 @@ test "a paused driver accepts the current paint only after a one-time refresh" {
     frame.renderer_id=0
     frame.generation=0
     assert pdf.painted(frame)
+    frame.cached=true
+    assert !pdf.painted(frame)
+    frame.cached=false
     frame.owner+=1
     assert !pdf.painted(frame)
     frame.owner=key.owner

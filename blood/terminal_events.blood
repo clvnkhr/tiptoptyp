@@ -158,7 +158,7 @@ fn Workspace.terminal_link(mut w: Workspace, i: u64, link: ui.terminal.LinkTarge
                 let pos = Position { line: std.num.max(1u64,row)-1,character:std.num.max(1u64,col ?? 1)-1 }
                 let text:view str=w.tabs[n].canonical()
                 let offset=pos.offset(text) ?? line_offset(text,pos.line)
-                if w.tabs[n].ready() { w.select(w.tabs[n].unmapped(Span.caret(offset))) }
+                if w.tabs[n].ready() { w.seek_source(w.tabs[n].unmapped(Span.caret(offset))) }
             }
             w.sync_preview()
         },

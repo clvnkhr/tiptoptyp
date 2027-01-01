@@ -51,7 +51,7 @@ fn Workspace.preview_read(w:Workspace,doc:Key) -> PreviewRead {
 }
 fn RenderReceipt.painted(r:RenderReceipt,frame:PreviewReport) -> bool {
     let source=r.source()
-    if !frame.painted || frame.owner!=source.owner || frame.revision!=source.revision { return false }
+    if frame.cached || !frame.painted || frame.owner!=source.owner || frame.revision!=source.revision { return false }
     match r {
         .Pdf(_)=>frame.renderer=="PDFium" && frame.renderer_id==0 && frame.generation==0,
         .Tinymist(id,edition)=>frame.renderer=="Tinymist" && frame.renderer_id==id && frame.generation==edition.generation,

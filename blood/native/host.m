@@ -367,6 +367,8 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"close"]) {
         for (NSTimer *timer in current.timers.allValues) [timer invalidate];
         [current watchAppearance:nil];
+        current.seedTicket = 0;
+        current.seedArchive = nil;
         TTDisconnect(current);
         TTCancelImport(current,0);
         TTCancelThumbnail(current,0);

@@ -286,6 +286,11 @@ fn Workspace.send_area(w:Workspace,i:u64,group:u64,reveal:bool) needs { Native }
         let _ = invoke("source", std.json.encode(data), p.text)
     }
 }
+fn Workspace.seek_source(mut w: Workspace, r: Span) needs { Native } {
+    if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }
+    w.select(r)
+    tell("seekCaret","")
+}
 fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
     if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }
     w.tabs[w.active].selection = r

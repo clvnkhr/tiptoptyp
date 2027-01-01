@@ -907,13 +907,61 @@ static void requestPicture(TTContext *w, TTArchive *a, TTDict data) {
     }
 }
 
+// Private, provisional PDF. Read on a serial worker so switching tabs
+// cannot fan out into many simultaneous large reads. The active archive
+// remains untouched until Blood admits this exact ticket.
+static NSString *requestSeed(TTContext *w, TTDict spec) {
+    NSString *path = spec[@"path"];
+    uint64_t ticket = [spec[@"ticket"] unsignedLongLongValue];
+    if (!ticket || !path.isAbsolutePath || ![path.pathExtension isEqual:@"pdf"]) return @"";
+    static dispatch_queue_t worker;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ worker = dispatch_queue_create("tiptoptyp.preview.seed",DISPATCH_QUEUE_SERIAL); });
+    w.seedTicket = ticket;
+    __weak TTContext *weak = w;
+    dispatch_async(worker, ^{ @autoreleasepool {
+        if (weak.seedTicket != ticket) return;
+        int fd = open(path.fileSystemRepresentation,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
+        struct stat st;
+        NSMutableData *bytes = nil;
+        if (fd >= 0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= 512*1024*1024) {
+            bytes = [NSMutableData dataWithCapacity:MIN(st.st_size,1024*1024)];
+            uint8_t buffer[65536];
+            while (bytes.length < (NSUInteger)st.st_size && weak.seedTicket == ticket) {
+                ssize_t size = read(fd,buffer,MIN(sizeof(buffer),(NSUInteger)st.st_size-bytes.length));
+                if (size <= 0) { bytes = nil; break; }
+                [bytes appendBytes:buffer length:(NSUInteger)size];
+            }
+        }
+        if (fd >= 0) close(fd);
+        if (weak.seedTicket != ticket) return;
+        TTArchive *a = archiveFromData(path,NO,bytes,-1);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            TTContext *ctx = weak;
+            if (ctx.seedTicket != ticket) return;
+            ctx.seedArchive = a;
+            TTEnqueue(ctx,@"pdf.seed",nil,nil,NSMakeRange(0,0),ticket);
+        });
+    }});
+    return @"ok";
+}
+
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
+    if ([op isEqual:@"pdf.seed"]) return requestSeed(w,data);
+    if ([op isEqual:@"pdf.cancelSeed"]) { w.seedTicket = 0; w.seedArchive = nil; return @""; }
     if ([op isEqual:@"thumbnail"]) return requestThumbnail(w,data,nil);
     if ([op isEqual:@"previewPages"]) return takePages(w,data,body);
     BOOL asset = [data isKindOfClass:NSDictionary.class] && [data[@"asset"] boolValue];
-    if ([op isEqual:@"pdf"] || [op isEqual:@"image"] || [op isEqual:@"previewClear"]) {
+    BOOL seed = [op isEqual:@"pdf.takeSeed"];
+    if (seed || [op isEqual:@"pdf"] || [op isEqual:@"image"] || [op isEqual:@"previewClear"]) {
         TTArchive *next = nil;
-        if (![op isEqual:@"previewClear"]) {
+        if (seed) {
+            if (asset || !w.seedTicket || w.seedTicket != [data[@"ticket"] unsignedLongLongValue]) return @"";
+            next = w.seedArchive;
+            w.seedTicket = 0;
+            w.seedArchive = nil;
+            if (![next.source isEqual:body]) return @"";
+        } else if (![op isEqual:@"previewClear"]) {
             next = openDocument(body,[op isEqual:@"image"]);
             if (!next) return @"";
         }

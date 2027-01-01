@@ -57,7 +57,7 @@ fn Workspace.open_issue(mut w: Workspace, value: str) needs { Native } {
     let span = w.issues[i].span
     let d = w.index(w.issues[i].key.owner) ?? 0
     if w.active != d { w.visit(d) }
-    w.select(span)
+    w.seek_source(span)
     tell("focus", "")
 }
 
@@ -84,7 +84,7 @@ fn Workspace.goto_location(mut w: Workspace, value: std.json.Value, from_preview
     let .Some(i) = index else { return }
     if w.layout == .Preview { w.layout = .Split }
     w.visit(i)
-    if w.tabs[i].ready() && object_range(range, w.tabs[i].canonical()) is .Some(span) { w.select(w.tabs[i].unmapped(span)) }
+    if w.tabs[i].ready() && object_range(range, w.tabs[i].canonical()) is .Some(span) { w.seek_source(w.tabs[i].unmapped(span)) }
     tell(if from_preview { "sourceDestination" } else { "focus" }, "")
     w.sync_preview()
 }

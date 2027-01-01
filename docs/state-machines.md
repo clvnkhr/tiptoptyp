@@ -1378,6 +1378,23 @@ The automatic path consumes the save ticket before applying corrections
 and suppresses any recursive save.
 ### Blood preview and asset windows
 
+A new preview owner or source path starts at most one background read
+of the matching PDF for a Typst source or resolved TeX root. Each window
+holds one pending ticket and a separate candidate archive. Owner departure,
+a successful live render or window closure cancels the ticket. The worker
+checks it while reading and again before delivery. Blood consumes the
+matching request once. A missing or unreadable file leaves compilation
+alone. A displayed sibling has revision zero and a Saved PDF label.
+It cannot satisfy a live render receipt, source mapping or export. A failed
+build keeps the cached pages. PDFium and Tinymist replace them through
+the same texture handoff used for later edits.
+
+An explicit source jump carries the projected caret into the next layout.
+The editor leaves it in place within the middle third. Otherwise it centers
+the visual row and clamps to the scroll range. Typing and arrow keys keep
+their usual edge reveal. Turning off the seek animation leaves placement
+unchanged.
+
 The last typesetting source and an explicit pin survive switching to an
 asset. An open asset and the compiled document own separate archives,
 render generations, caches, navigation histories and scroll positions.

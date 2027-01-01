@@ -13,7 +13,7 @@ fn MenuLocation.current(at:MenuLocation,p:Paper) -> bool {
 enum SourceMapping { None,Tinymist,SyncTeX }
 fn Screen.source_mapping(s:Screen) -> SourceMapping {
     let p:view Paper=s.paper
-    if p.owner==0 || s.chrome.paused { return .None }
+    if p.cached || p.owner==0 || s.chrome.paused { return .None }
     if p.token!=0 { return .Tinymist }
     if !p.path.is_empty() && s.chrome.tabs.any({ t=>t.owner==p.owner && language(t.name)==.TeX }) &&
         (s.prefs.read("tex.synctex").as_bool() ?? true) { return .SyncTeX }
@@ -30,6 +30,7 @@ fn Screen.page_choose(mut s:Screen,target:MenuLocation) {
     if target.current(s.paper) && s.source_mapping()!=.None { s.inverse(target.point) }
 }
 fn Screen.inverse(mut s:Screen,point:PaperPoint) {
+    if s.paper.cached { return }
     if s.paper.token!=0 {
         s.emit("tinymist.point",std.json.encode(point),0,s.paper.generation,s.paper.token)
     } else if s.paper.renderer=="PDFium" && !s.paper.path.is_empty() {

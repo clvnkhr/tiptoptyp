@@ -73,12 +73,16 @@ fn Paper.controls(mut p:Paper,mut stage:Stage,area:ui.Rect,theme:Theme,focus:Pre
     let c=theme.swatches()
     if !p.bar.open {
         let k=std.num.min(scale,area.h/32.0)
-        let pill=Sheet { bounds:rect(area.right()-std.num.max(40.0*k,29.0*k+17.0),area.y+std.num.min(9.0*k,area.h-25.0*k),29.0*k,24.0*k) }
+        let label=if p.cached && area.w>=132.0*k { 68.0*k } else { 0.0f32 }
+        let pill=Sheet { bounds:rect(area.right()-std.num.max(40.0*k,29.0*k+17.0)-label,area.y+std.num.min(9.0*k,area.h-25.0*k),29.0*k+label,24.0*k) }
         let t=ReaderStyle { color:c,k,x:stage.x-pill.bounds.x,y:stage.y-pill.bounds.y }
         let r=rect(0.0,0.0,pill.bounds.w,pill.bounds.h)
         pill.fill(r,c.bg.with_alpha(0.88),8.0*k)
         pill.stroke(r,c.muted.with_alpha(0.30),8.0*k)
-        pill.viewer_tool(mut stage.frame,p,t,r,.Show)
+        if label>0.0 {
+            pill.text(line_box(rect(5.0*k,0.0,label,r.h),11.5*k),"Saved PDF",c.ink,11.5*k,ui.FACE_MEDIUM,.Center)
+        }
+        pill.viewer_tool(mut stage.frame,p,t,rect(label,0.0,29.0*k,r.h),.Show)
         stage.frame.sheets.push(move pill)
         return
     }

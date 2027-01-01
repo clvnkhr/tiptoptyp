@@ -26,6 +26,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     w.builds.stop(true)
     if w.builds.retained is .Some(artifact) { tell("release", artifact.temp) }
     w.builds.retained = .None
+    w.builds.preview_target=.None
     for service in w.servers { service.stop() }
     w.servers.clear()
     for d in w.tabs { schedule("autosave.${d.owner}", 0, 0) }

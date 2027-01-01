@@ -10,8 +10,8 @@ fn Workspace.next_spelling(mut w:Workspace,key:Key) needs { Native } {
         if first.is_none() || first is .Some(r) && d.span.start<r.start { first=.Some(d.span) }
         if d.span.start>=at && (next.is_none() || next is .Some(r) && d.span.start<r.start) { next=.Some(d.span) }
     }
-    if next is .Some(r) { w.select(r) }
-    else if first is .Some(r) { w.select(r) }
+    if next is .Some(r) { w.seek_source(r) }
+    else if first is .Some(r) { w.seek_source(r) }
     else { w.message("No spelling issues in the current results") }
 }
 fn Diagnostic.tools(f:Diagnostic) -> str {

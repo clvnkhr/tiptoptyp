@@ -107,6 +107,7 @@ struct Screen {
     asset:Paper = Paper { asset:true }
     popout:Option<PreviewWindow>=.None
     paper:Paper = Paper {}
+    seeding:Option<PreviewSeed>=.None
 }
 fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u64 = 0u64,token:u64 = 0u64,source_span:Option<Span>=.None,erase_from:Option<EraseFrom>=.None) {
     if action=="selection" {
@@ -426,6 +427,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "complete.hide"=>s.suggestions=.None,
         "focus"=>s.set_focus(.Source),
         "group.context"=>if covers(s.layout.code,s.stage.x,s.stage.y) { s.menu(s.stage.x,s.stage.y,true) },
+        "seekCaret"=>{ s.code.seek=.Some(s.code.caret());s.stage.dirty=true },
         "sourceDestination"=>s.source_destination(),
         "parkSettle"=>{
             if s.blurred && s.parking.ready(integer(json,0)) { s.stage.dirty=true;return "ok" }

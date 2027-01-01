@@ -1,6 +1,8 @@
 """Exercise document and asset composition in real offscreen Blood UI windows."""
 import argparse
 from pathlib import Path
+import subprocess
+import tempfile
 from document import workspace, configure, wait_for, ROOT
 
 PAPER = "#set page(width: 190mm, height: 270mm)\n= First\n#pagebreak()\n= Second\n#pagebreak()\n= Third\n"
@@ -23,6 +25,70 @@ def capture(s, label):
     path = Path(s.post("preview-window", "snapshot")["path"])
     assert path.read_bytes().startswith(b"\x89PNG")
     print("Capture", label, path, flush=True)
+
+
+def saved_pdf(opts):
+    tools = dict(row.split(None, 1) for row in subprocess.check_output(
+        [opts.binary, "--check-toolchain"], text=True).splitlines())
+    old = subprocess.check_output([tools["typst"], "compile", "-", "-", "--format", "pdf"],
+                                  input=b"= Cached edition\n#pagebreak()\nPrior revision")
+    cases = [("Draft.v2.typ", "= New edition\n", "tinymist" if opts.interactive else "typst")]
+    if not opts.interactive:
+        cases.append(("Draft.v2.tex", "\\documentclass{article}\n\\begin{document}New edition\\end{document}\n", "tectonic"))
+    for name, source, engine in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            gate = base / "hold-renderer"
+            release = base / "resume"
+            gate.write_text('#!/bin/sh\nset -eu\nfor i in $(seq 1 400); do\n'
+                            '    if test -f "$GO"; then exec "$REAL" "$@"; fi\n    sleep .05\ndone\nexit 1\n')
+            gate.chmod(0o700)
+            env = {"TIPTOPTYP_" + engine.upper(): str(gate), "REAL": tools[engine], "GO": str(release)}
+            prefs = {"ltex": {"enabled": False}, "tex": {"texlab_enabled": False, "build_engine": "tectonic"}}
+            with workspace(name, source, opts, {"Draft.v2.pdf": old}, prefs, env=env) as s:
+                def shown():
+                    p = s.post("state")["preview"]
+                    return p["cached"] and p["presented"] and p["count"] == 2
+                wait_for("saved two-page preview before compilation", shown)
+                p = s.post("state")["preview"]
+                assert p["renderer"] == "PDFium" and "preview.restore" in s.controls(), p
+                assert p["revision"] == 0 and p["owner"] == s.post("state")["owner"]
+                def background(label):
+                    from window_alignment import pixels
+                    preview = s.controls()["preview"]
+                    shot = s.post("snapshot")
+                    rgba, w, _, k = pixels(opts.binary, shot)
+                    if opts.capture:
+                        print("Capture", label, engine, shot["path"], flush=True)
+                    offset = 4 * (round(preview["y"] * k) * w + round(preview["x"] * k))
+                    return rgba[offset:offset+4]
+
+                before = background("Saved PDF")
+                release.touch()
+                s.renderer("Tinymist" if opts.interactive else "PDFium")
+                p = s.post("state")["preview"]
+                assert not p["cached"] and p["count"] == 1 and p["revision"] > 0, p
+                assert s.path.with_suffix(".pdf").read_bytes() == old
+                assert before == background("Fresh preview"), "Saved pages must respect comfy preview and alpha"
+        print("PASS", engine, "saved PDF to fresh one-page preview, untouched sibling", flush=True)
+
+    if opts.interactive:
+        return
+    profile = {"ltex": {"enabled": False}, "typst": {"mode": "Custom", "custom_path": "/usr/bin/false"}}
+    with workspace("A.typ", "= A", opts, {"A.pdf": old, "B.typ": "= B", "B.pdf": b"bad PDF"}, profile) as s:
+        wait_for("provisional pages", lambda: s.post("state")["preview"]["presented"])
+        first = s.post("state")["owner"]
+        s.post("open", str(s.path.with_name("B.typ")))
+        assert s.post("state")["preview"]["owner"] == first
+        s.trigger("preview.unpin")
+        wait_for("new owner failed build", lambda: "build failed" in s.post("state")["chrome"]["status"])
+        p = s.post("state")["preview"]
+        assert not p["cached"] and p["count"] == 0, p
+        s.key("cmd+w")
+        wait_for("return to A", lambda: s.post("state")["preview"]["presented"])
+        p = s.post("state")["preview"]
+        assert p["cached"] and p["owner"] == first
+    print("PASS saved PDF across pinned tabs, broken sibling, failed build and return", flush=True)
 
 
 def windows(opts):
@@ -123,7 +189,7 @@ def documentation(opts):
 
 
 if __name__ == "__main__":
-    tests = dict(windows=windows, documentation=documentation)
+    tests = dict(windows=windows, documentation=documentation, saved_pdf=saved_pdf)
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", action="append", choices=tests)
     args = configure(ap)

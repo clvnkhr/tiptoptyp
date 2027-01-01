@@ -108,6 +108,7 @@ fn Screen.source_destination(mut s:Screen) needs { ui.WindowHost } {
         s.popout=.Some(move win)
     }
     s.target_caret=s.code.caret()
+    s.code.seek=.Some(s.target_caret)
     s.source_cue.start(s.prefs.cue("source_reveal_animation"))
     s.stage.dirty=true
 }

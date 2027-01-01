@@ -453,7 +453,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.after_input()
     s.request_motion()
     s.collect_tabs()
-    if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }
+    if !presented && s.paper.painted && !s.paper.cached { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }
     if s.chrome.paused || s.chrome.layout=="Code" {
         s.paper.sources.pending=.None
         s.paper.sources.wanted=.None

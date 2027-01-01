@@ -145,7 +145,7 @@ fn Workspace.git_hunk(mut w: Workspace, action: str, picked: Option<u64>) needs 
     let c = hunk.bytes(w.git.diff)
     if !direction.is_empty() || action == "open" {
         if action == "open" { w.git_compare(); w.git_diff() }
-        w.select(w.tabs[w.active].unmapped(Span.caret(c.new.start)))
+        w.seek_source(w.tabs[w.active].unmapped(Span.caret(c.new.start)))
         tell("focus","")
         w.message("Change ${i+1} of ${w.git.diff.hunks.len()}")
         return

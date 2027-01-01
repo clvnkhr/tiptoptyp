@@ -180,7 +180,7 @@ fn Workspace.find_refresh(mut w:Workspace,intent:FindIntent) needs { Native } {
         set.selected=set.pick(w.tabs[i].selection,intent)
         let target:Option<Span>=if set.selected is .Some(n) { .Some(set.matches[n].span) } else { .None }
         w.find.state=.Ready(move set)
-        if target is .Some(span) { w.select(span) }
+        if target is .Some(span) { w.seek_source(span) }
     }
     w.find.paint(intent==.Open)
 }

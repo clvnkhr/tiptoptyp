@@ -322,8 +322,12 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
         let row=if a.seek.is_some() { a.row(pos) } else { a.caret_row() }
         a.reveal_row=.Some(row)
         let y=row.to_f32()*a.height
-        if a.seek.is_some() && (y<a.scroll+2.0*a.height || y+a.height>a.scroll+r.h) {
-            a.scroll=ui.nonneg_f32(y-r.h*0.4)
+        // Only navigation seeks move an already visible line. Editing keeps
+        // the current viewport until the caret actually crosses its edge.
+        if a.seek.is_some() {
+            let middle=y+a.height*0.5
+            let delta=middle-a.scroll
+            if delta<r.h/3.0 || delta>r.h*2.0/3.0 { a.scroll=ui.nonneg_f32(middle-r.h*0.5) }
         }
         a.seek=.None
         if y<a.scroll { a.scroll=y }
@@ -406,6 +410,27 @@ test "the line ruler reserves room for every digit, the fold affordance and meas
     assert a.gutter==9.0 && line_number_width(2,15.0,fixed)==49.0
 }
 
+test "explicit source seeks admit the middle third, clamp at the ends and leave ordinary editing alone" {
+    let a=TextArea { value:"a\n".repeat(100) }
+    let box=rect(0.0,0.0,460.0,300.0)
+    a.wrap(box,15.0,Preferences {},true,FontBindings {})
+    a.select_bytes(Span.caret(100),true)
+    a.arrange(box)
+    assert a.scroll==51.0*a.height-box.h
+    a.seek=.Some(100)
+    a.arrange(box)
+    let middle=a.scroll
+    assert middle==50.5*a.height-box.h*0.5
+    a.seek=.Some(102)
+    a.arrange(box)
+    assert a.scroll==middle
+    a.seek=.Some(0)
+    a.arrange(box)
+    assert a.scroll==0.0
+    a.seek=.Some(200)
+    a.arrange(box)
+    assert a.scroll==a.scroll_max(box.h)
+}
 test "height and width changes bring visible carets with them without following an offscreen caret" {
     let a=TextArea { value:"First\nSecond\nThird\nFourth\nFifth\nSixth\n" }
     let large=rect(0.0,0.0,315.0,105.0)
