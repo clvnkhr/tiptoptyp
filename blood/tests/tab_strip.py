@@ -350,6 +350,64 @@ def titles(opts):
         print("PASS full filename, split title hover, cancellation and last preview clearing", flush=True)
 
 
+def file_menu(opts):
+    from explorer import menu as explorer_menu
+
+    short = "Chapters/Methods/main.typ"
+    long = "Supplementary materials/Research correspondence/Editorial/Appendix/main.typ"
+    files = {"Workspace/" + short: "= Methods", "Workspace/" + long: "= Appendix", "other.txt": "Elsewhere"}
+    with workspace("Workspace/start.typ", "= Start", opts, files, PREFS) as s:
+        root = s.path.parent
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.post("resize", 1720, 800)
+
+        def commands():
+            assert s.menu_open("File actions")
+            return [h["name"] for h in s.post("controls")["controls"] if h["name"].startswith("context.tree.")]
+
+        explorer_menu(s, "start.typ")
+        expected = commands()
+        assert "context.tree.open" in expected and "context.tree.window" in expected
+        expected.remove("context.tree.open")
+        s.key("escape")
+        for path in [short, long]:
+            s.post("open", str(root / path))
+        active = chrome(s)["preview_owner"]
+        s.post("window", "click", "editor", *point(hits(s)[1]), "right")
+        assert commands() == expected and s.source() == "= Appendix"
+        if opts.capture:
+            s.snapshot("tab-file-menu")
+        s.button("context.tree.copy_relative")
+        assert s.post("clipboard")["clipboard"] == short and chrome(s)["preview_owner"] == active
+        s.post("context", *point(hits(s)[2]))
+        assert commands() == expected
+        if opts.capture:
+            s.snapshot("tab-long-path")
+        s.button("context.tree.copy_path")
+        assert Path(s.post("clipboard")["clipboard"]).resolve() == (root / long).resolve()
+        s.post("context", *point(hits(s)[1]))
+        s.key("escape")
+        assert not s.menu_open("File actions") and s.source() == "= Appendix"
+        s.post("context", *point(hits(s)[1]))
+        s.button("context.tree.duplicate")
+        wait_for("copy of inactive file", lambda: s.focused("main copy.typ"))
+        assert (root / short).with_name("main copy.typ").read_text() == "= Methods"
+        assert not (root / long).with_name("main copy.typ").exists()
+        s.post("open", str(root.parent / "other.txt"))
+        s.post("context", *point(hits(s)[-1]))
+        rows = commands()
+        assert "context.tree.copy_path" in rows and "context.tree.trash" not in rows
+        s.button("context.tree.copy_name")
+        assert s.post("clipboard")["clipboard"] == "other.txt"
+        s.key("cmd+n")
+        wait_for("untitled tab", lambda: s.focused("Untitled-"))
+        s.post("context", *point(hits(s)[-1]))
+        assert not commands() and "context.tabs.rename" in s.controls()
+        s.button("context.tabs.close")
+        assert s.source() == "Elsewhere"
+        print("PASS tab menu omits only Open from Explorer, targets the clicked duplicate and protects external and untitled files", flush=True)
+
+
 def actions(opts):
     with workspace("First.typ", "= First\n", opts, {"Second.typ": "= Second\n", "notes.txt": "Notes\n"}, PREFS) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
@@ -424,6 +482,7 @@ def actions(opts):
 
 if __name__ == "__main__":
     args = configure(argparse.ArgumentParser())
+    file_menu(args)
     titles(args)
     labels(args)
     many(args)

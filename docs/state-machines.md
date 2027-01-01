@@ -3143,6 +3143,15 @@ tab lists use these titles. A narrow tab keeps the distinguishing ancestor
 and filename, eliding intervening directories. If that ancestor is long,
 the label preserves the part where sibling names diverge.
 
+A secondary click on a tab title shows the Explorer actions without
+activating the tab. The tab menu omits Open and keeps Open in New Window
+when available. The header abbreviates the folder path for display.
+The command retains the absolute path, tab owner and split group. Changing
+the workspace, tab set, path, active editor, group layout or link state
+dismisses the menu. The workspace rechecks ownership and membership before
+acting. Outside the workspace only navigation, preview and copy actions
+are available. Untitled tabs offer Save As instead of filesystem actions.
+
 Tab titles share the editor’s hover delay and cancellation ticket. On expiry
 the pointer must still hit that file’s title. The card displays the literal
 filename and, for duplicates, its distinguishing directory suffix. It never

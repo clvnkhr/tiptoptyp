@@ -246,7 +246,9 @@ def transfer(o):
         ]
         assert s.source() == OTHER
         s.post("window", "click", "editor", *point(tab(left, -1)), "right")
-        menu(s, "Foam.typ")
+        menu(s, "File actions")
+        assert "context.tree.copy_path" in s.controls()
+        assert "context.tree.open" not in s.controls() and "context.tree.window" in s.controls()
         if o.capture:
             s.snapshot("split-menu")
         s.button("Move to Next Group")

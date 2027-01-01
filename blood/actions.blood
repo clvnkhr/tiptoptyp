@@ -545,7 +545,7 @@ fn Workspace.dispatch_event(mut w: Workspace, e: Event) needs { Native } {
         "explore" => w.explore(e.value),
         "files.drop" => w.external_drop(e),
         "tree.drop" => w.tree_drop(e.value),
-        _ if a.starts_with("tree.") => w.tree_action(a, e.value),
+        _ if a.starts_with("tree.") => w.tree_action(a,e.value,e.start,e.length),
         "writing.next"=>if current is .Some(k) && e.owner==k.owner { w.next_spelling(k) },
         "writing.fix"|"writing.choose"|"writing.all"|"writing.add"=>w.correct_issue(a,e.value),
         "event" if e.value.starts_with("issue:") => w.open_issue(e.value),

@@ -103,6 +103,7 @@ fn Screen.group_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,h:Hot,context
     let .Some(part)=h.group_part() else { return false }
     if context {
         if h.value.is_empty() { s.emit("group.tabs","",group) }
+        else if part==.Title { s.tab_menu(owner,group,x,h.box.bottom()+3.0) }
         else { s.tab_options(group,owner) }
         return true
     }
@@ -116,12 +117,15 @@ fn Screen.group_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,h:Hot,context
 enum PaneAction { Split(GroupPick,SplitAxis),Close(GroupPick),Transfer(GroupDrop),Pin(u64) }
 
 fn Screen.tab_options(mut s:Screen,group:u64,owner:u64) {
-    let .Some(g)=s.chrome.groups.index(group) else { return }
     let .Some(i)=s.chrome.tabs.find_index({ t=>t.owner==owner }) else { return }
-    let pick=GroupPick {group,owner}
     let name=s.chrome.tabs[i].name.clone()
-    let lang=language(name)
     let rows:Vec<Choice>=[]
+    s.group_choices(group,owner,language(name),mut rows)
+    s.open_menu(MenuRequest {action:"group.options",title:move name,items:move rows})
+}
+fn Screen.group_choices(s:Screen,group:u64,owner:u64,lang:Language,mut rows:Vec<Choice>) {
+    let .Some(g)=s.chrome.groups.index(group) else { return }
+    let pick=GroupPick {group,owner}
     if !lang.asset() {
         rows.push(item("Split Right",std.json.encode(PaneAction.Split(pick,.Right))))
         rows.push(item("Split Down",std.json.encode(PaneAction.Split(pick,.Down))))
@@ -133,9 +137,8 @@ fn Screen.tab_options(mut s:Screen,group:u64,owner:u64) {
         drop.copy=true
         rows.push(item("Copy to Next Group",std.json.encode(PaneAction.Transfer(drop))))
     }
-    if lang.compiles() { rows.push(item("Pin for Preview",std.json.encode(PaneAction.Pin(owner)))) }
+    if lang.compiles() && !rows.any({ r=>r.value=="tree.pin" || r.value=="tabs.pin" }) { rows.push(item("Pin for Preview",std.json.encode(PaneAction.Pin(owner)))) }
     rows.push(item("Close Tab",std.json.encode(PaneAction.Close(pick))))
-    s.open_menu(MenuRequest {action:"group.options",title:move name,items:move rows})
 }
 fn Screen.choose_group_option(mut s:Screen,value:str) {
     let .Ok(option)=try std.json.decode<PaneAction>(value) else { return }

@@ -155,8 +155,8 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let x=(parse(value).as_f64() ?? -1.0).to_f32()
             let y=(parse(third).as_f64() ?? -1.0).to_f32()
             let .Some(target)=s.stage.under(x,y) else { return rejected("Point outside the workspace") }
-            if target.name!="source" && target.name!="preview" && !target.name.starts_with("group.") && !target.name.starts_with("undo.") && !target.git_options() && target.tree_target(s.chrome.root).is_empty() {
-                return rejected("Choose the editor, preview, a history node, a Git branch or a file in Explorer")
+            if target.title_owner().is_none() && target.name!="source" && target.name!="preview" && !target.name.starts_with("group.") && !target.name.starts_with("undo.") && !target.git_options() && target.tree_target(s.chrome.root).is_empty() {
+                return rejected("Choose the editor, tab title, preview, a history node, a Git branch or a file in Explorer")
             }
             s.pointer("down",x,y,8,mut clipboard)
             s.pointer("up",x,y,8,mut clipboard)

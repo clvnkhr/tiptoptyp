@@ -286,7 +286,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
             if context {
                 s.hide_suggestions()
                 let _=s.cancel_tip()
-                if target.name=="source" { s.menu(x,y,true) }
+                if target.title_owner() is .Some(owner) { s.tab_menu(owner,0,x,y) }
+                else if target.name=="source" { s.menu(x,y,true) }
                 else if target.name=="preview" {
                     s.context_menu=s.page_menu(target.box,x,y)
                     s.stage.down=.None

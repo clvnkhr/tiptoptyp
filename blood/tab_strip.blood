@@ -93,8 +93,10 @@ fn Screen.validate_strip(mut s:Screen,c:Chrome) {
             if s.chrome.tabs[i].path!=c.tabs[i].path { renamed=true }
         }
     }
-    if (!same || renamed || s.chrome.groups!=c.groups || c.active!=s.chrome.active) &&
-        s.tip.target() is .Some(t) && t.tab.is_some() { let _=s.cancel_tip() }
+    if !same || renamed || s.chrome.groups!=c.groups || c.active!=s.chrome.active || s.chrome.linked!=c.linked {
+        if s.tip.target() is .Some(t) && t.tab.is_some() { let _=s.cancel_tip() }
+        if s.context_menu is .Some(m) && m.tab.is_some() { s.dismiss_context() }
+    }
     if !same || c.active!=s.chrome.active {
         if s.strip.press.is_some() || c.root!=s.chrome.root || c.tabs.len()!=s.chrome.tabs.len() { s.cancel_tab_drag() }
         else if !same { s.strip.clicks=JumpGesture {} }

@@ -170,7 +170,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
         "quit" => return !app.request_quit(),
         "system.open" => app.open_external(e.value),
         "file.new_window" => app.open("", .None),
-        "tree.window" => if !app.windows[i].leaf.active() && app.windows[i].tree_member(e.value) { app.open(e.value,.None) },
+        "tree.window" => if !app.windows[i].leaf.active() && app.windows[i].file_menu_target(e.action,e.value,e.start,e.length) { app.open(e.value,.None) },
         "file.open_in_new_window" => {
             let p = send("open", "")
             if !p.is_empty() { app.open(p, .None) }

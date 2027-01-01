@@ -1,6 +1,11 @@
 namespace tiptoptyp
 
+struct TabMenu {
+    owner:u64,group:u64,folder:str,name:str
+    file_rows:u64
+}
 struct EditorMenu {
+    tab:Option<TabMenu>=.None
     rows_wheel:RowWheel=RowWheel {}
     offset:u64=0
     undo:Option<UndoTarget>=.None
@@ -128,6 +133,14 @@ fn Screen.menu_choose(mut s:Screen,index:u64,mut clipboard:str) needs { Platform
     if row.value=="edit.sync_preview" && menu.source is .Some(at) { s.emit("source.reveal","",at);return }
     if !menu.facet.is_empty() {
         if menu.panel==s.chrome.panel { s.panel_facet(menu.facet,row.value) }
+        return
+    }
+    if menu.tab is .Some(tab) {
+        if !s.chrome.tabs.any({ d=>d.owner==tab.owner && d.path==menu.path }) { return }
+        if tab.group!=0 && !s.chrome.groups.tab(tab.group,tab.owner) { return }
+        if index>=tab.file_rows { s.choose_group_option(row.value) }
+        else if row.value.starts_with("tabs.") { s.emit(row.value,"${tab.owner}") }
+        else { s.emit(row.value,menu.path,tab.owner,tab.group) }
         return
     }
     if !menu.path.is_empty() { s.emit(row.value,menu.path);return }
@@ -267,7 +280,7 @@ fn menu_shortcut(key:str) -> str {
     move text
 }
 struct ContextLayout {
-    box:ui.Rect,pitch:f32,first:u64,count:u64,scale:f32
+    box:ui.Rect,pitch:f32,first:u64,count:u64,scale:f32,header:f32=0.0
     submenu:ui.Rect=blank()
 }
 fn EditorMenu.branch(m:EditorMenu,i:u64) -> bool {
@@ -282,13 +295,15 @@ fn EditorMenu.seek(mut m:EditorMenu,offset:u64,stage:Stage,scale:f32) {
 fn EditorMenu.layout(menu:EditorMenu,w:f32,h:f32,scale:f32) -> ContextLayout {
     let n=std.num.max(1u64,menu.rows.len())
     let available=ui.nonneg_f32(h-58.0)
-    let k=std.num.clamp(std.num.min(scale,available/(n.to_f32()*28.0)),0.90f32,1.50f32)
+    let head=if menu.tab.is_some() { 52.0f32 } else { 0.0f32 }
+    let k=std.num.clamp(std.num.min(scale,available/(n.to_f32()*28.0+head)),0.90f32,1.50f32)
     let pitch=28.0*k
-    let count=std.num.min(n,std.num.max(1u64,(available/pitch).to_u64()))
+    let header=head*k
+    let count=std.num.min(n,std.num.max(1u64,(ui.nonneg_f32(available-header)/pitch).to_u64()))
     let top=std.num.min(menu.offset,n-count)
     let first=if menu.index>=top+count { menu.index+1-count } else { std.num.min(top,menu.index) }
     let width=std.num.min(w-16.0,324.0*k)
-    let height=count.to_f32()*pitch+12.0
+    let height=count.to_f32()*pitch+12.0+header
     let x=std.num.clamp(menu.x,8.0,w-width-8.0)
     let y=std.num.clamp(menu.y,36.0,h-height-8.0)
     let child=blank()
@@ -307,13 +322,13 @@ fn EditorMenu.layout(menu:EditorMenu,w:f32,h:f32,scale:f32) -> ContextLayout {
         let cy=std.num.clamp(y+(menu.index-first).to_f32()*pitch,36.0,h-ch-8.0)
         child=rect(cx,cy,side,ch)
     }
-    ContextLayout { box:rect(x,y,width,height),pitch,first,count,scale:k,submenu:child }
+    ContextLayout { box:rect(x,y,width,height),pitch,first,count,scale:k,header,submenu:child }
 }
 fn EditorMenu.title(m:EditorMenu) -> str {
     if m.child.is_some() { "Convert math" }
     else if m.undo.is_some() { "Undo history" }
     else if m.location.is_some() { "Preview actions" }
-    else if !m.path.is_empty() { "File actions" }
+    else if m.tab.is_some() || !m.path.is_empty() { "File actions" }
     else if !m.facet.is_empty() { "Filter" }
     else { "Editor actions" }
 }
@@ -353,12 +368,25 @@ fn Frame.draw_context(mut frame:Frame,menu:EditorMenu,p:Swatches,w:f32,h:f32,sca
     let pos=menu.layout(w,h,scale)
     let b=pos.box
     let sheet=frame.menu_sheet(b,p)
+    if menu.tab is .Some(t) {
+        let k=pos.scale
+        let width=ui.nonneg_f32(b.w-32.0)
+        let limit=std.num.max(6u64,(width/(7.6*k)).to_u64())
+        let folder=short_tab_directory(t.folder,limit)
+        let file=tab_elide(t.name,limit,5)
+        sheet.text(line_box(rect(16.0,6.0*k,width,19.0*k),12.0*k),folder,p.muted,12.0*k,ui.FACE_MONO)
+        sheet.text(line_box(rect(16.0,25.0*k,width,21.0*k),13.0*k),file,p.ink,13.0*k,ui.FACE_SEMIBOLD)
+        sheet.fill(rect(14.0,pos.header,b.w-28.0,0.75),p.line)
+    }
     for i in pos.first..pos.first+pos.count {
-        let top=6.0+(i-pos.first).to_f32()*pos.pitch
+        let top=pos.header+6.0+(i-pos.first).to_f32()*pos.pitch
+        if menu.tab is .Some(t) && i==t.file_rows && i>pos.first {
+            sheet.fill(rect(14.0,top-0.5,b.w-28.0,0.75),p.line)
+        }
         let at=rect(6.0,top,b.w-12.0,pos.pitch)
         frame.context_row(mut sheet,at,p,menu.rows[i],i==menu.index,i,menu.branch(i),false,pos.scale)
     }
-    sheet.rows_track(mut frame,rect(0.0,6.0,b.w-3.0,b.h-12.0),menu.rows.len(),pos.first,pos.count,.Context)
+    sheet.rows_track(mut frame,rect(0.0,6.0+pos.header,b.w-3.0,b.h-12.0-pos.header),menu.rows.len(),pos.first,pos.count,.Context)
     frame.sheets.push(move sheet)
     if menu.child is .Some(child) && menu.branch(menu.index) {
         let pop=frame.menu_sheet(pos.submenu,p)
@@ -407,6 +435,53 @@ fn explorer_menu(path:str,root:str,directory:bool,linked:bool=false) -> Vec<Choi
     }
     rows
 }
+fn tab_directory(path:str,root:str) -> str {
+    if path.is_empty() { return "Unsaved document" }
+    let dir=dirname(path)
+    if !inside(path,root) || root=="/" { return dir.clone() }
+    if dir==root { return basename(root) }
+    "${basename(root)}/${std.path.relative(root,dir)}"
+}
+fn short_tab_directory(dir:str,limit:u64) -> str {
+    if dir.char_count()<=limit { return dir.clone() }
+    if limit<6 { return tab_elide(dir,limit,0) }
+    let .Ok(first)=try dir.find("/") else { return tab_elide(dir,limit,0) }
+    let root=dir[0..first].clone()
+    let rest=basename(dir)
+    // Reserve half of the remaining space for the nearest parent when both ends are long.
+    let budget=limit-3
+    let head=std.num.min(root.char_count(),budget-std.num.min(budget/2,rest.char_count()))
+    let tail=budget-head
+    let suffix=rest.clone()
+    let parent=dirname(dir)
+    while parent.len()>first && parent!="/" && parent!="." {
+        let next="${basename(parent)}/$suffix"
+        if next.char_count()>tail { break }
+        suffix=move next
+        parent=dirname(parent)
+    }
+    "${tab_elide(root,head,0)}/…/${tab_elide(suffix,tail,0)}"
+}
+fn Screen.tab_menu(mut s:Screen,owner:u64,group:u64,x:f32,y:f32) {
+    let .Some(i)=s.chrome.tabs.find_index({ t=>t.owner==owner }) else { return }
+    let tab:view TabInfo=s.chrome.tabs[i]
+    let rows:Vec<Choice>=[]
+    if tab.path.is_empty() {
+        rows.push(item("Save As…","tabs.rename"))
+        if language(tab.name).compiles() { rows.push(item("Use for Preview","tabs.pin")) }
+        if group==0 { rows.push(item("Close Tab","tabs.close")) }
+    } else {
+        rows=explorer_menu(tab.path,s.chrome.root,false,s.chrome.linked)
+        let local=inside(tab.path,s.chrome.root)
+        rows.retain { row=>row.value!="tree.open" && (local || external_tab_action(row.value)) }
+    }
+    let target=TabMenu {owner,group,name:tab.name.clone(),folder:tab_directory(tab.path,s.chrome.root),file_rows:rows.len()}
+    if group!=0 { s.group_choices(group,owner,language(tab.name),mut rows) }
+    s.context_menu=.Some(EditorMenu {x,y,path:tab.path.clone(),tab:.Some(move target),rows:move rows})
+    s.stage.down=.None
+    s.strip.clicks=JumpGesture {}
+    s.stage.dirty=true
+}
 fn Screen.tree_menu(mut s:Screen,h:Hot,x:f32,y:f32) -> bool {
     let path=h.tree_target(s.chrome.root)
     if path.is_empty() { return false }
@@ -416,6 +491,21 @@ fn Screen.tree_menu(mut s:Screen,h:Hot,x:f32,y:f32) -> bool {
     s.stage.down=.None
     s.stage.dirty=true
     true
+}
+test "tab menu keeps the workspace and closest folders while actions retain the full path" {
+    let directory=tab_directory("/Work/Drafts/First/Chapter/Source/main.typ","/Work")
+    assert directory=="Work/Drafts/First/Chapter/Source"
+    assert short_tab_directory(directory,21)=="Work/…/Chapter/Source"
+    assert tab_directory("/Work/main.typ","/Work")=="Work"
+    assert tab_directory("/Else/main.typ","/Work")=="/Else"
+    assert tab_directory("","/Work")=="Unsaved document"
+    assert short_tab_directory("ReallyLongWorkspace/ReallyLongDirectory",14).char_count()<=14
+    assert external_tab_action("tree.copy_path") && !external_tab_action("tree.trash")
+    let w=Workspace {id:1,prefs:Preferences {},root:"/Work",tabs:[Document {owner:3,path:"/Work/main.typ",lang:.Typst}]}
+    assert w.owns_tab_path("/Work/main.typ",3,0)
+    assert !w.owns_tab_path("/Work/main.typ",4,0) && !w.owns_tab_path("/Work/main.typ",3,8)
+    w.tabs[0].path="/Work/new.typ"
+    assert !w.owns_tab_path("/Work/main.typ",3,0)
 }
 test "Explorer menu commands use only paths from the current Files section" {
     let h=Hot { name:"explore",box:rect(0.0,0.0,5.0,5.0),value:"open:/work/main.typ" }

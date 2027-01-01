@@ -162,8 +162,22 @@ fn Workspace.trash(mut w: Workspace, path: str) needs { Native } {
 fn Workspace.tree_member(w:Workspace,path:str) -> bool needs { Native } {
     inside(path,w.root) && send("path",path)==path && send("kind",path)!="missing"
 }
-fn Workspace.tree_action(mut w: Workspace, action: str, path: str) needs { Native } {
-    if !w.tree_member(path) { return }
+fn external_tab_action(action:str) -> bool {
+    matches_name(action,"tree.pin tree.window tree.reveal tree.copy_name tree.copy_path tree.copy_relative")
+}
+fn Workspace.owns_tab_path(w:Workspace,path:str,owner:u64,group:u64) -> bool {
+    let .Some(i)=w.index(owner) else { return false }
+    if path.is_empty() || w.tabs[i].path!=path { return false }
+    if group==0 { !w.groups.split() } else { w.groups.tab(group,owner) }
+}
+fn Workspace.file_menu_target(w:Workspace,action:str,path:str,owner:u64,group:u64) -> bool needs { Native } {
+    if owner==0 { return w.tree_member(path) }
+    if !w.owns_tab_path(path,owner,group) { return false }
+    if inside(path,w.root) { return w.tree_member(path) }
+    external_tab_action(action) && send("path",path)==path && send("kind",path)=="file"
+}
+fn Workspace.tree_action(mut w: Workspace, action: str, path: str,owner:u64=0,group:u64=0) needs { Native } {
+    if !w.file_menu_target(action,path,owner,group) { return }
     let directory = send("kind", path) == "directory"
     let folder = if directory { path.clone() } else { dirname(path) }
     match action {
