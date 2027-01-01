@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 from document import configure, opened, workspace, wait_for
 from tex_hints import maximize
@@ -217,7 +218,44 @@ def git_track(opts):
             print("PASS Git scroller in a private repository with 81 files")
 
 
+def visibility(opts):
+    from toolbar import change
+    from window_alignment import pixels
+
+    with workspace("Grips.typ", "One line.\n" * 500, opts, profile={"ltex": {"enabled": False}}) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        source = s.controls()["source"]
+        bar = min(tracks(s), key=lambda c: abs(c["x"] - source["x"] - source["width"] / 2))
+
+        def strip(label):
+            shot = s.post("snapshot")
+            rgba, w, _, k = pixels(opts.binary, shot)
+            k = int(k)
+            if opts.capture:
+                print("Capture", label, shot["path"], flush=True)
+            right = round((bar["x"] + bar["width"] / 2) * k)
+            top = round((bar["y"] - bar["height"] / 2 + 3) * k)
+            return b"".join(rgba[4*(w*y + right - 7*k):4*(w*y + right - 1*k)]
+                            for y in range(top, top + 12*k))
+
+        idle = strip("Idle scroll track")
+        s.post("window", "move", "editor", bar["x"], bar["y"])
+        over = strip("Visible scroll grip")
+        assert over != idle
+        s.post("window", "move", "editor", source["x"], source["y"])
+        time.sleep(1.2)
+        assert strip("Restored idle scroll track") == idle
+        change(s, "Auto-hide scrollbars", "auto_hide_scrollbars", False)
+        time.sleep(1.2)
+        assert strip("Persistent scroll grip") == over
+        change(s, "Auto-hide scrollbars", "auto_hide_scrollbars", True)
+        time.sleep(1.2)
+        assert strip("Restored auto-hide") == idle
+    print("PASS actual grip pixels at rest, hover, fade, always visible and restore", flush=True)
+
+
 def run(opts):
+    visibility(opts)
     menu_and_browser(opts)
     git_track(opts)
     source = "".join(f"Line {i}: a long document for scrolling.\n" for i in range(500))

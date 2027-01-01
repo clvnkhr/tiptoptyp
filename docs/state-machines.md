@@ -2923,6 +2923,11 @@ main.typ or main.tex takes precedence over other source names. Otherwise
 there must be one Typst or TeX file at that level. Refresh replaces the
 proposal, and a click must still own the same direct child at release.
 
+The Git header takes the outgoing count from the same accepted branch
+review as the rows. A positive count keeps the Push action visible even
+when collapsed. Returning to zero restores the compact controls. The
+button uses the usual push confirmation and repository checks.
+
 An accepted Git review supplies both the changed-file rows and a separate
 index for Files. A changed status replaces the index, including removals.
 Section-only updates keep it. Workspace departure clears both. The tree
@@ -3292,9 +3297,12 @@ same target preserves its grip and an unchanged list skips publication.
 Release, window deactivation and control removal stop tracking. The
 dialog cut-off also applies to native scrollbar messages.
 
-The macOS overlay control retains an idle thumb using native knob geometry
-even when the system fades its own layer. The thumb passes input through
-to the scroller. A precision wheel event carries its own position paired
+Each macOS scroller keeps its native hit area and accessibility node.
+By default a position change wakes the grip. A single timer fades its
+layer after 900 ms of inactivity. Hover and drag hold it open, and
+retirement cancels both timers. Disabling auto-hide restores the layer
+immediately. The Git overview uses the same geometry independently of
+the fade. A precision wheel event carries its own position paired
 with its delta in a single poll. The host admits the pair together and
 combines adjacent compatible samples only. Changing window, position,
 phase, modifiers, axis or direction begins a new delivery. A missing or

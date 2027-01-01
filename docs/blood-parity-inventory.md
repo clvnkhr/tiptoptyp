@@ -268,7 +268,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 
 ## Settings search destinations
 
-92 [Rust targets](../src/app.rs). [Navigation checks](../blood/tests/settings_links.py) exercise 90 IDs, display labels, Return, compact deep links and the Rust search phrases. Use `setting TARGET` in a private driver session to reveal a row without changing it.
+92 [Rust targets](../src/app.rs). [Navigation checks](../blood/tests/settings_links.py) exercise 91 IDs, display labels, Return, compact deep links and the Rust search phrases. Use `setting TARGET` in a private driver session to reveal a row without changing it.
 
 | Target | Rust title | Blood row | Implementation |
 |---|---|---|---|

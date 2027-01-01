@@ -134,6 +134,8 @@ fn Stage.bind_interface(mut stage:Stage,req:FontRequest,faces:Vec<FontMatch>,mon
     stage.fonts.mono=mono
 }
 fn Stage.typography(mut stage:Stage,prefs:Preferences) needs { Platform,ui.WindowHost } {
+    let hide=prefs.enabled("auto_hide_scrollbars",true)
+    if stage.bars.auto_hide!=hide { stage.bars.auto_hide=hide;stage.bars.pending=true }
     let code=prefs.font_request("code")
     let mono=prefs.enabled("ui_font_monospace",false)
     let chrome=prefs.font_request("ui")

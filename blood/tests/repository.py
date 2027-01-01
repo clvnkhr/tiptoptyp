@@ -51,6 +51,18 @@ def check(s, opts, git):
     start = report()
     assert start["staged"] == [PROOF] and sorted(start["working"]) == [CHAPTER, "notes.md"]
     assert {"git.fetch", "git.pull", "git.push", "git.setup"} <= s.controls().keys()
+    push = s.controls()["git.push"]
+    assert push["hint"] == "Push 1 commit" and push["width"] > s.controls()["git.pull"]["width"]
+    s.button("shelf.1")
+    assert s.controls()["git.push"]["hint"] == push["hint"] and "git.pull" not in s.controls()
+    if opts.capture:
+        s.snapshot("Collapsed Git reminder")
+    collapsed = s.controls()["git.push"]
+    s.post("click", collapsed["x"], collapsed["y"])
+    assert s.focused("Push main?"), (collapsed, s.post("state")["chrome"]["status"], s.post("windows"))
+    s.button("Cancel")
+    assert report()["ahead"] == 1
+    s.button("shelf.1")
     assert target(s, "main")["y"] < target(s, PROOF)["y"] < target(s, CHAPTER)["y"]
     assert target(s, "Unstage all")["width"] < target(s, "main")["width"] / 2
     if opts.capture:
@@ -444,6 +456,8 @@ def folder(s, opts, git):
     assert state["branch"] == "main" and state["upstream"] == "origin/main"
     assert not any(state[k] for k in ["staged", "working", "ahead", "behind", "error"]), state
     assert not s.post("state")["chrome"]["tabs"]
+    push = s.controls()["git.push"]
+    assert push["hint"] == "Push" and push["width"] == s.controls()["git.pull"]["width"]
     assert target(s, "Working tree clean") and target(s, "Recent commits")
     assert not target(s, ".git") and "shelf.2" not in s.controls()
     assert s.controls()["workspace.main"]["hint"] == "Open main.typ"

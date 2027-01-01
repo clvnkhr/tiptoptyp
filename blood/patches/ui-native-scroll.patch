@@ -1,6 +1,14 @@
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -713,6 +713,70 @@
+@@ -24,6 +24,7 @@
+ #import <Cocoa/Cocoa.h>
+ #import <Carbon/Carbon.h>
+ #import <QuartzCore/CAMetalLayer.h>
++#import <QuartzCore/CAAnimation.h>
+ #import <QuartzCore/CAGradientLayer.h>
+ #import <QuartzCore/CADisplayLink.h>
+ #import <QuartzCore/CATransaction.h>
+@@ -726,6 +727,70 @@
      return pushed;
  }
 
@@ -71,7 +79,7 @@
  static void inbox_push_quit_mods(MacShell *s, uint32_t mods) {
      pthread_mutex_lock(&s->mu);
      uint64_t ts = shell_now_ns(s);
-@@ -1534,6 +1598,8 @@
+@@ -1547,6 +1612,8 @@
  }
  @property (nonatomic, assign) uint64_t shellHandle;
  @property (nonatomic) BOOL hasTabStrip;
@@ -80,7 +88,7 @@
  - (void)pushNonPanelMouseDown:(NSEvent *)e button:(uint32_t)button;
  @end
 
-@@ -3528,7 +3594,347 @@
+@@ -3849,7 +3916,393 @@
      return written;
  }
 
@@ -90,8 +98,9 @@
 +typedef struct UiRailSpec {
 +    uint32_t ticket;
 +    float x, y, w, h, fraction, position;
++    uint32_t autoHide;
 +} UiRailSpec;
-+_Static_assert(sizeof(UiRailSpec)==28, "UiRailSpec ABI");
++_Static_assert(sizeof(UiRailSpec)==32, "UiRailSpec ABI");
 +
 +uint64_t blood_ui_reduce_motion(void) {
 +    return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 1 : 0;
@@ -152,6 +161,8 @@
 +@property uint64_t update;
 +@property CGFloat rightEdge;
 +@property(nonatomic,strong) UiRailGrip *thumbView;
++@property(nonatomic,strong) NSTimer *hideTimer;
++@property BOOL autoHide, hovering;
 +@property BOOL tracking;
 +@property CGFloat grip, pagePoint;
 +@property NSInteger pageDirection;
@@ -163,6 +174,41 @@
 +
 +@implementation UiRailScroller
 ++ (BOOL)isCompatibleWithOverlayScrollers { return YES; }
++// Fade only the backing layer. The control, its accessibility node and
++// the entire tracking strip survive the fade. No display link at rest.
++- (void)showGrip {
++    [self.hideTimer invalidate];
++    self.hideTimer = nil;
++    [self.layer removeAnimationForKey:@"rail.fade"];
++    self.layer.opacity = 1;
++    if (self.autoHide && !self.tracking && !self.hovering) {
++        self.hideTimer = [NSTimer timerWithTimeInterval:0.9 target:self selector:@selector(fadeGrip:) userInfo:nil repeats:NO];
++        [NSRunLoop.mainRunLoop addTimer:self.hideTimer forMode:NSRunLoopCommonModes];
++    }
++}
++- (void)fadeGrip:(NSTimer *)timer {
++    if (timer != self.hideTimer) return;
++    self.hideTimer = nil;
++    if (!self.autoHide || self.tracking || self.hovering) return;
++    self.layer.opacity = 0;
++    if (!blood_ui_reduce_motion()) {
++        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
++        fade.fromValue = @1;
++        fade.toValue = @0;
++        fade.duration = 0.20;
++        [self.layer addAnimation:fade forKey:@"rail.fade"];
++    }
++}
++- (void)mouseEntered:(NSEvent *)event {
++    if (event.trackingArea.owner != self || !event.trackingArea.userInfo[@"rail"]) { [super mouseEntered:event]; return; }
++    self.hovering = YES;
++    [self showGrip];
++}
++- (void)mouseExited:(NSEvent *)event {
++    if (event.trackingArea.owner != self || !event.trackingArea.userInfo[@"rail"]) { [super mouseExited:event]; return; }
++    self.hovering = NO;
++    [self showGrip];
++}
 +// Avoid a second, fading knob. Preserve the system's entire classic
 +// control when the user selects Always in macOS settings.
 +- (void)drawKnob {
@@ -208,6 +254,10 @@
 +}
 +- (instancetype)initWithFrame:(NSRect)frame {
 +    if (!(self = [super initWithFrame:frame])) return nil;
++    self.wantsLayer = YES;
++    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
++        options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
++        owner:self userInfo:@{@"rail":@YES}]];
 +    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(styleChanged:)
 +                                               name:NSPreferredScrollerStyleDidChangeNotification object:nil];
 +    return self;
@@ -225,7 +275,7 @@
 +    if (window) [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowResigned:)
 +                                                          name:NSWindowDidResignKeyNotification object:window];
 +}
-+- (void)windowResigned:(NSNotification *)note { (void)note; [self stopTracking]; }
++- (void)windowResigned:(NSNotification *)note { (void)note; self.hovering = NO; [self stopTracking]; [self showGrip]; }
 +- (CGFloat)verticalPoint:(NSEvent *)event {
 +    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
 +    return self.isFlipped ? p.y : NSMaxY(self.bounds) - p.y;
@@ -277,6 +327,7 @@
 +    CGFloat top = [self topOfPart:knob];
 +    [self stopTracking];
 +    self.tracking = YES;
++    [self showGrip];
 +    [self syncGrip];
 +    self.pageDirection = 0;
 +    self.grip = point - top;
@@ -306,14 +357,14 @@
 +    if (travel > 0) [self moveTo:(point - [self topOfPart:slot] - self.grip) / travel];
 +}
 +- (void)stopTracking {
-+    if (self.tracking) { self.tracking = NO; [self syncGrip]; }
++    if (self.tracking) { self.tracking = NO; [self syncGrip]; [self showGrip]; }
 +    self.pageDirection = 0;
 +    [self.repeatTimer invalidate];
 +    self.repeatTimer = nil;
 +}
 +- (void)mouseUp:(NSEvent *)event { (void)event; [self stopTracking]; }
 +- (void)viewWillMoveToSuperview:(NSView *)view {
-+    if (!view) { [self stopTracking]; self.ticket = 0; }
++    if (!view) { self.autoHide = NO; [self stopTracking]; [self.hideTimer invalidate]; self.hideTimer = nil; self.ticket = 0; }
 +    [super viewWillMoveToSuperview:view];
 +}
 +@end
@@ -385,6 +436,8 @@
 +            [parent addSubview:bar];
 +            metal.liveScrollers[key] = bar;
 +        }
++        BOOL wake = !bar.update || bar.autoHide != (b.autoHide != 0) || fabs(bar.doubleValue - b.position) > 1e-8;
++        bar.autoHide = b.autoHide != 0;
 +        bar.update = generation;
 +        NSRect area = [metal convertRect:NSMakeRect(b.x * scale, b.y * scale,
 +            b.w * scale, b.h * scale) toView:parent];
@@ -399,6 +452,7 @@
 +            if (bar.doubleValue != b.position) bar.doubleValue = b.position;
 +        }
 +        [bar syncGrip];
++        if (wake) [bar showGrip];
 +        static unsigned traceCount;
 +        if (traceCount < 1024 && scroll_trace() && (!bar.hasTrace ||
 +            !NSEqualRects(bar.frame,bar.lastTraceFrame) || fabs(bar.doubleValue - bar.lastTraceValue) > 0.0001)) {
@@ -429,7 +483,7 @@
      if (!s || s->headless || !s->window || !s->metal_view) return false;
      NSArray<NSView *> *subs = s->window.contentView.subviews;
      NSUInteger metal_ix = [subs indexOfObjectIdenticalTo:s->metal_view];
-@@ -3536,6 +3942,7 @@
+@@ -3857,6 +4310,7 @@
      for (NSUInteger i = metal_ix + 1; i < subs.count; i++) {
          NSView *sub = subs[i];
          if (sub == s->overlay_metal_view || sub.isHidden) continue;
@@ -437,7 +491,7 @@
          return true;
      }
      return false;
-@@ -3617,7 +4024,10 @@
+@@ -3938,7 +4392,10 @@
              : [NSDate dateWithTimeIntervalSinceNow:(double)wait_ms / 1000.0];
 
          NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
@@ -448,7 +502,7 @@
              NSEventType t = e.type;
              if (t != NSEventTypeApplicationDefined) {
                  uint64_t dst_handle = 0uLL;
-@@ -3654,7 +4064,7 @@
+@@ -3975,7 +4432,7 @@
                  } else {
                      uint64_t ts = shell_now_ns(dst);
                      double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
@@ -457,7 +511,7 @@
                      bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
                      bool is_middle_ev = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
                          && e.buttonNumber == 2;
-@@ -3666,7 +4076,33 @@
+@@ -3987,7 +4444,33 @@
                          || (is_middle_ev && t == NSEventTypeOtherMouseUp));
                      bool is_extra_mouse = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
                          && !is_middle_ev;
@@ -492,7 +546,7 @@
                          uint8_t *owner_ptr = NULL;
                          NSView *__strong *sib_ptr = NULL;
                          if (t == NSEventTypeMouseMoved) {
-@@ -3870,36 +4306,35 @@
+@@ -4191,36 +4674,35 @@
                              });
                          }
                      } else if (t == NSEventTypeScrollWheel) {
@@ -546,7 +600,7 @@
                          }
                      } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling, overlay_active)) {
                          bool pass_close = dst->tabbed;
-@@ -4223,7 +4658,9 @@
+@@ -4544,7 +5026,9 @@
      if (!offscreen_only && !s->headless) {
          if (on_main) {
              @autoreleasepool {

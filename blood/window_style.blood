@@ -102,16 +102,24 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
         if expanded { sheet.fill(bar,p.accent.with_alpha(0.085),6.0) }
         else { sheet.fill(rect(12.0,y,b.w-24.0,0.5),p.muted.with_alpha(0.18)) }
         sheet.symbol(rect(9.0,y,15.0,head),if expanded { "chevron.down" } else { "chevron.right" },p.muted,10.5*k,2u8)
-        let room_icons=b.w>=195.0*k
+        let git=name=="Git" && s.file_marks.repository
+        let ahead=if git { s.file_marks.ahead } else { 0u64 }
+        let pending=ahead>0
+        let count=if ahead>99 { "99+" } else { "$ahead" }
+        let wide=b.w>=225.0*k || !expanded && b.w>=165.0*k
+        let push_width=if !pending { 23.0*k } else if wide { 66.0*k } else { 41.0*k }
+        let tools=git && expanded && b.w>=185.0*k
+        let right=if tools { 69.0*k+push_width } else if pending { push_width } else { 0.0f32 }
+        let room_icons=b.w>=195.0*k && b.w-right>=86.0+24.0*k
         if room_icons {
             sheet.symbol(rect(26.0,y,20.0,head),shelf_icon(name),if expanded { p.accent } else { p.muted },14.0*k)
         }
         let left=if room_icons { 52.0 } else { 28.0 }
         let pt=std.num.min(12.4*k,head*0.62)
         let reserve=if searchable(i) { 25.0f32 } else { 0.0f32 }
-        sheet.text(line_box(rect(left,y,b.w-left-32.0-reserve,head),pt),name,p.ink,pt,if expanded { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+        sheet.text(line_box(rect(left,y,ui.nonneg_f32(b.w-left-32.0-reserve-right),head),pt),name,p.ink,pt,if expanded { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
         sheet.symbol(rect(b.w-31.0,y,24.0,head),if maximized { "arrow.down.right.and.arrow.up.left" } else { "arrow.up.left.and.arrow.down.right" },p.muted.with_alpha(0.83),12.0*k)
-        s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-35.0-reserve,head),"shelf.$i",name,name,i)
+        s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-35.0-reserve-right,head),"shelf.$i",name,name,i)
         if searchable(i) {
             let active=s.rail[i].searching() || s.focus==.ShelfQuery(i)
             let x=b.w-56.0
@@ -119,14 +127,28 @@ fn Screen.sidebar(mut s:Screen) needs { ui.WindowHost } {
             s.stage.frame.hit(rect(b.x+x,b.y+y,24.0,head),"rail.find.$i","","Find in $name",i)
         }
         s.stage.frame.hit(rect(b.x+b.w-31.0,b.y+y,24.0,head),"shelf.pop",name,if maximized { "Restore sections" } else { "Expand section" },i)
-        if name=="Git" && expanded && b.w>=185.0*k && s.file_marks.repository {
+        if tools || pending {
+            let x=b.w-31.0-right
             let commands=["git.fetch","git.pull","git.push","git.setup"]
             let titles=["Fetch","Pull","Push","Configure Git"]
             let labels=["arrow.clockwise","arrow.down","arrow.up","gearshape"]
             for j in 0..commands.len() {
-                let x=b.w-31.0-(4-j).to_f32()*23.0*k
-                sheet.symbol(rect(x,y,23.0*k,head),labels[j],p.ink,13.5*k)
-                s.stage.frame.hit(rect(b.x+x,b.y+y,23.0*k,head),commands[j],"",titles[j])
+                if !tools && j!=2 { continue }
+                let width=if j==2 { push_width } else { 23.0*k }
+                let title=titles[j].clone()
+                if pending && j==2 {
+                    let fill=if p.primary is .Some(a) { a.base } else { p.accent }
+                    let black=ui.Color.srgb(0u8,0u8,0u8,1.0)
+                    let white=ui.Color.srgb(255u8,255u8,255u8,1.0)
+                    let ink=if color.contrast_ratio(color.Rgb.new(fill.r,fill.g,fill.b),color.Rgb.new(0.0,0.0,0.0))>=4.5 { black } else { white }
+                    let tag=rect(x+1.0,y+1.5,width-2.0,head-3.0)
+                    sheet.fill(tag,fill,6.0*k)
+                    let label=if wide { "Push $count" } else { "↑$count" }
+                    sheet.text(line_box(tag,11.5*k),label,ink,11.5*k,ui.FACE_SEMIBOLD,.Center)
+                    title=if ahead==1 { "Push 1 commit" } else { "Push $ahead commits" }
+                } else { sheet.symbol(rect(x,y,width,head),labels[j],p.ink,13.5*k) }
+                s.stage.frame.hit(rect(b.x+x,b.y+y,width,head),commands[j],"",title)
+                x+=width
             }
         }
         if s.focus==.Shelf(i) { sheet.stroke(bar,p.accent,6.0) }

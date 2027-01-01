@@ -26,8 +26,8 @@ def targets():
     labels = dict(re.findall(r'Self::(\w+) => "([^"]+)"', app.split("const fn label(", 1)[1].split("\n    }", 1)[0]))
     links = re.findall(r'destination\("([^"]+)","([^"]+)","([^"]+)"', blood("settings_links"))
     assert {k: title for k, _, title in links} == {
-        key: SHARED_HINTS[key][0] if key in SHARED_HINTS else labels[member] for member, key in ids.items() if mapping(TARGETS)[key] != "Deferred"}
-    assert len(links) == len(set(row for _, row, _ in links)) == 90
+        key: SHARED_HINTS[key][0] if key in SHARED_HINTS else labels[member] for member, key in ids.items() if mapping(TARGETS)[key] != "Deferred"} | {"auto_hide_scrollbars": "Auto-hide scrollbars"}
+    assert len(links) == len(set(row for _, row, _ in links)) == 91
     return links, ids
 
 
@@ -62,7 +62,7 @@ def exercise(opts, frames):
                 assert state["selectedKey"] == row, (term, row, state)
             s.key("enter")
             landed(s, k, row)
-        print("PASS 90 target IDs, 90 labels, legacy TeX searches and Enter navigation")
+        print("PASS 91 target IDs, 91 labels, legacy TeX searches and Enter navigation")
         queries = rust("app/settings_navigation").split("fn common_searches_rank", 1)[1].split("assert_eq!", 1)[0]
         pairs = re.findall(r'\("([^"]+)", (\w+)\)', queries)
         assert len(pairs) == 14
@@ -89,7 +89,7 @@ def exercise(opts, frames):
             raise AssertionError("A non-destination should not be invoked")
         s.key("cmd+w")
         assert owner(s) == initial and path.read_bytes() == old and s.path.read_text() == s.source()
-        print("PASS 90 compact deep links preserve selections, disk, preview and settings")
+        print("PASS 91 compact deep links preserve selections, disk, preview and settings")
 
 
 if __name__ == "__main__":

@@ -57,6 +57,7 @@ fn settings_links() -> Vec<SettingsLink> {
         destination("keyboard_shortcuts","shortcut.application.settings","Keyboard shortcuts…","editor keys bindings configurable commands"),
         destination("explorer_order","explorer_order.files","Explorer panel order","explorer panels reorder move arrange sidebar files git contents outline subfiles symbols packages tags labels references undo history draw symbol"),
         destination("interface_scale","ui_scale_percent","Interface scale","editor ui zoom percent size"),
+        destination("auto_hide_scrollbars","auto_hide_scrollbars","Auto-hide scrollbars","appearance scroll bars always visible fade thumb"),
         destination("title_bar_menus","titlebar_menus","Show title-bar menus","editor titlebar file edit view chrome"),
         destination("toolbar_style","toolbar_style","Toolbar buttons","toolbar icons text labels find pause resume compile settings"),
         destination("compact_layout_controls","compact_layout_controls","Compact layout controls","toolbar layout menu separate buttons old explorer code split preview bottom panel"),
@@ -132,7 +133,7 @@ fn Workspace.reveal_setting(mut w:Workspace,id:str) needs { Native } {
 test "settings destinations have one stable ID and one concrete control" {
     let links=settings_links()
     let index=setting_index()
-    assert links.len()==90 && index.len()==links.len()
+    assert links.len()==91 && index.len()==links.len()
     for t in links {
         assert !t.title.is_empty() && !t.row.is_empty()
         assert setting_destination(t.id)==.Some(t.row.clone())

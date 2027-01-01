@@ -52,6 +52,7 @@ fn settings_fields() -> Vec<Setting> {
         setting("Appearance", "ui_font_family", "Interface font family", .Text),
         setting("Appearance", "ui_font_weight", "Interface font weight", .Count { min: 1, max: 1000, initial: 400 }),
         setting("Appearance", "ui_font_monospace", "Monospace interface", .Toggle(false)),
+        setting("Appearance", "auto_hide_scrollbars", "Auto-hide scrollbars", .Toggle(true)),
         setting("Appearance", "titlebar_menus", "Show menus in title bar", .Toggle(true)),
         setting("Appearance", "compact_layout_controls", "Compact layout controls", .Toggle(true)),
         setting("Appearance", "toolbar_style", "Toolbar style", .Select(["Icons","TextAndIcons","Text"])),

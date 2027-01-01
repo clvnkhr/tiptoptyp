@@ -425,7 +425,7 @@ def inventory_commands(out):
     assert set(targets) == set(target_map), set(targets) ^ set(target_map)
     links = re.findall(r'destination\("([^"]+)","([^"]+)","([^"]+)"', blood("settings_links"))
     by_key = {key: (anchor, title) for key, anchor, title in links}
-    assert set(by_key) == {k for k in targets if target_map[k] != "Deferred"}
+    assert set(by_key) == {k for k in targets if target_map[k] != "Deferred"} | {"auto_hide_scrollbars"}
     assert len({anchor for _, anchor, _ in links}) == len(links) == len(by_key)
     out += ["", "## Settings search destinations", "",
             f"{len(targets)} [Rust targets](../src/app.rs). "

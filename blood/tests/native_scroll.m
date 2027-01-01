@@ -183,7 +183,7 @@ static void live(uint64_t host, uint64_t peer) {
     NSCAssert(s && !s->window.visible && !s->window.keyWindow,@"A hidden window is required");
     s->window.appearance=[NSAppearance appearanceNamed:host<peer ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     UiMetalView *view=(UiMetalView *)s->metal_view;
-    UiRailSpec rows[]={{7,160,100,16,240,.18f,0},{8,576,42,16,437,.53f,.5f}};
+    UiRailSpec rows[]={{7,160,100,16,240,.18f,0,0},{8,576,42,16,437,.53f,.5f,1}};
     NSCAssert(blood_ui_set_scrollers(host, rows, 2),@"Publish failed");
     UiRailScroller *bar=(UiRailScroller *)view.liveScrollers[@7];
     NSCAssert(view.liveScrollers.count==2 && bar.superview==s->window.contentView && !bar.acceptsFirstResponder,@"Native sibling");
@@ -214,8 +214,16 @@ static void live(uint64_t host, uint64_t peer) {
         rows[0].position=.55;
         NSCAssert(blood_ui_set_scrollers(host,rows,2),@"Wheel change");
         inspectKnob(bar,@"wheel");
+        rows[0].autoHide=1;
+        NSCAssert(blood_ui_set_scrollers(host,rows,2) && bar.hideTimer,@"Arm fade");
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.22]];
+        NSCAssert(!bar.hideTimer && bar.layer.opacity==0 && [bar hitTest:NSMakePoint(NSMidX(bar.frame),NSMidY(bar.frame))]==bar,@"Faded track still takes input");
+        NSCAssert(blood_ui_set_scrollers(host,rows,2) && !bar.hideTimer,@"Identical frame keeps grip asleep");
         rows[0].position=0;
         NSCAssert(blood_ui_set_scrollers(host,rows,2),@"Return to top");
+        NSCAssert(bar.hideTimer && bar.layer.opacity==1,@"Wake on scroll");
+        rows[0].autoHide=0;
+        NSCAssert(blood_ui_set_scrollers(host,rows,2) && !bar.hideTimer && bar.layer.opacity==1,@"Always visible");
         NSRect knob=[bar rectForPart:NSScrollerKnob];
         CGFloat grip=[bar topOfPart:knob]+NSHeight(knob)/2;
         NSEvent *start=mouse(bar,NSEventTypeLeftMouseDown,grip);

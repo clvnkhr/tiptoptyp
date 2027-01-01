@@ -22,7 +22,7 @@ def change(s, title, key, value):
         s.post("click", at["x"], at["y"])
     else:
         s.key("space")
-    wait_for(title, lambda: prefs(s)[key] == value)
+    wait_for(title, lambda: prefs(s).get(key) == value)
     s.key("cmd+w")
 
 

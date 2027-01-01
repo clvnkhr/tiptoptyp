@@ -1,10 +1,9 @@
 --- a/pkg/ui/host/abi.blood
 +++ b/pkg/ui/host/abi.blood
-@@ -3,6 +3,19 @@
- /// `pkg/ui/mac/{shell_mac,metal_mac,a11y_mac}.m` on macOS, `pkg/ui/linux/{shell_linux,wgpu_linux,text_linux}.c`
+@@ -4,6 +4,20 @@
  /// on Linux, and `pkg/ui/win/{shell_win,d3d12_win,text_win,uia_win}.c` on Windows via `blood_ui_*`.
  namespace ui
-+
+
 +/// One logical track. Fractions are normalized, positions include both endpoints.
 +/// Input is delivered with the same per-window ticket in the event's mods.
 +@repr(C, nopad) @derive(abi.C, Copy)
@@ -16,11 +15,13 @@
 +    pub h: f32
 +    pub fraction: f32
 +    pub position: f32
++    pub auto_hide: u32
 +}
-
++
  /// `ui.engine.EV_QUIT` `mods` bit set for app-level termination (`UI_QUIT_APP` in `ui_host_abi.h`).
  /// Unset (`0`) indicates a single-window close request; `HostEvent.a` is `0`.
-@@ -516,6 +529,11 @@
+ pub const QUIT_APP: u32 = 1u32
+@@ -578,6 +592,11 @@
      /// post-pass callback.
      fn adopt(host: u64) -> u64 = "blood_ui_adopt"
      fn set_visible(host: u64, visible: u64) -> u64 = "blood_ui_set_visible"

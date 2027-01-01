@@ -31,7 +31,10 @@ struct ScrollTrack {
 struct ScrollChange { target:PaneScrollTarget,value:f32 }
 struct ScrollHold { track:ScrollTrack,grip:f32 }
 struct ScrollBinding { ticket:u32,track:ScrollTrack }
+struct GripActivity { target:PaneScrollTarget,value:f32,until:u64 }
 struct ScrollBars {
+    auto_hide:bool=true
+    fallback:Vec<GripActivity>=[]
     live:Vec<ScrollBinding>=[]
     serial:u32=0u32
     pending:bool=false
@@ -76,6 +79,7 @@ fn ScrollBars.unchanged(b:ScrollBars,tracks:Vec<ScrollTrack>) -> bool {
 }
 fn ScrollBars.retire(mut b:ScrollBars) {
     b.hold=.None
+    b.fallback.clear()
     if !b.live.is_empty() { b.pending=true;b.live.clear() }
 }
 fn ScrollBars.bind(mut b:ScrollBars,document:u64,root:str) {
@@ -101,7 +105,7 @@ fn Stage.sync_tracks(mut st:Stage) -> bool needs { ui.WindowHost } {
     let batch:Vec<ui.WindowScroller>=[]
     for t in st.frame.tracks {
         let ticket=st.bars.next(t.target)
-        batch.push(ui.WindowScroller { ticket,x:t.box.x,y:t.box.y,w:t.box.w,h:t.box.h,
+        batch.push(ui.WindowScroller { ticket,auto_hide:if st.bars.auto_hide { 1u32 } else { 0u32 },x:t.box.x,y:t.box.y,w:t.box.w,h:t.box.h,
             fraction:t.visible/(t.visible+t.maximum),position:std.num.clamp(t.value/t.maximum,0.0,1.0) })
         bindings.push(ScrollBinding { ticket,track:t.clone() })
     }
@@ -115,18 +119,34 @@ fn Stage.sync_tracks(mut st:Stage) -> bool needs { ui.WindowHost } {
 }
 fn Stage.tracks_overlay(mut st:Stage) needs { ui.WindowHost } {
     if st.sync_tracks() { return }
-    if st.frame.tracks.is_empty() { return }
+    if st.frame.tracks.is_empty() { st.bars.fallback.clear();return }
+    let now=ui.WindowHost.now_ns()
+    let next:Vec<GripActivity>=[]
     // Batch ordinary guides into one non-interactive plane. Popup overlays
     // receive events over their entire clip, so bound each to its strip.
     let base=Sheet { bounds:rect(0.0,0.0,st.width.to_f32(),st.height.to_f32()) }
     let ink=st.bars.tint.with_alpha(0.52)
     for t in st.frame.tracks {
+        if st.bars.auto_hide {
+            let until=0u64
+            for prev in st.bars.fallback {
+                if prev.target==t.target {
+                    until=if prev.value==t.value { prev.until } else { now+900000000 }
+                    break
+                }
+            }
+            let hover=st.x>=t.box.x && st.x<t.box.right() && st.y>=t.box.y && st.y<t.box.y+t.box.h
+            if hover || st.bars.hold is .Some(h) && h.track.target==t.target { until=now+900000000 }
+            next.push(GripActivity { target:t.target,value:t.value,until })
+            if now>=until { continue }
+        }
         if t.target is .Menu | .Import | .Status(_) | .Context | .Versions(_,.Some(_)) | .Chunk(_) | .Suggestions(_) {
             let sh=Sheet { overlay:true,bounds:t.box }
             sh.fill(rect(t.box.w-6.0,t.top()-t.box.y,4.0,t.thumb),ink,2.0)
             st.frame.sheets.push(move sh)
         } else { base.fill(rect(t.box.right()-6.0,t.top(),4.0,t.thumb),ink,2.0) }
     }
+    st.bars.fallback=move next
     if !base.fills.is_empty() { st.frame.sheets.push(move base) }
 }
 fn ScrollBars.decode(b:ScrollBars,event:ui.engine.HostEvent) -> Option<ScrollChange> {
