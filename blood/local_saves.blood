@@ -107,7 +107,13 @@ fn Workspace.write_reply(mut w:Workspace,e:Event,closing:bool) -> bool needs { N
         if ok && !closing && i==w.active {
             if manual { w.after_manual_save(i) }
             if j.intent is .Fix {token,format:true} && w.fixed.token==token { w.format_source(.Save) }
-            if j.intent==.CloseTab && w.table.is_none() { w.close_tab(j.key.owner) }
+            if j.intent==.CloseTab && w.table.is_none() {
+                // This deferred close completes outside the command dispatcher.
+                w.close_tab(j.key.owner)
+                w.finish_action(.Some(j.key),"file.close_tab")
+                if moved { tell("rail.refresh","") }
+                return moved
+            }
         }
     } else if moved && !w.tabs[i].ready() {
         w.message("Saved a copy as ${basename(j.path)}. Correct miTeX errors before changing this document’s format.",.Caution)

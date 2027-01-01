@@ -177,7 +177,7 @@ fn Workspace.cycle(mut w: Workspace, next: bool) {
     if n > 1 { w.active = (w.active + if next { 1u64 } else { n - 1 }) % n }
 }
 @derive(std.Json)
-struct TabInfo { owner: u64, name: str, path: str, dirty: bool, pinned: bool }
+struct TabInfo { owner: u64, name: str, title:str="", path: str, dirty: bool, pinned: bool }
 @derive(std.Json)
 struct Chrome {
     groups:EditorGroups=EditorGroups {}
@@ -212,9 +212,7 @@ fn Workspace.visible_layout(w:Workspace) -> Layout {
     w.layout
 }
 fn Workspace.chrome(w: Workspace) needs { Native } {
-    let tabs = w.tabs.map { d => TabInfo {
-        owner: d.owner, name: d.name(), path: d.path.clone(), dirty: d.dirty(), pinned: w.preview_choice == .Pinned(d.owner),
-    } }
+    let tabs=w.tab_infos()
     let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
     let caption=w.status_caption()
     post("chrome", Chrome {

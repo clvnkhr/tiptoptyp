@@ -408,7 +408,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.paint_undo_hint(p)
     s.check_tip_origin()
     s.paint_tip(p)
-    s.hint=""
+    s.hint=if s.tip is .Shown(card) && card.target.tab.is_some() { card.detail.text.clone() } else { "" }
     s.badge_hint(p)
     if s.hover_status && s.chrome.linked && s.stage.frame.hits.any({ h=>h.name=="overleaf.status" && covers(h.box,s.stage.x,s.stage.y) }) {
         let hint="Overleaf · ${s.chrome.connection}"

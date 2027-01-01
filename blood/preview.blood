@@ -21,11 +21,18 @@ fn Workspace.refresh_preview(mut w:Workspace) needs { Native } {
 struct PreviewTarget { owner:u64,path:str }
 @derive(std.Json)
 struct PreviewSeed { owner:u64,ticket:u64,path:str }
+// Closing a background tab can change the preview without changing the editor.
+// Compare against the last target sent to the renderer, even while paused.
+fn Workspace.preview_changed(w:Workspace,index:Option<u64>) -> bool {
+    let .Some(i)=index else { return w.builds.preview_target.is_some() }
+    let .Some(prev)=w.builds.preview_target else { return true }
+    prev.owner!=w.tabs[i].owner || prev.path!=w.tabs[i].path
+}
 // Probe only on a preview target transition. This is independent of the
 // editor tab, the revision and the eventual renderer.
 fn Workspace.seed_preview(mut w:Workspace,i:u64) needs { Native } {
     let d:view Document=w.tabs[i]
-    if w.builds.preview_target is .Some(prev) && prev.owner==d.owner && prev.path==d.path { return }
+    if !w.preview_changed(.Some(i)) { return }
     let owner=d.owner
     let path=""
     if !d.path.is_empty() && (d.lang==.Typst || d.lang==.TeX) {

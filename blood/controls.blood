@@ -198,9 +198,9 @@ fn paint_controls(b: Controls,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
     }
     for place in b.placements { paint_tab(mut v,b,place,faces) }
 }
-fn tab_width(d: Document, uniform: bool) -> f32 {
+fn tab_width(title:str, uniform: bool) -> f32 {
     if uniform { return 194.0 }
-    let len = d.name().char_count().to_f32()
+    let len = title.char_count().to_f32()
     std.num.clamp(91.0+len*7.5,130.0,245.0)
 }
 fn tab_display(name: str, width: f32, dirty: bool) -> str {
@@ -217,28 +217,29 @@ fn tab_display(name: str, width: f32, dirty: bool) -> str {
 }
 fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32,anchor:u64) {
     if w.tabs.is_empty() || room < 40.0 { b.space(0.0); return }
+    let tabs=w.tab_infos()
     let uniform = w.prefs.enabled("fixed_tab_width",false)
     let manual=w.index(anchor)
     let start=manual ?? w.active
     let end = start+1
-    let used = tab_width(w.tabs[start],uniform)
+    let used = tab_width(tabs[start].title,uniform)
     let all = w.tabs.len()
     let remaining = room - if all > 1 { 31.0 } else { 0.0 }
     while manual.is_none() && start > 0 {
-        let extra = tab_width(w.tabs[start-1],uniform)+5.0
+        let extra = tab_width(tabs[start-1].title,uniform)+5.0
         if used+extra > remaining { break }
         start -= 1
         used += extra
     }
     while end < all {
-        let extra = tab_width(w.tabs[end],uniform)+5.0
+        let extra = tab_width(tabs[end].title,uniform)+5.0
         if used+extra > remaining { break }
         used += extra
         end += 1
     }
     // At the far end a manual position may leave space for a predecessor.
     while manual.is_some() && start>0 && end==all {
-        let extra=tab_width(w.tabs[start-1],uniform)+5.0
+        let extra=tab_width(tabs[start-1].title,uniform)+5.0
         if used+extra>remaining { break }
         start-=1
         used+=extra
@@ -247,11 +248,11 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32,anchor:u64) {
     if remaining > 95.0 {
         for i in start..end {
             let d: view Document = w.tabs[i]
-            let width = std.num.min(remaining,tab_width(d,uniform))
-            let pinned = w.preview_choice==.Pinned(d.owner)
+            let width = std.num.min(remaining,tab_width(tabs[i].title,uniform))
+            let pinned = tabs[i].pinned
             let buttons=if d.lang.compiles() { 48.0f32 } else { 23.0f32 }
             let look: Treatment = if i == w.active { .Selected } else { .Flat }
-            let name = tab_display(d.name(),width-buttons-27.0,d.dirty())
+            let name = tab_label(tabs[i].title,width-buttons-27.0,tabs[i].dirty,tabs)
             let hint = if d.path.is_empty() { d.name() } else { d.path.clone() }
             let symbol = match d.lang { .Typst => "tiptop.typst", .TeX => "tiptop.tex", .Markdown => "text.alignleft", _ => "doc" }
             b.add(control("tabs.select",name,symbol,width-buttons,hint).styled(look).owner_id(d.owner))

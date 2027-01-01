@@ -85,12 +85,16 @@ fn Screen.validate_strip(mut s:Screen,c:Chrome) {
         s.editors.offsets.retain { r=>s.chrome.groups.index(r.group) is .Some(i) && c.groups.index(r.group) is .Some(j) &&
             s.chrome.groups.groups[i]==c.groups.groups[j] }
     }
+    let renamed=false
     let same=s.chrome.root==c.root && s.chrome.tabs.len()==c.tabs.len()
     if same {
         for i in 0..c.tabs.len() {
             if s.chrome.tabs[i].owner!=c.tabs[i].owner { same=false;break }
+            if s.chrome.tabs[i].path!=c.tabs[i].path { renamed=true }
         }
     }
+    if (!same || renamed || s.chrome.groups!=c.groups || c.active!=s.chrome.active) &&
+        s.tip.target() is .Some(t) && t.tab.is_some() { let _=s.cancel_tip() }
     if !same || c.active!=s.chrome.active {
         if s.strip.press.is_some() || c.root!=s.chrome.root || c.tabs.len()!=s.chrome.tabs.len() { s.cancel_tab_drag() }
         else if !same { s.strip.clicks=JumpGesture {} }

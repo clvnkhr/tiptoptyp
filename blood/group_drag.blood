@@ -61,7 +61,7 @@ fn Screen.group_lift(mut s:Screen,p:Swatches) {
     let mark=if w>85.0*k { 25.0*k } else { 5.0*k }
     if mark>10.0 { lift.symbol(rect(3.0*k,0.0,20.0*k,h),group_symbol(tab),p.accent,14.0*k) }
     let room=ui.nonneg_f32(w-mark-5.0*k)
-    let name=tab_display(tab.name,room/k,tab.dirty)
+    let name=tab_label(tab.title,room/k,tab.dirty,s.chrome.tabs)
     lift.text(line_box(rect(mark,0.0,room,h),12.0*k),name,p.ink,12.0*k,ui.FACE_MEDIUM)
     s.stage.frame.sheets.push(move lift)
 }

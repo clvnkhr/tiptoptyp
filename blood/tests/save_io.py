@@ -9,7 +9,7 @@ import threading
 import time
 
 from document import EVIDENCE, configure, wait_for, workspace
-from tab_strip import chrome, order
+from tab_strip import check_preview, chrome, order
 from explorer import target
 
 PROFILE = {"auto_save": False, "ltex": {"enabled": False}, "tinymist_configuration": {"formatterMode": "disable"}}
@@ -177,6 +177,7 @@ def save_before_close(opts):
         wait_for("repeat save", lambda: s.focused("Save changes to"))
         s.button("Save")
         wait_for("saved and closed", lambda: order(s) == [other.name])
+        check_preview(s, "Tinymist" if opts.interactive else "PDFium", chrome(s)["tabs"][0]["owner"], 1)
         assert s.source() == "Keep.\n" and s.path.read_text() == NEXT
     print("PASS close confirmation waits for the exact revision and leaves subsequent edits open", flush=True)
 
@@ -202,6 +203,7 @@ def vim_close(opts):
         s.post("text", ":wq")
         s.key("enter")
         wait_for("written tab closed", lambda: order(s) == [other.name])
+        check_preview(s, "Tinymist" if opts.interactive else "PDFium", chrome(s)["tabs"][0]["owner"], 1)
         assert s.path.read_text() == SNAPSHOT and s.source() == "Nearby.\n"
     print("PASS Vim write-and-quit closes only the original tab when still active", flush=True)
 

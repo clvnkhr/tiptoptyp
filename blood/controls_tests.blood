@@ -161,8 +161,59 @@ test "closing the preview chooses the first buildable survivor and leaves text t
     let main=w.tabs[0].key()
     let plain=w.tabs[1].owner
     assert w.preview_index()==.Some(0)
+    w.builds.preview_target=.Some(PreviewTarget {owner:main.owner,path:w.tabs[0].path.clone()})
+    let editor=w.current()
+    assert !w.preview_changed(w.preview_index())
+    assert !w.retire(Key {owner:main.owner,revision:main.revision+1}) && !w.preview_changed(w.preview_index())
     assert w.retire(main) && w.preview_index()==.Some(1) && w.active==2
+    assert w.current()==editor && w.preview_changed(w.preview_index())
     let tabs=w.title_controls(1,1750,false)
     assert !tabs.items.any({ c=>c.action=="tabs.pin" && c.owner==plain })
     assert tabs.items.any({ c=>c.action=="tabs.select" && c.owner==plain })
+}
+
+test "tab titles expand only tied siblings and contract on rename, reorder and close" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    for path in ["/proj/one/src/main.typ","/proj/two/src/main.typ","/tmp/notes/main.typ","/tmp/main.tex"] {
+        w.add(path,.Typst,"")
+    }
+    assert w.tab_infos().map({ t=>t.title.clone() })==["one/src/main.typ","two/src/main.typ","notes/main.typ","main.tex"]
+    let first=w.tabs[0].owner
+    let second=w.tabs[1].owner
+    assert w.reorder(first,second,true)
+    assert w.tab_infos().map({ t=>t.title.clone() })==["two/src/main.typ","one/src/main.typ","notes/main.typ","main.tex"]
+    w.tabs[1].path="/proj/one/src/intro.typ"
+    assert w.tab_infos().map({ t=>t.title.clone() })==["src/main.typ","intro.typ","notes/main.typ","main.tex"]
+    assert w.retire(w.tabs[2].key()) && w.tab_infos().map({ t=>t.title.clone() })==["main.typ","intro.typ","main.tex"]
+}
+test "a root path and its longer suffix match stay distinct" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.add("/src/main.tex",.TeX,"")
+    w.add("/copy/src/main.tex",.TeX,"")
+    assert w.tab_infos().map({ t=>t.title.clone() })==["/src/main.tex","copy/src/main.tex"]
+}
+test "narrow tabs keep the distinguishing ancestor, extension and edit mark" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.prefs.put("fixed_tab_width",.Bool(true))
+    w.add("/alpha/sections/chapter/main.typ",.Typst,"")
+    w.add("/beta/sections/chapter/main.typ",.Typst,"")
+    let b=w.title_controls(1,1750,false)
+    assert b.items.any({ c=>c.action=="tabs.select" && c.label=="alpha/…/main.typ" && c.hint==w.tabs[0].path })
+    assert b.items.any({ c=>c.action=="tabs.select" && c.label=="beta/…/main.typ" && c.hint==w.tabs[1].path })
+    let tabs=w.tab_infos()
+    let row=tabs[0].list_entry("first",tabs)
+    assert row.label=="alpha/sections/chapter/main.typ" && row.detail.is_empty() && row.value=="first"
+    assert tab_label("a/src/main.typ",119.0,false)=="a/src/main.typ"
+    assert tab_label("one/two/three/main.tex",119.0,true)=="one/…/main.tex •"
+    assert tab_caption("👨‍👩‍👧‍👦-study-notes-long.typ",10).starts_with("👨‍👩‍👧‍👦")
+    assert tab_caption("measurement-notes-long.typ",10).ends_with(".typ")
+}
+
+test "long distinguishing folders retain their differing text even when both ends match" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.add("/appendix-1922-revised/drafts/main.typ",.Typst,"")
+    w.add("/appendix-2024-revised/drafts/main.typ",.Typst,"")
+    let tabs=w.tab_infos()
+    assert tab_label(tabs[0].title,119.0,false,tabs)=="…1922…/…/main.typ"
+    assert tab_label(tabs[1].title,119.0,false,tabs)=="…2024…/…/main.typ"
 }

@@ -92,7 +92,8 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
             else { tell("command","file.rename") }
         },
         "tabs.list" => {
-            let rows = w.tabs.map { tab => choice(tab.name(),"${tab.owner}",tab.path) }
+            let tabs=w.tab_infos()
+            let rows=tabs.map { tab=>tab.list_entry("${tab.owner}",tabs) }
             let active=if i<w.tabs.len() { "${w.tabs[i].owner}" } else { "" }
             post("showMenu",MenuRequest { action:"tabs.list",title:"All tabs",items:move rows,checked:move active })
         },
@@ -107,7 +108,6 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
                 if w.preview_choice!=.Pinned(owner) {
                     w.preview_choice=.Pinned(owner)
                     w.message("Pinned preview to ${w.tabs[n].name()}")
-                    w.sync_preview()
                 }
             }
         },
@@ -579,9 +579,11 @@ fn Workspace.dispatch_event(mut w: Workspace, e: Event) needs { Native } {
 fn Workspace.finish_action(mut w:Workspace,current:Option<Key>,a:str) needs { Native } {
     if !w.panel.is_empty() { w.last_panel = w.panel.clone() }
     let switched=if current is .Some(previous) { w.tabs.is_empty() || previous.owner!=w.tabs[w.active].owner } else { !w.tabs.is_empty() }
-    if switched || matches_name(a,"tabs.use_for_preview preview.unpin open file.change_workspace_root") { w.update_services() }
+    let preview=w.preview_index()
+    let retarget=w.preview_changed(preview)
+    if switched || retarget || matches_name(a,"tabs.use_for_preview preview.unpin open file.change_workspace_root") { w.update_services() }
     if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
-    if a == "view.split" || a == "view.preview" || a=="view.code" || w.preview_index().is_none() { tell("previewDock", "") }
+    if a == "view.split" || a == "view.preview" || a=="view.code" || preview.is_none() { tell("previewDock", "") }
     if current != w.current() && current is .Some(old) && (w.current().is_none() || w.tabs[w.active].owner != old.owner) {
         if w.index(old.owner) is .Some(j) { w.tabs[j].history.group = 0; w.tabs[j].closer = .None }
         w.vim.focus(0)
@@ -592,7 +594,7 @@ fn Workspace.finish_action(mut w:Workspace,current:Option<Key>,a:str) needs { Na
         w.find.scan(w.tabs[w.active])
         w.find.paint(false)
     }
-    if current != w.current() || a == "view.split" || a == "view.preview" || a == "view.code" ||
+    if retarget || current != w.current() || a == "view.split" || a == "view.preview" || a == "view.code" ||
         a == "build.toggle_automatic_compilation" || a == "tabs.use_for_preview" || a == "preview.unpin" ||
         a == "application.settings" || a == "workspace.refresh" { w.sync_preview() }
     w.chrome()

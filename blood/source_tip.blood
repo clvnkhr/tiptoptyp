@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 struct TipAnchor {
+    tab:Option<u64>=.None
     tree:str=""
     literal:bool=false
     token:u64
@@ -90,8 +91,13 @@ fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
     let left=std.num.max(x,b.x+a.gutter)
     .Some(TipAnchor { token:s.tip_serial+1,range,at:source,origin:rect(left,y,std.num.min(b.right(),right)-left,a.height),keyboard,label,literal })
 }
+fn Hot.title_owner(h:Hot) -> Option<u64> {
+    if h.tab_part()==.Some(.Title) { return .Some(h.owner) }
+    if h.group_part()==.Some(.Title) { return .Some(integer(h.value,0)) }
+    .None
+}
 fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool {
-    if s.tip is .Shown(card) && covers(card.box,x,y) {
+    if s.tip is .Shown(card) && card.target.tab.is_none() && covers(card.box,x,y) {
         if kind=="down" { s.stage.down=.Some(Hot { name:"tip",box:card.box }) }
         if kind=="up" && s.stage.down is .Some(h) && h.name=="tip" {
             s.stage.down=.None
@@ -106,12 +112,16 @@ fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool 
         return false
     }
     if s.tip.target() is .Some(t) && covers(rect(t.origin.x,t.origin.y-3.0,t.origin.w+3.0,t.origin.h+6.0),x,y) {
-        if t.tree.is_empty() || covers(t.origin,x,y) || x>=t.origin.right() { return false }
+        if t.tab.is_some() {
+            if hit is .Some(h) && h.title_owner()==t.tab && covers(t.origin,x,y) { return false }
+        } else if t.tree.is_empty() || covers(t.origin,x,y) || x>=t.origin.right() { return false }
     }
     let _=s.cancel_tip()
     let .Some(h)=hit else { return false }
     let anchor:Option<TipAnchor>=.None
-    if h.name.starts_with("editor.tex_") && !s.refs.provisional && h.owner<s.refs.data.labels.len() &&
+    if h.title_owner() is .Some(owner) {
+        anchor=.Some(TipAnchor { token:s.tip_serial+1,tab:.Some(owner),origin:h.box,range:Span {},at:0,keyboard:false })
+    } else if h.name.starts_with("editor.tex_") && !s.refs.provisional && h.owner<s.refs.data.labels.len() &&
         (s.lang!="LaTeX" || s.prefs.read("tex.hover").as_bool()!=.Some(false)) {
         let i=integer(h.value,s.code.hints.len())
         if i<s.code.hints.len() && (s.code.hints[i].role is "location" | "number" | "label_refs") {
@@ -156,6 +166,17 @@ fn Screen.tip_due(mut s:Screen,ticket:u64) needs { Platform } {
     if !(s.tip is .Waiting(a) && a.token==ticket) { return }
     let .Waiting(t)=std.mem.replace(mut s.tip,.Idle) else { return }
     s.tip=.Fetching(t.clone())
+    if t.tab is .Some(owner) {
+        // Resolve against the live control, never the slot that happened to
+        // occupy this position when the delay began.
+        if s.stage.under(s.stage.x,s.stage.y) is .Some(h) && h.title_owner()==t.tab &&
+            s.chrome.tabs.find_index({ d=>d.owner==owner }) is .Some(i) {
+            let tab:view TabInfo=s.chrome.tabs[i]
+            let dir=if tab.title==tab.name { "" } else { dirname(tab.title) }
+            s.show_tip(TipContent { token:ticket,kind:"Filename",title:move dir,text:tab.name.clone() })
+        } else { s.tip=.Idle }
+        return
+    }
     if !t.tree.is_empty() { s.emit("tip.tree",t.tree,0,0,t.token);return }
     if t.label is .Some(i) && i<s.refs.data.labels.len() {
         let label:view ProjectLabel=s.refs.data.labels[i]

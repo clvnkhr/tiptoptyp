@@ -3136,6 +3136,19 @@ and its timer and restores the previous anchor. The workspace accepts
 a reorder only while both owners exist and keeps the active source by
 identity.
 
+Each tab retains its owner, basename and path. The displayed title grows
+by one parent directory at a time while other open files share that suffix,
+including files outside the visible strip. Both editor layouts and their
+tab lists use these titles. A narrow tab keeps the distinguishing ancestor
+and filename, eliding intervening directories. If that ancestor is long,
+the label preserves the part where sibling names diverge.
+
+Tab titles share the editor’s hover delay and cancellation ticket. On expiry
+the pointer must still hit that file’s title. The card displays the literal
+filename and, for duplicates, its distinguishing directory suffix. It never
+takes input or starts a language server request. Replacing, moving, closing
+or renaming a tab, dragging, scrolling or leaving the title retires the card.
+
 The tabbed Metal view opts out of automatic WindowServer movement
 before any event arrives. Otherwise a direct press can reach Blood
 while the whole window moves under the pointer. The native host sees
@@ -3152,7 +3165,19 @@ rectangles before and after an unequal-width swap. The foreground mouse
 journey also samples the live window frame during the drag, then reads
 the persisted order, active file and preview owner from a disposable profile.
 
-The preview waits for the first buildable document, then retains that owner across tab visits. Pinning selects a specific source. Follow active document switches to explicit following and can show a tab without a preview. Closing or changing the type of a retained source selects the next buildable document, or waits if none remain. A pin and a tab position are independent. The tab list can reveal the current document again after manual scrolling.
+The preview waits for the first buildable document and retains that owner
+across tab visits. Pinning selects a specific source. Follow active document
+can select a tab without a preview. Closing or changing the type of a retained
+source selects the first buildable survivor, or waits if none remain. Removing
+one of several views of the same file keeps its owner.
+
+After an action, including the completion of a deferred save and close, the
+workspace compares the chosen preview owner and path with the target last
+sent to the renderer. A change refreshes the preview even when the active
+editor stayed on the same document. Losing the last target cancels pending
+work and clears the pages. A reorder or a repeated selection of the same
+preview leaves its target intact.
+
 ### Blood external document requests
 
 The application owns Finder requests. Blood UI forwards a batch of local

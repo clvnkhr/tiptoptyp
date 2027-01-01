@@ -13,7 +13,7 @@ fn group_symbol(tab:TabInfo) -> str {
 }
 fn group_tab_size(tab:TabInfo,k:f32) -> f32 {
     let icons=if language(tab.name).compiles() { 72.0f32 } else { 51.0f32 }
-    std.num.clamp(icons+(tab.name.char_count()+if tab.dirty {2u64} else {0u64}).to_f32()*7.5,112.0,216.0)*k
+    std.num.clamp(icons+(tab.title.char_count()+if tab.dirty {2u64} else {0u64}).to_f32()*7.5,112.0,216.0)*k
 }
 fn Screen.group_bar(mut s:Screen,pane:GroupBox,p:Swatches,now:u64) {
     let tree:view EditorGroups=s.chrome.groups
@@ -67,7 +67,7 @@ fn Screen.group_bar(mut s:Screen,pane:GroupBox,p:Swatches,now:u64) {
         if mark>10.0 { sh.symbol(rect(x+3.0*k,0.0,20.0*k,h),group_symbol(info),if selected { accent } else { ink },14.0*k) }
         let eye=width>=124.0*k && language(info.name).compiles()
         let reserve=if eye { 43.0*k } else { 22.0*k }
-        let label=tab_display(info.name,(width-mark-reserve)/k,info.dirty)
+        let label=tab_label(info.title,(width-mark-reserve)/k,info.dirty,s.chrome.tabs)
         sh.text(line_box(rect(x+mark,0.0,width-mark-reserve,h),12.0*k),label,ink,12.0*k,ui.FACE_MEDIUM)
         s.stage.frame.hit(r,"group.tab.$suffix","${info.owner}",if info.path.is_empty() { info.name.clone() } else { info.path.clone() },pane.id)
         if eye {

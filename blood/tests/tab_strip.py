@@ -259,6 +259,97 @@ def labels(opts):
         print("PASS host filename drags, stable unequal widths, vertical slack, cancellation and preview identity", flush=True)
 
 
+def check_preview(s, renderer, owner, pages):
+    # A green eye alone doesn't prove the renderer followed the handoff.
+    def ready():
+        state = s.post("state")
+        paper = state["documentPreview"]
+        return (state["chrome"]["preview_owner"] == paper["owner"] == owner
+                and paper["count"] == pages and paper["painted"] and not paper["cached"]
+                and paper["renderer"] == renderer)
+
+    wait_for(f"{renderer} renders {pages} pages for tab {owner}", ready, timeout=30)
+
+
+def titles(opts):
+    a = "alpha/sections/chapter/main.typ"
+    b = "beta/sections/chapter/main.typ"
+    long = "Book notes *revision* — the complete account of the experiment, with appendices.typ"
+    files = {b: "= Beta\n#pagebreak()\nAnother page", long: "= Appendix\n", "notes.txt": "Notes"}
+    renderer = "Tinymist" if opts.interactive else "PDFium"
+    with workspace(a, "= Alpha\n", opts, files, PREFS) as s:
+        root = s.path.parents[3]
+        s.post("resize", 1720, 760)
+        s.renderer(renderer)
+        s.post("open", str(root / b))
+        first, second = chrome(s)["tabs"]
+        assert [first["title"], second["title"]] == [a, b] and order(s) == ["main.typ"] * 2
+        check_preview(s, renderer, first["owner"], 1)
+
+        def hover(cell, name, folder=""):
+            s.post("window", "move", "editor", *point(cell))
+            wait_for(f"hover {name}", lambda: s.post("tooltip")["card"] is not None)
+            card = s.post("tooltip")["card"]
+            assert (card["kind"], card["title"], card["text"]) == ("Filename", folder, name), card
+            assert s.post("hover", *point(cell))["hint"] == name
+
+        hover(hits(s)[0], "main.typ", str(Path(a).parent))
+        if opts.capture:
+            s.snapshot("duplicate-titles")
+        assert not s.post("hover", *point(hits(s, "pin")[0]))["hint"]
+        assert s.post("tooltip")["card"] is None
+        s.post("resize", 820, 680)
+        s.button("tabs.list")
+        wait_for("All tabs with matching names", lambda: s.menu_open("All tabs"))
+        if opts.capture:
+            s.snapshot("duplicate-menu")
+        s.button(a)
+        wait_for("first main.typ selected by suffix", lambda: s.post("state")["owner"] == first["owner"])
+        s.post("resize", 1720, 760)
+        s.post("window", "click", "editor", *point(hits(s)[1]))
+        wait_for("second main.typ focused", lambda: s.post("state")["owner"] == second["owner"])
+        # A queued hover for Alpha must not reappear over Beta after close.
+        s.post("hover", *point(hits(s)[0]))
+        assert s.post("tooltip")["pending"]
+        s.post("window", "click", "editor", *point(hits(s, "close")[0]))
+        check_preview(s, renderer, second["owner"], 2)
+        assert s.source() == files[b] and chrome(s)["tabs"][0]["title"] == "main.typ"
+        assert not s.post("tooltip")["pending"] and s.post("tooltip")["card"] is None
+        if opts.capture:
+            s.snapshot("preview-handoff")
+        s.trigger("tabs.reopen")
+        wait_for("restored duplicate", lambda: len(order(s)) == 2)
+        s.trigger("tabs.use_for_preview")
+        check_preview(s, renderer, chrome(s)["tabs"][1]["owner"], 1)
+        s.key("cmd+w")
+        check_preview(s, renderer, second["owner"], 2)
+        print("PASS background and active close update rendered owner, page count and surviving title", flush=True)
+
+        s.post("open", str(root / long))
+        hover(hits(s)[1], long)
+        if opts.capture:
+            s.snapshot("long-title")
+        s.key("cmd+w")
+        s.trigger("view.split_right")
+        s.post("open", str(root / a))
+        group = next(c for c in s.post("controls")["controls"]
+                     if c["name"].startswith("group.tab.") and Path(c["hint"]).resolve() == root / a)
+        hover(group, "main.typ", str(Path(a).parent))
+        if opts.capture:
+            s.snapshot("group-title")
+        s.trigger("view.join_editors")
+        s.post("open", str(root / "notes.txt"))
+        for count in [1, 0]:
+            s.post("window", "click", "editor", *point(hits(s, "close")[0]))
+            wait_for("source retired", lambda: len(hits(s, "pin")) == count)
+            if count:
+                check_preview(s, renderer, chrome(s)["tabs"][0]["owner"], 1)
+        state = s.post("state")
+        assert state["chrome"]["preview_owner"] == 0 and not state["documentPreview"]["painted"]
+        assert s.source() == "Notes"
+        print("PASS full filename, split title hover, cancellation and last preview clearing", flush=True)
+
+
 def actions(opts):
     with workspace("First.typ", "= First\n", opts, {"Second.typ": "= Second\n", "notes.txt": "Notes\n"}, PREFS) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
@@ -279,6 +370,7 @@ def actions(opts):
         s.post("window", "click", "editor", *point(first), "middle")
         wait_for("hardware middle-button input", lambda: len(order(s)) == 2)
         assert s.source() == "Notes\n" and chrome(s)["preview_owner"] == chrome(s)["tabs"][0]["owner"]
+        check_preview(s, "Tinymist" if opts.interactive else "PDFium", chrome(s)["tabs"][0]["owner"], 1)
         s.trigger("tabs.reopen")
         wait_for("reopened file", lambda: s.focused("First.typ"))
         assert s.source() == "= First\n" and chrome(s)["preview_owner"] != main
@@ -332,6 +424,7 @@ def actions(opts):
 
 if __name__ == "__main__":
     args = configure(argparse.ArgumentParser())
+    titles(args)
     labels(args)
     many(args)
     actions(args)

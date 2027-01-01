@@ -45,13 +45,14 @@ fn Workspace.group_action(mut w:Workspace,e:Event) needs { Native } {
     if e.action=="group.tabs" {
         let .Some(g)=w.groups.index(e.start) else { return }
         let pane:view EditorGroup=w.groups.groups[g]
+        let tabs=w.tab_infos()
         let items:Vec<Choice>=[]
         let active=""
         for owner in pane.tabs {
             let .Some(i)=w.index(owner) else { continue }
             let key=std.json.encode(GroupPick {group:pane.id,owner})
             if owner==pane.selected { active=key.clone() }
-            items.push(choice(w.tabs[i].name(),key,w.tabs[i].path))
+            items.push(tabs[i].list_entry(key,tabs))
         }
         post("showMenu",MenuRequest { action:"group.tabs",title:"Group tabs",items:move items,checked:move active })
         return

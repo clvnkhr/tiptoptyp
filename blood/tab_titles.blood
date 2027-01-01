@@ -1,0 +1,98 @@
+namespace tiptoptyp
+
+// Start with basenames, including tabs outside the visible strip. Only ties
+// gain another component. An absolute root is itself a possible tiebreaker.
+fn Workspace.tab_infos(w:Workspace) -> Vec<TabInfo> {
+    let tabs=w.tabs.map { d=>
+        let name=d.name()
+        TabInfo { owner:d.owner,title:name.clone(),name:move name,path:d.path.clone(),
+            dirty:d.dirty(),pinned:w.preview_choice==.Pinned(d.owner) }
+    }
+    if tabs.len()<2 { return move tabs }
+    loop {
+        let counts=Map.new<str,u64>()
+        for tab in tabs {
+            let count=counts.get(tab.title) ?? 0
+            counts.insert(tab.title.clone(),count+1)
+        }
+        let extended=false
+        for tab in mut tabs {
+            if (counts.get(tab.title) ?? 0)<2 || tab.path.len()<=tab.title.len() { continue }
+            let end=tab.path.len()-tab.title.len()-1
+            let start=if (try tab.path[0..end].rfind("/")) is .Ok(at) { at+1 } else { 0u64 }
+            tab.title=tab.path[start..tab.path.len()].clone()
+            extended=true
+        }
+        if !extended { break }
+    }
+    move tabs
+}
+
+// The qualifying folders are already in a duplicate's title. Repeating
+// the absolute path beside it would take a third of the row from the name.
+fn TabInfo.list_entry(tab:TabInfo,key:str,tabs:Vec<TabInfo>) -> Choice {
+    if tab.title==tab.name { return choice(tab.name,key,tab.path) }
+    // 410 pt menu, less the insets and selection checkmark.
+    item(tab_caption(tab.title,44,tabs),key)
+}
+
+// Keep both ends of a long component, especially the filename extension.
+// The layout budget is approximate, but slicing always uses graphemes.
+fn tab_elide(text:str,limit:u64,tail:u64) -> str {
+    if text.char_count()<=limit { return text.clone() }
+    if limit<2 { return "…" }
+    let keep=std.num.min(limit-2,std.num.max(tail,limit/2))
+    let left=0u64
+    let right=text.len()
+    for _ in 0..limit-keep-1 { if left<right { left=text.next_grapheme(left) } }
+    for _ in 0..keep { if right>left { right=text.prev_grapheme(right) } }
+    if left>=right { return text.clone() }
+    "${text[0..left]}…${text[right..text.len()]}"
+}
+// If the distinguishing folder itself is too long, keep the part where
+// sibling names first diverge (e.g. appendix-1922-revised vs appendix-2024-revised).
+fn tab_folder(parent:str,limit:u64,title:str,tabs:Vec<TabInfo>) -> str {
+    if parent.char_count()<=limit { return parent.clone() }
+    let prefix=0u64
+    for other in tabs {
+        if other.title!=title && other.title.ends_with(title[parent.len()..title.len()]) {
+            prefix=std.num.max(prefix,std.bytes.common_prefix_len(std.bytes.of_str(parent),std.bytes.of_str(other.title)))
+        }
+    }
+    if prefix==0 || limit<3 { return tab_elide(parent,limit,0) }
+    let start=0u64
+    while start<prefix {
+        let next=parent.next_grapheme(start)
+        if next>prefix { break }
+        start=next
+    }
+    if start==0 { return tab_elide(parent,limit,0) }
+    let end=start
+    for _ in 0..limit-2 { end=next_char(parent,end) }
+    if end==parent.len() {
+        start=end
+        for _ in 0..limit-1 { start=prev_char(parent,start) }
+        return "…${parent[start..end]}"
+    }
+    "…${parent[start..end]}…"
+}
+fn tab_caption(title:str,limit:u64,tabs:Vec<TabInfo>=[]) -> str {
+    if title.char_count()<=limit { return title.clone() }
+    let name=basename(title)
+    let ext=if (try name.rfind(".")) is .Ok(dot) { name[dot..name.len()].char_count() } else { 0u64 }
+    let .Ok(first)=try title.find("/") else { return tab_elide(name,limit,ext) }
+    let parent=if first==0 { "/" } else { title[0..first].clone() }
+    let deep=title.len()>first+1+name.len()
+    let sep=if first==0 { if deep { "…/" } else { "" } } else if deep { "/…/" } else { "/" }
+    let gap=sep.char_count()
+    if limit<=gap+2 { return tab_elide(title,limit,ext) }
+    let space=limit-gap
+    let file=std.num.min(name.char_count(),space-std.num.min(parent.char_count(),std.num.max(1u64,space/3)))
+    "${tab_folder(parent,space-file,title,tabs)}$sep${tab_elide(name,file,ext)}"
+}
+fn tab_label(title:str,width:f32,dirty:bool,tabs:Vec<TabInfo>=[]) -> str {
+    let limit=std.num.max(2u64,(ui.nonneg_f32(width)/7.0).to_u64())
+    let text=tab_caption(title,if dirty && limit>2 { limit-2 } else { limit },tabs)
+    if dirty { text.push(" •") }
+    move text
+}
