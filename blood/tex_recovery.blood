@@ -23,6 +23,69 @@ fn biber_interrupted(log:str) -> bool {
     log.contains("Can't locate PAR.pm in @INC") || log.contains("This is Biber") &&
         !log.contains("ERROR - ") && !log.contains("Output to ") && !log.contains("WARN - ")
 }
+// A hint is about an exact compiler, adapter, source root and bundle.
+// It cannot supply a command, tool path or package location.
+@derive(std.Json)
+struct PairIdentity {
+    engine:str,adapter:ToolAdapter,entry:str,options:Vec<str>,env:Map<str,str>
+}
+@derive(std.Json,Eq)
+struct BiberHint { key:str,bcf:str="",private_par:bool=false }
+@derive(Copy,Eq)
+enum PairLookup { Reuse, Fresh }
+fn pairing_hints(path:str) -> Vec<BiberHint> needs { Native } {
+    let data=send("preferences",path)
+    if data.len()>16384 || !data.starts_with("+") { return [] }
+    let hints=std.json.decode<Vec<BiberHint>>(data[1..data.len()]) ?? []
+    hints.retain { h=>h.key.len()==64 && (h.bcf.is_empty() && h.private_par || bcf_number(h.bcf)) }
+    move hints
+}
+fn Build.pair_key(b:Build) -> str needs { Native } {
+    let j:view Process=b.job
+    if b.engine!="tectonic" || j.args.len()<3 || !default_tectonic(j.args) { return "" }
+    let .Some(i)=j.tools.find_index({ t=>t.name=="biber" }) else { return "" }
+    // Exclude generated output and scratch paths from the command.
+    let options:Vec<str>=[]
+    for n in 0..j.args.len()-3 { options.push(j.args[n].clone()) }
+    let spec=PairIdentity { engine:j.tool.clone(),adapter:j.tools[i].clone(),entry:std.path.join(j.mirror,j.entry),
+        options:move options,env:j.env.clone() }
+    invoke("biber.identity",std.json.encode(spec),"")
+}
+fn Build.choose_pair(mut b:Build,profile:str,lookup:PairLookup) needs { Native } {
+    if !profile.starts_with("/") || profile=="/" { return }
+    let key=b.pair_key()
+    if key.is_empty() { return }
+    let hint=BiberHint { key:move key }
+    if lookup==.Reuse {
+        for saved in pairing_hints("$profile/tectonic-biber.json") {
+            if saved.key==hint.key {
+                b.job.bcf=saved.bcf.clone()
+                b.job.private_par=saved.private_par
+                hint=saved.clone()
+                break
+            }
+        }
+    }
+    b.pair=.Some(move hint)
+}
+fn Build.record_pair(b:Build,profile:str,forget:bool=false) needs { Native } {
+    let .Some(prev)=b.pair else { return }
+    let hint=BiberHint { key:prev.key.clone(),bcf:b.job.bcf.clone(),private_par:b.job.private_par }
+    if !forget && (prev==hint || b.pair_key()!=prev.key) { return }
+    let path="$profile/tectonic-biber.json"
+    let hints=pairing_hints(path)
+    if forget && !hints.contains(prev) { return }
+    hints.retain { h=>h.key!=prev.key }
+    if !forget { hints.push(move hint) }
+    if hints.len()>32 { hints.drop_front(hints.len()-32) }
+    let _=commit(Write { path:move path,force:true },std.json.encode(hints))
+}
+fn Build.pair_failed(b:Build,log:str) -> bool {
+    if b.pair is .Some(h) && !h.bcf.is_empty() {
+        return !expected_bcf(log).is_empty() || log.contains("No compatible BibLaTeX found") || log.contains("project supplies biblatex.sty")
+    }
+    false
+}
 enum TexRetry { Package(str),Cache }
 fn Build.recovery(b:Build,log:str) -> Option<TexRetry> {
     if b.engine=="Typst" || !b.job.tools.any({ t=>t.name=="biber" }) { return .None }

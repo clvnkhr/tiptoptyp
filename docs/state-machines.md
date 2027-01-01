@@ -1589,10 +1589,18 @@ build, new setup error or project departure clears the output action.
 A Biber control-file mismatch can request one package retry for the default
 Tectonic bundle. A failed PAR launch can request one private-cache retry.
 Each retry gets a new token and reuses the original project mirror and tool
-adapters. Only a package retry may stage files. It checks the expected
+adapters. Each package selection checks the expected
 control-file version and refuses to replace a locally supplied package.
 A cache retry preserves staged files. Success, cancellation or failure
 retires the snapshot unless it is retained by the preview.
+
+Only a verified PDF from a still-current build can persist a successful
+recovery in the profile. Up to 32 hints store an identity digest, control-file
+version and private-cache choice. The digest covers the project entry,
+compiler and Biber settings, actual executables, and installed and local
+styles. A change forces discovery again. A stale package mismatch retires
+the hint and mirror and allows one fresh build. Custom bundles bypass
+this lookup. A private cache is recreated for each build that needs it.
 
 Manual reset needs confirmation and a separate cancellable cache query.
 The service checks for live and terminating TeX jobs before accepting the

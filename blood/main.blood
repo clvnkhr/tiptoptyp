@@ -348,12 +348,12 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, ui.desktop.KeychainSys, s
     }
     if drive { storage.path = "" }
     if !args.is_empty() && (args[0] == "--compile" || args[0] == "compile") {
-        if args.len()==3 { return compile_file(args[1],args[2],prefs) }
+        if args.len()==3 { return compile_file(args[1],args[2],prefs,dirname(storage.path)) }
         if args.len()==5 && args[1]=="--data-dir" {
             storage.path=std.path.join(send("path",args[2]),"app.ron")
             let problem=storage.read(mut prefs)
             if !problem.is_empty() { std.sys.Stdio.eprintln(problem);return 1 }
-            return compile_file(args[3],args[4],prefs)
+            return compile_file(args[3],args[4],prefs,dirname(storage.path))
         }
         std.sys.Stdio.eprintln("Usage: ttt compile [--data-dir DIR] INPUT NEW-PDF")
         return 2

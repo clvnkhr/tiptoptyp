@@ -4,6 +4,7 @@ namespace tiptoptyp
 enum BuildPhase { WaitingForFonts(u64), Running }
 struct Build {
     phase:BuildPhase=.Running
+    pair:Option<BiberHint>=.None
     inputs:BuildInputs=BuildInputs {}
     source: Key
     job: Process
@@ -149,7 +150,7 @@ fn Workspace.build_problem(mut w:Workspace,error:str,export:Option<Key>=.None) n
     w.render_panel()
     w.chrome()
 }
-fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,force:bool) needs { Native } {
+fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,force:bool,lookup:PairLookup=.Reuse) needs { Native } {
     let attempt:Option<Key>=if destination.is_empty() { .None } else { .Some(w.tabs[i].key()) }
     let base=w.build_root(w.tabs[i].path)
     for d in w.tabs {
@@ -179,6 +180,7 @@ fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,for
         w.chrome()
         return
     }
+    build.choose_pair(w.profile,lookup)
     let err = w.launch_build(mut build,i,doc)
     if !err.is_empty() { tell("release", dir); w.build_problem(err,attempt); return }
     let name = if doc.path.is_empty() { w.tabs[i].name() } else { basename(doc.path) }
@@ -237,6 +239,15 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         let errors = if output.err.trim().is_empty() { output.out.clone() }
             else if b.engine=="Typst" || output.out.trim().is_empty() { output.err.clone() }
             else { "${output.err}\n${output.out}" }
+        if status!="0" && b.pair_failed(errors) && w.index(b.source.owner) is .Some(i) {
+            // Drop the entire staged package before trying the default
+            // bundle once. Normal document errors never cause a rebuild.
+            b.record_pair(w.profile,true)
+            tell("release",b.temp)
+            let doc=w.resolve_root(i)
+            w.start_project(i,doc,b.destination,b.force,.Fresh)
+            return false
+        }
         if status!="0" && b.recovery(errors) is .Some(retry) && w.recover_build(mut b,retry) {
             if live { w.builds.live=.Some(move b) } else { w.builds.export=.Some(move b) }
             return false
@@ -252,6 +263,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         if !live { w.panel = "Problems" }
         return false
     }
+    b.record_pair(w.profile)
     w.builds.log=.None
     w.problems=CompilerProblems {}
     if b.engine=="Typst" { w.typst_messages(b,output.err.lines(),false) }

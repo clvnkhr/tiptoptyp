@@ -74,6 +74,31 @@ static BOOL appleGitUnderRosetta(void) {
 static NSString *shellWord(NSString *value) {
     return [NSString stringWithFormat:@"'%@'", [value stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
 }
+static NSString *pairedPackage(NSString *binary) {
+    NSString *bin = binary.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+    if (![bin.lastPathComponent isEqual:@"bin"]) return nil;
+    return [bin.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"texmf-dist/tex/latex/biblatex"];
+}
+
+// Invalidate on tool replacement even when the configured path is a
+// stable symlink. Only the digest goes to disk, never argv or environment.
+static NSArray *toolStamp(NSString *path) {
+    struct stat s;
+    if (!path.length || stat(path.fileSystemRepresentation, &s) || !S_ISREG(s.st_mode)) return @[];
+    return @[path.stringByResolvingSymlinksInPath,@(s.st_dev),@(s.st_ino),@(s.st_size),
+        @(s.st_mtimespec.tv_sec),@(s.st_mtimespec.tv_nsec)];
+}
+static NSString *pairIdentity(TTDict spec) {
+    NSString *biber = executable(spec[@"adapter"][@"program"]);
+    NSArray *engine = toolStamp(executable(spec[@"engine"])), *tool = toolStamp(biber);
+    if (!engine.count || !tool.count) return @"";
+    NSString *package = [pairedPackage(biber) stringByAppendingPathComponent:@"biblatex.sty"];
+    NSString *local = [spec[@"entry"] stringByDeletingLastPathComponent];
+    NSArray *identity = @[spec,engine,tool,toolStamp(package),
+        toolStamp([local stringByAppendingPathComponent:@"biblatex.sty"])];
+    return TTDataDigest([NSJSONSerialization dataWithJSONObject:identity options:NSJSONWritingSortedKeys error:nil]);
+}
+
 // Only copy the package paired with the configured Biber executable. It
 // has to declare the exact control-file version requested in the failure.
 static NSString *stageBiblatex(TTDict spec) {
@@ -82,9 +107,8 @@ static NSString *stageBiblatex(TTDict spec) {
     NSString *failed = @"No compatible BibLaTeX found for this Biber. Choose a matching executable in Tools → Biber options.";
     NSString *binary = nil;
     for (TTDict tool in spec[@"tools"]) if ([tool[@"name"] isEqual:@"biber"]) binary = executable(tool[@"program"]);
-    NSString *bin = binary.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
-    if (![bin.lastPathComponent isEqual:@"bin"]) return failed;
-    NSString *package = [bin.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"texmf-dist/tex/latex/biblatex"];
+    NSString *package = pairedPackage(binary);
+    if (!package) return failed;
     NSString *shadow = [spec[@"stage"] stringByAppendingPathComponent:spec[@"entry"]].stringByDeletingLastPathComponent;
     NSString *main = [shadow stringByAppendingPathComponent:@"biblatex.sty"];
     NSFileManager *fm = NSFileManager.defaultManager;
@@ -150,7 +174,7 @@ static NSString *prepareTools(TTDict spec, NSString **directory) {
             return @"Could not prepare a TeX helper.";
     }
     *directory = bin;
-    return nil;
+    return stageBiblatex(spec);
 }
 
 // Accessed only on the main queue, including after cancellation. A
@@ -616,6 +640,7 @@ void TTStopTasks(TTContext *w, BOOL lastWindow) {
     [w.scratch removeAllObjects];
 }
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
+    if ([op isEqual:@"biber.identity"]) return pairIdentity(data);
     if ([op isEqual:@"tool"]) return executable(body);
     if ([op isEqual:@"tool.resolve"]) {
         BOOL bundled;

@@ -165,12 +165,68 @@ exec {shlex.quote(shutil.which("pdflatex"))} -interaction=batchmode -no-shell-es
                 assert runs[1].endswith("/biber-cache") and not Path(runs[1]).exists(), runs
             if mode == "recover":
                 assert job.returncode == 0 and "Origin" in text(target), job.stderr
+                def again(n):
+                    result = subprocess.run([*job.args[:-1], run / f"output-{n}.pdf"],
+                                            capture_output=True, text=True, timeout=15,
+                                            env={**os.environ, "PAR_GLOBAL_TMPDIR": opts.cache})
+                    assert result.returncode == 0, result.stderr
+                    return receipt.read_text().splitlines()
+                assert len(again(2)) == 3, "A new process should use the private PAR directory immediately"
+                engine.write_text(engine.read_text() + "\n# upgraded\n")
+                assert len(again(3)) == 5, "A changed compiler must re-establish the pairing"
+                assert len(again(4)) == 6
+                assert str(engine) not in (settings / "tectonic-biber.json").read_text()
             else:
                 assert job.returncode == 1 and not target.exists(), job.stderr
+                assert not (settings / "tectonic-biber.json").exists()
                 blocked = "project supplies biblatex.sty" in job.stderr
                 assert blocked == (mode in ("project", "chain")), (mode, job.stderr)
             assert style.read_text() == "local project file" and entry.read_text() == DIRECT
     print("PASS private PAR retry, repeated failure, project style protection and custom bundle", flush=True)
+
+
+def remembered_package(opts):
+    # A minimal TeX Live tree with a known BCF mismatch, independent of
+    # which version of Biber happens to be on the machine running the test.
+    with tempfile.TemporaryDirectory(prefix="ttt remembered package ") as tmp:
+        root = Path(tmp).resolve()
+        style = root / "texmf-dist/tex/latex/biblatex/biblatex.sty"
+        biber = root / "bin/arch/biber"
+        project, prefs = root / "project", root / "prefs"
+        for directory in (style.parent, biber.parent, project, prefs):
+            directory.mkdir(parents=True)
+        style.write_text(r"\def\blx@bcfversion{3.11}")
+        biber.write_text("#!/bin/sh\nexit 1\n")
+        biber.chmod(0o700)
+        main = project / "main.tex"
+        main.write_text(DIRECT)
+        log, engine = root / "runs", root / "compiler"
+        engine.write_text(f"""#!/bin/sh
+set -eu
+if [ -f biblatex.sty ]; then
+  echo paired >> {shlex.quote(str(log))}
+else
+  echo default >> {shlex.quote(str(log))}
+  echo 'Found biblatex control file version 3.8, expected version 3.11.' >&2
+  exit 1
+fi
+while [ "$1" != "--outdir" ]; do shift; done
+exec {shlex.quote(shutil.which('pdflatex'))} -interaction=batchmode -no-shell-escape "-output-directory=$2" main.tex
+""")
+        engine.chmod(0o700)
+        tex = {**SERVICES, "build_engine": "tectonic",
+               "tectonic": {"mode": "Custom", "custom_path": str(engine)},
+               "biber": {"executable": str(biber)}}
+        (prefs / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps({"tex": tex})}))
+        for i, expected in enumerate((["default", "paired"], ["paired"], ["default", "paired"], ["paired"])):
+            if i == 2:
+                biber.write_text(biber.read_text() + "# tool update\n")
+            log.write_text("")
+            result = subprocess.run([opts.binary, "compile", "--data-dir", prefs, main, root / f"{i}.pdf"],
+                                    capture_output=True, text=True, timeout=15)
+            assert result.returncode == 0 and log.read_text().splitlines() == expected, (result.stderr, log.read_text())
+            assert list(project.iterdir()) == [main]
+    print("PASS remembered Tectonic package across launches and Biber replacement", flush=True)
 
 
 def reported_failure(opts):
@@ -217,6 +273,7 @@ exit 1
 def builds(opts):
     if not opts.only or opts.only == "retry":
         recovery(opts)
+        remembered_package(opts)
         reported_failure(opts)
     if not opts.only or opts.only == "direct":
         compile_fixture(opts, "pdf-latex", DIRECT, {"build_driver": "direct"})

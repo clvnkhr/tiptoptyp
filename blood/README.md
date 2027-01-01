@@ -981,7 +981,10 @@ and the last 96 KiB and marks the omitted section.
 If the default Tectonic bundle and Biber disagree on their control-file
 version, the editor looks in Biber’s TeX Live installation for a matching
 BibLaTeX package. This uses the private build folder and preserves local
-styles. A damaged Biber runtime can retry in a fresh private cache. Use
+styles. A damaged Biber runtime can retry in a fresh private cache.
+A verified build remembers which recovery worked for this source and
+toolchain in the profile. Replacing the tools or changing the bundle
+causes the editor to check compatibility again. Use
 **Clear Biber runtime cache** in Commands to request a reset of the
 configured Biber installation’s user cache. Reset requires confirmation.
 

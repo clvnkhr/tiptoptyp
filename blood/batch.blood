@@ -11,7 +11,7 @@ fn check_tools() -> u8 needs { Native, std.sys.Stdio } {
     }
     if ok { 0 } else { 1 }
 }
-fn compile_file(path: str, output: str, prefs: Preferences) -> u8 needs { Native, std.sys.Stdio } {
+fn compile_file(path: str, output: str, prefs: Preferences, profile:str) -> u8 needs { Native, std.sys.Stdio } {
     let p = send("path", path)
     let lang = language(p)
     let .Some(source) = file_text(p) else { std.sys.Stdio.eprintln("Cannot read $path"); return 2 }
@@ -20,7 +20,7 @@ fn compile_file(path: str, output: str, prefs: Preferences) -> u8 needs { Native
         std.sys.Stdio.eprintln("Select a Typst, TeX or Markdown file and a new PDF destination.")
         return 2
     }
-    let w = Workspace { id: 1, prefs: prefs.clone() }
+    let w = Workspace { id: 1, prefs: prefs.clone(),profile:profile.clone() }
     tell("isolate","batch")
     tell("start", "")
     post("window", w.id)
