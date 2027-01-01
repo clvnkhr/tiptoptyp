@@ -58,6 +58,7 @@ fn settings_fields() -> Vec<Setting> {
         setting("Appearance", "fixed_tab_width", "Fixed tab widths", .Toggle(false)),
         setting("Editor", "line_wrap", "Wrap lines", .Toggle(true)),
         setting("Editor", "line_numbers", "Line numbers", .Toggle(true)),
+        setting("Editor", "blink_caret", "Blink caret", .Toggle(true)),
         setting("Editor", "sticky_context_rows", "Sticky context", .Toggle(true)),
         setting("Editor", "indent_spaces", "Indent width (0 for tabs)", .Count { min: 0, max: 16, initial: 2 }),
         setting("Editor", "independent_main_dividers", "Independent dividers", .Toggle(false)),

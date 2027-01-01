@@ -2720,6 +2720,16 @@ changing those preferences.
 
 ### Blood input and retained source rows
 
+The focused window owns one caret timer. The target identifies its host,
+window part, group, document, responder, revision and insertion position.
+Motion or typing in the same field restarts the visible interval using the
+pending alarm. A different owner gets a new ticket. A selection, preedit,
+offscreen caret, loss of focus or disabled preference retires the alarm.
+Each accepted tick paints the existing sheets with only the insertion mark
+changed. It leaves the IME range, input geometry and pane layout intact.
+After a minute at the same position the caret rests visibly with no timer.
+See `blood/caret.blood` and `blood/tests/caret_resize.py`.
+
 Editor input from an unfolded source carries a validated byte span.
 Host and projected inputs use UTF-16. A forward or backward erase to
 a computed boundary records the original caret before editing. An

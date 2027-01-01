@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 // Text fields, review rows and drawing captions each have their own clip.
 // Publish them after the parent fills and borders in the same overlay.
-struct ClippedInk { bounds:ui.Rect,fills:Vec<ui.PaintRect>,words:Vec<Glyph> }
+struct ClippedInk { bounds:ui.Rect,fills:Vec<ui.PaintRect>,words:Vec<Glyph>,insertion:Option<u64>=.None }
 enum FieldKind { Single, Multiline }
 fn Stage.begin_form(mut st:Stage) needs { ui.WindowHost } {
     st.frame.hits.clear()
@@ -15,7 +15,7 @@ fn Frame.finish_form(mut frame:Frame,move sheet:Sheet) {
     let layers=std.mem.replace(mut sheet.clips,[])
     frame.sheets.push(move sheet)
     for layer in move layers {
-        frame.sheets.push(Sheet { overlay,bounds:layer.bounds,fills:move layer.fills,words:move layer.words })
+        frame.sheets.push(Sheet { overlay,bounds:layer.bounds,fills:move layer.fills,words:move layer.words,insertion:layer.insertion })
     }
 }
 fn field_clip(parent:ui.Rect,b:ui.Rect) -> ui.Rect {
@@ -30,7 +30,7 @@ fn Sheet.clipped_ink(mut parent:Sheet,move layer:Sheet,clip:ui.Rect) {
         for glyph in mut layer.words { glyph.style.at.x+=dx;glyph.style.at.y+=dy }
         for shape in mut layer.fills { shape.at.x+=dx;shape.at.y+=dy }
     }
-    parent.clips.push(ClippedInk { bounds:clip,fills:move layer.fills,words:move layer.words })
+    parent.clips.push(ClippedInk { bounds:clip,fills:move layer.fills,words:move layer.words,insertion:layer.insertion })
 }
 fn multiline_bounds(parent:ui.Rect,r:ui.Rect) -> ui.Rect {
     let inside=field_inset(r,.Plain)

@@ -197,9 +197,11 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
         if msg.is_none() {
             let previous=r.active
             for i in 0..r.windows.len() {
-                if !r.windows[i].stage.dirty { continue }
-                r.target(i)
-                r.windows[i].draw()
+                if r.windows[i].stage.dirty {
+                    r.target(i)
+                    r.windows[i].draw()
+                }
+                r.sync_caret(i)
             }
             r.target(previous)
             msg=r.pop()
@@ -222,6 +224,11 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
         // A clock event is local to this screen. Returning it through
         // Workspace would run document and project bookkeeping on every
         // animation frame, including when only a few marks changed.
+        if note.event.action=="caret.tick" {
+            if !r.headless { r.poll(false);r.target(index) }
+            if r.focused==id { r.windows[index].caret_tick(note.event.token) }
+            continue
+        }
         if note.event.action=="motion.request" {
             if r.windows[index].motion_timer is .Scheduled {ticket,due} && ticket==note.event.token {
                 let timer=Delay { action:"motion.tick",ms:motion_delay(due,Platform.nanos()),token:ticket }

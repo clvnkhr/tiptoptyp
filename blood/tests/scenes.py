@@ -8,6 +8,16 @@ from window_alignment import pixels, frame_check
 from menus import menu
 
 
+def scene_profile(profile=None):
+    # Named screenshots render a visible insertion point. Match that phase
+    # in the disposable driven window, even across long comparisons.
+    return {**(profile or {}), "blink_caret": False}
+
+
+def scene_workspace(path, content, opts, files=None, profile=None, extra=()):
+    return workspace(path, content, opts, files, scene_profile(profile), extra)
+
+
 def region(image, bounds):
     data, w, h, scale = image
     x, y, width, height = bounds
@@ -40,7 +50,7 @@ def standalone(opts, theme, scene, *paths):
 def settings(opts):
     frames = []
     theme = "forest-dark" if not opts.interactive else "ocean-light"
-    with workspace("Scene.typ", "= Sample\n", opts, extra=("--ui-theme", theme)) as s:
+    with scene_workspace("Scene.typ", "= Sample\n", opts, extra=("--ui-theme", theme)) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
         s.key("cmd+,")
         wait_for("Settings", lambda: s.focused("Settings"))

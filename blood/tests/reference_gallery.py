@@ -14,7 +14,7 @@ from document import ROOT, configure, opened, wait_for
 from explorer import menu as file_actions
 from menus import menu, point
 from parity import SCENE_REPLACEMENTS
-from scenes import control_bounds, region
+from scenes import control_bounds, region, scene_profile
 from window_alignment import SOURCE, pixels
 
 REFERENCES = ROOT / "docs/ui-snapshots"
@@ -101,15 +101,16 @@ def focus(opts, scene, theme, work, source, text, path):
     if scene not in ("file-menu", "edit-menu", "editor-context-menu", "explorer-context-menu",
                      "workspace-chooser", "find-replace", "preview-controls", "diagnostic-tooltip", "rename-inline"):
         return None
+    settings = scene_profile()
     if scene == "workspace-chooser":
         # Opening the current project supplies the first row. Seeding it a
         # second time can add both /tmp and /private/tmp versions on macOS.
         notes = work / "Recent/Research notes"
         notes.mkdir()
-        prefs = work / "prefs"
-        prefs.mkdir(exist_ok=True)
-        settings = {"recent_workspaces": [str(notes)]}
-        (prefs / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(settings)}))
+        settings["recent_workspaces"] = [str(notes)]
+    prefs = work / "prefs"
+    prefs.mkdir(exist_ok=True)
+    (prefs / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(settings)}))
     forced = scene == "preview-controls"
     extra = ("--ui-theme", theme) + (("--pdfium",) if forced else ())
     with opened(source, opts, work, extra=extra, env={"GIT_CEILING_DIRECTORIES": str(work.resolve())}) as s:

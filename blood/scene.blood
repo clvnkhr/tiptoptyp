@@ -16,6 +16,7 @@ struct SymbolMark { bounds:ui.Rect,name:str,ink:ui.Color,size:f32,weight:u8 }
 struct Sprite { bounds:ui.Rect, bitmap:ui.ImageId }
 struct Sheet {
     bounds:ui.Rect
+    insertion:Option<u64>=.None
     fills:Vec<ui.PaintRect> = []
     words:Vec<Glyph> = []
     clips:Vec<ClippedInk> = []
@@ -29,6 +30,11 @@ struct Sheet {
 }
 fn Sheet.fill(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
     if r.w>0.0 && r.h>0.0 { s.fills.push(ui.PaintRect { at:r,fill:ink,radius }) }
+}
+fn Sheet.insert_mark(mut s:Sheet,r:ui.Rect,ink:ui.Color) {
+    if r.w<=0.0 || r.h<=0.0 { return }
+    s.insertion=.Some(s.fills.len())
+    s.fill(r,ink)
 }
 fn Sheet.stroke(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
     s.fills.push(ui.PaintRect { at:r,fill:ui.Color.clear(),border_w:1.0,border_color:ink,radius })
@@ -255,6 +261,9 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 }
 
 struct Stage {
+    insertion:Option<CaretSlot>=.None
+    caret_position:u64=0
+    caret_hidden:bool=false
     bars:ScrollBars=ScrollBars {}
     published:InputLocation=InputLocation {}
     captures:CapturePolicy=CapturePolicy {}
@@ -350,9 +359,19 @@ fn Stage.resize(mut stage:Stage,w:u64,h:u64) needs { ui.WindowHost } {
 }
 fn Stage.present(mut stage:Stage,capture:bool) needs { ui.WindowHost } {
     let layers=stage.frame.sheets.len()
+    stage.insertion=stage.frame.insertion_slot()
+    if stage.published.cursor!=stage.frame.input.cursor {
+        stage.caret_position+=1
+        stage.caret_hidden=false
+    }
+    if stage.insertion.is_none() { stage.caret_hidden=false }
     stage.tracks_overlay()
     stage.scene.invalidate()
+    let ink=stage.mask_caret()
     let kind=stage.scene.step_host_with(stage.frame,mut stage.host,paint_frame)
+    if ink is .Some(color) && stage.insertion is .Some(slot) {
+        stage.frame.sheets[slot.sheet].fills[slot.mark].fill=color
+    }
     stage.submit(kind,capture)
     stage.frame.sheets.truncate(layers)
     stage.frame.collect(stage.scene)

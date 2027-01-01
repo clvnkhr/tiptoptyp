@@ -1277,6 +1277,14 @@ Use TeX Documentation in Commands to search installed Texdoc manuals.
 Select a result to open it in a new tab. The last two actions open an online
 search in your browser or start a new local search.
 
+## Caret
+
+The insertion point blinks by default. It stays visible while you type or
+move, then blinks every 530 ms. After a minute without movement it stays
+solid to save power. Vim block cursors and composition marks stay steady.
+Turn off **Settings → Editor → Blink caret** for a steady insertion point.
+This setting is independent of editor effects.
+
 ## Action effects
 
 Editor effects start on. Typing, indentation and copy send small stars

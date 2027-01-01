@@ -1,0 +1,204 @@
+namespace tiptoptyp
+
+// A mark keeps its own layer and clip, even after panning, field clipping
+// or an effect moves the ink. Never hide an IME clause or a Vim block.
+@derive(Copy)
+struct CaretSlot { sheet:u64,mark:u64 }
+fn Frame.insertion_slot(f:Frame) -> Option<CaretSlot> {
+    let c=f.input.cursor
+    if c.active==0u32 || c.sel_start!=c.sel_end || f.input.composing { return .None }
+    let i=f.sheets.len()
+    while i>0 {
+        i-=1
+        let sh:view Sheet=f.sheets[i]
+        let .Some(mark)=sh.insertion else { continue }
+        if mark>=sh.fills.len() { continue }
+        let r=sh.fills[mark].at
+        if r.x>=sh.bounds.w || r.y>=sh.bounds.h || r.right()<=0.0 || r.bottom()<=0.0 { continue }
+        return .Some(CaretSlot {sheet:i,mark})
+    }
+    .None
+}
+fn Stage.mask_caret(mut st:Stage) -> Option<ui.Color> {
+    if st.caret_hidden && st.insertion is .Some(slot) {
+        return .Some(std.mem.replace(mut st.frame.sheets[slot.sheet].fills[slot.mark].fill,ui.Color.clear()))
+    }
+    .None
+}
+
+@derive(Copy,Eq)
+struct CaretOwner { part:WindowPart,host:u64,owner:u64,group:u64,responder:Responder }
+@derive(Copy,Eq)
+struct CaretTarget { site:CaretOwner,revision:u64,position:u64 }
+@derive(Copy,Eq)
+enum BlinkPhase { Idle, Pulsing { target:CaretTarget,since:u64,ticket:u64 }, Resting(CaretTarget) }
+struct CaretClock { enabled:bool=true,serial:u64=0,phase:BlinkPhase=.Idle }
+@derive(Copy,Eq)
+struct BlinkStep { hidden:bool,ms:u64,ticket:u64 }
+const CARET_HALF_MS:u64=530
+const CARET_REST_MS:u64=60000
+
+fn CaretClock.current(b:CaretClock) -> Option<CaretTarget> {
+    match b.phase { .Idle=>.None,.Pulsing {target,..}|.Resting(target)=>.Some(target) }
+}
+fn CaretClock.begin(mut b:CaretClock,next:Option<CaretTarget>,now:u64) -> Option<BlinkStep> {
+    let .Some(target)=next else {
+        let armed=b.phase is .Pulsing {..}
+        b.phase=.Idle
+        return if armed { .Some(BlinkStep { hidden:false,ms:0,ticket:0 }) } else { .None }
+    }
+    // Repeated input postpones the next edge without replacing a timer
+    // for each keystroke. An early wake only schedules the remaining time.
+    if b.phase is .Pulsing {target:prior,ticket,..} && prior.site==target.site {
+        b.phase=.Pulsing {target,since:now,ticket}
+        return .None
+    }
+    b.serial+=1
+    b.phase=.Pulsing {target,since:now,ticket:b.serial}
+    .Some(BlinkStep { hidden:false,ms:CARET_HALF_MS,ticket:b.serial })
+}
+fn CaretClock.tick(mut b:CaretClock,id:u64,current:Option<CaretTarget>,now:u64) -> Option<BlinkStep> {
+    let .Pulsing {target,since,ticket}=b.phase else { return .None }
+    if ticket!=id || current!=.Some(target) { return .None }
+    let elapsed=now-std.num.min(now,since)
+    if elapsed>=CARET_REST_MS {
+        b.phase=.Resting(target)
+        return .Some(BlinkStep {hidden:false,ms:0,ticket:0})
+    }
+    let ms=std.num.min(CARET_HALF_MS-elapsed%CARET_HALF_MS,CARET_REST_MS-elapsed)
+    b.serial+=1
+    b.phase=.Pulsing {target,since,ticket:b.serial}
+    .Some(BlinkStep {hidden:(elapsed/CARET_HALF_MS)%2==1,ms,ticket:b.serial})
+}
+
+fn Stage.blink_target(st:Stage,s:Screen,part:WindowPart) -> Option<CaretTarget> {
+    if st.dirty || st.insertion.is_none() { return .None }
+    let site=CaretOwner {part,host:st.host.host_handle(),owner:s.owner,group:s.editors.active,responder:s.focus}
+    .Some(CaretTarget {site,revision:s.source_revision,position:st.caret_position})
+}
+fn Screen.blink_target(s:Screen) -> Option<CaretTarget> {
+    if !s.blink.enabled { return .None }
+    if s.settings is .Some(p) && p.focus { return p.stage.blink_target(s,.Settings) }
+    if s.table is .Some(t) && t.focus { return t.stage.blink_target(s,.Table) }
+    if s.popout is .Some(w) && w.focus { return w.stage.blink_target(s,.Preview) }
+    if s.blurred { return .None }
+    s.stage.blink_target(s,.Document)
+}
+fn Stage.blink_to(mut st:Stage,hidden:bool) needs { ui.WindowHost } {
+    if st.caret_hidden==hidden { return }
+    st.caret_hidden=hidden
+    if !st.dirty && st.insertion.is_some() { st.present(false) }
+}
+fn Screen.blink_to(mut s:Screen,part:WindowPart,hidden:bool) needs { ui.WindowHost } {
+    match part {
+        .Document=>s.stage.blink_to(hidden),
+        .Settings=>if std.mem.replace(mut s.settings,.None) is .Some(p) {
+            p.stage.blink_to(hidden)
+            s.settings=.Some(move p)
+        },
+        .Table=>if std.mem.replace(mut s.table,.None) is .Some(t) {
+            t.stage.blink_to(hidden)
+            s.table=.Some(move t)
+        },
+        .Preview=>if std.mem.replace(mut s.popout,.None) is .Some(w) {
+            w.stage.blink_to(hidden)
+            s.popout=.Some(move w)
+        },
+    }
+}
+fn BlinkStep.schedule(step:BlinkStep) needs { Platform } {
+    let timer=Delay { action:"caret.tick",ms:step.ms,token:step.ticket }
+    let _=platform("delay",std.json.encode(timer),"")
+}
+fn ShellRoot.sync_caret(mut r:ShellRoot,i:u64) needs { Platform,ui.WindowHost } {
+    let next:Option<CaretTarget>=if !r.capture && r.focused==r.windows[i].id { r.windows[i].blink_target() } else { .None }
+    let prior=r.windows[i].blink.current()
+    if next==prior { return }
+    if prior is .Some(old) { r.windows[i].blink_to(old.site.part,false) }
+    if r.windows[i].blink.begin(next,Platform.nanos()/1000000) is .Some(step) {
+        r.target(i)
+        step.schedule()
+    }
+}
+fn Screen.caret_tick(mut s:Screen,id:u64) needs { Platform,ui.WindowHost } {
+    let .Pulsing {target,ticket,..}=s.blink.phase else { return }
+    if ticket!=id { return }
+    let current=s.blink_target()
+    if current!=.Some(target) {
+        // A native key or resize may have dirtied this frame while the
+        // alarm was queued. The replacement frame owns the next request.
+        s.blink.phase=.Idle
+        s.blink_to(target.site.part,false)
+        return
+    }
+    let .Some(step)=s.blink.tick(id,current,Platform.nanos()/1000000) else { return }
+    s.blink_to(target.site.part,step.hidden)
+    if step.ms>0 { step.schedule() }
+}
+
+test "caret activity keeps one alarm and holds the first frame through repeated edits" {
+    let b=CaretClock {}
+    let site=CaretOwner {part:.Document,host:9,owner:12,group:3,responder:.Source}
+    let point=CaretTarget {site,revision:1,position:1}
+    let .Some(start)=b.begin(.Some(point),100) else { assert false;return }
+    assert !start.hidden && start.ms==CARET_HALF_MS
+    for i in 1..=24 {
+        point.position+=1
+        point.revision+=1
+        assert b.begin(.Some(point),100+i*20).is_none()
+    }
+    let .Some(early)=b.tick(start.ticket,.Some(point),630) else { assert false;return }
+    assert !early.hidden && early.ms==480
+    assert b.tick(start.ticket,.Some(point),1110).is_none()
+    let .Some(off)=b.tick(early.ticket,.Some(point),1110) else { assert false;return }
+    assert off.hidden && off.ms==CARET_HALF_MS
+    let .Some(on)=b.tick(off.ticket,.Some(point),1640) else { assert false;return }
+    assert !on.hidden
+    let .Some(stop)=b.tick(on.ticket,.Some(point),60580) else { assert false;return }
+    assert !stop.hidden && stop.ms==0 && b.phase==.Resting(point)
+    assert b.tick(on.ticket,.Some(point),70000).is_none()
+    point.position+=1
+    assert b.begin(.Some(point),70000).is_some()
+}
+
+test "a blink cannot cross a tab, field or native window or survive loss of focus" {
+    let b=CaretClock {}
+    let site=CaretOwner {part:.Document,host:9,owner:12,group:3,responder:.Source}
+    let old=CaretTarget {site,revision:4,position:1}
+    let .Some(start)=b.begin(.Some(old),0) else { assert false;return }
+    let next=old
+    next.site.owner=22
+    assert b.tick(start.ticket,.Some(next),530).is_none()
+    let .Some(tab)=b.begin(.Some(next),600) else { assert false;return }
+    assert b.tick(start.ticket,.Some(next),640).is_none()
+    next.site.responder=.Find(.Query)
+    assert b.begin(.Some(next),680).is_some() && b.tick(tab.ticket,.Some(next),1200).is_none()
+    next.site.part=.Settings
+    let .Some(field)=b.begin(.Some(next),1300) else { assert false;return }
+    assert b.begin(.None,1400)==.Some(BlinkStep {hidden:false,ms:0,ticket:0})
+    assert b.tick(field.ticket,.Some(next),1900).is_none() && b.current().is_none()
+}
+
+test "only an exposed insertion point can blink, without hiding selection or composition ink" {
+    let f=Frame {}
+    let sh=Sheet {bounds:rect(0.0,0.0,80.0,24.0)}
+    let r=rect(40.0,4.0,1.5,16.0)
+    sh.fill(r,ui.Color.clear())
+    f.input.cursor=ui.ImeCursor.at(r,2u32,2u32)
+    f.sheets.push(move sh)
+    assert f.insertion_slot().is_none()
+    f.sheets[0].insert_mark(r,ui.Color.clear())
+    assert f.insertion_slot() is .Some(slot) && slot.sheet==0 && slot.mark==1
+    f.input.composing=true
+    assert f.insertion_slot().is_none()
+    f.input.composing=false
+    f.input.cursor=ui.ImeCursor.at(r,1u32,2u32)
+    assert f.insertion_slot().is_none()
+    f.input.cursor=ui.ImeCursor.at(r,1u32,1u32)
+    f.sheets[0].fills[1].at.x=80.0
+    assert f.insertion_slot().is_none()
+    f.sheets[0].fills[1].at.x=79.0
+    assert f.insertion_slot().is_some()
+    f.clear_sheets()
+    assert f.insertion_slot().is_none()
+}

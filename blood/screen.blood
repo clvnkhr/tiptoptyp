@@ -26,6 +26,7 @@ struct Screen {
     context_menu:Option<EditorMenu>=.None
     blurred:bool=false
     parking:Parking=Parking {}
+    blink:CaretClock=CaretClock {}
     frames:FrameCounts=FrameCounts {}
     footer:Option<FooterMetrics>=.None
     notices:StatusLog=StatusLog {}
@@ -380,6 +381,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let previous=s.prefs.get("comment_controls")
             let provider=s.prefs.commit_profile()
             s.prefs=preferences(json) ?? Preferences {}
+            s.blink.enabled=s.prefs.enabled("blink_caret",true)
             if (try std.json.decode<WindowPrefs>(body)) is .Ok(details) {
                 s.prefs.bindings=move details.bindings
                 s.prefs.apple=details.apple

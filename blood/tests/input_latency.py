@@ -10,7 +10,7 @@ from document import configure, EVIDENCE, workspace
 from effects import PROFILE, panel, choose
 from effects_pacing import distribution, effects_pacing_fixture
 from resize import settled
-from water import SOURCE, step, shot
+from water import FRAME_PROFILE, SOURCE, step, shot
 from window_alignment import pixels
 
 
@@ -86,7 +86,7 @@ def changed(opts, s, clean, first, last, label, age=0):
 
 def first_frame(opts, renderer):
     theme = "blood-dark" if opts.interactive else "blood-light"
-    with workspace("First.typ", SOURCE, opts, profile={**PROFILE, "english_grammar": False},
+    with workspace("First.typ", SOURCE, opts, profile=FRAME_PROFILE,
                    extra=("--ui-theme", theme)) as s:
         s.renderer(renderer)
         pos = SOURCE.index("reflections")+3
@@ -118,8 +118,7 @@ def active_input(opts, renderer):
     heavy = {"particles": "Supernova", "shake": True, "glow": True, "flash": True}
     fx = {"cursor_afterburner": True, "cursor_trail": "Wake", "density": "High",
           "actions": {"typing": heavy, "delete": heavy}}
-    with workspace("Overlap.typ", SOURCE, opts, profile={**PROFILE, "english_grammar": False,
-                   "editor_effects": fx}) as s:
+    with workspace("Overlap.typ", SOURCE, opts, profile={**FRAME_PROFILE, "editor_effects": fx}) as s:
         s.renderer(renderer)
         pos = SOURCE.index("reflections")+3
         s.select(pos)
@@ -164,8 +163,8 @@ def editor_regions(opts, s, shots):
 def arrows(opts, renderer):
     for trail in ("Wake", "Braid"):
         fx = {"cursor_input": "Caret", "cursor_afterburner": True, "cursor_trail": trail}
-        with workspace("Glide.typ", SOURCE, opts, profile={**PROFILE, "english_grammar": False,
-                       "editor_effects": fx}, extra=("--ui-theme", "blood-dark")) as s:
+        with workspace("Glide.typ", SOURCE, opts, profile={**FRAME_PROFILE, "editor_effects": fx},
+                       extra=("--ui-theme", "blood-dark")) as s:
             s.renderer(renderer)
             s.post("resize", 1180, 664)
             x = SOURCE.index("reflections")

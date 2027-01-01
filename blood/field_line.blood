@@ -176,7 +176,7 @@ fn FieldLine.draw(line:FieldLine,mut sh:Sheet,p:Swatches,sel:ui.doc.Selection,st
             line.highlight(mut sh,line.index(sel.start()),line.index(sel.end()),y,b.h,p.accent.with_alpha(0.28))
         }
         if style.editing() && (sel.is_empty() || line.mark.is_some()) {
-            sh.fill(rect(line.caret_x(sel.caret),y+1.0,1.5,b.h-2.0),p.accent)
+            sh.insert_mark(rect(line.caret_x(sel.caret),y+1.0,1.5,b.h-2.0),p.accent)
         }
     }
 }

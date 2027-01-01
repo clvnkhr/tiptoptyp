@@ -2,10 +2,10 @@
 import argparse
 import json
 import subprocess
-from document import configure, workspace, wait_for
+from document import configure, wait_for
 from menus import menu, point, closed
 from context import hover
-from scenes import control_bounds, region, standalone
+from scenes import control_bounds, region, scene_workspace, standalone
 from sticky import scroll
 from window_alignment import SOURCE, pixels
 
@@ -76,7 +76,7 @@ def toolbar(opts):
     # pixels. Use the same comment controls on both sides and compare every
     # pixel, including the corner.
     source = "// ttt: off\n" + SOURCE + "// ttt: on\n"
-    with workspace("Toolbar.typ", source, opts, extra=("--ui-theme", opts.theme)) as s:
+    with scene_workspace("Toolbar.typ", source, opts, extra=("--ui-theme", opts.theme)) as s:
         s.renderer(opts.renderer)
         for scene, key, title in TOOLBAR:
             point(s, key)
@@ -99,7 +99,7 @@ def toolbar(opts):
 
 
 def convert(opts):
-    with workspace("Math.tex", TEX, opts, extra=("--ui-theme", opts.theme)) as s:
+    with scene_workspace("Math.tex", TEX, opts, extra=("--ui-theme", opts.theme)) as s:
         s.renderer("PDFium")
         for scene, code in [("tex-inline-math-menu", "$"), ("tex-display-math-menu", r"\[")]:
             s.select(TEX.index(code) + len(code))
@@ -116,7 +116,7 @@ def convert(opts):
 
 
 def editor(opts):
-    with workspace("Pinned.typ", STICKY, opts, extra=("--ui-theme", opts.theme)) as s:
+    with scene_workspace("Pinned.typ", STICKY, opts, extra=("--ui-theme", opts.theme)) as s:
         s.renderer(opts.renderer)
         h = s.post("editor")["lineHeight"]
         for scene in ("sticky-context", "find-sticky-context"):
@@ -147,7 +147,7 @@ def dialogs(opts):
               "热方程的解 $u(t)$\n\\[\n  E(t) \\leq E(0)e^{-2\\lambda t}.\n\\]\n\\end{document}\n").encode("gb18030")
     files = {"Copy.typ": "Keep.\n", "energy-cn.tex": legacy}
     prefs = {"auto_save": False, "ltex": {"enabled": False}, "floating_status_history": False}
-    with workspace("energy.typ", "= Energy\n", opts, files, prefs, extra=("--ui-theme", opts.theme)) as s:
+    with scene_workspace("energy.typ", "= Energy\n", opts, files, prefs, extra=("--ui-theme", opts.theme)) as s:
         s.renderer(opts.renderer)
         file_actions(s, s.path.name, "rename")
         wait_for("Rename", lambda: s.menu_open("Rename"))
@@ -183,7 +183,7 @@ def file_views(opts):
     from thumbnails import tree, ICON
     from assets import page_ready
     files = {"figure.png": ICON, "reference.pdf": b"keep this file unchanged"}
-    with workspace("appendix.typ", "= Notes\n", opts, files, extra=("--ui-theme", opts.theme)) as s:
+    with scene_workspace("appendix.typ", "= Notes\n", opts, files, extra=("--ui-theme", opts.theme)) as s:
         s.renderer(opts.renderer)
         tree(s, "figure.png")
         wait_for("thumbnail", lambda: s.post("tooltip")["card"])
@@ -218,7 +218,7 @@ def file_views(opts):
 
 def highlights(opts):
     from highlights import start
-    with workspace("Highlight.typ", SOURCE, opts, extra=("--ui-theme", opts.theme)) as s:
+    with scene_workspace("Highlight.typ", SOURCE, opts, extra=("--ui-theme", opts.theme)) as s:
         s.renderer(opts.renderer)
         start(s)
         compare(s, opts, "highlight-settings")
@@ -229,7 +229,7 @@ def brackets(opts):
     from settings_hint import control
     from settings_search import prefs
     src = "= Rainbow brackets\n\n#let a = (1, (2, 4))\n\nMath intervals: $ (0, (1, (2, 3]]] $\n\n#let b = (4, 5)\n"
-    with workspace("Intervals.typ", src, opts, extra=("--ui-theme", opts.theme)) as s:
+    with scene_workspace("Intervals.typ", src, opts, extra=("--ui-theme", opts.theme)) as s:
         s.renderer(opts.renderer)
         s.key("cmd+2")
         s.key("cmd+1")
@@ -281,7 +281,7 @@ def brackets(opts):
         assert s.path.read_text() == s.source() == src
         print("PASS", opts.renderer, "matched intervals, family ink, inline palette samples, persistence and live toggle", flush=True)
     src = '{\n  "sample": [[1, 2], [3, "test [ { } ]"]],\n  "inner": {"β": true}\n}\n'
-    with workspace("data.json", src, opts, extra=("--ui-theme", opts.theme)) as s:
+    with scene_workspace("data.json", src, opts, extra=("--ui-theme", opts.theme)) as s:
         s.select(src.index("1"))
         data = s.post("editor")
         assert data["language"] == "JSON" and data["pair"]["left"]["start"] == src.index("[1")
@@ -302,7 +302,7 @@ def panels(opts):
     from tex_hints import maximize
     from mitex import ALL, mode
     args = ("--ui-theme", opts.theme)
-    with workspace("Draw.typ", PAPER, opts, extra=args) as s:
+    with scene_workspace("Draw.typ", PAPER, opts, extra=args) as s:
         s.renderer(opts.renderer)
         maximize(s, "Draw symbol")
         draw(s, [(-52, -32), (48, -32)])
@@ -316,7 +316,7 @@ def panels(opts):
         assert s.path.read_text() == s.source() == PAPER
         print("PASS", opts.renderer, "two actual strokes, candidates and history controls", flush=True)
     original = ALL + '= Example\n\n#mi(`x`)\n'
-    with workspace("Dollars.typ", original, opts, extra=args) as s:
+    with scene_workspace("Dollars.typ", original, opts, extra=args) as s:
         s.key("cmd+2")
         s.key("cmd+1")
         s.key("cmd+alt+m")
@@ -326,7 +326,7 @@ def panels(opts):
         assert s.path.read_text() == original
         print("PASS", opts.renderer, "miTeX projection and untouched canonical file", flush=True)
     source = "= Unicode review\n\nOrdinary Chinese: 普通中文\nInvisible: word\u200bword\nLookalike: аpple\nFull-width punctuation: ！\n"
-    with workspace("Warnings.typ", source, opts, profile={"unicode_warnings": True}, extra=args) as s:
+    with scene_workspace("Warnings.typ", source, opts, profile={"unicode_warnings": True}, extra=args) as s:
         s.key("cmd+2")
         s.trigger("view.problems")
         wait_for("three Unicode findings", lambda: sum(r["group"].endswith("Unicode") for r in s.post("problems")["issues"]) == 3)
@@ -334,7 +334,7 @@ def panels(opts):
         compare(s, opts, "writing-checks", [(235, 58, 419, 128), (242, height-175, 550, 75)])
         assert s.path.read_text() == s.source() == source
         print("PASS", opts.renderer, "Unicode markers and Problems rows", flush=True)
-    with workspace("Error recovery.typ", PAPER, opts, extra=(*args, "--pdfium")) as s:
+    with scene_workspace("Error recovery.typ", PAPER, opts, extra=(*args, "--pdfium")) as s:
         s.renderer("PDFium")
         before = s.post("snapshot")
         s.button("preview.restore")
@@ -349,7 +349,7 @@ def panels(opts):
         delta = sum(a != b for a, b in zip(region(baseline, paper), region(marked, paper)))
         assert 350 < delta < 64000, delta
         print("PASS PDFium toolbar, loaded outline and timed reveal", flush=True)
-    with workspace("Error recovery.typ", PAPER, opts, extra=args) as s:
+    with scene_workspace("Error recovery.typ", PAPER, opts, extra=args) as s:
         s.renderer(opts.renderer)
         before = s.post("snapshot")
         baseline = pixels(opts.binary, before)
@@ -366,7 +366,7 @@ def tooltips(opts):
     for scene, text, trigger in [
             ("function-tooltip", "#let distance = 42pt\n#set text(size: 12pt)\n#distance", "text"),
             ("diagnostic-tooltip", "= Diagnostic\n\n#let size = #42\n", "#42")]:
-        with workspace("Notes.typ", text, opts, profile=profile, extra=("--ui-theme", opts.theme)) as s:
+        with scene_workspace("Notes.typ", text, opts, profile=profile, extra=("--ui-theme", opts.theme)) as s:
             diagnostic = scene == "diagnostic-tooltip"
             if diagnostic:
                 wait_for("located error", lambda: len(s.post("problems")["issues"]) == 2)
@@ -395,7 +395,7 @@ def tooltips(opts):
 def invalid(opts):
     names = json.loads(subprocess.check_output([opts.binary, "scenes"], timeout=5))
     assert len(set(names)) == len(names) and all(t[0] in names for t in TOOLBAR)
-    with workspace("NoTable.typ", "One line.", opts) as s:
+    with scene_workspace("NoTable.typ", "One line.", opts) as s:
         for scene, code in [("unknown-scene", 2), ("table-editor-blah", 2), ("tex-inline-math-menu", 1),
                             ("table-editor", 1), ("sticky-context", 1), ("empty-workspace", 1),
                             ("diagnostic-tooltip", 1), ("function-tooltip", 1)]:

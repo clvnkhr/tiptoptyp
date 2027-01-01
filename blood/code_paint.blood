@@ -179,7 +179,8 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,mut ruler:Sheet
         if selection.empty() && a.marked.is_none() {
             let ink=theme.ink("caret")
             let block=mode is .Source(.Block) | .Working(.Block)
-            sheet.fill(rect(x,y,if block { a.width } else { 1.5 },a.height),if block { ink.with_alpha(0.45) } else { ink })
+            if block { sheet.fill(rect(x,y,a.width,a.height),ink.with_alpha(0.45)) }
+            else { sheet.insert_mark(rect(x,y,1.5,a.height),ink) }
         }
     }
     a.paint_line(mut sheet,row,y,theme,pt,marks)
