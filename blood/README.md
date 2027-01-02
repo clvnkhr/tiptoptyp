@@ -71,14 +71,20 @@ existing previews keep their own profiles.
 
 ### A movable app
 
-For day-to-day testing on Apple Silicon, `make dev-app` builds an optimized,
-self-contained **Tiptoptyp Dev** in `.tiptoptyp/standalone`. Its development
-icon and macOS identifier distinguish it from the Rust editor. Move the
-printed bundle to `/Applications/Tiptoptyp Dev.app` to install it. Dev shares
-the regular Blood profile across builds at
-`~/Library/Application Support/tiptoptyp-Blood/app.ron`. It leaves the
-Rust and Playground profiles alone. **Help → About tiptoptyp** shows the
-same build ID as the corresponding Preview.
+For day-to-day testing on Apple Silicon, `make dev-app` builds and verifies
+**Tiptoptyp Dev** in `.tiptoptyp/standalone` and installs it at
+`/Applications/Tiptoptyp Dev.app`. The installer stages a signed copy before
+asking the installed app to quit normally. Resolve any save prompts in Dev.
+If Dev stays open for a minute, the installer leaves it in place and exits.
+After a successful swap, the installer reopens Dev only if it was running.
+An identical verified build needs no restart. Other copies and the Rust
+editor are left alone.
+
+To package without installing, run `make` followed by
+`python3 -B standalone.py --development`. Dev shares the regular Blood
+profile across builds at `~/Library/Application Support/tiptoptyp-Blood/app.ron`.
+It leaves the Rust and Playground profiles alone. **Help → About tiptoptyp**
+shows the same build ID as the corresponding Preview.
 
 Use `make standalone` in the checkout. The packager
 uses Python 3.11 or newer, Zstandard,
@@ -717,6 +723,7 @@ Blood viewport captures omit native sibling views, so use the opt-in
 make test
 python3 -B tests/helper_archives.py
 python3 -B tests/preview_bundle.py
+python3 -B tests/install_dev.py
 python3 -B tests/test_journeys.py
 make dev
 python3 -B tests/helper_shutdown.py

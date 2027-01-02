@@ -89,7 +89,7 @@ preview-app: out/ttt
 	python3 -B preview_app.py
 
 dev-app: out/ttt
-	python3 -B standalone.py --development
+	python3 -B standalone.py --development --install-dev
 
 standalone: out/ttt
 	python3 -B standalone.py

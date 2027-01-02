@@ -1,4 +1,4 @@
-"""Produce a relocatable, locally signed macOS bundle without installing it."""
+"""Produce a verified, relocatable macOS bundle and optionally install Dev."""
 import argparse
 import hashlib
 import json
@@ -262,6 +262,11 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/ttt")
     parser.add_argument("--output", type=Path, default=OUTPUT / "standalone")
     parser.add_argument("--development", action="store_true", help="Build a separate Tiptoptyp Dev app with a persistent Blood profile")
+    parser.add_argument("--install-dev", action="store_true", help="Update /Applications/Tiptoptyp Dev.app after verification")
     parser.add_argument("--intel-binary", type=Path)
     opts = parser.parse_args()
-    bundle(opts.binary, opts.output, opts.intel_binary, development=opts.development)
+    if opts.install_dev and not opts.development:
+        parser.error("--install-dev requires --development")
+    built = bundle(opts.binary, opts.output, opts.intel_binary, development=opts.development)
+    if opts.install_dev:
+        subprocess.run(["/usr/bin/xcrun", "swift", ROOT / "blood/install_dev.swift", built, "/Applications"], check=True)
