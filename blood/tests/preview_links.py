@@ -7,6 +7,7 @@ from pathlib import Path
 
 from document import ROOT, configure, workspace, wait_for, EVIDENCE
 from resize import settled
+import preview_pdf_links
 import preview_typst_links
 
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -166,6 +167,7 @@ def check(opts):
 
 if __name__ == "__main__":
     opts = configure(argparse.ArgumentParser())
+    preview_pdf_links.exercise(opts, rotated=opts.interactive)
     preview_typst_links.exercise(opts)
     reveal_unlabelled(opts)
     check(opts)

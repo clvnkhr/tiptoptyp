@@ -10,7 +10,7 @@ struct ProbePosition { x:f32,y:f32,page:u64,left:f32,top:f32,scale:f32 }
 struct HoverProbe { ticket:u64,at:ProbePosition }
 fn Paper.probe_at(p:Paper,x:f32,y:f32) -> Option<ProbePosition> {
     let b=p.links.bounds
-    if !p.painted || p.geom.held || !covers(b,x,y) || p.renderer=="Image" { return .None }
+    if (!p.painted && !p.asset) || p.geom.held || !covers(b,x,y) || p.renderer=="Image" { return .None }
     for i in 0..std.num.min(p.visible.len(),8u64) {
         let v:view VisiblePage=p.visible[i]
         if covers(v.box,x-b.x,y-b.y) && v.scale>0.0 {
@@ -22,7 +22,7 @@ fn Paper.probe_at(p:Paper,x:f32,y:f32) -> Option<ProbePosition> {
 fn Paper.probe(mut p:Paper,x:f32,y:f32,mut serial:u64) -> Option<LinkInput> {
     if p.links.showing() || p.links.index is .Failed { return .None }
     let at=p.probe_at(x,y)?
-    if p.links.pages.any({ row=>row.request.index+1==at.page }) &&
+    if p.painted && p.links.pages.any({ row=>row.request.index+1==at.page }) &&
         (p.links.equations.ready(at.page) || p.links.at(x,y).is_some()) { return .None }
     if p.links.hover is .Warming(w) && w.at.page==at.page {
         p.links.hover=.Warming(HoverProbe {ticket:w.ticket,at})
@@ -83,4 +83,26 @@ test "one stationary hover can use a cold page, but not after departure, expiry 
     assert p.links.accepts(3,0) && !p.links.accepts(3,1) && !p.links.accepts(2,0)
     assert p.links.dismiss() && !p.links.dismiss() && !p.links.accepts(3,0)
     assert p.probe(150.0,74.0,mut serial).is_none()
+}
+
+test "standalone hover waits across first paint and rejects a previous PDF's page reply" {
+    let p=Paper {asset:true,renderer:"PDFium",sizes:[PageSize {w:360.0,h:480.0}],
+        visible:[VisiblePage {page:1,box:rect(0.0,0.0,360.0,480.0),scale:1.0}]}
+    p.links.bounds=rect(30.0,20.0,360.0,480.0)
+    let serial=0u64
+    assert p.probe(70.0,50.0,mut serial) is .Some(.Wait(1))
+    assert !p.begin_probe(1) && p.links.hover is .Looking(_)
+    p.painted=true
+    let request=LinkRequest {token:3,index:0,asset:true}
+    p.links.loading=.Some(request)
+    assert !p.links.admit(LinkRequest {token:1,index:0,asset:true},"[]")
+    let target=PdfLink {page:1,y:410.0,anchor:"",url:"",left:30.0,top:20.0,width:40.0,height:18.0}
+    let items:Vec<PdfLink>=[target.clone()]
+    assert p.links.admit(request,std.json.encode(items))
+    p.links.visible.push(LinkArea {id:LinkId {token:3,slot:0},box:rect(60.0,40.0,40.0,18.0),reader:true})
+    p.finish_probe()
+    assert p.links.accepts(1,0)
+    p.follow_destination(target)
+    assert !p.links.accepts(1,0) && p.reveal is .Some(area) && area.y==410.0
+    assert !p.begin_probe(1) && p.links.hover is .Idle
 }

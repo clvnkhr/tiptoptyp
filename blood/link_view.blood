@@ -137,6 +137,15 @@ fn Paper.draw_link(mut p:Paper,mut frame:Frame,theme:Theme,bg:Vec<u64>,fg:Vec<u6
     // arrives. Quantize zoom so wheel ticks do not each enqueue a page.
     let detail=if c.view.width<0.4 { 3.0f32 } else if c.view.width<0.84 { 2.0f32 } else { 1.0f32 }
     let (image,ready)=p.page_texture(i,rect(0.0,0.0,v.w*detail,full*detail),bg,fg,mut host,c.ticket)
+    if p.asset && ready && !c.ready && p.reader_point(c.target) is .Some(at) {
+        // Apply the destination page's transform to every new card, even
+        // on a texture cache hit. Preserve relative pan on a detail upgrade.
+        let old=c.home.top
+        c.home.top=at.y/p.sizes[i].h-0.35*c.home.height
+        c.home.limit()
+        c.view.top+=c.home.top-old
+        c.view.limit()
+    }
     c.ready=ready
     let sw=theme.swatches()
     let rim=Sheet { bounds:b,overlay:true }

@@ -1884,6 +1884,21 @@ new document edition clears the hover. A citation heading resolves its
 key against current project source and bibliography buffers on click.
 It never treats PDF strings as filenames.
 
+A directly opened PDF owns its own link catalog and deadline, even if
+there is no compiled preview. A pointer arriving before first paint can
+enter Warming. Looking waits for the matching geometry and annotation
+reply. PDFium maps the printed page through its crop box and rotation.
+Exact hits take priority over the narrow margin around small internal
+links. A local GoTo or a fragment naming a page or destination can open
+a card. Remote GoTo actions never supply a page in this document.
+
+The reader highlights the active anchor while Waiting or Open. Its card
+and heading navigate within the PDF without resolving a project label or
+source file. The destination page's transform travels with the accepted
+card raster, so different links can reuse one texture with independent
+positions. Enumerating a contents page never loads each target page.
+Dismissal, tab replacement and scrolling cancel the pending hover.
+
 Tinymist starts with a cold annotation index. A pointer over a rendered
 page enters Warming. A matching deadline enters Looking and shares
 Find and Outline’s PDF for that generation. A second move is unnecessary.

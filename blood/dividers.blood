@@ -14,7 +14,10 @@ fn resize_cursor(h:Hot) -> ui.PointerCursor {
 }
 fn Screen.grip_hover(mut s:Screen,kind:str,hit:Option<Hot>) needs { ui.WindowHost } {
     if kind!="up" && s.stage.down.is_some() { return }
-    let cursor=if hit is .Some(h) { resize_cursor(h) } else { ui.PointerCursor.Default }
+    let cursor=if hit is .Some(h) {
+        if h.name=="asset" && s.asset.links.at(s.stage.x,s.stage.y) is .Some(link) && link.reader { ui.PointerCursor.Pointer }
+        else { resize_cursor(h) }
+    } else { ui.PointerCursor.Default }
     let name:view str=if cursor!=.Default && hit is .Some(h) { h.name } else { "" }
     if s.resize_hover==name { return }
     s.resize_hover=name.to_owned()

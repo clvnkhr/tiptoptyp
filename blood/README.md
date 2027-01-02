@@ -1219,7 +1219,13 @@ preview shares the private PDF index used by Find and Outline. Scroll
 in the card to zoom, drag to pan, double-click to fit, or press Escape
 to close. Click the page number to navigate the preview.
 
-A matching label shows its reference count. Click the label to jump to
+A PDF opened on its own uses the links embedded in the file. Hover over
+a linked reference, footnote or contents entry to see the destination.
+Click the printed link, the card heading or the page number to go there.
+This works without a TeX or Typst file. A printed reference without a
+link annotation has no destination to preview.
+
+In a compiled preview, a matching label shows its reference count. Click the label to jump to
 its source. A hyperref citation heading opens a unique BibTeX entry in
 the project. Links with an ambiguous target keep page navigation. Web
 addresses appear as text without making a network request.

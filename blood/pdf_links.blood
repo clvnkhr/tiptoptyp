@@ -1,9 +1,16 @@
 namespace tiptoptyp
 
+@derive(std.Json,Copy)
+struct PdfPoint { x:f32,y:f32 }
+@derive(std.Json,Copy)
+struct PdfTransform { a:f32,b:f32,c:f32,d:f32,tx:f32,ty:f32 }
+fn PdfTransform.apply(m:PdfTransform,p:PdfPoint) -> PdfPoint {
+    PdfPoint {x:m.a*p.x+m.c*p.y+m.tx,y:m.b*p.x+m.d*p.y+m.ty}
+}
 @derive(std.Json)
 struct PdfLink {
     page:u64,y:f32,anchor:str,url:str,left:f32,top:f32,width:f32,height:f32,target_w:f32=0.0,target_h:f32=0.0
-    target_x:f32=0.0,positioned:bool=false,tag:u64=0
+    target_x:f32=0.0,positioned:bool=false,tag:u64=0,location:Option<PdfPoint>=.None
 }
 fn citation_anchor(name:str) -> str {
     let .Ok(id)=try name.strip_prefix("cite.") else { return "" }
@@ -29,7 +36,7 @@ struct LinkPage { request:LinkRequest,items:Vec<PdfLink> }
 @derive(Copy,Eq)
 struct LinkId { token:u64,slot:u64 }
 @derive(Copy)
-struct LinkArea { id:LinkId,box:ui.Rect,equation:bool=false }
+struct LinkArea { id:LinkId,box:ui.Rect,equation:bool=false,reader:bool=false }
 struct LinkCatalog {
     bounds:ui.Rect=blank()
     index:AnnotationIndex=.Cold
@@ -58,8 +65,32 @@ fn LinkCatalog.lookup(c:LinkCatalog,id:LinkId) -> Option<PdfLink> {
     .None
 }
 fn LinkCatalog.at(c:LinkCatalog,x:f32,y:f32) -> Option<LinkArea> {
-    for h in c.visible { if covers(h.box,x,y) { return .Some(h) } }
-    .None
+    // At fit width a superscript may be only a few points tall. Only
+    // extend internal PDF targets. Exact hits always win over nearby ink.
+    let closest:Option<LinkArea>=.None
+    let distance=6.25f32
+    for h in c.visible {
+        if covers(h.box,x,y) { return .Some(h) }
+        if !h.reader { continue }
+        let dx=x-std.num.clamp(x,h.box.x,h.box.right())
+        let dy=y-std.num.clamp(y,h.box.y,h.box.bottom())
+        let d=dx*dx+dy*dy
+        if d<distance { closest=.Some(h);distance=d }
+    }
+    closest
+}
+fn LinkCatalog.indicated(c:LinkCatalog) -> Option<LinkId> {
+    match c.hover { .Waiting(w)=>.Some(w.id),.Open(card)=>.Some(card.id),_=>.None }
+}
+fn LinkCatalog.mark_reader(c:LinkCatalog,mut sheet:Sheet,color:ui.Color) {
+    let .Some(id)=c.indicated() else { return }
+    for h in c.visible {
+        if !h.reader || h.id!=id { continue }
+        let r=rect(h.box.x-c.bounds.x,h.box.y-c.bounds.y,h.box.w,h.box.h)
+        sheet.fill(r,color.with_alpha(0.12),3.0)
+        sheet.fill(rect(r.x,r.bottom()-1.5,r.w,1.5),color.with_alpha(0.78),0.75)
+        return
+    }
 }
 fn expose_links(mut pages:Vec<LinkPage>,mut visible:Vec<LinkArea>,v:VisiblePage,b:ui.Rect,mut frame:Frame,prefix:str) {
     let .Some(slot)=pages.find_index({ row=>row.request.index+1==v.page }) else { return }
@@ -73,7 +104,7 @@ fn expose_links(mut pages:Vec<LinkPage>,mut visible:Vec<LinkArea>,v:VisiblePage,
         let top=std.num.max(b.y,y)
         let r=rect(left,top,std.num.min(b.right(),x+item.width*v.scale)-left,std.num.min(b.bottom(),y+item.height*v.scale)-top)
         if r.w<=0.0 || r.h<=0.0 { continue }
-        visible.push(LinkArea { id:LinkId { token:page.request.token,slot:i },box:r,equation:item.tag>0 })
+        visible.push(LinkArea { id:LinkId { token:page.request.token,slot:i },box:r,equation:item.tag>0,reader:page.request.asset && item.page>0 })
         // Automation sees the exact ink target. Pointer input is routed
         // by the paper hit above it, including context clicks.
         frame.hit(r,"$prefix.link.${item.kind()}","",item.anchor)
@@ -122,4 +153,16 @@ test "PDF destination identity separates a citation from a numbered section" {
     assert !c.admit(LinkRequest { token:16,index:0,asset:false },"[]")
     assert c.admit(r,"[]")
     assert !c.admit(r,"[]") && c.pages.len()==1
+}
+
+test "reader links allow a narrow margin, preferring exact hits and the nearest annotation" {
+    let a=LinkArea { id:LinkId {token:1,slot:0},box:rect(42.0,50.0,8.0,6.0),reader:true }
+    let b=LinkArea { id:LinkId {token:1,slot:1},box:rect(42.0,58.0,8.0,6.0),reader:true }
+    let c=LinkCatalog {visible:[a,b]}
+    assert c.at(44.0,48.0) is .Some(first) && first.id==a.id
+    assert c.at(44.0,57.5) is .Some(near) && near.id==b.id
+    assert c.at(44.0,58.3) is .Some(second) && second.id==b.id
+    assert c.at(44.0,47.0).is_none()
+    c.visible[0].reader=false
+    assert c.at(44.0,48.0).is_none()
 }

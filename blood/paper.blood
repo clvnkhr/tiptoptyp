@@ -5,6 +5,7 @@ struct PageSize { w:f32,h:f32 }
 @derive(std.Json)
 struct Raster { shared_paper:bool=false,asset:bool=false,card:u64=0,index:u64,width:u64,height:u64,token:u64,bg:Vec<u64>,fg:Vec<u64> }
 struct PageImage {
+    projection:Option<PdfTransform>=.None
     card:bool=false
     index:u64
     width:u64
@@ -306,7 +307,7 @@ fn Paper.upload(mut p:Paper,job:Raster,mut host:ui.Window) -> ui.ImageId needs {
     if p.renderer=="Image" { p.picture.prepare(mut pixels.view_of_mut(),host.mode is .Headless { .. }) }
     host.upload_image(pixels.view_of(),job.width,job.height)
 }
-fn Paper.texture(mut p:Paper,token:u64,mut host:ui.Window) -> bool needs { Platform,ui.WindowHost } {
+fn Paper.texture(mut p:Paper,token:u64,mut host:ui.Window,metadata:str="") -> bool needs { Platform,ui.WindowHost } {
     let .Some(job)=p.take_raster(token) else {
         Platform.discard_frame(token)
         return true
@@ -324,12 +325,16 @@ fn Paper.texture(mut p:Paper,token:u64,mut host:ui.Window) -> bool needs { Platf
             }
         }
     }
-    p.pixels.push(PageImage { card:job.card!=0,index:job.index,width:job.width,height:job.height,texture })
+    let projection:Option<PdfTransform>=.None
+    if p.asset && job.card!=0 && !texture.is_none() && (try std.json.decode<PdfTransform>(metadata)) is .Ok(m) {
+        projection=.Some(m)
+    }
+    p.pixels.push(PageImage { card:job.card!=0,index:job.index,width:job.width,height:job.height,texture,projection })
     !texture.is_none()
 }
-fn Screen.raster(mut s:Screen,token:u64) needs { Platform,ui.WindowHost } {
+fn Screen.raster(mut s:Screen,token:u64,metadata:str) needs { Platform,ui.WindowHost } {
     let ok=true
-    if token%2==1 { ok=s.asset.texture(token,mut s.stage.host) }
+    if token%2==1 { ok=s.asset.texture(token,mut s.stage.host,metadata) }
     else if std.mem.replace(mut s.popout,.None) is .Some(win) {
         ok=s.paper.texture(token,mut win.stage.host)
         win.stage.dirty=true
@@ -483,6 +488,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     overlay.stroke(rect(0.0,0.0,box.w,box.h),theme.ink("accent").with_alpha(if focused { 1.0 } else { 0.85 }))
     p.track_equations(refs)
     p.index_links(box,mut frame,mut sequence)
+    if p.asset { p.links.mark_reader(mut overlay,theme.ink("accent")) }
     frame.hit(box,if p.asset { "asset" } else { "preview" })
     overlay.scroll_track(mut frame,rect(box.w-16.0,0.0,16.0,box.h),p.max_scroll,p.scroll,box.h,.Paper(p.asset))
     frame.sheets.push(move overlay)
@@ -496,10 +502,36 @@ fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
     }
     .None
 }
+fn Paper.reader_point(p:Paper,target:PdfLink) -> Option<PdfPoint> {
+    let point=target.location?
+    for image in p.pixels {
+        if image.current && image.card && image.index+1==target.page && image.projection is .Some(m) {
+            let at=m.apply(point)
+            if at.x.is_finite() && at.y.is_finite() { return .Some(at) }
+        }
+    }
+    .None
+}
+fn Paper.follow_destination(mut p:Paper,target:PdfLink) {
+    if target.page==0 || target.page>p.sizes.len() { return }
+    p.jump_to(target.page,true)
+    if !p.asset { return }
+    let size:view PageSize=p.sizes[target.page-1]
+    let at=p.reader_point(target) ?? PdfPoint {x:target.target_x,y:target.y}
+    if at.y>0.0 {
+        let x=if target.positioned { std.num.clamp(at.x,0.0,size.w) } else { size.w*0.5 }
+        p.reveal=.Some(HitBox {x,y:std.num.min(at.y,size.h),w:0.0,h:0.0})
+    }
+}
 fn Screen.paper_click(mut s:Screen,asset:bool,x:f32,y:f32,mods:u64) needs { Platform } {
     s.set_preview_focus(asset,.Canvas)
     if s.reading_asset() {
-        if s.asset.point(x,y) is .Some(point) { let _=s.asset.pdf_click(point);s.stage.dirty=true }
+        let b=s.asset.links.bounds
+        if s.asset.links.at(x+b.x,y+b.y) is .Some(hit) && hit.reader &&
+            s.asset.links.lookup(hit.id) is .Some(target) {
+            s.asset.follow_destination(target)
+            s.stage.dirty=true
+        } else if s.asset.point(x,y) is .Some(point) { let _=s.asset.pdf_click(point);s.stage.dirty=true }
         return
     }
     s.document_click(x,y,mods)

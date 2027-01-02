@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 @derive(Copy,Eq)
 enum LinkPart { None,Body,Viewer,Heading,Page,Close }
-enum LinkInput { Pass,Closed,Handled,Wait(u64),Page(u64),Source(PaperPoint),Citation(str),Label(LinkLabel),File(u64) }
+enum LinkInput { Pass,Closed,Handled,Wait(u64),Page(PdfLink),Source(PaperPoint),Citation(str),Label(LinkLabel),File(u64) }
 fn LinkCard.part(c:LinkCard,x:f32,y:f32) -> LinkPart {
     if !covers(c.outer,x,y) { return .None }
     if covers(c.viewer,x,y) { return .Viewer }
@@ -51,13 +51,13 @@ fn LinkCatalog.pointer(mut c:LinkCatalog,kind:str,x:f32,y:f32,allowed:bool,mut s
         } else if kind=="up" {
             if view.pressed==part {
                 if part==.Close { return .Handled }
-                if part==.Page { return .Page(view.target.page) }
+                if part==.Page { return .Page(view.target.clone()) }
                 if part==.Heading {
                     return match view.heading {
                         .Label {target,..}=>.Label(target),
                         .Citation(key)=>.Citation(key.clone()),
                         .Source(point)=>.Source(point.clone()),
-                        .Destination=>.Page(view.target.page),
+                        .Destination=>.Page(view.target.clone()),
                     }
                 }
                 if part==.Viewer {
@@ -97,6 +97,7 @@ fn Paper.link_pointer(mut p:Paper,kind:str,x:f32,y:f32,allowed:bool,mut sequence
     p.links.pointer(kind,x,y,allowed,mut sequence,ready)
 }
 fn Screen.link_input(mut s:Screen,asset:bool,kind:str,x:f32,y:f32,allowed:bool) -> bool needs { Platform } {
+    let previous:Option<LinkId>=if asset { s.asset.links.indicated() } else { .None }
     let action=if asset { s.asset.link_pointer(kind,x,y,allowed,mut s.link_serial) }
         else { s.paper.link_pointer(kind,x,y,allowed,mut s.link_serial) }
     if action is .Closed && kind=="move" && allowed {
@@ -106,6 +107,7 @@ fn Screen.link_input(mut s:Screen,asset:bool,kind:str,x:f32,y:f32,allowed:bool) 
         action=if asset { s.asset.link_pointer(kind,x,y,allowed,mut s.link_serial) }
             else { s.paper.link_pointer(kind,x,y,allowed,mut s.link_serial) }
     }
+    if asset && previous!=s.asset.links.indicated() { s.stage.dirty=true }
     match move action {
         .Pass=>return false,
         .Closed=>{ s.preview_dirty();return false },
@@ -127,9 +129,9 @@ fn Screen.link_input(mut s:Screen,asset:bool,kind:str,x:f32,y:f32,allowed:bool) 
             s.refs.data.entry==.Some(Key {owner:s.paper.owner,revision:s.paper.revision}) {
             s.emit("directory.goto","preview",l.slot,0,l.ticket)
         },
-        .Page(page)=>{
-            if asset { s.asset.jump_to(page,true) }
-            else { s.emit("preview.manual");s.paper.jump_to(page,true) }
+        .Page(target)=>{
+            if asset { s.asset.follow_destination(target) }
+            else { s.emit("preview.manual");s.paper.follow_destination(target) }
         },
     }
     s.preview_dirty()

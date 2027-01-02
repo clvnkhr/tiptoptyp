@@ -42,6 +42,9 @@ typedef struct {
     void *(*named)(void *, int, void *, long *);
     int (*enumerate)(void *, int *, void **);
     int (*linkRect)(void *, TTLinkRectangle *);
+    int (*deviceToPage)(void *, int, int, int, int, int, int, int, double *, double *);
+    unsigned long (*view)(void *, unsigned long *, float *);
+    unsigned long (*actionType)(void *);
     int (*location)(void *, int *, int *, int *, float *, float *, float *);
     void * (*link)(void *, double, double);
     void * (*linkDest)(void *, void *);
@@ -101,6 +104,9 @@ BOOL TTPDFReady(void) {
         if (!(pdf.named = dlsym(lib,"FPDF_GetNamedDest"))) return;
         if (!(pdf.enumerate = dlsym(lib,"FPDFLink_Enumerate"))) return;
         if (!(pdf.linkRect = dlsym(lib,"FPDFLink_GetAnnotRect"))) return;
+        if (!(pdf.deviceToPage = dlsym(lib,"FPDF_DeviceToPage"))) return;
+        if (!(pdf.view = dlsym(lib,"FPDFDest_GetView"))) return;
+        if (!(pdf.actionType = dlsym(lib,"FPDFAction_GetType"))) return;
         if (!(pdf.location = dlsym(lib,"FPDFDest_GetLocationInPage"))) return;
         if (!(pdf.link = dlsym(lib,"FPDFLink_GetLinkAtPoint"))) return;
         if (!(pdf.linkDest = dlsym(lib,"FPDFLink_GetDest"))) return;
@@ -303,11 +309,32 @@ static void pageColors(uint8_t *p, int w, int h, TTDict spec) {
     }
 }
 
+// Use PDFium's own page transform in both directions. Sample the unit
+// viewport, so pointer motion and annotation edges retain sub-point precision
+// even on pages with a non-zero crop origin or an inherited /Rotate.
+static CGAffineTransform viewToPage(void *page, double width, double height) {
+    double x, y, rightX, rightY, bottomX, bottomY;
+    if (!pdf.deviceToPage(page,0,0,1,1,0,0,0,&x,&y) ||
+        !pdf.deviceToPage(page,0,0,1,1,0,1,0,&rightX,&rightY) ||
+        !pdf.deviceToPage(page,0,0,1,1,0,0,1,&bottomX,&bottomY))
+        return CGAffineTransformMake(1,0,0,-1,0,height);
+    return CGAffineTransformMake((rightX-x)/width,(rightY-y)/width,
+                                 (bottomX-x)/height,(bottomY-y)/height,x,y);
+}
+
 // A zoomed page can occupy 72 MB. Give each PDF scratch surface its own
 // mapping so the last owner releases it even after a cancelled upload.
-static NSData *pdfPixels(TTArchive *a, TTDict spec, NSUInteger index, int w, int h) {
+static NSData *pdfPixels(TTArchive *a, TTDict spec, NSUInteger index, int w, int h, NSString **projection) {
     void *page = pdf.page(a.doc,(int)(a.firstPage+index));
     if (!page) return nil;
+    // Carry the destination's own crop and rotation with the card pixels.
+    // A contents page can name hundreds of pages. Never load those pages
+    // just to enumerate its links.
+    if (projection) {
+        TTDict size = a.pages[index];
+        CGAffineTransform m = CGAffineTransformInvert(viewToPage(page,[size[@"w"] doubleValue],[size[@"h"] doubleValue]));
+        *projection = TTJSON(@{@"a":@(m.a),@"b":@(m.b),@"c":@(m.c),@"d":@(m.d),@"tx":@(m.tx),@"ty":@(m.ty)});
+    }
     NSUInteger length = (NSUInteger)w*h*4;
     void *rgba = mmap(NULL,length,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
     if (rgba == MAP_FAILED) {
@@ -363,12 +390,12 @@ static void clearPageMatte(uint8_t *p, int w, int h) {
     }
 }
 
-static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
+static NSData *raster(TTArchive *a, TTDict spec, NSData *png, NSString **projection) {
     int w = [spec[@"width"] intValue], h = [spec[@"height"] intValue];
     NSUInteger index = [spec[@"index"] unsignedIntegerValue];
     if (!a || a.retired || (!png && index >= a.pages.count) || w < 1 || h < 1 ||
         w > 8192 || h > 8192 || (int64_t)w*h > 18000000) return nil;
-    if (!a.image && !png) return a.doc ? pdfPixels(a,spec,index,w,h) : nil;
+    if (!a.image && !png) return a.doc ? pdfPixels(a,spec,index,w,h,projection) : nil;
     NSMutableData *pixels = [NSMutableData dataWithLength:(NSUInteger)w*h*4];
     BOOL shared=png && [spec[@"shared_paper"] boolValue];
     if (png && !shared) memset(pixels.mutableBytes,255,pixels.length);
@@ -567,8 +594,8 @@ static NSString *requestThumbnail(TTContext *w, TTDict spec, TTArchive *linked) 
             width = MAX(1,lround(x*scale));
             height = MAX(1,lround(y*scale));
             TTDict params = @{@"width":@(width),@"height":@(height)};
-            if (image) pixels = raster(a,params,nil);
-            else dispatch_sync(renderQueue(), ^{ if (active()) pixels = raster(a,params,nil); });
+            if (image) pixels = raster(a,params,nil,NULL);
+            else dispatch_sync(renderQueue(), ^{ if (active()) pixels = raster(a,params,nil,NULL); });
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             TTContext *host = target;
@@ -644,7 +671,8 @@ static NSString *linkURL(TTArchive *a, void *action, BOOL allowLocal) {
     NSString *url = [NSString stringWithUTF8String:path];
     if (!url.length || url.length>2048 || [url rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound) return @"";
     if ([url hasPrefix:@"https://"] || [url hasPrefix:@"http://"]) return url;
-    if (!allowLocal || [url hasPrefix:@"//"] || [url hasPrefix:@"?"] || [url hasPrefix:@"#"] || [url containsString:@"\\"]) return @"";
+    if ([url hasPrefix:@"#"]) return url;
+    if (!allowLocal || [url hasPrefix:@"//"] || [url hasPrefix:@"?"] || [url containsString:@"\\"]) return @"";
     NSString *scheme = [NSURLComponents componentsWithString:url].scheme;
     return !scheme.length || [url hasPrefix:@"file:///"] ? url : @"";
 }
@@ -752,11 +780,44 @@ static NSArray *pageEquationTags(TTArchive *a, NSUInteger index, uint64_t ticket
     return tags;
 }
 
+// PDFium action and destination modes from fpdf_doc.h.
+enum { TTGoTo = 1, TTURI = 3, TTFitH = 3, TTFitR = 5, TTFitBH = 7 };
+
+// Resolve only actions within this archive. In particular a remote GoTo
+// can carry an apparently valid page number belonging to a different PDF.
+static int linkTarget(TTArchive *a, void *link, BOOL allowLocal, void **destination, NSString **url) {
+    void *action = pdf.action(link);
+    unsigned long type = action ? pdf.actionType(action) : 0;
+    if (action && type!=TTGoTo && type!=TTURI) return -1;
+    void *dest = pdf.linkDest(a.doc,link);
+    if (!dest && type == TTGoTo) dest = pdf.actionDest(a.doc,action);
+    if (!dest && type == TTURI) {
+        NSString *path = linkURL(a,action,allowLocal);
+        if (![path hasPrefix:@"#"]) { *url = path; return -1; }
+        NSString *fragment = [[path substringFromIndex:1] componentsSeparatedByString:@"&"].firstObject;
+        if ([fragment hasPrefix:@"page="]) {
+            NSString *number = [fragment substringFromIndex:5];
+            if (!number.length || number.length>6 || strspn(number.UTF8String,"0123456789")!=number.length) return -1;
+            NSInteger n = number.integerValue;
+            return n>0 && n<=(NSInteger)a.pages.count ? (int)n-1 : -1;
+        }
+        if ([fragment hasPrefix:@"nameddest="]) fragment = [fragment substringFromIndex:10];
+        NSString *name = fragment.stringByRemovingPercentEncoding;
+        if (!name.length || [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound) return -1;
+        dest = pdf.byName(a.doc,name.UTF8String);
+    }
+    int target = dest ? pdf.target(a.doc,dest) : -1;
+    if (target<0 || (NSUInteger)target>=a.pages.count) return -1;
+    *destination = dest;
+    return target;
+}
+
 static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
     if (!a.doc || a.retired || index >= a.pages.count) return @[];
     void *page = pdf.page(a.doc,(int)index);
     if (!page) return @[];
     double width = [a.pages[index][@"w"] doubleValue], height = [a.pages[index][@"h"] doubleValue];
+    CGAffineTransform toView = CGAffineTransformInvert(viewToPage(page,width,height));
     NSMutableArray *rows = [NSMutableArray array];
     int cursor = 0;
     for (int i = 0; i < 512 && !a.retired; ++i) {
@@ -764,35 +825,44 @@ static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
         if (!pdf.enumerate(page,&cursor,&link) || !link) break;
         TTLinkRectangle r = {};
         if (!pdf.linkRect(link,&r) || !isfinite(r.left) || !isfinite(r.right) || !isfinite(r.top) || !isfinite(r.bottom)) continue;
-        double left = MAX(0, MIN(r.left,r.right)), right = MIN(width, MAX(r.left,r.right));
-        double top = MAX(0, height-MAX(r.top,r.bottom)), bottom = MIN(height, height-MIN(r.top,r.bottom));
+        CGPoint start = CGPointApplyAffineTransform(CGPointMake(r.left,r.top),toView);
+        CGPoint end = CGPointApplyAffineTransform(CGPointMake(r.right,r.bottom),toView);
+        double left = MAX(0, MIN(start.x,end.x)), right = MIN(width, MAX(start.x,end.x));
+        double top = MAX(0, MIN(start.y,end.y)), bottom = MIN(height, MAX(start.y,end.y));
         if (left >= right || top >= bottom) continue;
-        void *dest = pdf.linkDest(a.doc,link);
-        void *action = pdf.action(link);
-        if (!dest && action) dest = pdf.actionDest(a.doc,action);
+        void *dest = NULL;
         NSString *anchor = @"", *url = @"";
-        int target = -1;
+        int target = linkTarget(a,link,YES,&dest,&url);
+        if (target<0 && !url.length) continue;
         double y = 0, pointX = 0;
+        TTDict location = nil;
         BOOL positioned = NO;
         if (dest) {
-            target = pdf.target(a.doc,dest);
-            if (target < 0 || (NSUInteger)target >= a.pages.count) continue;
             anchor = destinationName(a,dest);
             int hx = 0, hy = 0, hz = 0;
             float x = 0, base = 0, z = 0;
             double h = [a.pages[target][@"h"] doubleValue];
             if (pdf.location(dest,&hx,&hy,&hz,&x,&base,&z) && hy && isfinite(base)) {
-                y = MAX(0, MIN(h,h-base));
                 positioned = hx && isfinite(x) && x >= 0 && x <= [a.pages[target][@"w"] doubleValue] && base >= 0 && base <= h;
                 if (positioned) pointX = x;
+                location = @{@"x":@(hx && isfinite(x) ? x : 0), @"y":@(base)};
+            } else {
+                unsigned long n = 0;
+                float params[4] = {};
+                unsigned long mode = pdf.view(dest,&n,params);
+                if ((mode==TTFitH || mode==TTFitBH) && n==1 && isfinite(params[0])) {
+                    base = params[0];
+                    location = @{@"x":@0, @"y":@(base)};
+                } else if (mode==TTFitR && n==4 && isfinite(params[0]) && isfinite(params[3])) {
+                    base = params[3];
+                    location = @{@"x":@(params[0]), @"y":@(base)};
+                } else base = h;
             }
-        } else {
-            url = linkURL(a,action,YES);
-            if (!url.length || url.length>2048) continue;
+            if (isfinite(base)) y = MAX(0, MIN(h,h-base));
         }
         TTDict size = target >= 0 ? a.pages[target] : nil;
         [rows addObject:@{@"page":@(target+1),@"y":@(y),@"anchor":anchor,@"url":url,
-            @"target_x":@(pointX),@"positioned":@(positioned),@"target_w":size[@"w"] ?: @0,@"target_h":size[@"h"] ?: @0,
+            @"location":location ?: NSNull.null,@"target_x":@(pointX),@"positioned":@(positioned),@"target_w":size[@"w"] ?: @0,@"target_h":size[@"h"] ?: @0,
             @"left":@(left),@"top":@(top),@"width":@(right-left),@"height":@(bottom-top)}];
     }
     pdf.releasePage(page);
@@ -805,13 +875,14 @@ static NSString *readLink(TTArchive *a, TTDict spec) {
     void *page = pdf.page(a.doc,index);
     if (!page) return @"";
     NSString *value = @"";
-    void *at = pdf.link(page,[spec[@"x"] doubleValue],[a.pages[index][@"h"] doubleValue]-[spec[@"y"] doubleValue]);
+    TTDict size = a.pages[index];
+    CGPoint point = CGPointMake([spec[@"x"] doubleValue],[spec[@"y"] doubleValue]);
+    point = CGPointApplyAffineTransform(point,viewToPage(page,[size[@"w"] doubleValue],[size[@"h"] doubleValue]));
+    void *at = pdf.link(page,point.x,point.y);
     if (at) {
-        void *dest = pdf.linkDest(a.doc,at);
-        void *action = pdf.action(at);
-        if (!dest && action) dest = pdf.actionDest(a.doc,action);
-        if (dest) value = @(pdf.target(a.doc,dest)+1).stringValue;
-        else if (action) value = linkURL(a,action,NO);
+        void *dest = NULL;
+        int target = linkTarget(a,at,NO,&dest,&value);
+        if (target>=0) value = @(target+1).stringValue;
     }
     pdf.releasePage(page);
     return value;
@@ -898,7 +969,7 @@ static void requestPicture(TTContext *w, TTArchive *a, TTDict data) {
             return;
         }
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-            NSData *pixels = a.retired ? nil : raster(a,data,nil);
+            NSData *pixels = a.retired ? nil : raster(a,data,nil,NULL);
             dispatch_async(dispatch_get_main_queue(),^{
                 a.stopDecode = nil;
                 a.picture = pixels;
@@ -1057,12 +1128,14 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         TTArchive *doc = [data[@"card"] unsignedLongLongValue] != 0 && a.index ? a.index : a;
         NSData *png = doc.images[data[@"index"]];
         dispatch_async(renderQueue(),^{ @autoreleasepool {
-            NSData *texture = raster(doc,data,png);
+            NSString *projection = nil;
+            BOOL readerCard = asset && [data[@"card"] unsignedLongLongValue]!=0;
+            NSData *texture = readerCard ? raster(doc,data,png,&projection) : raster(doc,data,png,NULL);
             dispatch_async(dispatch_get_main_queue(),^{
                 TTContext *ctx = owner;
                 if (!ctx || a != (asset ? ctx.assetArchive : ctx.archive) || a.retired) return;
                 if (texture && ctx.frames.count < 16) ctx.frames[token] = texture;
-                TTEnqueue(ctx,@"raster",nil,nil,NSMakeRange(0,0),token.unsignedLongLongValue);
+                TTEnqueue(ctx,@"raster",nil,projection,NSMakeRange(0,0),token.unsignedLongLongValue);
             });
         }});
         return @"ok";

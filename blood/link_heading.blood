@@ -62,7 +62,12 @@ fn LinkCard.caption(c:LinkCard) -> str {
         .Label {title,..}=>title.clone(),
         .Citation(key)=>"$key  ·  Bibliography",
         .Source(_)=>"Reveal in Source",
-        .Destination=>if c.target.anchor.is_empty() { "Go to page ${c.target.page}" } else { c.target.anchor.clone() },
+        .Destination=>{
+            let key=citation_anchor(c.target.anchor)
+            if !key.is_empty() { "Reference · $key" }
+            else if c.target.anchor.is_empty() { "Go to page ${c.target.page}" }
+            else { c.target.anchor.clone() }
+        },
     }
 }
 fn LinkCard.page_button(c:LinkCard) -> ui.Rect {
