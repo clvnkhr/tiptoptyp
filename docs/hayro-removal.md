@@ -13,8 +13,8 @@ reduction; a matched application-size comparison was not performed.
 
 The native regression covers exact RGBA colors, white backgrounds, page rotation,
 invalid inputs, pixel limits, and cancellation at every phase. Pure geometry and
-preflight tests do not need the native library. Native tests run in the existing
-PDFium-equipped CI lane; the environment-driven timing probe is opt-in.
+preflight tests do not need the native library. Run native tests locally with
+PDFium installed. The environment-driven timing probe is opt-in.
 Cancellation cannot interrupt an active native page render. PDFium's existing
 thread-safe binding coordinates thumbnail and document calls.
 

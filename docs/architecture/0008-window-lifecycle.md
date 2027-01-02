@@ -103,8 +103,7 @@ Preview creation uses current native focus, rather than delayed egui focus input
   focus handoff, minimized close/cancel/commit and Settings hide/reopen. It has
   a 20-second internal deadline and the runner has a 45-second external watchdog.
   Missing desktop access, timeout or a missing report fails; none silently pass.
-  The manually selected `native_windows` CI job runs this lane separately from
-  the ordinary headless suite and retains its report.
+  The local runner retains its report in `.tiptoptyp/native-window-tests/`.
 
 These are exhaustive bounded model checks, not a proof about every possible
 OS event sequence. Actual Cmd+Tab keyboard routing, IME/accessibility behavior

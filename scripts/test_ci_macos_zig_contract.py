@@ -1,9 +1,7 @@
-"""Fail early when the pinned Zig build runner cannot link the macOS SDK."""
+"""Fail early when the pinned Zig toolchain cannot link the macOS SDK."""
 import json
 import os
 from pathlib import Path
-from workflows import workflow
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -97,72 +95,11 @@ sys.exit(int(os.environ.get("TTT_ZIG_TEST_BUILD_FAILURE", "0")))
         self.assertFalse(self.receipt.exists())
         self.assertEqual(list(self.scratch.iterdir()), [])
 
-    def test_coverage_retains_output_without_hiding_native_or_coverage_failure(self):
-        steps = workflow()["jobs"]["real-tools"]["steps"]
-        step, = [s for s in steps if "measure-coverage.py" in s.get("run", "")]
-        self.assertEqual(step["shell"], "bash")
-        script = step["run"]
-        project = self.root / "project"
-        sidecars = project / "toolchain/bin"
-        sidecars.mkdir(parents=True)
-        for name in ("typst", "tinymist"):
-            path = sidecars / (name + "-aarch64-apple-darwin")
-            path.write_text("#!/bin/sh\nexit 0\n")
-            path.chmod(0o755)
-        self.write_tool("rustc", 'print("host: aarch64-apple-darwin")')
-        self.write_tool("cargo", 'import os, sys; print("native context output", file=sys.stderr); '
-                        'sys.exit(int(os.environ.get("TTT_NATIVE_STATUS", "0")))')
-        self.write_tool("python3", 'import sys; print("coverage output", file=sys.stderr); sys.exit(31)')
-        for native_status, expected, expected_coverage in [(29, 29, False), (0, 31, True)]:
-            with self.subTest(native_status=native_status):
-                environment = self.environment | {"TTT_NATIVE_STATUS": str(native_status)}
-                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
-                                        cwd=project, env=environment, capture_output=True,
-                                        text=True, check=False)
-                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
-                logs = project / ".tiptoptyp/coverage/latest"
-                self.assertIn("native context output", (logs / "native-context.log").read_text())
-                self.assertEqual((logs / "coverage-run.log").exists(), expected_coverage)
-                if expected_coverage:
-                    self.assertIn("coverage output", (logs / "coverage-run.log").read_text())
-
     def test_successful_compilation_without_executing_libc_is_a_failure(self):
         self.environment["TTT_ZIG_NO_EXECUTION"] = "1"
         result = self.run_preflight()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("libc", result.stderr)
-
-    def test_each_native_build_uses_the_shared_sdk_preflight(self):
-        jobs = workflow()["jobs"]
-        for name in ("rust", "real-tools", "native-windows"):
-            steps = jobs[name]["steps"]
-            setup, = [i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/zig"]
-            builds = []
-            for i, step in enumerate(steps):
-                for line in step.get("run", "").splitlines():
-                    args = shlex.split(line)
-                    if args[:1] == ["cargo"] and next(a for a in args[1:] if not a.startswith("+")) not in {"fmt", "deny", "about"}:
-                        builds.append(i)
-                    if args[:2] == ["sh", "scripts/check-local.sh"]:
-                        builds.append(i)
-            self.assertLess(setup, min(builds), name)
-
-        select, install, verify = workflow("actions/zig/action.yml")["runs"]["steps"]
-        for step in (select, verify):
-            self.assertEqual(step["if"], "runner.os == 'macOS'")
-        self.assertEqual(install["with"]["version"], "0.15.2")
-        self.assertEqual(shlex.split(verify["run"]), ["sh", "scripts/check-macos-zig.sh"])
-        env_file = self.root / "github-env"
-        self.assertEqual(select["env"]["SDK"], "/Applications/Xcode_26.3.app/Contents/Developer")
-        sdk = self.root / "Xcode.app/Contents/Developer"
-        sdk.mkdir(parents=True)
-        command = ["bash", "-e", "-c", select["run"]]
-        env = self.environment | {"GITHUB_ENV": str(env_file), "SDK": str(sdk)}
-        subprocess.run(command, env=env, check=True)
-        self.assertEqual(env_file.read_text().splitlines(), ["DEVELOPER_DIR=" + str(sdk)])
-        sdk.rmdir()
-        self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
-        self.assertEqual(len(env_file.read_text().splitlines()), 1)
 
 
 if __name__ == "__main__":

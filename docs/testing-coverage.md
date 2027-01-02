@@ -41,8 +41,8 @@ node scripts/test-preview-e2e.cjs
 
 The browser lane uses Playwright 1.63.0 with its installed Chromium, or the
 executable supplied by `TIPTOPTYP_TEST_CHROME`. Dependencies are installed outside
-the repository and do not become application dependencies. CI runs both lanes;
-the separate native-window job remains opt-in and requires a working desktop.
+the repository and do not become application dependencies. Run both lanes
+locally. The separate native-window tests require a working desktop.
 
 For coverage, install `cargo-llvm-cov` 0.9.1 and the toolchain's
 `llvm-tools-preview` component, then run:
@@ -58,7 +58,6 @@ required tools or failing assertions fail the run rather than silently skipping.
 The runner clears previous profiles, records a standard-suite baseline, adds the
 requested integration runs, and produces a browsable report in
 `.tiptoptyp/coverage/latest/html/index.html`, with per-file JSON and run metadata.
-CI retains this directory as the `rust-coverage` artifact.
 
 Coverage includes the Rust application and core workspace, including inline unit
 test bodies. Standalone test files, vendored code and build scripts are excluded.
@@ -147,4 +146,4 @@ adapter (7.60%). OS focus, window composition and other unexercised paths still
 need the dedicated desktop lane; these results do not make a completeness claim.
 [Machine-readable results](coverage/2026-09-25.json) retain the source digest,
 commands, tool versions, counts and browser evidence. Full per-file HTML remains
-in the local report directory; CI produces its own artifact for each run.
+in the local report directory.

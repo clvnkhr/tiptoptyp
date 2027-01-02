@@ -1102,11 +1102,10 @@ cargo test --features profiling performance::
 cargo test --manifest-path xtask/Cargo.toml
 ```
 
-CI checks both ordinary and profiling-feature code, including deterministic
-recorder/runner tests. It does not pretend headless tests replace desktop
-measurements. When fixing a performance bug, add a focused invariant test and
-record before/after evidence using this workflow. Investigating individual hot
-paths remains ongoing work, not an unchecked part of the profiling setup.
+`sh scripts/check-local.sh all` checks both ordinary and profiling-feature
+code, including deterministic recorder and runner tests. Measure desktop
+performance separately. When fixing a performance bug, add a focused invariant
+test and record before and after measurements using this workflow.
 
 For the editor's diagnostic refresh path:
 

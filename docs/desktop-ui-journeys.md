@@ -361,10 +361,9 @@ semantic and native evidence.
 
 ## Integration and next steps
 
-The manually dispatched Desktop UI workflow targets a dedicated, logged-in
-self-hosted macOS runner labelled `desktop-ui`. Its host must already have the
-permissions above, and must remain unused while native input is running. It uploads evidence even on failure. It is not automatically
-run against arbitrary pull-request code on a personal desktop.
+Run these journeys locally on a logged-in Mac with the permissions above.
+Leave the desktop idle while native input runs and retain the local evidence
+even on failure.
 
 Before merging a change to a covered interaction, run that journey and report
 its result separately from Rust checks. Where native execution is unavailable,

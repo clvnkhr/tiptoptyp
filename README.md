@@ -333,9 +333,9 @@ third-party obligations.
 
 Run the standard local lanes with `./scripts/check-local.sh all`, or use `fast`,
 `rust` and `features` separately. With no argument it runs the fast script/browser
-lane without building Rust or opening the desktop. GitHub mirrors these local
-commands; it is supplementary validation.
-Native journeys and optional real-tool/model checks remain explicit local commands.
+lane without building Rust or opening the desktop. GitHub Actions runs
+[Blood Scanner](blood/README.md#verify) and the `audit` and `fast` checks.
+Rust builds, coverage, native journeys and real-tool checks run locally.
 
 Run the required checks from the repository root:
 

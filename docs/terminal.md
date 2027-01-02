@@ -124,7 +124,7 @@ The repository's `mise.toml` pins this version; see the
 for mise, Homebrew, and manual installation commands.
 The first Cargo build fetches the pinned Ghostty sources and Zig dependencies.
 For a prefetched build, the sys crate supports `GHOSTTY_SOURCE_DIR` and
-`GHOSTTY_ZIG_SYSTEM_DIR`; use the exact pinned revision. CI installs Zig 0.15.2.
+`GHOSTTY_ZIG_SYSTEM_DIR`. Use the exact pinned revision.
 Native dependency notices are tracked in [licenses](licenses/README.md) and
 included by `cargo xtask generate-notices` in the packaged notices.
 

@@ -14,6 +14,10 @@ Use Python 3.13, Node, a C++20 compiler and Ruby with its standard YAML library.
 With `uv` the audit runs in an isolated environment. Otherwise install
 `scripts/requirements-lint.txt` in a Python environment first.
 
+[GitHub Actions](../.github/workflows/checks.yml) runs [Blood Scanner](../blood/README.md#verify)
+and a separate Ubuntu job for `audit` and `fast`. Rust builds, coverage and
+desktop journeys run locally.
+
 ## Repository lint
 
 Run `sh scripts/check-local.sh audit` before committing. To check a whole
@@ -115,9 +119,9 @@ same toolchain. These are individual paired runs.
 | Three duplicate Open/Save protocol tests and a stale hard-coded journey count | Shared dialog protocol tests; selection/registration and feature assertions remain | Disabled Save, no premature typing, exact path/focus, asset focus exception, failure detection |
 | Math-grid Cancel repeated for every kind | Cancel once per native dialog/language, using the same kind-independent handler | All six kind-specific Apply/Undo bindings and Typst resize remain; draft sessions fall from 13 to 9 |
 | Comment-control Cartesian product repeated across providers | Default combined controls in both language backends, representative custom-channel isolation | Formatter cases 8→5, diagnostic cases 8→5, off/on publication phases 16→10; six custom Settings fields and both actual providers remain |
-| Scripts/browser contracts wait behind Rust setup and repeat across Rust jobs | One local `fast` command owns the complete script/browser corpus; CI optionally mirrors it in an independent job | macOS-specific lock/deletion contracts additionally run on macOS; real tools/browser/native jobs remain separate |
+| Script and browser contracts repeated across Rust jobs | One independent `fast` run on Ubuntu | Run macOS-specific contracts and native tests locally on macOS |
 | Default suite repeated in profiling mode plus a third desktop feature variant | Local `rust` runs the full default suite; `features` strictly compiles combined profiling/desktop code and runs its owned contracts | `performance::` includes recorder and dormant behavior; `desktop_test::tests` covers inspection/geometry; Linux retains its profiling variant |
-| Formatting/policy waits for GUI SDK/package setup | These non-compiling admissions run before native build setup in CI | SDK/linking preflight still precedes every native compile, including delegated local-runner commands |
+| Formatting and policy checks waited for native setup | Local `rust` starts with formatting | Local checks also cover the macOS Zig preflight script |
 
 The shared dialog change removes a **19.2-second syntactic fixed-sleep budget
 across 12 source sites**. Calls/loops can repeat those sites, and readiness still
@@ -177,4 +181,4 @@ does not establish visual composition.
 
 Run `python3 scripts/test-desktop-ui.py --help` to list current selectors.
 The [journey guide](desktop-ui-journeys.md) describes the fixtures and evidence.
-The workflow tests compare the native registry with the parsed CI choices.
+The selector tests check that each registered journey resolves to one implementation.

@@ -625,6 +625,21 @@ returns to the editor.
 
 ## Verify
 
+[GitHub Actions](../.github/workflows/checks.yml) runs [HOL Blood Scanner](https://github.com/hashgraph-online/blood-scanner)
+on the tracked `blood/` package for pushes, pull requests and manual runs.
+High and critical findings fail the job. The run summary includes the score,
+scan coverage and all severities. The workflow does not submit the package to HOL.
+
+To reproduce a scan of the current commit with the scanner version pinned in
+the workflow, run these commands from the repository root. The temporary copy
+keeps local build products and downloaded tools out of the scan.
+
+```sh
+snapshot=$(mktemp -d) &&
+  git archive HEAD blood | tar -x -C "$snapshot" &&
+  blood-scanner scan "$snapshot/blood" --fail-on-severity high
+```
+
 Run `python3 tests/parity.py` to check the feature inventory against the Rust registries.
 Use [the offscreen journey runner](CLI.md#run-a-desktop-journey-without-the-mouse)
 to select desktop checks by name and get a report with the build hashes and logs.

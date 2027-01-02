@@ -1,4 +1,4 @@
-"""Keep CI selectors aligned with the maintained native and detector lanes."""
+"""Exercise the local desktop journey selectors and fixture preparation."""
 import importlib.util
 from contextlib import redirect_stdout
 from io import StringIO
@@ -7,9 +7,7 @@ import os
 import subprocess
 import tempfile
 from unittest.mock import patch
-from workflows import workflow
 from pathlib import Path
-import shlex
 import sys
 import unittest
 
@@ -225,19 +223,6 @@ class UiWorkflowContract(unittest.TestCase):
                 source.write_text('original driver')
                 runner.prepare_native_driver(evidence)
                 self.assertEqual(compile.call_count, 4)
-
-    def test_native_dropdown_exposes_every_registered_choice_exactly_once(self):
-        options = workflow("workflows/desktop-ui.yml")["on"]["workflow_dispatch"]["inputs"]["journey"]
-        self.assertEqual(options["default"], "all")
-        self.assertCountEqual(options["options"], runner.JOURNEY_NAMES)
-
-    def test_independent_fast_lane_and_native_builds_share_the_local_runner(self):
-        jobs = workflow()["jobs"]
-        self.assertNotIn("needs", jobs["fast"])
-        for job, modes in [("fast", ["audit", "fast"]), ("rust", ["rust", "features"])]:
-            commands = [shlex.split(step["run"]) for step in jobs[job]["steps"]
-                        if "run" in step and "check-local.sh" in step["run"]]
-            self.assertEqual(commands, [["sh", "scripts/check-local.sh", mode] for mode in modes])
 
 
 if __name__ == "__main__":

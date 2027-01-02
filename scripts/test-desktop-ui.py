@@ -1239,7 +1239,7 @@ def main():
         if not args.prepare_only and not args.observe_only and selection.intersection(TERMINAL_JOURNEYS):
             import pwd
             shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
-            if Path(shell).resolve() != Path("/bin/zsh"):
+            if Path(shell).resolve() != Path("/bin/zsh").resolve():
                 raise RuntimeError("terminal journey currently requires /bin/zsh so startup files can be isolated with ZDOTDIR")
         result["build_profile"] = "release" if args.release else "debug"
         if args.executable:

@@ -41,8 +41,9 @@ then skips rebinding and attempts texture creation on the wrong context.
 `vendor/glutin` retains the pinned upstream crate and licenses with a focused
 CGL fix: both the current context and attached view must match. A detached view
 returns false. The native regression switches two real OpenGL contexts and
-checks identity after each switch and clear; CI runs it in the macOS real-tools
-job. See [patch provenance](../vendor/glutin/TIPTOPTYP-PATCH.md).
+checks identity after each switch and clear. On macOS, run
+`cargo test --locked -p glutin --lib native_thread_current_context -- --ignored`.
+See [patch provenance](../vendor/glutin/TIPTOPTYP-PATCH.md).
 
 After the patch, two consecutive full gallery runs completed and all 23 PNGs
 validated. Fresh framebuffer captures under `.tiptoptyp/screenshots/agent-review/`

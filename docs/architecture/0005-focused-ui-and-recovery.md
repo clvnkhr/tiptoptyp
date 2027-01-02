@@ -55,14 +55,9 @@ migration or compatibility alias.
 
 ## Automated checks
 
-`.github/workflows/checks.yml` runs formatting, strict Clippy, application/core
-tests, and xtask tests on Linux, macOS, and Windows. A separate macOS job installs
-Poppler, fetches the hash-verified sidecars from the existing manifest, and runs
-the normally ignored real-tool tests. A missing Tinymist executable now fails
-an explicitly requested integration test instead of silently skipping it.
-
-The workflow uses read-only repository permissions and does not retain checkout
-credentials. Runner labels and checkout usage follow the
-[GitHub-hosted runner documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
-Native screenshots remain the proportionate local QA step described in
-`AGENTS.md`; the headless jobs do not claim composed-desktop visual coverage.
+Run the [local Rust checks](../test-feedback-loop.md) for formatting, strict
+Clippy, application and core tests, and xtask tests. Run the
+[real-tool tests](../testing-coverage.md) separately with their dependencies
+installed. GitHub Actions runs Blood Scanner and the script and browser checks
+with read-only repository permissions and no persisted checkout credentials.
+For visual changes, follow the local capture instructions in `AGENTS.md`.

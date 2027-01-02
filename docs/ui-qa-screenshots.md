@@ -267,8 +267,7 @@ Run `python3 scripts/test-native-windows.py` in an unlocked macOS desktop sessio
 This dedicated lane exercises real window ownership, focus, minimize/restore,
 close/cancel/commit and tool-window hide/reopen; it does not use pixel matching.
 The fixture and result are retained under `.tiptoptyp/native-window-tests/`.
-`--prepare-only` creates the app for an external desktop controller. The
-`native_windows` workflow-dispatch input enables the same lane in CI.
+`--prepare-only` creates the app for an external desktop controller.
 
 The runner builds a real app bundle because direct `cargo test` activation can
 be refused by macOS. It fails on absent/incomplete native evidence instead of
