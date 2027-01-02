@@ -14,7 +14,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: all dev run check test fixtures ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools native-scroll-test preview-app dev-app standalone universal-app intel
+.PHONY: all dev run check test fixtures ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools native-scroll-test native-print-test preview-app dev-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_MIN := $(shell cat native/macos.version)
 export ZSTD_SRC INTEL_ZSTD_SRC INTEL_ZSTD_PREFIX ZSTD_PREFIX
@@ -67,6 +67,9 @@ mouse-tools: out/tab-mouse out/desktop-ui-driver
 native-scroll-test: out/native-scroll-test
 	out/native-scroll-test
 out/native-scroll-test: tests/native_scroll.m
+native-print-test: out/native-print-test
+	out/native-print-test
+out/native-print-test: tests/native_print.m
 out/tab-mouse: tests/tab_mouse.swift
 out/desktop-ui-driver: ../scripts/desktop-ui-driver.swift
 out/tab-mouse out/desktop-ui-driver: | out
@@ -76,10 +79,10 @@ window-frame: out/window-frame
 window-input: out/window-input
 out/window-input: tests/window_input.m
 out/window-frame: tests/window_frame.m
-out/window-input out/window-frame out/native-scroll-test: package.lock $(wildcard patches/ui-*.patch) | prepare-ui
+out/window-input out/window-frame out/native-scroll-test out/native-print-test: package.lock $(wildcard patches/ui-*.patch) | prepare-ui
 	xcrun clang -std=c23 -Wall -Wextra -Werror -fobjc-arc -Iout/mac-ui/pkg/ui/mac $(filter %.m,$^) \
 	    out/mac-ui/pkg/ui/mac/metal_mac.m out/mac-ui/pkg/ui/mac/a11y_mac.m \
-	    -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
+	    -framework Cocoa -framework PDFKit -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
 	    -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o $@
 
 preview-app: out/ttt

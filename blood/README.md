@@ -1,6 +1,6 @@
 # tiptoptyp in Blood
 
-This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.30/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. Blood UI’s macOS host owns native scrollbars and file panels. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. A small Swift bridge in `native/AppleModel.swift` exposes Apple’s on-device model to the Blood assistant worker. The build runs independently of the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.30/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI handles the underlying macOS window system. Blood UI’s macOS host owns native scrollbars, file panels and print sheets. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. A small Swift bridge in `native/AppleModel.swift` exposes Apple’s on-device model to the Blood assistant worker. The build runs independently of the Rust editor.
 
 [Feature parity audit](../docs/blood-parity.md) · [Rust and Blood inventories](../docs/blood-parity-inventory.md)
 
@@ -186,10 +186,17 @@ scrollbars**. When the branch is ahead of its upstream, the Git header
 shows a highlighted **Push** button with the outgoing commit count, even
 with the section collapsed.
 
-Use Command-P to print the open PDF or prepare a copy of the current source.
-The Blood UI dialog offers page ranges, copies, duplex settings and an option
-to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
-allow saving a copy and skip printer discovery and submission.
+Use Command-P to open the macOS print sheet on the current document window.
+Tiptoptyp prepares an independent PDF from the displayed source revision
+or the open PDF. The sheet owns that copy until you finish, so recompiling
+does not change it. Use the system preview, printer options, page range and
+PDF menu there. Escape cancels pending preparation. Once the sheet opens,
+use its Cancel button.
+
+The offscreen driver opens a file destination for the prepared PDF and
+never presents a print sheet. Run `make native-print-test` for real sheet
+attachment and cancellation in two hidden Blood windows without moving
+the pointer or submitting a print job.
 
 ## AI assistant
 

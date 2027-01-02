@@ -1,0 +1,12 @@
+--- a/pkg/ui/host/abi.blood
++++ b/pkg/ui/host/abi.blood
+@@ -598,6 +598,9 @@
+     fn scroller_metrics(host: u64, height: f32, fraction: f32, mut out: [f32]) -> u64 = "blood_ui_scroller_metrics"
+     fn set_scrollers(host: u64, bars: [ui.WindowScroller]) -> u64 = "blood_ui_set_scrollers"
+     fn set_modal(host: u64, enabled: u64) -> u64 = "blood_ui_set_modal"
++    /// Attach the macOS print sheet to this window. Returns 1 on handoff,
++    /// 2 when busy, 3 for a print restriction and 0 for invalid input.
++    fn print_pdf(host: u64, path: [u8], title: [u8]) -> u64 = "blood_ui_print_pdf"
+     fn set_title(host: u64, title: [u8]) -> u64 = "blood_ui_set_title"
+     /// Updates native window chrome theme (`0` = dark, `1` = light); returns `1` on success, `0` when rejected or unsupported.
+     fn set_theme(host: u64, light: u64) -> u64 = "blood_ui_set_theme"

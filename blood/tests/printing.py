@@ -7,9 +7,6 @@ from document import configure, workspace, wait_for
 
 
 def save(s, path):
-    wait_for("print dialog", lambda: s.focused("Print PDF"))
-    assert "Print" not in s.controls()
-    s.button("Save as PDF…")
     wait_for("print destination", lambda: s.focused("Save as"))
     s.key("cmd+a")
     s.post("text", str(path))
@@ -24,9 +21,10 @@ def main():
         typst = "Tinymist" if opts.interactive else "PDFium"
         s.renderer(typst)
         s.key("cmd+p")
-        wait_for("Print", lambda: s.focused("Print PDF"))
+        wait_for("isolated PDF destination", lambda: s.focused("Save as"))
+        assert "Print" not in s.controls()
         if opts.capture:
-            s.snapshot("printing")
+            s.snapshot("isolated print destination")
         s.key("escape")
         wait_for("return to source", lambda: s.focused("print.typ"))
         assert not s.path.with_suffix(".pdf").exists()
@@ -64,6 +62,20 @@ def main():
         assert s.post("wait", "export", 10000)["exported"]
         assert exported.read_bytes() == raw
         print("PASS print cancellation, edited source, two pages, byte-exact print copy and standalone PDF export", flush=True)
+
+    source = "\\documentclass{article}\n\\begin{document}\nOriginal\n\\end{document}\n"
+    with workspace("Letter.tex", source, opts, profile={"auto_save": False}) as s:
+        s.renderer("PDFium")
+        s.replace(source.replace("Original", "Unpublished draft\\newpage More text"))
+        s.key("cmd+p")
+        copy = s.path.parent / "Letter copy.pdf"
+        save(s, copy)
+        assert s.path.read_text() == source
+        s.restore()
+        s.post("open", str(copy))
+        s.renderer("PDFium")
+        assert s.post("state")["preview"]["count"] == 2
+        print("PASS TeX print uses both pages of the unsaved draft", flush=True)
 
 
 if __name__ == "__main__":

@@ -259,6 +259,12 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.parking.invalidate()
             return "ok"
         },
+        "print.pdf"=>{
+            if s.stage.headless { return "" }
+            return match ui.WindowHost.print_pdf(s.stage.host.host_handle(),std.bytes.of_str(body),std.bytes.of_str(json)) {
+                1=>"opened",2=>"busy",3=>"restricted",_=>"",
+            }
+        },
         "fullscreen"=>{
             if s.stage.headless { let full= !s.stage.fullscreen;s.stage.fullscreen_changed(full);s.reflow() }
             else { let _=ui.WindowHost.toggle_fullscreen(s.stage.host.host_handle()) }

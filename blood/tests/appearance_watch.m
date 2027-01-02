@@ -1,11 +1,13 @@
 // Exercise the Foundation observer without changing any defaults. This also
-// links every app-owned service with no windowing framework.
+// links the services without Blood UI, AppKit or PDFKit.
 #import "../native/host.h"
 #include <assert.h>
 
 extern uint64_t ttt_invoke(const uint8_t *, size_t, const uint8_t *, size_t, const uint8_t *, size_t);
 extern void ttt_read(uint8_t *, size_t);
 uint64_t blood_ui_post_event(uint64_t a, uint64_t b, uint64_t c, int64_t d, int64_t e) { return 0; }
+
+void *blood_mac_nswindow(uint64_t host) { abort(); }
 
 typedef void (*PostPass)(void *,void *,void *,void *,uint32_t,uint32_t,float);
 void blood_mac_set_post_pass(uint64_t host, PostPass render, void *ctx) { abort(); }

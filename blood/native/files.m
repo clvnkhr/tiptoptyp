@@ -748,7 +748,7 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         return readText(body, NSUTF8StringEncoding);
     }
     if ([op isEqual:@"read"]) return readText(body, NSUTF8StringEncoding);
-    if ([op isEqual:@"verifyPdf"] || [op isEqual:@"publish"] || [op isEqual:@"pageCount"]) {
+    if ([op isEqual:@"verifyPdf"] || [op isEqual:@"publish"]) {
         NSData *data = [NSData dataWithContentsOfFile:body];
         if (data.length < 8 || memcmp(data.bytes, "%PDF-", 5)) return @"Invalid PDF";
         CGDataProviderRef source = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
@@ -757,7 +757,6 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         if (pdf) CGPDFDocumentRelease(pdf);
         CGDataProviderRelease(source);
         if (!pages) return @"Invalid PDF";
-        if ([op isEqual:@"pageCount"]) return @(pages).stringValue;
         if ([op isEqual:@"publish"]) return commit(spec[@"path"], data, spec);
         return @"ok";
     }
