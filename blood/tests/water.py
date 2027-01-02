@@ -20,7 +20,7 @@ When all is still the letters return.
 """
 # These comparisons advance the effects clock manually. Keep the independent
 # wall-clock caret steady so exact frame equality still tests every pixel.
-FRAME_PROFILE = {**PROFILE, "english_grammar": False, "blink_caret": False}
+FRAME_PROFILE = {**PROFILE, "blink_caret": False}
 OPTIONS = {**FRAME_PROFILE, "hover_delay_ms": 1500,
            "editor_effects": {"cursor_input": "Both", "cursor_afterburner": True, "cursor_trail": "Wake"}}
 

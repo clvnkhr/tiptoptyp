@@ -4,28 +4,33 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <fcntl.h>
 #import <unistd.h>
+#import <sys/file.h>
+#import <zstd.h>
 
 BOOL TTStandalone(void) {
     return [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TTTStandalone"] isEqual:@YES];
 }
 
-// Developer builds keep these pins separate from the frozen Rust tools.
-// A relocated bundle always reads the sealed files under Resources.
+// Resolution can run while displaying Settings. Only look up the sealed
+// archive here. Tool launch and PDFium loading own cache population.
 NSString *TTBundledTool(NSString *name) {
     BOOL pdfium = [name isEqualToString:@"libpdfium.dylib"];
-    if (!TTStandalone() && (pdfium || [name isEqualToString:@"badness"] ||
-                            [name isEqualToString:@"tex-fmt"] || [name isEqualToString:@"node"])) {
-        NSString *leaf = [name isEqualToString:@"node"] ? @"node/bin/node" : name;
-        return [[TTBase() stringByAppendingPathComponent:@TT_TOOL_SET] stringByAppendingPathComponent:leaf];
-    }
+    if (!TTStandalone() && (pdfium || [name isEqual:@"badness"] || [name isEqual:@"tex-fmt"]))
+        return [[TTBase() stringByAppendingPathComponent:@TT_TOOL_SET] stringByAppendingPathComponent:name];
 #if defined(__arm64__)
     NSString *target = @"aarch64-apple-darwin";
 #else
     NSString *target = @"x86_64-apple-darwin";
 #endif
-    NSString *relative = pdfium ? [NSString stringWithFormat:@"toolchain/pdfium-targets/%@/%@",target,name]
-                                : [NSString stringWithFormat:@"toolchain/bin/%@-%@",name,target];
-    return [TTBase() stringByAppendingPathComponent:relative];
+    if (TTStandalone()) {
+        if (!pdfium && ![@[@"typst",@"tinymist",@"tectonic",@"texlab",@"badness",@"tex-fmt"] containsObject:name]) return nil;
+        NSString *path=[TTBase() stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"toolchain/%@/%@.zst",target,name]];
+        struct stat entry;
+        return !lstat(path.fileSystemRepresentation,&entry) && S_ISREG(entry.st_mode) && entry.st_size>0 &&
+            entry.st_size<=256*1024*1024 ? path : @"";
+    }
+    return [TTBase() stringByAppendingPathComponent:[NSString stringWithFormat:@"toolchain/bin/%@-%@",name,target]];
 }
 
 // Resolve the service root once, before workers start. An isolated driver
@@ -87,8 +92,116 @@ NSString *TTVerifyRuntime(void) {
             return [@"missing or damaged resource " stringByAppendingString:relative];
         if (![checksum(file) isEqualToString:item[1]])
             return [@"resource checksum mismatch " stringByAppendingString:relative];
-        if ([relative hasPrefix:@"toolchain/bin/"] && ![NSFileManager.defaultManager isExecutableFileAtPath:file])
-            return [@"tool cannot run " stringByAppendingString:relative];
     }
     return @"ok";
+}
+
+// The byte limits and checksums come from the signed app. Never load a
+// cached program on the strength of its name or executable bit alone.
+static BOOL expandTool(NSString *archive, int fd, size_t size) {
+    int input=open(archive.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+    if (input<0) return NO;
+    ZSTD_DCtx *ctx=ZSTD_createDCtx();
+    BOOL ok=ctx && !ZSTD_isError(ZSTD_DCtx_setParameter(ctx,ZSTD_d_windowLogMax,27));
+    uint8_t source[32768],output[32768];
+    size_t remaining=1;
+    while (ok && remaining) {
+        ssize_t n=read(input,source,sizeof(source));
+        if (n<0 && errno==EINTR) continue;
+        if (n<=0) { ok=NO; break; }
+        ZSTD_inBuffer in={source,(size_t)n,0};
+        do {
+            ZSTD_outBuffer out={output,sizeof(output),0};
+            remaining=ZSTD_decompressStream(ctx,&out,&in);
+            if (ZSTD_isError(remaining) || out.pos>size || (!remaining && in.pos!=in.size)) { ok=NO; break; }
+            size-=out.pos;
+            for (size_t pos=0;pos<out.pos;) {
+                ssize_t written=write(fd,output+pos,out.pos-pos);
+                if (written<0 && errno==EINTR) continue;
+                if (written<=0) { ok=NO; break; }
+                pos+=written;
+            }
+            if (in.pos==in.size && out.pos<out.size) break;
+        } while (ok && remaining);
+    }
+    ok=ok && !size && read(input,source,1)==0;
+    close(input);
+    ZSTD_freeDCtx(ctx);
+    return ok;
+}
+
+static BOOL privateFolder(NSString *path) {
+    const char *name=path.fileSystemRepresentation;
+    if (mkdir(name,0700) && errno!=EEXIST) return NO;
+    struct stat st;
+    return !lstat(name,&st) && S_ISDIR(st.st_mode) && st.st_uid==getuid() && !(st.st_mode&0077);
+}
+
+static NSArray *cacheStamp(NSString *file, size_t size) {
+    struct stat s;
+    if (lstat(file.fileSystemRepresentation,&s) || !S_ISREG(s.st_mode) || s.st_nlink!=1 ||
+        s.st_uid!=getuid() || s.st_size!=size || (s.st_mode&07777)!=0500) return nil;
+    return @[@(s.st_dev),@(s.st_ino),@(s.st_ctimespec.tv_sec),@(s.st_ctimespec.tv_nsec),
+             @(s.st_mtimespec.tv_sec),@(s.st_mtimespec.tv_nsec)];
+}
+
+static BOOL verifiedTool(NSString *file,size_t size,NSString *digest) {
+    static NSMutableDictionary *verified;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ verified=[NSMutableDictionary dictionary]; });
+    NSArray *stamp=cacheStamp(file,size);
+    if (!stamp) return NO;
+    @synchronized (verified) {
+        if ([verified[file] isEqual:stamp]) return YES;
+    }
+    if (![checksum(file) isEqual:digest] || ![cacheStamp(file,size) isEqual:stamp]) return NO;
+    @synchronized (verified) { verified[file]=stamp; }
+    return YES;
+}
+
+NSString *TTPrepareTool(NSString *archive) {
+    if (!TTStandalone() || !archive.length) return archive;
+    NSString *directory=archive.stringByDeletingLastPathComponent;
+    NSString *name=archive.lastPathComponent.stringByDeletingPathExtension;
+    static NSDictionary *catalog;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSData *bytes=[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"tools.json"]];
+        id table=bytes && bytes.length<65536 ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : nil;
+        if ([table isKindOfClass:NSDictionary.class]) catalog=table;
+    });
+    TTDict entry=catalog[name];
+    if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"size"] isKindOfClass:NSNumber.class]) return @"";
+    NSString *digest=entry[@"sha256"];
+    size_t size=[entry[@"size"] unsignedLongLongValue];
+    if (!size || size>256*1024*1024 || ![digest isKindOfClass:NSString.class] || digest.length!=64 ||
+        [digest rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location!=NSNotFound) return @"";
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSString *base=[fm URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil].path;
+    if (!base.isAbsolutePath) return @"";
+    NSString *root=[base.stringByResolvingSymlinksInPath stringByAppendingPathComponent:@"tiptoptyp-Blood-tools"];
+    NSString *folder=[root stringByAppendingPathComponent:digest];
+    if (!privateFolder(root) || !privateFolder(folder)) return @"";
+    NSString *file=[folder stringByAppendingPathComponent:name];
+    if (verifiedTool(file,size,digest)) return file;
+
+    // Share one expansion across windows and processes. A cache miss never
+    // falls through to PATH. Only publish a complete, verified temporary file.
+    int lock=open(folder.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    if (lock<0) return @"";
+    if (flock(lock,LOCK_EX)) { close(lock); return @""; }
+    BOOL ready=verifiedTool(file,size,digest);
+    if (!ready && [checksum(archive) isEqual:entry[@"archive"]]) {
+        NSString *temp=[folder stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        int fd=open(temp.fileSystemRepresentation,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+        if (fd>=0) {
+            BOOL ok=expandTool(archive,fd,size) && fchmod(fd,0500)==0;
+            if (close(fd)) ok=NO;
+            if (ok && [checksum(temp) isEqual:digest] && !rename(temp.fileSystemRepresentation,file.fileSystemRepresentation))
+                ready=verifiedTool(file,size,digest);
+            else unlink(temp.fileSystemRepresentation);
+        }
+    }
+    close(lock);
+    return ready ? file : @"";
 }

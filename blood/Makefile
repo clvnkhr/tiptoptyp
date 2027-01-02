@@ -14,7 +14,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: all dev run check test fixtures writing services ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools native-scroll-test preview-app dev-app standalone universal-app intel
+.PHONY: all dev run check test fixtures ltex prepare-ui mac-tools intel-tools window-frame window-input mouse-tools native-scroll-test preview-app dev-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_MIN := $(shell cat native/macos.version)
 export ZSTD_SRC INTEL_ZSTD_SRC INTEL_ZSTD_PREFIX ZSTD_PREFIX
@@ -86,10 +86,10 @@ preview-app: out/ttt
 	python3 -B preview_app.py
 
 dev-app: out/ttt
-	python3 -B standalone.py --development $(if $(NODE_BINARY),--node "$(NODE_BINARY)")
+	python3 -B standalone.py --development
 
 standalone: out/ttt
-	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)")
+	python3 -B standalone.py
 
 intel: out/ttt-intel
 
@@ -98,13 +98,10 @@ out/ttt-intel: $(wildcard *.blood native/* patches/*) package.lock deployment.py
 	python3 -B deployment.py --check $@ x86_64
 
 universal-app: out/ttt out/ttt-intel
-	python3 -B standalone.py $(if $(NODE_BINARY),--node "$(NODE_BINARY)") --intel-binary out/ttt-intel $(if $(INTEL_NODE_BINARY),--intel-node "$(INTEL_NODE_BINARY)")
+	python3 -B standalone.py --intel-binary out/ttt-intel
 
 ltex: | out
 	sh services/ltex.sh prepare
-
-services writing:
-	npm ci --prefix services --ignore-scripts --no-fund --no-audit
 
 dev: prepare-ui mac-tools
 	$(call MAC_BUILD,arm64) --dev -o ../tiptoptyp-dev

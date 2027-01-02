@@ -275,7 +275,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         w.pending_read=.None
         if w.current()!=.Some(key) { drive_error("The document changed");return }
         if !w.writing.failure.is_empty() { drive_error(w.writing.failure);return }
-        tell("driveReply","{\"harper\":${w.writing.harper},\"ltex\":${w.writing.ltex},\"issues\":${std.json.encode(w.issue_rows())}}")
+        tell("driveReply","{\"ltex\":${w.writing.ltex},\"issues\":${std.json.encode(w.issue_rows())}}")
         return
     }
     if p is .Bib { key,.. } {
@@ -403,5 +403,5 @@ fn Workspace.writing_report(w:Workspace) -> str {
         }
     }
     let request=if ticket is .Some(t) { t.id } else { 0u64 }
-    "{\"writing\":{\"key\":${std.json.encode(w.current())},\"request\":$request,\"phase\":${quote(step)},\"harper\":${g.harper},\"ltex\":${g.ltex},\"server\":${quote(service)},\"error\":${quote(g.failure)},\"findings\":${std.json.encode(items)}}}"
+    "{\"writing\":{\"key\":${std.json.encode(w.current())},\"request\":$request,\"phase\":${quote(step)},\"ltex\":${g.ltex},\"server\":${quote(service)},\"error\":${quote(g.failure)},\"findings\":${std.json.encode(items)}}}"
 }

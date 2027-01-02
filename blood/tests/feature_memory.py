@@ -23,7 +23,7 @@ def measure(opts, kind, renderer, setting):
     opts.interactive = renderer == "Tinymist"
     source = fixture(kind)
     fx = setting == "Wake"
-    profile = {"ltex": {"enabled": setting == "LTeX+"}, "english_grammar": setting == "Harper",
+    profile = {"ltex": {"enabled": setting == "LTeX+"},
                "auto_save": False, "floating_status_history": False,
                "editor_effects": {"enabled": fx, "cursor_input": "Caret", "cursor_afterburner": fx,
                                   "cursor_trail": "Wake"}}
@@ -35,7 +35,7 @@ def measure(opts, kind, renderer, setting):
         s.post("wait", "writing", 60000)
         writing = s.post("writing")["writing"]
         assert not writing["error"], writing["error"]
-        assert writing["ltex"] == (setting == "LTeX+") and writing["harper"] == (setting == "Harper")
+        assert writing["ltex"] == (setting == "LTeX+")
         if setting == "LTeX+":
             assert writing["server"] == "ready"
         time.sleep(.6)
@@ -66,12 +66,12 @@ if __name__ == "__main__":
     # Service code and launcher flags can change independently of ttt.
     services = ROOT / "blood/services"
     result["services"] = {name: hashlib.sha256((services / name).read_bytes()).hexdigest()
-                          for name in ("harper.mjs", "messages.mjs", "ltex.sh", "ltex-lazy-19.0.0.jar", "package-lock.json")}
+                          for name in ("ltex.sh", "ltex-lazy-19.0.0.jar")}
     result["services"]["mac-tools.json"] = hashlib.sha256((ROOT / "blood/mac-tools.json").read_bytes()).hexdigest()
     service_id = hashlib.sha256(json.dumps(result["services"], sort_keys=True).encode()).hexdigest()
     output = EVIDENCE / ("feature-memory-"+result["binary"][:12]+"-"+service_id[:12]+".json")
     for kind, engine, checks in (("txt", "Editor", ("Off",)), ("tex", "PDFium", ("Off", "LTeX+")),
-                                 ("typ", "Tinymist", ("Off", "Wake", "LTeX+", "Harper")),
+                                 ("typ", "Tinymist", ("Off", "Wake", "LTeX+")),
                                  ("typ", "PDFium", ("Off", "Wake"))):
         for setting in checks:
             result["runs"].append(measure(opts, kind, engine, setting))

@@ -40,7 +40,7 @@ for Typst, Tinymist, Tectonic, TexLab and the shared assets. Named
 tools. Developer builds can fall back to PATH.
 
 Blood has [separate macOS pins](mac-tools.json) for Badness 1.0.0,
-tex-fmt 0.6.0, PDFium chromium/8244 and Node.js 26.15.1 LTS. The first
+tex-fmt 0.6.0 and PDFium chromium/8244. The first
 build uses Python 3.11+ and HTTPS to fetch the relevant archives.
 `make mac-tools intel-tools` prepares both architectures ahead of time.
 The installer verifies archive and executable digests, extracts selected
@@ -48,7 +48,7 @@ files and checks the deployment target before publishing a complete set
 under `out/tools`. Each build selects its set by the pin file's digest.
 Use `make OFFLINE=1` to require local files. For a fresh offline machine,
 copy the cache under `out/tool-archives/<archive SHA-256>/<archive name>`.
-These four releases require no runtime download.
+These three releases require no runtime download.
 
 Badness 1.0 changes how it wraps sentences. In projects that relied on
 the old `wrap = "semantic"` for reflow, use `wrap = "semantic-wrap"`
@@ -80,13 +80,11 @@ the regular Blood profile across builds at
 Rust and Playground profiles alone. **Help → About tiptoptyp** shows the
 same build ID as the corresponding Preview.
 
-Use `make standalone` in the checkout after `make services`. The packager
+Use `make standalone` in the checkout. The packager
 uses Python 3.11 or newer, Zstandard,
 the target manifest and compressed files under
 `toolchain/payloads/aarch64-apple-darwin`, the two pinned LTeX+ archives,
-licenses and the prepared macOS helpers. Packaging uses the pinned Node
-by default. Set `NODE_BINARY=/path/to/node/bin/node` for a self-contained
-Apple Silicon Node.js distribution (22 or newer, with its LICENSE).
+licenses and the prepared macOS helpers.
 The packaging script itself runs offline. When updating the compiler, copy
 the release's `LICENSE`, `THIRD-PARTY-NOTICES.md` and `UNICODE-LICENSE.txt`
 into `notices/blood-<version>` beside the package manifest. The signed app
@@ -96,15 +94,13 @@ a digest of the executable, resource inventory and app metadata. Existing
 builds and documents stay in place. The output targets arm64 macOS 14.4
 or newer and uses an ad hoc signature. It is for local testing.
 
-Use `make universal-app` to include an Intel executable, PDFium, Java,
-Node.js and all six Intel helpers in the same app. The Apple Silicon and
+Use `make universal-app` to include an Intel executable, PDFium, Java
+and all six Intel helpers in the same app. The Apple Silicon and
 Intel executables both target macOS 14.4. The packager checks each slice
-and fails if a helper, PDFium or Node requires a later OS. Cross-building and verification
+and fails if a helper or PDFium requires a later OS. Cross-building and verification
 on Apple Silicon use Rosetta and the same Xcode and Blood installation.
 Set the following make variables.
 
-- Optional `NODE_BINARY` and `INTEL_NODE_BINARY` overrides point to
-  matching Node.js binaries with their original licenses.
 - `INTEL_ZSTD_SRC` points to the `lib` directory of Zstandard’s C sources.
   Alternatively set `INTEL_ZSTD_PREFIX` to an installation with a static
   x86_64 archive and headers. The default build location is `out/zstd-x86_64-14.4`.
@@ -117,22 +113,27 @@ test below to force each slice through the same workflow. A translated
 Intel run cannot check hardware-specific behavior on a physical Intel Mac.
 
 The app includes six native compiler and language tools, PDFium, the
-Markdown preamble, templates, palettes, fonts, symbol data, Harper,
-the Overleaf bridge and LTeX+ with Java. Only the full Harper WebAssembly
-module ships with the app. The slim and inlined copies stay in the build
-checkout. LTeX+ installs verified working files in the app’s support
-directory. First use of a TeX package can still require a download.
+Markdown preamble, templates, palettes, fonts, symbol data, the Overleaf
+bridge and LTeX+ with Java. The packager signs the six tools and PDFium
+before compressing each one separately with Zstandard. The first time
+the app needs a tool, it verifies and extracts it under
+`~/Library/Caches/tiptoptyp-Blood-tools/<SHA-256>/`. A new build can
+reuse identical tools. Clearing that cache causes another local extraction
+on demand. LTeX+ installs its verified working files in Application Support.
+First use of a TeX package can still require a download.
 Custom tool paths, the full TeX Live suite, GitHub access and browser
 sign-in remain external.
 
 The executable at `Contents/MacOS/ttt` provides the same CLI. Run
-`--check-runtime` to read and verify the signed resource inventory,
-and `--check-toolchain` to inspect the selected executables. Run
+`--check-runtime` to verify the signed resource inventory and load PDFium.
+Use `--check-toolchain` to prepare all six tools explicitly. Run
 `python3 -B tests/packaged.py --binary "/path/to/app/Contents/MacOS/ttt" --capture`
 to copy it outside the checkout and verify repeat starts in a fresh
-profile. The test checks output, both previews and grammar, then damages
-only its own temporary copy to check failure reporting. With developer
-tools installed, add `--system-git` to test the system Git in each
+profile. The test checks that refreshing service status, exporting from
+the command line and opening an image leave PDFium compressed. It also
+exercises concurrent extraction, cache repair, both previews, grammar and
+local Overleaf sync. It damages only its own temporary copy to check
+failure reporting. With developer tools installed, add `--system-git` to test the system Git in each
 architecture and confirm that a custom Git on PATH still takes precedence.
 
 The build verifies the locked Blood packages, stages a local workspace under
@@ -544,7 +545,7 @@ uv run --no-project --python 3.13 --with numpy --with onnxruntime python3 -B tes
 ## Local grammar and spelling
 
 **Warn about invisible Unicode** in Editor checks the active source independently
-of Harper and LTeX+. A narrow marker shows an invisible code point without
+of LTeX+. A narrow marker shows an invisible code point without
 moving the following text. Click a Unicode row in Problems to select the
 character. The check covers mixed-script lookalikes, spaces and directional
 controls. It honors diagnostic comment controls and leaves the source intact.
@@ -570,13 +571,13 @@ can change the dictionaries, rules, TeX environments and diagnostics.
 An explicit LanguageTool server URL can send prose to that server.
 Isolated CLI sessions reject remote grammar checking.
 
-**LTeX+ rule presets** and **Harper rule presets** change each checker
-independently. Normal applies the quieter writing rules. Verbose restores
-more checks and turns on LTeX+ picky rules for that checker. Custom
-means the current rule settings differ from both presets. Selecting a
-preset keeps the dictionary, language, launcher and enabled state.
+**LTeX+ rule presets** control the checker’s sensitivity. Normal applies
+the quieter writing rules. Verbose restores more checks and turns on
+LTeX+ picky rules. Custom means the current rule settings differ from both
+presets. Selecting a preset keeps the dictionary, language, launcher and
+enabled state.
 
-**Resources → All diagnostic presets** changes these two checkers,
+**Resources → All diagnostic presets** changes LTeX+,
 Tinymist, TexLab, Badness and the TeX engines in one step. Typst tools
 and TeX tools have individual controls. Tectonic and system TeX share
 the underfull box warning switch. Invalid configuration sections block
@@ -586,14 +587,6 @@ Restart retries the current selection. Restore verifies the local archives.
 Redownload fetches both official releases over HTTPS after confirmation.
 Both repairs verify SHA-256 and stage the files before activation. A repair
 preserves the current profile and does not change the selected server mode.
-
-Use `make writing` from this directory with Node.js and npm to install
-the pinned [Harper](https://writewithharper.com/docs/harperjs/introduction)
-3.2.0 WebAssembly package. Enable Harper in **Grammar & spelling**.
-After installation the checker works offline. The Node.js 22+ adapter
-loads the full WebAssembly module directly from its installed file and
-reads framed requests on stdin. Blood handles markup, preferences,
-cancellation, document mapping, filtering and edits.
 
 Open Problems to jump to a reported range. **Fix** applies a single
 choice, **Fix…** opens alternatives and **Fix all** applies unambiguous,
@@ -652,7 +645,6 @@ Blood viewport captures omit native sibling views, so use the opt-in
 
 ```sh
 make test
-node --test tests/messages.mjs
 python3 -B tests/helper_archives.py
 python3 -B tests/preview_bundle.py
 python3 -B tests/test_journeys.py
@@ -676,7 +668,6 @@ python3 tests/repository.py --capture
 python3 tests/repository.py --interactive --capture
 python3 tests/shelves.py --capture
 python3 tests/rail_search.py --capture
-make services
 python3 tests/overleaf_bridge.py
 python3 tests/overleaf_sync.py
 python3 tests/overleaf.py
@@ -739,7 +730,6 @@ python3 tests/mitex.py
 python3 tests/embedded.py
 python3 tests/help.py
 python3 tests/handwriting.py
-make writing
 python3 tests/unicode_checks.py --capture
 python3 tests/writing.py
 python3 tests/panels.py
@@ -830,10 +820,11 @@ This writes a private PNG in `.tiptoptyp/screenshots/blood`. The capture include
 
 ## Overleaf
 
-Install Node.js and Google Chrome, Chromium or Brave. Run `make services`
-in this directory to install the pinned Playwright Core and Harper packages.
-The Mac app uses the installed browser and a dedicated profile per working
-copy. Open **File → Connect to Overleaf**, enter the complete project URL,
+Overleaf opens in a dedicated macOS WebKit window. Each saved working
+copy has a separate sign-in session. Temporary sessions use a disposable
+store. If you previously used a Chromium profile, sign in again in WebKit.
+
+Open **File → Connect to Overleaf**, enter the complete project URL,
 choose a local folder or accept the automatic folder, and choose Connect.
 HTTPS is required except on loopback. Use only projects and hosts you trust.
 If prompted, sign in on the site in the separate browser window. Keep that
@@ -909,9 +900,9 @@ collision stops synchronization and keeps both copies. A clean remote
 revision maps the selection into the new text and clears stale undo entries.
 Unsaved local edits stay in the editor for comparison.
 
-The browser adapter reuses the repository’s [Overleaf frontend bridge](../src/overleaf_bridge.js).
+The WebKit helper reuses the repository’s [Overleaf frontend bridge](../src/overleaf_bridge.js).
 It relies on the site’s internal interfaces. The automated tests use a
-loopback server and private browser profiles. Live sign-in and the deployed
+loopback server and temporary WebKit sessions. Live sign-in and the deployed
 Cloud frontend need separate verification.
 
 ## Projects

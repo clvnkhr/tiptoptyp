@@ -1509,37 +1509,27 @@ and notation can still paint. Only a tap on the same result generation
 can insert. Travel of three points starts a stroke at the original press.
 Clearing, hiding or changing the recipient retires the old result.
 
-### Blood prose and Harper
+### Blood prose and spelling actions
 
 The active owner, revision and settings determine one request per window.
 After the typing delay, a cancellable Blood worker maps markup to prose
 and records literal byte runs. The UI retains previous findings as
 non-actionable rows until completion. Owner departure retires those rows.
 
-An independent local Harper process runs one framed request at a time.
-The helper loads one file-backed WebAssembly module, releases its blob
-URL after initialization and reuses the engine across requests. Each
-configuration is validated before replacing the linter. Failed candidates
-and superseded linters are disposed independently.
-Harper and the Overleaf adapter each own their own framed reader. It
-validates the header before accepting the body, reads a contiguous
-message directly or fills one bounded buffer, then resets before handing
-off one complete JSON message. Truncation cannot publish an edit. Harper
-translates only the returned UTF-16 span boundaries into UTF-8 bytes.
-Only its own token and request ID can clear a pending slot. The newest
-prepared check can then run. A late reply cannot edit the source or
-replace a newer result. Failure, idle expiry, disabling or configuration
-changes release the worker. The CLI waits on these transitions.
+The personal dictionary belongs to the user. Loading an older profile
+retains its words under `user_dictionary` and discards the retired
+checker’s settings. A current dictionary takes precedence. Reading a
+profile alone does not rewrite it.
 
 Corrections require a current range in one literal run. Fix all coalesces
 duplicates and skips ambiguous and overlapping edits. Each Settings
 window owns its own marks over the union of current spelling findings.
 Disappearing words lose their marks. Applying a batch rechecks membership
 before publishing preferences to every window.
-### Blood LTeX+ and shared writing checks
 
-Each prepared revision has a ticket. The two providers settle independently.
-The CLI wait finishes when all enabled providers have replied or failed.
+### Blood LTeX+ checks
+
+Each prepared revision has a ticket. The CLI waits until LTeX+ finishes or fails.
 It rejects a changed document. Spelling actions recheck the finding ID,
 current owner and revision. Manual edits, explicit saves and autosaves
 use the same filtered LTeX+ results. An immediate correction and a Badness
@@ -1631,6 +1621,17 @@ handles and no-follow operations confine the worker to its root. Its browser
 process has its own token. Each main document has a generation. Only the
 bound project's top-level page receives the bridge. Sign-in, departure
 and reconnect retire the previous generation's publishing authority.
+
+Blood UI owns the helper window and its event loop. A WebKit view uses
+the working copy’s profile identifier for persistent website data.
+Temporary and isolated sessions get a nonpersistent store. An isolated
+session installs loopback resource filters before loading the page.
+Each project document binds a fresh key to the top frame at injection.
+Messages must come from that view, frame, origin and project path.
+Commands require the active epoch and generation, then recheck the key
+and location inside the page. A committed navigation drops the binding.
+Closing the helper detaches the script handler and releases the view.
+Malformed and truncated transport frames cannot publish edits.
 
 Opening, sign-in, listing, downloads, connected and saving are exclusive.
 The download phase requires both the server's connected event and the
@@ -2029,13 +2030,28 @@ object files target a supported macOS version can reach the link step.
 The resulting executable must match the app minimum in `native/macos.version`.
 Packaging checks each selected helper and each slice of the final binary.
 
-A standalone build unpacks the target payloads in a private staging
-directory, checks manifest sizes and hashes, and signs the helpers before
-sealing the application. It publishes a new path only after both preflight
-commands and signature verification pass. A moved app resolves its own
-resources and never searches parent directories for a checkout. A missing
-bundled tool fails closed unless a user explicitly configured a replacement.
-The full resource scan runs only on explicit preflight.
+A standalone build checks the manifest and each target payload, signs
+the helpers, then compresses each helper and PDFium separately. The
+signed bundle records sizes and SHA-256 digests for both representations.
+Packaging runs the two preflights in a temporary home and verifies the
+signature before publishing. A moved app resolves its own resources.
+A missing bundled tool fails closed unless the user chose a replacement.
+
+Status probes resolve the archive without expanding it. Starting a tool
+or opening PDFium materializes just that file. A batch export finishes
+after verification and publication, regardless of the editor’s preview
+preference. Image assets and Tinymist PNGs can use the serial render queue
+without loading PDFium. Opening a PDF or building a PDF search index loads
+the library.
+
+The cache uses a private directory per executable digest. A process
+holding its lock checks the existing file or streams the archive to a
+bounded temporary file, verifies it and publishes it by atomic rename.
+Concurrent callers reuse
+the result. A metadata change forces a new check. Invalid entries and
+links are replaced without following them. The explicit toolchain check
+prepares all six executables. The full resource scan runs only on explicit
+runtime preflight.
 
 Standalone LTeX+ launches, repairs, leases and download management use
 the same writable helper root outside the signed bundle. A private driver
@@ -2043,7 +2059,7 @@ profile selects a private helper directory before any workers start.
 The bundled archive, active generation and staged repair are independent.
 The development checkout continues to use `blood/out`. In a universal
 application the process architecture also determines which six helpers,
-PDFium, Node, Java archive and current Java installation marker are valid.
+PDFium, Java archive and current Java installation marker are valid.
 Each architecture’s repair or cleanup only acts on its own generation.
 
 ### Blood local document writes
@@ -2369,11 +2385,10 @@ configuration has no selected preset. An unchanged selection is inert.
 A change starts from the latest preferences and updates only the
 diagnostic fields for that provider. LTeX+ replaces enabled and disabled
 rule maps and the picky rule switch. Its dictionaries, language, other
-additional rules and executable survive both directions. Harper owns its
-separate overrides. The settings write and restart follow the ordinary
-checker change path. The provider’s activation stays independent.
+additional rules and executable survive both directions. The settings write and restart
+follow the ordinary checker change path. The provider’s activation stays independent.
 
-The combined level compares the actual filters for six providers. A
+The combined level compares the actual filters for five providers. A
 mixed result shows Custom. Tinymist owns its lint switch and timing.
 TexLab owns diagnostic patterns and ignored codes. Badness owns its own
 ignored codes. System TeX and Tectonic share the underfull box filter.

@@ -36,7 +36,6 @@ fn Preferences.provider_controls(p:Preferences) -> Vec<PrefRow> {
             kind:"check",value:if p.ltex().journals() { "On" } else { "Off" } },
         PrefRow { group:group.clone(),name:"settings.ltex.retry",label:"Restart LTeX+",value:"Restart" },
         p.preset_row(group,"ltex","LTeX+ rule presets"),
-        p.preset_row(group,"harper","Harper rule presets"),
         PrefRow { group:group.clone(),name:"settings.ltex.restore",label:"Restore LTeX+ from local archives",value:"Verify…" },
         PrefRow { group:group.clone(),name:"settings.ltex.redownload",label:"Redownload LTeX+ and Java",value:"Download…" },
         PrefRow { group:group.clone(),name:"settings.ltex.reset",label:"Reset LTeX+ settings",value:"Reset…" },

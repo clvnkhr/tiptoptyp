@@ -83,7 +83,7 @@ def navigate(s, units):
 
 def wait_writing(s):
     services = s.post("wait", "writing", 60000)
-    assert services["ltex"] and not services["harper"]
+    assert services["ltex"]
     writing = s.post("writing")["writing"]
     assert writing["server"] == "ready" and writing["phase"] == "finished" and not writing["error"]
 
@@ -92,7 +92,7 @@ def exercise(opts, source, positions):
     fx = {"enabled": not opts.off}
     if opts.motion:
         fx.update(cursor_input="Caret", cursor_afterburner=True, cursor_trail="Wake")
-    profile = dict(PROFILE, english_grammar=False, ltex={"enabled": opts.ltex}, editor_effects=fx)
+    profile = dict(PROFILE, ltex={"enabled": opts.ltex}, editor_effects=fx)
     renderer = "Tinymist" if opts.interactive else "PDFium"
     name = "EditBench.tex" if opts.document == "latex" else "EditBench.typ"
     with workspace(name, source, opts, profile=profile, extra=("--ui-theme", "blood-dark")) as s:

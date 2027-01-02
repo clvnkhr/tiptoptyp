@@ -6,8 +6,8 @@ from terminal import run, start, terminal
 from toolbar import change
 
 PAGES = "= Preview\n\nAn independent pane.\n\n#pagebreak()\n\n= Last page\n"
-PROFILE = {"auto_save": False, "preview_reading_mode": True, "ltex": {"enabled": False},
-           "english_grammar": True, "floating_status": {"hold_seconds": 20}}
+PROFILE = {"auto_save": False, "preview_reading_mode": True, "ltex": {"enabled": True},
+           "floating_status": {"hold_seconds": 20}}
 
 
 def state(s):
@@ -87,7 +87,7 @@ def run_test(opts):
         assert not state(s)["terminalSurface"] and terminal(s)["count"] == 1
         assert expire(s, ticket)["phase"] == "Reading"
         inventory = {r["row"]["label"]: r["state"] for r in s.post("panel")["rows"]}
-        assert inventory["Reading mode"] == "Idle" and inventory["Harper"] == "Inactive"
+        assert inventory["Reading mode"] == "Idle" and inventory["LTeX+"] == "Inactive"
         if opts.capture:
             s.snapshot("reading")
         assert "panel.header" in s.controls()
@@ -100,7 +100,7 @@ def run_test(opts):
         resume(s)
         assert status_anchor(s.post("status")["status"]) == origin
         assert s.source() == PAGES and s.selection() == [3, 4]
-        wait_for("Harper resumed", lambda: state(s)["writing"])
+        wait_for("LTeX+ resumed", lambda: state(s)["writing"])
         s.button("panel.terminal")
         run(s, "echo awake-again")
         s.post("await", "awake-again", 4000)
@@ -137,7 +137,7 @@ def run_test(opts):
 
 def latex(opts):
     source = "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n"
-    with workspace("Reading.tex", source, opts, profile={**PROFILE, "english_grammar": False}) as s:
+    with workspace("Reading.tex", source, opts, profile={**PROFILE, "ltex": {"enabled": False}}) as s:
         s.renderer("PDFium")
         assert {"texlab", "badness"} <= set(state(s)["servers"])
         s.trigger("view.preview")

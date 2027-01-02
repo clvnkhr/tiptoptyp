@@ -8,7 +8,7 @@ fn Setting.input_kind(f:Setting) -> Option<SettingInput> {
     match f.kind {
         .Count { .. }=>.Some(.Number),
         .Text if f.name=="markdown_preamble" || font_field(f.name)=>.None,
-        .Text if f.name=="harper_dictionary" || f.name=="ltex_autofix_rules.excluded_rules"=>.Some(.Paragraph),
+        .Text if f.name=="user_dictionary" || f.name=="ltex_autofix_rules.excluded_rules"=>.Some(.Paragraph),
         .Text=>.Some(.Line),
         .Json(_) if matches_name(f.name,"typst_overrides highlight_rules rainbow_brackets comment_controls editor_effects snippets snippet_presets templates") || tool_spec(f.name).is_some()=>.None,
         .Json(_)=>.Some(.Json),
@@ -20,7 +20,6 @@ fn Setting.edit_value(f:Setting,current:std.json.Value) -> str {
         .Count { initial,.. }=>"${current.as_i64() ?? initial}",
         .Text=>current.as_str() ?? ai_text_default(f.name),
         .Json(example)=>if !current.is_null() { std.json.encode_pretty(current) }
-            else if f.name=="harper_rule_overrides" { std.json.encode_pretty(harper_quiet()) }
             else { example.clone() },
         _=>"",
     }
@@ -199,7 +198,7 @@ test "inline entries use the real setting schema, preserve multiline content and
     d.field.reset("600")
     q.put(f.name,.from_i64(650))
     assert !d.validate(f,q).is_empty()
-    let text=setting("Writing","harper_dictionary","User dictionary",.Text)
+    let text=setting("Writing","user_dictionary","User dictionary",.Text)
     assert text.input_kind()==.Some(.Paragraph)
     assert text.parse_entry("one\ntwo")==.Some(.Str("one\ntwo"))
 }

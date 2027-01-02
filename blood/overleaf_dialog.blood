@@ -61,8 +61,8 @@ fn Dialog.leaf_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
             sh.button(mut frame,rect(w-186.0,275.0,167.0,29.0),"overleaf.local","Keep imports local",p)
         } else { sh.paragraph(state.message,rect(19.0,272.0,w-38.0,43.0),p.muted,12.5) }
     } else {
-        sh.text(rect(19.0,219.0,w-38.0,25.0),"Sign in with your browser",p.ink,14.0,ui.FACE_SEMIBOLD)
-        sh.paragraph("Connect opens the project in a separate browser profile. Sign in on Overleaf and leave that window open while working in tiptoptyp.",rect(19.0,250.0,w-38.0,66.0),p.muted,13.0)
+        sh.text(rect(19.0,219.0,w-38.0,25.0),"Sign in to Overleaf",p.ink,14.0,ui.FACE_SEMIBOLD)
+        sh.paragraph("Connect opens a WebKit window for this project. Sign in there and keep the window open while you work. You can minimize it.",rect(19.0,250.0,w-38.0,66.0),p.muted,13.0)
     }
     if !q.note.is_empty() { sh.paragraph(q.note,rect(19.0,317.0,w-38.0,43.0),p.accent,12.5) }
     sh.fill(rect(19.0,h-59.0,w-38.0,1.0),p.line)

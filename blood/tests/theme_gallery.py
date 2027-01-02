@@ -73,7 +73,7 @@ def gallery(opts):
                 base = luminance(colors[surface])
                 assert (max(ink, base)+.05)/(min(ink, base)+.05) >= minimum, (slug, key, surface)
     frames = []
-    with workspace("theme-fixture.typ", SOURCE, opts, profile=dict(PROFILE, auto_save=False, english_grammar=False)) as s:
+    with workspace("theme-fixture.typ", SOURCE, opts, profile=dict(PROFILE, auto_save=False)) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
         selection = s.selection()
         for slug in names:

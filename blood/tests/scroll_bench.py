@@ -25,7 +25,6 @@ def exercise(opts):
     profile = {
         "auto_save": False,
         "ltex": {"enabled": False},
-        "english_grammar": False,
         "floating_status_history": False,
     }
     files = {f"part-{i:03}.typ": "Section" for i in range(140)}
@@ -94,7 +93,7 @@ def git_samples(opts):
     for i in changes:
         lines[i] = f"Interpolated {i}.\n"
     edited = "".join(lines)
-    with repository(opts, source, edited, dict(PROFILE, english_grammar=False)) as (s, _, _):
+    with repository(opts, source, edited, PROFILE) as (s, _, _):
         s.post("resize", 1280, 820)
         s.trigger("view.code")
         assert len(status(s)["hunks"]) == len(changes)
@@ -124,7 +123,7 @@ def verify_scroll(args, before, after):
     from window_alignment import pixels
 
     text = scroll_fixture(True)
-    profile = dict(auto_save=False, ltex={"enabled": False}, english_grammar=False,
+    profile = dict(auto_save=False, ltex={"enabled": False},
                    floating_status_history=False, editor_effects={"enabled": False})
 
     def comparisons(binary):

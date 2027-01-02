@@ -72,7 +72,7 @@ def publication_modes(opts):
         ("tex", "lua-latex", "LuaTeX"),
     ]
     for ext, mode, compiler in modes:
-        prefs = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+        prefs = {"auto_save": False, "ltex": {"enabled": False}}
         source = "Initial manuscript\n"
         if ext == "tex":
             prefs["tex"] = {**SERVICES, "build_engine": mode}

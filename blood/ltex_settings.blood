@@ -162,7 +162,7 @@ fn ltex_config_reply(config:std.json.Value,params:std.json.Value) -> str {
 test "LTeX settings preserve explicit language choices, command arguments and nested configuration" {
     let p=Preferences {}
     p.set("writing_language",.Str("american"))
-    p.set("harper_dictionary",.Str("Custom\n"))
+    p.set("user_dictionary",.Str("Custom\n"))
     let o=LtexOptions {}
     assert o.language("fr",.Typst,p)=="fr-FR"
     assert o.language("en-GB",.Typst,p)=="en-US"

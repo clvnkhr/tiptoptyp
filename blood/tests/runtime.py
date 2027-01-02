@@ -104,7 +104,7 @@ def measure(binary, renderer, grammar):
                 assert preview["painted"] and ("PDFium" in preview["renderer"]) == (renderer == "pdfium")
                 writing = s.post("wait", "writing", 60000)
                 settled = time.perf_counter_ns()
-                assert writing["ltex"] == grammar and not writing["harper"]
+                assert writing["ltex"] == grammar
                 if grammar:
                     status = s.post("writing")["writing"]
                     assert status["server"] == "ready" and status["phase"] == "finished" and not status["error"]

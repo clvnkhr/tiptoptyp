@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-fn Diagnostic.writing(f:Diagnostic) -> bool { f.provider=="Harper" || f.provider=="LTeX+" }
+fn Diagnostic.writing(f:Diagnostic) -> bool { f.provider=="LTeX+" }
 fn Workspace.next_spelling(mut w:Workspace,key:Key) needs { Native } {
     let at=w.tabs[w.active].selection.end
     let first:Option<Span>=.None
@@ -70,7 +70,7 @@ fn writing_fixes(key:Key,issues:Vec<Diagnostic>) -> Vec<Replacement> {
 fn dictionary_with(p:Preferences,extra:Vec<str>) -> str {
     let entries:Vec<str>=[]
     let seen=Set.new<str>()
-    for word in p.text("harper_dictionary","").lines() {
+    for word in p.text("user_dictionary","").lines() {
         if !word.trim_view().is_empty() && seen.insert(word.trim()) { entries.push(word.trim()) }
     }
     for word in extra {
@@ -82,7 +82,7 @@ fn dictionary_with(p:Preferences,extra:Vec<str>) -> str {
 }
 fn Workspace.add_words(mut w:Workspace,words:Vec<str>) needs { Native } {
     let settings=w.prefs.clone()
-    settings.set("harper_dictionary",.Str(dictionary_with(w.prefs,words)))
+    settings.set("user_dictionary",.Str(dictionary_with(w.prefs,words)))
     if w.install_preferences(move settings) { w.message("Personal dictionary updated") }
 }
 fn Workspace.correct_issue(mut w:Workspace,action:str,value:str,selected:Option<u64>=.None) needs { Native } {
@@ -125,7 +125,7 @@ fn Workspace.correct_issue(mut w:Workspace,action:str,value:str,selected:Option<
 }
 test "fix all applies identical edits once and rejects ambiguity, overlaps and stale revisions" {
     let key=Key { owner:2,revision:4 }
-    let a=Diagnostic { provider:"Harper",key,severity:2,message:"",span:Span { start:1,end:4 },suggestions:["z"] }
+    let a=Diagnostic { provider:"LTeX+",key,severity:2,message:"",span:Span { start:1,end:4 },suggestions:["z"] }
     let b=a.clone()
     b.span=Span { start:8,end:10 }
     let c=b.clone()

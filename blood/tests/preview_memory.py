@@ -10,7 +10,7 @@ import time
 from document import ROOT, EVIDENCE, configure, wait_for, workspace
 from runtime import process_footprints
 
-PROFILE = {"ltex": {"enabled": False}, "english_grammar": False, "auto_save": False,
+PROFILE = {"ltex": {"enabled": False}, "auto_save": False,
            "floating_status_history": False, "interface_theme": "Light", "document_theme": "Light",
            "comfy_text": False, "comfy_background": False}
 

@@ -96,13 +96,11 @@ fn LeafSync.begin(mut s:LeafSync) needs { Native } {
     s.retry=0
     let epoch=s.fresh()
     let profile=s.book.session.profile()
-    let data=send("overleaf.profile",s.config.data)
-    if data.is_empty() { s.report("Choose an accessible settings directory.");return }
-    let args:Vec<str>=["${send("base","")}/blood/services/overleaf.mjs"]
+    let args:Vec<str>=["--overleaf-webkit"]
     if s.config.isolated { args.push("--isolated") }
-    let job=Process { feature:.Overleaf,tool:"node",args:move args,token:epoch,seconds:0,lsp:true,close_stream_ms:2600 }
-    let hello="{\"command\":\"connect\",\"epoch\":$epoch,\"url\":${quote(s.config.url)},\"data\":${quote(data)},\"profile\":${quote(profile)}}"
-    if !job.launch(frame(hello)).is_empty() { s.report("Cannot start the browser adapter. Check Node.js.");return }
+    let job=Process { feature:.Overleaf,tool:send("executable",""),args:move args,token:epoch,seconds:0,lsp:true,close_stream_ms:2600 }
+    let hello="{\"command\":\"connect\",\"epoch\":$epoch,\"url\":${quote(s.config.url)},\"profile\":${quote(profile)},\"persistent\":${std.json.encode(s.config.persistent)}}"
+    if !job.launch(frame(hello)).is_empty() { s.report("Cannot start the Overleaf WebKit window.");return }
     s.pipe=LeafPipe { token:epoch,phase:.Opening }
     s.report("")
 }
@@ -306,7 +304,7 @@ fn LeafSync.browser(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
         s.pipe.writable=false
         tell("overleaf.reset","")
         s.pipe.phase=if state=="project" { .Listing } else { .Login }
-        s.report(if state!="project" { "Sign in in the Overleaf browser, then return to this project." } else { "" })
+        s.report(if state!="project" { "Sign in to Overleaf in the WebKit window, then return to this project." } else { "" })
         return ""
     }
     if gen!=s.pipe.generation || s.pipe.phase is .Login | .Opening { return "" }
@@ -434,8 +432,7 @@ fn leaf_worker() -> u8 needs { Native,Platform,std.sys.Process } {
         } else if e.action=="leaf.retry" && s.retry==e.token && s.retry!=0 { s.begin() }
         else if e.token!=0 && e.token==s.pipe.token {
             if e.action=="done" {
-                let err=string(parse(platform("payload","","")),"err")
-                s.leave(if err.contains("not installed") { "Install Node.js to connect to Overleaf." } else { "The Overleaf browser stopped. Reconnect to resume." },false)
+                s.leave("The Overleaf browser stopped. Reconnect to resume.",false)
             } else if e.action=="rpc" { failure=s.browser(parse(platform("payload","",""))) }
         }
         if failure.is_empty() && s.comparison is .Fetching && s.pipe.phase is .Ready { failure=s.link_ready() }

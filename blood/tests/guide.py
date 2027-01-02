@@ -10,7 +10,7 @@ from window_alignment import frame_check
 from window_input import click, control
 
 SOURCE = "= Reference\n\nA document with a selection.\n"
-KEYS = ["typst", "tinymist", "tectonic", "texlab", "badness", "tex-fmt", "ltex", "harper",
+KEYS = ["typst", "tinymist", "tectonic", "texlab", "badness", "tex-fmt", "ltex",
         "tex-engine", "latexmk", "bibtex", "biber", "latexdiff", "texdoc"]
 
 
@@ -19,7 +19,7 @@ def samples():
     rows = {}
     for key, body in re.findall(r'"([^"]+)"=>\.Some\(GuideContent \{(.*?)\n        \}\),', catalog, re.S):
         rows[key] = [json.loads(item) for item in re.findall(r'syntax:("(?:[^"\\]|\\.)*")', body)]
-    assert list(rows) == KEYS and sum(map(len, rows.values())) == 40
+    assert list(rows) == KEYS and sum(map(len, rows.values())) == 37
     return rows
 
 
@@ -33,11 +33,10 @@ def pins():
     pins = json.loads((ROOT / "blood/mac-tools.json").read_bytes())
     for name in ("tex-fmt", "badness"):
         versions[name] = pins[name]["version"]
-    versions["harper"] = json.loads((services / "package.json").read_text())["dependencies"]["harper.js"]
     server = (services / "ltex.sh").read_text()
     versions["ltex"] = (re.search(r"/download/([^/]+)/ltex-ls", server)[1] + " / " +
                         re.search(r"^jdk=(.+)$", server, re.M)[1])
-    assert set(versions) == set(KEYS[:8])
+    assert set(versions) == set(KEYS[:7])
     return versions
 
 
@@ -102,7 +101,7 @@ def exercise(opts, group):
                 shot(s, group, "docs")
             s.key("right")
             assert settings.read_bytes() == initial and owner(s) == original
-        assert links == len(expected) == 25 and "https://ltex-plus.github.io/ltex-plus/settings.html" in expected
+        assert links == len(expected) == 23 and "https://ltex-plus.github.io/ltex-plus/settings.html" in expected
         page(s, "typst")
         click(s, "settings", control(s, "LTeX+ offline reference"))
         page(s, "ltex")
@@ -113,7 +112,7 @@ def exercise(opts, group):
         s.key("cmd+w")
         page(s, None)
         assert owner(s) == original and settings.read_bytes() == initial
-        print("PASS 14 offline references, 40 exact private copies, 25 URL handoffs in isolation, version pins and owner", flush=True)
+        print("PASS 13 offline references, 37 exact private copies, 23 URL handoffs in isolation, version pins and owner", flush=True)
 
         search(s, "Biber offline reference")
         s.key("return")
@@ -128,10 +127,11 @@ def exercise(opts, group):
         tool(s, "tex.biber")
         s.key("escape")
         s.post("resize", 730, 560)
-        search(s, "Harper offline reference")
+        search(s, "LTeX+ offline reference")
         s.key("return")
         s.button("reference.command")
-        assert s.post("settings")["selected"] == "Harper rules"
+        tool(s, "ltex.command")
+        s.key("escape")
         s.key("cmd+w")
         assert owner(s) == original and settings.read_bytes() == initial
         print("PASS direct search, compact navigation, links to command and related preference", flush=True)

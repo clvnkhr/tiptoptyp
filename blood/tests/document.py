@@ -125,9 +125,6 @@ def opened(file, opts, root, extra=(), session=Document, env=None, *, initial_me
             yield s
             s.post("quit")
             assert app.wait(timeout=8) == 0
-            browser = root / "prefs/overleaf-browser"
-            if browser.is_dir():
-                assert not any(os.path.lexists(p / "SingletonLock") for p in browser.iterdir()), "Browser retained a private profile lock on exit"
         finally:
             if app.poll() is None:
                 # A failed assertion can leave a dialog and a project worker

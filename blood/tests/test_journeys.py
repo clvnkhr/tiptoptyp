@@ -22,7 +22,7 @@ class JourneyTests(unittest.TestCase):
         for name, (state, _, tests) in items.items():
             with self.subTest(journey=name):
                 runs, separate = j.plan(set(j.parity.names(tests)), j.APP, True)
-                self.assertEqual(bool(runs), state != "Deferred")
+                self.assertEqual(bool(runs), state not in {"Deferred", "Removed"})
                 self.assertEqual({r.suite for r in runs} | separate.keys(), set(j.parity.names(tests)))
                 self.assertTrue(all("--use-mouse" not in r.args and r.suite != "tab_mouse" for r in runs))
 

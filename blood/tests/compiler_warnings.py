@@ -11,7 +11,7 @@ CLEAN = "= New heading\nPlain text.\n"
 
 
 def exercise(opts):
-    profile = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+    profile = {"auto_save": False, "ltex": {"enabled": False}}
     with workspace("Warnings.typ", SOURCE, opts, profile=profile) as s:
         engine = "Tinymist" if opts.interactive else "PDFium"
         s.renderer(engine)
@@ -60,7 +60,7 @@ def hover(s, pos):
 
 
 def failures(opts):
-    profile = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False,
+    profile = {"auto_save": False, "ltex": {"enabled": False},
                "hover_delay_ms": 75, "unicode_warnings": True}
     engine = "Tinymist" if opts.interactive else "PDFium"
     src = "= Syntax\n\n🚲β #let size = #42\n"

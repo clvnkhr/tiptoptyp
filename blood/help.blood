@@ -42,7 +42,7 @@ fn help_rows(commands:Vec<Command>) -> Vec<PrefRow> {
         guide("TeX labels and repairs","refactoring numbering equation usage autofix quick fix diagnostics",
             "Compile to assign numbers. Use Quick Fix at the caret to inspect a suggested change. Review document-wide edits before applying them. Keep diagnostics and formatter preferences separate under Tools.",
             "edit.tex_quick_fix edit.autofix editor.definition editor.references"),
-        guide("Grammar and spelling","harper dictionary proofreading spelling mistakes",
+        guide("Grammar and spelling","ltex dictionary proofreading spelling mistakes",
             "Open Problems to see writing suggestions. Fix all applies only unambiguous, non-overlapping corrections in the current file. Select a spelling problem to add its word, or choose several in Grammar & spelling. Tab to the list, mark words with Space and press Return.",
             "view.problems application.settings"),
         guide("Skip part of a document","fmt diag off on protected directives comments",

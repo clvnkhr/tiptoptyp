@@ -40,8 +40,8 @@ fn Preferences.ltex_rule_error(p:Preferences) -> str {
     ""
 }
 fn Workspace.ltex_autofix(w:Workspace,i:u64) -> bool {
-    i==w.active && i<w.tabs.len() && w.writing.ltex && w.writing.ltex_checked && w.prefs.enabled("autofix_ltex",true) &&
-        w.writing.step.ticket() is .Some(id) && id.key==w.tabs[i].key() && w.table.is_none()
+    i==w.active && i<w.tabs.len() && w.writing.ltex && w.writing.failure.is_empty() && w.prefs.enabled("autofix_ltex",true) &&
+        w.writing.step is .Finished(id) && id.key==w.tabs[i].key() && w.table.is_none()
 }
 fn Workspace.ltex_corrections(w:Workspace,i:u64) -> Vec<Correction> {
     if !w.ltex_autofix(i) { return [] }

@@ -66,7 +66,7 @@ fn GuidePage.navigation(page:GuidePage,mut frame:Frame,w:f32,h:f32,side:f32,c:Sw
             let symbol=match item.id {
                 "typst"=>"doc.text","tinymist"=>"bolt","tectonic"=>"hammer","texlab"=>"text.magnifyingglass",
                 "badness"=>"exclamationmark.triangle","tex-fmt"=>"text.alignleft","ltex"=>"character.book.closed",
-                "harper"=>"textformat.abc","tex-engine"=>"terminal","latexmk"=>"gearshape.2","bibtex"=>"books.vertical",
+                "tex-engine"=>"terminal","latexmk"=>"gearshape.2","bibtex"=>"books.vertical",
                 "biber"=>"text.quote","latexdiff"=>"arrow.left.arrow.right",_=>"book",
             }
             sh.symbol(rect(r.x+9.0,r.y,18.0,r.h),symbol,if i==page.active { ink } else { c.muted },14.0)

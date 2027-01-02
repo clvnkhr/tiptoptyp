@@ -137,7 +137,7 @@ END
 | `memory` | Take a one-time physical memory sample of this editor and its descendants across all windows. Returns local time `at`, `total_bytes`, `processes`, `partial` and `groups` sorted by descending bytes. Each group has `name`, `bytes` and `processes`. Partial samples can occur when processes exit, access fails or the 128-process limit is reached. No PID, arguments or file names are exposed |
 | `panel` | Inspect the visible Problems or Activity list with its filters, counts, original `rows` and filtered `lines`. `memory` is the current Activity snapshot or `null`. Use `button activity.memory`, `button memory.refresh` and `button memory.close` to control that row independently of the `memory` command. A line with a `heading` represents a group. A result's `index` refers to its original row |
 | `problems` | List diagnostics and compiler output. Open `view.problems` and use `button problem.0` to jump to the first current finding |
-| `key cmd+f`, `button filter.source`, `button context.Harper` | Search or filter the current panel. Use `filter.type`, `filter.category`, `filter.group`, `filter.fold` and `filter.clear` for severity or state, rule, grouping, collapse and reset |
+| `key cmd+f`, `button filter.source`, `button context.LTeX+` | Search or filter the current panel. Use `filter.type`, `filter.category`, `filter.group`, `filter.fold` and `filter.clear` for severity or state, rule, grouping, collapse and reset |
 | `wait preview [ms]` | Wait for a current painted page. While paused, a stale preview needs an explicit refresh. The wait itself leaves automatic updates paused |
 | `wait autofix [ms]` | Read the current fix count, completion state, save result and any provider error |
 | `wait bibliography [ms]` | Wait for the current BibTeX check, then read `enabled` and the Problems pane `issues` |
@@ -904,12 +904,11 @@ history. Document undo remains independent. See [the UI test](tests/handwriting.
 
 ## Writing checks
 
-LTeX+ runs by default on Typst, LaTeX and BibTeX. Enable Harper in
-the private profile or use Commands → Harper grammar checks. A first
+LTeX+ runs by default on Typst, LaTeX and BibTeX. A first
 launch can take several seconds. Use `wait writing 60000` for a cold start.
 
 `writing` returns immediately. The nested `writing` object includes
-the active key, request ID, phase, provider flags, LTeX+ process state,
+the active key, request ID, phase, LTeX+ enablement, LTeX+ process state,
 error and findings for this revision. Each finding has an ID, provider,
 rule code, severity, message, zero-based line number, UTF-8 byte span
 in the displayed source and a list of possible replacements.
@@ -963,8 +962,8 @@ The `thumbnails.py` checks verify pixels and cancellation with each renderer.
 
 ## Overleaf on localhost
 
-Isolated sessions accept only loopback projects, launch a separate headless
-browser and restrict requests to the local fixture port. The dialog, sync
+Isolated sessions accept only loopback projects, use a hidden WebKit
+window and restrict network requests to the local fixture port. The dialog, sync
 worker, project bridge, local writes and save acknowledgements use the
 application paths. Use a fresh data directory and a disposable working
 folder. `tests/overleaf.py` shows a complete session.

@@ -11,7 +11,6 @@ fn guide_index() -> Vec<GuideTool> {
         GuideTool { id:"badness",name:"Badness",setting:"tex.badness" },
         GuideTool { id:"tex-fmt",name:"tex-fmt",setting:"tex.tex_fmt" },
         GuideTool { id:"ltex",name:"LTeX+",setting:"ltex.command" },
-        GuideTool { id:"harper",name:"Harper",setting:"harper_rule_overrides" },
         GuideTool { id:"tex-engine",name:"System TeX",setting:"tex.system_command" },
         GuideTool { id:"latexmk",name:"latexmk",setting:"tex.latexmk" },
         GuideTool { id:"bibtex",name:"BibTeX",setting:"tex.bibtex" },
@@ -190,29 +189,6 @@ fn reference_content(id:str) -> Option<GuideContent> {
                 GuideLink { name:"Server configuration",url:"https://ltex-plus.github.io/ltex-plus/settings.html" },
                 GuideLink { name:"Launcher environment and transport",url:"https://ltex-plus.github.io/ltex-plus/ltex-ls-plus/server-usage.html" },
                 GuideLink { name:"Pinned source",url:"https://github.com/ltex-plus/ltex-ls-plus/tree/19.0.0" },
-            ],
-        }),
-        "harper"=>.Some(GuideContent {
-            reviewed:"3.2.0",
-            summary:"Harper checks English prose in the background with a local worker. Its dictionary is independent of LTeX+.",
-            examples:[
-                GuideExample { title:"Harper rule configuration",language:"json",
-                    syntax:"{\"SpellCheck\":true,\"RepeatedWords\":true,\"AnA\":true,\"LongSentences\":false}",
-                    detail:"Use exact rule names and boolean values. Merge them into the current overrides." },
-                GuideExample { title:"Harper dictionary",language:"text",
-                    syntax:"semigroup\nnonautonomous\nRomito",
-                    detail:"Enter one word per line. Accepted words affect spelling only." },
-                GuideExample { title:"Settings JSON",language:"json",
-                    syntax:"{\"writing_language\":\"auto\",\"harper_ignore_capitalized_names\":true}",
-                    detail:"Follow the document language with a UK English fallback. Filter capitalized names in spelling results." },
-            ],
-            notes:[
-                "Normal applies quieter rules for academic writing. Verbose restores Harper’s curated defaults. Both keep the language and dictionary.",
-                "Tiptoptyp has its own dictionary. Existing findings stay visible while the next check runs.",
-            ],
-            links:[
-                GuideLink { name:"Harper rule catalogue",url:"https://writewithharper.com/docs/rules" },
-                GuideLink { name:"Versioned Rust library",url:"https://docs.rs/harper-core/3.2.0/harper_core/" },
             ],
         }),
         "tex-engine"=>.Some(GuideContent {

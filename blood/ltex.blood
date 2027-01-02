@@ -49,8 +49,8 @@ fn Workspace.ltex_timer(mut w:Workspace,ms:u64) needs { Native } {
 fn Workspace.ltex_failed(mut w:Workspace,why:str) needs { Native } {
     w.writing.grammar.stop()
     w.writing.grammar.step=.Failed(why.clone())
-    if w.writing.step is .Checking { request,.. } && w.writing.ltex && !w.writing.ltex_checked {
-        w.provider_failed(request,"LTeX+",why)
+    if w.writing.step is .Checking { request,.. } && w.writing.ltex {
+        w.writing_failed(request,why)
     }
 }
 fn Workspace.ltex_ready(mut w:Workspace) needs { Native } {
@@ -64,11 +64,11 @@ fn Workspace.ltex_ready(mut w:Workspace) needs { Native } {
 }
 fn Workspace.check_ltex(mut w:Workspace) needs { Native } {
     let .Checking { request,prose }=w.writing.step else { return }
-    if w.current()!=.Some(request.key) || !w.writing.ltex || w.writing.ltex_checked { return }
+    if w.current()!=.Some(request.key) || !w.writing.ltex { return }
     let d:view Document=w.tabs[w.active]
     let format=ltex_format(d.lang)
     if format.is_empty() || prose.text.trim_view().is_empty() || d.lang==.TeX && matches_name(prose.language,"none off disabled") {
-        w.assign_findings(request,"LTeX+",[])
+        w.assign_findings(request,[])
         return
     }
     let root=if w.root.is_empty() { send("base","") } else { w.root.clone() }
@@ -76,16 +76,16 @@ fn Workspace.check_ltex(mut w:Workspace) needs { Native } {
     let opts:view LtexOptions=w.writing.options
     let valid=field(opts.configuration,"enabled")
     if valid.as_bool()==.Some(false) || valid.is_array() && !(std.json.decode<Vec<str>>(valid.encode()) ?? []).contains(format) {
-        w.assign_findings(request,"LTeX+",[])
+        w.assign_findings(request,[])
         return
     }
     if !string(opts.configuration,"languageToolHttpServerUri").trim_view().is_empty() && send("isolated","")=="yes" {
-        w.provider_failed(request,"LTeX+","Remote grammar checking is unavailable in isolated sessions.")
+        w.writing_failed(request,"Remote grammar checking is unavailable in isolated sessions.")
         return
     }
     if w.writing.grammar.step is .Failed(reason) {
         let error=reason.clone()
-        w.provider_failed(request,"LTeX+",error)
+        w.writing_failed(request,error)
         return
     }
     if w.writing.grammar.step is .Stopped {
@@ -118,7 +118,7 @@ fn Workspace.finish_ltex(mut w:Workspace,move review:LtexReview) needs { Native 
     if !review.uri.is_empty() {
         w.writing.grammar.send("textDocument/didClose","{\"textDocument\":{\"uri\":${quote(review.uri)}}}")
     }
-    w.assign_findings(review.request,"LTeX+",review.hints)
+    w.assign_findings(review.request,review.hints)
     w.ltex_ready()
 }
 fn Workspace.ltex_suggestions(mut w:Workspace,move check:LtexCheck) needs { Native } {
@@ -202,7 +202,7 @@ fn Workspace.ltex_event(mut w:Workspace,e:Event) -> bool needs { Native } {
     if w.writing.grammar.step is .Checking(active) && active.request.id==n {
         let .Checking(check)=std.mem.replace(mut w.writing.grammar.step,.Ready) else { return true }
         if !flag(result,"success") || !check.diagnostics.is_array() {
-            w.provider_failed(check.request,"LTeX+","LTeX+ did not complete its grammar check.")
+            w.writing_failed(check.request,"LTeX+ did not complete its grammar check.")
             w.ltex_ready()
         } else { w.ltex_suggestions(move check) }
         return true
@@ -215,15 +215,4 @@ fn Workspace.ltex_event(mut w:Workspace,e:Event) -> bool needs { Native } {
         } else { w.writing.grammar.step=.Reviewing(move review) }
     }
     true
-}
-test "writing providers finish independently and never release another ticket" {
-    let writing=Writing { ltex:true,harper:true }
-    let t=WritingTicket { id:4,key:Key { owner:1,revision:2 } }
-    writing.step=.Checking { request:t,prose:Prose {} }
-    writing.settled(t,"Harper")
-    assert writing.step.waiting()
-    writing.settled(t,"Harper")
-    assert writing.step.waiting()
-    writing.settled(t,"LTeX+")
-    assert !writing.step.waiting() && writing.step.ticket()==.Some(t)
 }

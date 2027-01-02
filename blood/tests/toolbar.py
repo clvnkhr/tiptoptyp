@@ -5,7 +5,7 @@ from document import configure, wait_for, workspace
 from settings_search import prefs, search
 from window_alignment import frame_check, pixels
 
-PROFILE = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False,
+PROFILE = {"auto_save": False, "ltex": {"enabled": False},
            "titlebar_menus": True, "compact_layout_controls": True, "toolbar_style": "Icons",
            "independent_main_dividers": False}
 SOURCE = "= The heat equation\n\nSolutions smooth out over time.\n\n$partial_t u = Delta u$\n"

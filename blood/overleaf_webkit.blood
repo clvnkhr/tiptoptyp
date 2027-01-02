@@ -1,0 +1,54 @@
+namespace tiptoptyp
+
+// The browser receives just a project URL and an opaque storage ID. Working
+// copies, merge state and the write lease stay in the sync process.
+@derive(std.Json)
+struct BrowserStart { command:str,epoch:u64,url:str,profile:str,persistent:bool=false }
+
+fn webkit_worker(isolated:bool) -> u8 needs { Native,Platform,ui.WindowHost } {
+    tell("isolate","browser")
+    tell("start","")
+    post("window",1u64)
+    defer tell("close","")
+    tell("overleaf.input","")
+    let .Ok(first)=try std.json.decode<Event>(platform("next","","")) else { return 1 }
+    if first.action!="client" { return 1 }
+    let .Ok(config)=try std.json.decode<BrowserStart>(platform("payload","","")) else { return 1 }
+    let epoch=config.epoch
+    let url=leaf_address(config.url,isolated)
+    if epoch==0 || epoch>9007199254740991 || config.command!="connect" || url.is_empty() || url!=config.url {
+        leaf_emit("{\"epoch\":$epoch,\"generation\":0,\"event\":\"failure\",\"message\":\"Check the Overleaf project address.\"}")
+        return 1
+    }
+    let title="Overleaf · Tiptoptyp"
+    let host=ui.WindowHost.open(1040,740,title,if isolated { ui.WINDOW_START_HIDDEN } else { 0u64 })
+    if host==0 { return 1 }
+    defer { tell("webkit.stop","");let _=ui.WindowHost.close(host) }
+    post("wake",host)
+    let setup="{\"host\":$host,\"isolated\":${std.json.encode(isolated)},\"session\":${std.json.encode(config)}}"
+    if invoke("webkit.open",setup,"")!="ok" {
+        leaf_emit("{\"epoch\":$epoch,\"generation\":0,\"event\":\"failure\",\"message\":\"Cannot open the Overleaf WebKit profile.\"}")
+        return 1
+    }
+    tell("overleaf.next","")
+    let events:Vec<ui.engine.HostEvent>=[empty_event()]
+    loop {
+        let raw=platform("poll","","")
+        if raw.is_empty() {
+            if ui.WindowHost.poll(host,60000,mut events.view_of_mut())>0 && events[0].kind==ui.engine.EV_QUIT {
+                leaf_emit("{\"epoch\":$epoch,\"generation\":0,\"event\":\"closed\"}")
+                return 0
+            }
+            continue
+        }
+        let .Ok(e)=try std.json.decode<Event>(raw) else { return 1 }
+        if e.action=="eof" { return 0 }
+        if e.action=="client" {
+            if send("webkit.command",platform("payload","",""))=="stop" { return 0 }
+            tell("overleaf.next","")
+        } else if e.action=="webkit.event" {
+            leaf_emit(platform("payload","",""))
+            if e.value=="failure" { return 1 }
+        }
+    }
+}

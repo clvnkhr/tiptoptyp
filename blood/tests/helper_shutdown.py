@@ -11,7 +11,7 @@ from runtime import libproc
 
 TYP = "= Manuscript\n\nA short paragraph.\n"
 TEX = "\\documentclass{article}\n\\begin{document}\nShort text.\n\\end{document}\n"
-PROFILE = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+PROFILE = {"auto_save": False, "ltex": {"enabled": False}}
 
 
 def alive(pid):

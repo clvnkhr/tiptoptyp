@@ -1,4 +1,5 @@
 """Exercise the unmodified hosted editor bridge on a private localhost fixture."""
+import argparse
 import base64
 import json
 import os
@@ -6,7 +7,6 @@ from pathlib import Path
 import select
 import subprocess
 import sys
-import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,12 +15,12 @@ from overleaf_storage_fixture import StorageFixture, DOCUMENT, SOURCE, ASSET_BYT
 
 
 class Session:
-    def __init__(self, folder, url):
-        self.child = subprocess.Popen(["node", ROOT / "blood/services/overleaf.mjs", "--isolated"],
+    def __init__(self, binary, url):
+        self.child = subprocess.Popen([binary, "--overleaf-webkit", "--isolated"],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.pending = b""
         self.generation = 0
-        self.send("connect", url=url, data=folder, profile="8c" * 16)
+        self.send("connect", url=url, profile="8c" * 16)
 
     def send(self, command, **values):
         payload = json.dumps(dict(command=command, epoch=7, generation=self.generation) | values).encode()
@@ -60,46 +60,47 @@ class Session:
         self.child.wait(timeout=8)
 
 
-def check():
-    with tempfile.TemporaryDirectory() as folder:
-        denied = Session(folder, "https://www.overleaf.com/project/" + "a"*24)
+def check(binary):
+    denied = Session(binary, "https://www.overleaf.com/project/" + "a"*24)
+    try:
+        assert "address" in denied.until("failure")["failure"]["message"]
+    finally:
+        denied.close()
+    assert denied.child.returncode != 0
+    with StorageFixture(connection_events=True) as fixture:
+        fixture.release_assets.set()
+        s = Session(binary, fixture.url)
         try:
-            assert "address" in denied.until("failure")["failure"]["message"]
+            events = s.until("project", "file", "document")
+            assert events["document"]["source"] == SOURCE
+            assert events["project"]["root_doc"] == DOCUMENT
+            assert base64.b64decode(events["file"]["base64"]) == ASSET_BYTES
+            assert fixture.connection_requested.wait(3)
+            old = s.generation
+            fixture.depart_page()
+            assert s.until("navigation")["navigation"]["state"] == "away"
+            fixture.restore_page()
+            s.send("reconnect")
+            s.until("project", "document", "file")
+            assert s.generation > old
+            s.send("edit", id=DOCUMENT, request=100, source="stale", base=SOURCE, generation=old)
+            s.send("edit", id=DOCUMENT, request=101, source="stale", base=SOURCE, epoch=6)
+            saved = "2026 — 新 🎇\n"
+            s.send("edit", id=DOCUMENT, request=102, source=saved, base=SOURCE)
+            ack = s.until("ack")["ack"]
+            assert ack["source"] == saved and ack["request"] == 102
+            assert fixture.source == saved and fixture.save_count == 1
+            s.send("edit", id=DOCUMENT, request=103, source="old", base=SOURCE)
+            assert s.until("conflict")["conflict"]["source"] == saved
+            assert fixture.save_count == 1
+            s.send("disconnect")
         finally:
-            denied.close()
-        assert not any(Path(folder).iterdir())
-        with StorageFixture(connection_events=True) as fixture:
-            fixture.release_assets.set()
-            s = Session(folder, fixture.url)
-            try:
-                events = s.until("project", "file", "document")
-                assert events["document"]["source"] == SOURCE
-                assert events["project"]["root_doc"] == DOCUMENT
-                assert base64.b64decode(events["file"]["base64"]) == ASSET_BYTES
-                assert fixture.connection_requested.wait(3)
-                old = s.generation
-                fixture.depart_page()
-                assert s.until("navigation")["navigation"]["state"] == "away"
-                fixture.restore_page()
-                s.send("reconnect")
-                s.until("project", "document", "file")
-                assert s.generation > old
-                s.send("edit", id=DOCUMENT, request=100, source="stale", base=SOURCE, generation=old)
-                s.send("edit", id=DOCUMENT, request=101, source="stale", base=SOURCE, epoch=6)
-                saved = "2026 — 新 🎇\n"
-                s.send("edit", id=DOCUMENT, request=102, source=saved, base=SOURCE)
-                ack = s.until("ack")["ack"]
-                assert ack["source"] == saved and ack["request"] == 102
-                assert fixture.source == saved and fixture.save_count == 1
-                s.send("edit", id=DOCUMENT, request=103, source="old", base=SOURCE)
-                assert s.until("conflict")["conflict"]["source"] == saved
-                assert fixture.save_count == 1
-                s.send("disconnect")
-            finally:
-                s.close()
-            assert s.child.returncode == 0
-        print("PASS loopback-only isolation, downloads, departure, reload, stale generations, confirmed edit and conflict")
+            s.close()
+        assert s.child.returncode == 0
+    print("PASS loopback-only isolation, downloads, departure, reload, stale generations, confirmed edit and conflict")
 
 
 if __name__ == "__main__":
-    check()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/ttt")
+    check(parser.parse_args().binary)

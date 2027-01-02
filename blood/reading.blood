@@ -82,9 +82,7 @@ fn Workspace.reading_expire(mut w:Workspace,token:u64) needs { Native,ui.WindowH
     w.unicode.stop("unicode.scan")
     w.biblint.stop("bib.lint")
     w.writing.reset()
-    w.writing.client.stop()
     w.writing.grammar.stop()
-    w.writing.harper=false
     w.writing.ltex=false
     let i=w.servers.len()
     while i>0 {
@@ -113,7 +111,7 @@ fn Workspace.reading_report(w:Workspace) -> str needs { Native } {
     let phase=match w.reading { .Editing=>"Editing",.Waiting { .. }=>"Waiting",.Asleep(_)=>"Reading" }
     let servers=w.servers.map { srv=>srv.name.clone() }
     let lines=integer(send("readingCache",""),0)
-    let writing=w.writing.grammar.token!=0 || w.writing.client.token!=0
+    let writing=w.writing.grammar.token!=0
     let surface=w.console.surface.is_some()
     "{\"reading\":{\"phase\":${quote(phase)},\"ticket\":${w.reading.ticket()},\"ms\":${reading_delay()},\"owner\":${std.json.encode(w.reading.owner())},\"servers\":${std.json.encode(servers)},\"writing\":$writing,\"sourceRows\":$lines,\"terminalSurface\":$surface}}"
 }

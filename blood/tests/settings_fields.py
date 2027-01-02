@@ -5,7 +5,7 @@ from document import configure, workspace, wait_for
 from packages import open_browser, sample
 
 SOURCE = "= Fields\n\nLeave this selection alone.\n"
-PROFILE = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+PROFILE = {"auto_save": False, "ltex": {"enabled": False}}
 
 
 def exercise(opts):

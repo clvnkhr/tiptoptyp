@@ -279,12 +279,14 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         return TTJSON(@{@"status":@"unsupported"});
     }
     if ([op hasPrefix:@"web."]) return TTWeb(op,data,body);
+    if ([op hasPrefix:@"webkit."]) return TTWebKit(current,op,data,body);
     if ([op hasPrefix:@"overleaf."]) return TTOverleaf(current,op,data,body);
     if ([op isEqual:@"resourceMove"]) { TTMoveResource(current,data);return @""; }
     if ([op hasPrefix:@"github."]) return TTGitHub(op,data,body);
     if ([op isEqual:@"base"]) return TTBase();
     if ([op isEqual:@"helpers"]) return TTHelpers();
     if ([op isEqual:@"runtime.profile"]) { if (isolated) TTSetRuntimeProfile(body);return @""; }
+    if ([op isEqual:@"runtime.probe"]) return [NSFileManager.defaultManager isReadableFileAtPath:TTBundledTool(@"libpdfium.dylib")] ? @"ok" : @"unavailable";
     if ([op isEqual:@"runtime.verify"]) return TTVerifyRuntime();
     if ([op isEqual:@"executable"]) return NSBundle.mainBundle.executablePath;
     if ([op isEqual:@"externalURL"]) {

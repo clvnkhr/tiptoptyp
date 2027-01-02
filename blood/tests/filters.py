@@ -1,7 +1,7 @@
 import argparse
 from document import configure, workspace, wait_for
 
-PROFILE = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+PROFILE = {"auto_save": False, "ltex": {"enabled": False}}
 SOURCE = "= Chapter\n\nFilters in several places.\n"
 
 

@@ -10,7 +10,7 @@ fn ltex_rules(config:std.json.Value,verbose:bool) -> Option<std.json.Value> {
     c.put("additionalRules.enablePickyRules",.Bool(verbose))
     .Some(parse(c.json()))
 }
-fn diagnostic_providers() -> Vec<str> { ["tinymist","tex_engine","texlab","badness","ltex","harper"] }
+fn diagnostic_providers() -> Vec<str> { ["tinymist","tex_engine","texlab","badness","ltex"] }
 fn tinymist_lint(verbose:bool) -> std.json.Value {
     parse("{\"enabled\":$verbose,\"when\":\"onType\"}")
 }
@@ -54,11 +54,6 @@ fn Preferences.diagnostic_profile(p:Preferences,id:str) -> str {
         let codes=p.read("tex.badness_ignored_codes")
         if codes.is_null() || codes==parse(std.json.encode(normal_badness())) { return "Normal" }
         if codes==parse("[]") { return "Verbose" }
-    }
-    if id=="harper" {
-        let raw=p.get("harper_rule_overrides")
-        if raw.is_null() || raw==parse(std.json.encode(harper_quiet())) { return "Normal" }
-        if raw.is_object() && raw.len()==0 { return "Verbose" }
     }
     if id=="ltex" {
         let c=p.read("ltex.configuration")
@@ -111,10 +106,6 @@ fn Preferences.apply_diagnostics(mut p:Preferences,id:str,verbose:bool) -> bool 
         p.set("tex",parse(tex.json()))
         return true
     }
-    if id=="harper" {
-        p.set("harper_rule_overrides",if verbose { parse("{}") } else { parse(std.json.encode(harper_quiet())) })
-        return true
-    }
     if id=="ltex" {
         let .Some(ltex)=p.section_object("ltex") else { return false }
         let config=if ltex.values.contains("configuration") { ltex.get("configuration") } else { default_ltex_json() }
@@ -151,7 +142,7 @@ fn Workspace.choose_profile(mut w:Workspace,action:str,level:str) needs { Native
 }
 test "reversible LTeX checks leave the dictionary, language and unrelated server options intact" {
     let prefs=Preferences {}
-    assert prefs.diagnostic_profile("ltex")=="Normal" && prefs.diagnostic_profile("harper")=="Normal"
+    assert prefs.diagnostic_profile("ltex")=="Normal"
     let config=parse("""
         {"dictionary":{"en-US":["workshop"]},"additionalRules":{"motherTongue":"fr-FR"},
          "hiddenFalsePositives":{"en-US":["rule"]},"language":"en-US","other":7}
@@ -166,10 +157,6 @@ test "reversible LTeX checks leave the dictionary, language and unrelated server
         assert prefs.diagnostic_profile("ltex")==label
     }
     assert ltex_rules(parse("{\"additionalRules\":false}"),true).is_none()
-    prefs.set("harper_rule_overrides",parse("{}"))
-    assert prefs.diagnostic_profile("harper")=="Verbose"
-    prefs.set("harper_rule_overrides",parse("{\"OxfordComma\":false}"))
-    assert prefs.diagnostic_profile("harper")=="Custom"
 }
 fn compilation_options(p:Preferences) -> std.json.Value {
     let config=p.section_object("tinymist_configuration") ?? Preferences {}

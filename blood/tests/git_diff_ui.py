@@ -394,7 +394,7 @@ def many_changes(opts):
     for i in changed:
         rows[i] = f"Interpolated {i}.\n"
     edited = "".join(rows)
-    with repository(opts, base, edited, dict(PROFILE, english_grammar=False)) as (s, git, _):
+    with repository(opts, base, edited, PROFILE) as (s, git, _):
         s.post("resize", 1280, 820)
         s.trigger("view.code")
         assert len(status(s)["hunks"]) == len(changed) == 452

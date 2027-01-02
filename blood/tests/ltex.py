@@ -80,7 +80,7 @@ def server(opts):
 def automatic(opts):
     text = ("This are an example. The next sentence gives the reader enough "
             "English text to detect the language of the document.\n")
-    profile = {"english_grammar": False, "ltex": {"enabled": True, "follow_document_language": False,
+    profile = {"ltex": {"enabled": True, "follow_document_language": False,
                "configuration": {"language": "auto", "completionEnabled": True}}}
     with workspace("auto.typ", text, opts, profile=profile) as s:
         s.trigger("view.problems")
@@ -93,18 +93,17 @@ def automatic(opts):
 def autofix(opts):
     test = "This is a apple with the the stem.\n"
     corrected = "This is an apple with the the stem.\n"
-    profile = {"english_grammar": True, "autofix_on_manual_save": True,
+    profile = {"autofix_on_manual_save": True,
                "ltex_autofix_rules": {"excluded_rules": "english_word_repeat_rule"}}
     with workspace("language.typ", test, opts, profile=profile) as s:
         s.trigger("view.problems")
         state = s.post("wait", "writing", 60000)
-        assert state["harper"] and state["ltex"]
+        assert state["ltex"]
         snapshot = s.post("memory")
         amounts = {row["name"]: row["bytes"] for row in snapshot["groups"]}
-        assert amounts["LTeX+"] > 0 and amounts["Harper"] > 0 and amounts["Editor"] > 0
+        assert amounts["LTeX+"] > 0 and amounts["Editor"] > 0
         assert snapshot["total_bytes"] == sum(amounts.values())
-        for provider in ("Harper", "LTeX+"):
-            assert any(provider in row["group"] for row in state["issues"]), state
+        assert any("LTeX+" in row["group"] for row in state["issues"]), state
         s.post("focus", "source")
         s.trigger("edit.autofix")
         result = s.post("wait", "autofix")["autofix"]
@@ -126,7 +125,7 @@ def autofix(opts):
         s.trigger("edit.autofix")
         assert s.post("wait", "autofix")["autofix"]["fixes"] == 0 and s.source() == test
         s.replace(corrected)
-    print("PASS concurrent providers, filtered LTeX+ document and manual-save corrections, category control", flush=True)
+    print("PASS memory attribution, filtered LTeX+ document and manual-save corrections, category control", flush=True)
 
 
 def custom(opts):

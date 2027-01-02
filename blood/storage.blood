@@ -141,6 +141,14 @@ fn Storage.read(mut storage: Storage, mut prefs: Preferences) -> str needs { Nat
     let .Some(values) = envelope(raw) else { return "Invalid preferences envelope" }
     let json = values.get("tiptoptyp.settings.v1") ?? "{}"
     let .Some(settings) = preferences(json) else { return "Invalid settings JSON" }
+    // The personal dictionary is shared with LTeX+ and belongs to the user.
+    if !settings.values.contains("user_dictionary") && settings.values.contains("harper_dictionary") {
+        let words=settings.get("harper_dictionary")
+        settings.set("user_dictionary",move words)
+    }
+    for old in ["harper_dictionary","harper_rule_overrides","harper_ignore_capitalized_names","english_grammar"] {
+        let _=settings.values.remove(old)
+    }
     let error = settings.validate()
     if !error.is_empty() { return error }
     prefs = move settings

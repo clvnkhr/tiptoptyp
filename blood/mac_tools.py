@@ -18,7 +18,7 @@ PINS = json.loads(LOCK)
 SET = hashlib.sha256(LOCK).hexdigest()[:16]
 OUT = HERE / "out/tools" / SET
 CACHE = HERE / "out/tool-archives"
-BINARIES = {"pdfium": "libpdfium.dylib", "badness": "badness", "tex-fmt": "tex-fmt", "node": "node/bin/node"}
+BINARIES = {"pdfium": "libpdfium.dylib", "badness": "badness", "tex-fmt": "tex-fmt"}
 TRIPLES = {"arm64": "aarch64-apple-darwin", "x86_64": "x86_64-apple-darwin"}
 
 
@@ -32,7 +32,7 @@ def verify(file, expected):
 
 def download(pin, cache, offline):
     url = pin["url"]
-    if not url.startswith(("https://github.com/", "https://nodejs.org/dist/")):
+    if not url.startswith("https://github.com/"):
         raise ValueError("Unexpected helper release host")
     name = url.split("/")[-1]
     if not re.fullmatch(r"[\w.-]+[.](?:tar[.]gz|tgz)", name):
@@ -57,13 +57,9 @@ def download(pin, cache, offline):
 
 def unpack(tool, archive, folder):
     # Extract only regular files to destinations chosen here, never archive paths.
-    node = archive.name.removesuffix(".tar.gz")
-    members = {"badness": "./badness", "tex-fmt": "tex-fmt", "pdfium": "lib/libpdfium.dylib",
-               "node": node + "/bin/node"}
+    members = {"badness": "./badness", "tex-fmt": "tex-fmt", "pdfium": "lib/libpdfium.dylib"}
     binary = BINARIES[tool]
     wanted = {members[tool]: binary}
-    if tool == "node":
-        wanted[node + "/LICENSE"] = "node/LICENSE"
     if tool == "pdfium":
         wanted["LICENSE"] = "pdfium-notices/LICENSE"
     seen = set()
@@ -94,7 +90,7 @@ def verify_tools(folder, cpu):
         verify(file, PINS[tool][cpu]["binary_sha256"])
         if not file.stat().st_mode & 0o111:
             raise ValueError(f"Helper is not executable {file}")
-    for license_file in ("node/LICENSE", "pdfium-notices/LICENSE", "pdfium-notices/licenses/pdfium.txt"):
+    for license_file in ("pdfium-notices/LICENSE", "pdfium-notices/licenses/pdfium.txt"):
         if not (folder / license_file).is_file():
             raise ValueError(f"Missing {license_file}")
 

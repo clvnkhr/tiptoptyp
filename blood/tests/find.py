@@ -153,7 +153,7 @@ def field_pointer(opts):
     text = "= Language\n\nA quick word here.\n\nA Quick word there.\n"
     engine = "Tinymist" if opts.interactive else "PDFium"
     with workspace("Find.typ", text, opts, files={"Other.typ": "quick word\n"},
-                   profile={"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}) as s:
+                   profile={"auto_save": False, "ltex": {"enabled": False}}) as s:
         s.renderer(engine)
 
         def find():

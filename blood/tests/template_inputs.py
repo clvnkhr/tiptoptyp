@@ -25,7 +25,7 @@ PROFILE = {
                                                  "--input=note=two words"], "futureExtension": {"v": 7}},
     "typst": {"command": {"argv": "compile --diagnostic-format short --input mode=exportproof "
                                    "--input=pair=a=b --input 'note=two words'"}},
-    "auto_save": False, "ltex": {"enabled": False}, "english_grammar": False,
+    "auto_save": False, "ltex": {"enabled": False},
 }
 
 

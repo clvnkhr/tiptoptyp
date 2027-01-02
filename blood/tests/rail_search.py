@@ -6,7 +6,7 @@ from shelves import drag
 from tex_hints import SOURCE, FILES, PROFILE, inline, maximize
 
 OUTLINE = "= First\n\n== Deep\n\n= Last\n\n#let surface = 1\n"
-FILES_PROFILE = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+FILES_PROFILE = {"auto_save": False, "ltex": {"enabled": False}}
 
 
 def items(s, prefix="explore"):

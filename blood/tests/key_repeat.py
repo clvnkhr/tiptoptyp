@@ -23,7 +23,7 @@ def exercise(opts, renderer, mode):
     if mode == "Full":
         fx.update(density="High", actions={"delete": {"particles": "Supernova", "lingering": "Embers",
                                                       "glow": True, "flash": True, "shake": True}})
-    profile = {**PROFILE, "english_grammar": False, "editor_effects": fx}
+    profile = {**PROFILE, "editor_effects": fx}
     with workspace("Held.typ", source, opts, profile=profile) as s:
         s.renderer(renderer)
         s.post("resize", 1512, 877)
@@ -123,7 +123,7 @@ def markup(opts, renderer):
     # whole-file reflow plus two separate structural parses per stroke.
     source = '#set heading(numbering: "1.")\n= Test <first>\n\n' + effects_pacing_fixture(typst=True)
     source += "\n\nSee @first. "+"text "*20
-    with workspace("HeldRef.typ", source, opts, profile={**PROFILE, "english_grammar": False}) as s:
+    with workspace("HeldRef.typ", source, opts, profile={**PROFILE}) as s:
         s.renderer(renderer)
         settled(s, 1)
         s.key("cmd+down")

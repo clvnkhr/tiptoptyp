@@ -3,7 +3,7 @@ namespace tiptoptyp
 // Tag the launch request, including custom tools. A command named "java"
 // in the terminal is not necessarily LTeX+.
 @derive(std.Json,Copy,Eq)
-enum MemoryFeature { Editor,Tinymist,Typst,Tex,Texlab,Badness,Ltex,Harper,Overleaf,Git,Assistant,Images,Other }
+enum MemoryFeature { Editor,Tinymist,Typst,Tex,Texlab,Badness,Ltex,Overleaf,Git,Assistant,Images,Other }
 fn tool_feature(name:str) -> MemoryFeature {
     match name {
         "tinymist"=>.Tinymist,"typst"=>.Typst,"texlab"=>.Texlab,"badness"=>.Badness,
@@ -14,7 +14,7 @@ fn tool_feature(name:str) -> MemoryFeature {
 fn MemoryFeature.label(f:MemoryFeature) -> str {
     match f {
         .Editor=>"Editor",.Tinymist=>"Tinymist",.Typst=>"Typst",.Tex=>"TeX",
-        .Texlab=>"TexLab",.Badness=>"Badness",.Ltex=>"LTeX+",.Harper=>"Harper",
+        .Texlab=>"TexLab",.Badness=>"Badness",.Ltex=>"LTeX+",
         .Overleaf=>"Overleaf",.Git=>"Git",.Assistant=>"AI",.Images=>"Images",.Other=>"Other",
     }
 }

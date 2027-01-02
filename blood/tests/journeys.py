@@ -35,13 +35,13 @@ thumbnails tool_profiles toolbar tools undo unicode_checks water water_pacing wi
 window_themes workspace_watch writing
 """.split())
 ONCE = set("""
-capture_options citation equations footprint live overleaf overleaf_auth overleaf_detach
+capture_options citation equations footprint live overleaf overleaf_auth overleaf_bridge overleaf_detach
 overleaf_drop overleaf_files overleaf_link overleaf_link_ui overleaf_queue overleaf_remote
 overleaf_sync package_refresh presence retention source_languages synctex terminal_icons tex tex_builds
 tex_ui versions
 """.split())
 FIXTURE_ONLY = {"ai_commit", "ai_edits", "ai_settings", "apple_model", "providers", "package_refresh", "github"}
-NO_CAPTURE = {"desktop", "git_ui", "live", "tables", "tex_builds", "overleaf_sync"}
+NO_CAPTURE = {"overleaf_bridge", "desktop", "git_ui", "live", "tables", "tex_builds", "overleaf_sync"}
 SEPARATE = {
     "feature_memory": "opt-in matched runs with installed grammar helpers",
     "tab_mouse": "physical mouse, explicit opt-in only",

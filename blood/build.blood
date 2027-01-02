@@ -2,6 +2,7 @@ namespace tiptoptyp
 
 @derive(Copy,Eq)
 enum BuildPhase { WaitingForFonts(u64), Running }
+enum BuildConsumer { Editor, ExportOnly }
 struct Build {
     phase:BuildPhase=.Running
     pair:Option<BiberHint>=.None
@@ -229,7 +230,7 @@ fn Workspace.request_pdf(mut w: Workspace, destination_kind:PdfDestination) need
 @derive(std.Json)
 struct Publish { path: str, force: bool }
 
-fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: Output) -> bool needs { Native } {
+fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: Output, consumer:BuildConsumer) -> bool needs { Native } {
     let live = b.destination.is_empty()
     if !w.valid_inputs(b.source,b.inputs) || (live && w.preview_index() != w.index(b.source.owner)) {
         tell("release", b.temp)
@@ -282,7 +283,9 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         let _ = w.exports.insert(b.destination.clone())
         w.message("Saved ${basename(b.destination)}")
     }
-    if !live && (w.preview_index()!=w.index(b.source.owner) || w.interactive_source(w.index(b.source.owner) ?? w.tabs.len())) {
+    // Batch exports have no preview, even when the user's editor uses PDFium.
+    if !live && (consumer is .ExportOnly || w.preview_index()!=w.index(b.source.owner) ||
+        w.interactive_source(w.index(b.source.owner) ?? w.tabs.len())) {
         tell("release", b.temp)
         return true
     }

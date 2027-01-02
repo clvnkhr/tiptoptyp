@@ -16,7 +16,7 @@ from window_alignment import pixels
 
 def exercise(opts, renderer, mode):
     source = effects_pacing_fixture(typst=True)
-    profile = {**PROFILE, "english_grammar": False, "editor_effects": {
+    profile = {**PROFILE, "editor_effects": {
         "enabled": mode != "Off", "cursor_afterburner": mode == "Wake", "cursor_trail": "Wake"}}
     elapsed = []
     with workspace("Latency.typ", source, opts, profile=profile) as s:

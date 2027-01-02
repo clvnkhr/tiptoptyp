@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sample_repository import NAME, MAIN, CHAPTER, PROOF, create_example, git_environment
 from preview_app import seed
 
-PROFILE = {"auto_save": False, "floating_status_history": False, "ltex": {"enabled": False}, "english_grammar": False}
+PROFILE = {"auto_save": False, "floating_status_history": False, "ltex": {"enabled": False}}
 
 
 def click(s, name, event="click"):

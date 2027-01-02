@@ -125,7 +125,7 @@ fn SettingsPane.row_height(p:SettingsPane,f:PrefRow,w:f32) -> f32 {
     let h=header+pref_pitch()
     if p.draft is .Some(d) && d.key==f.name { h+=d.extra() }
     if f.stacked(w) && !(f.name=="document_theme" && p.appearance()) { h+=21.0 }
-    if f.name=="harper_dictionary" && p.dictionary() { h+=32.0+22.0*p.batch.words.len().to_f32() }
+    if f.name=="user_dictionary" && p.dictionary() { h+=32.0+22.0*p.batch.words.len().to_f32() }
     if p.appearance() && !f.group_title().is_empty() { h+=35.0 }
     h
 }

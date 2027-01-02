@@ -8,7 +8,7 @@ from document import configure, workspace, wait_for
 from settings_search import prefs
 
 TEXT = "= Connections\n\n" + SENSITIVE + "\n"
-PROFILE = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+PROFILE = {"auto_save": False, "ltex": {"enabled": False}}
 
 
 def options(s, label, option):

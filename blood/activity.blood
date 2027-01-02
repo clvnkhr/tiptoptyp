@@ -106,12 +106,10 @@ fn Workspace.inventory(w:Workspace,modal:str="") -> Vec<PanelItem> {
     let g:view Writing=w.writing
     let grammar:ActivityState=match g.grammar.step {
         .Failed(_)=>.Failed,.Booting|.Checking(_)|.Reviewing(_)=>.Working,
-        .Ready=>.Idle,.Stopped if g.ltex && !g.ltex_checked=>.Waiting,.Stopped=>standby(g.ltex),
+        .Ready=>.Idle,.Stopped if g.ltex && g.step.waiting()=>.Waiting,.Stopped=>standby(g.ltex),
     }
-    a.add("Checks","LTeX+",grammar,if g.grammar.step is .Failed(err) { err.clone() } else { "" })
-    let harper:ActivityState=if g.client.busy.is_some() { .Working } else if !g.failure.is_empty() { .Failed }
-        else if g.harper && g.step.waiting() { .Waiting } else { standby(g.harper) }
-    a.add("Checks","Harper",harper,g.failure)
+    let error=if g.grammar.step is .Failed(err) { err.clone() } else { g.failure.clone() }
+    a.add("Checks","LTeX+",if error.is_empty() { grammar } else { .Failed },error)
     if w.prefs.enabled("unicode_warnings",false) { a.add("Checks","Unicode",w.unicode.activity()) }
     a.add("Checks","BibTeX",w.biblint.activity())
     a.add("Checks","TeX autofix",standby(source==.TeX).during(!w.fix_jobs.is_empty()))

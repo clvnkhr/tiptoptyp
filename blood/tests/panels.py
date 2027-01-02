@@ -110,7 +110,7 @@ def focus(opts):
 def problems(opts):
     pair = "This sentence contains a misspelld word.\nThis is the the simple result.\n"
     text = pair * 24 + "#problems_fixture_unknown_command\n"
-    with workspace("panel-problems.typ", text, opts, profile={**PROFILE, "english_grammar": True}) as s:
+    with workspace("panel-problems.typ", text, opts, profile={**PROFILE, "ltex": {"enabled": True}}) as s:
         s.key("cmd+5")
         s.button("panel.problems")
         s.post("wait", "writing", 30000)
@@ -118,12 +118,12 @@ def problems(opts):
         wait_for("Compiler error", lambda: bool(s.post("problems")["compiler"]), 30)
         before = panel(s)
         assert not before["grouped"] and before["found"] >= 49, before["sources"]
-        assert sum(e["source"] == "Harper" for e in before["rows"]) == 48
+        assert sum(e["source"] == "LTeX+" for e in before["rows"]) == 48
         partial(s, {"event", "problem"}, 18)
         if opts.capture:
             s.snapshot("Problems compact")
         scroll(s)
-        choose(s, "source", "Harper")
+        choose(s, "source", "LTeX+")
         assert panel(s)["found"] == 48
         s.post("wheel", 0, 120)
         for _ in range(6):
@@ -132,16 +132,16 @@ def problems(opts):
         s.button("panel.search")
         s.button("panel.search")
         assert s.post("state")["pane"] == "panel.search" and panel(s)["first"] == p["first"]
-        choose(s, "type", "Help")
+        choose(s, "type", "Note")
         assert panel(s)["found"] == 48
         assert_search(s, "MISSPELLD")
         p = panel(s)
-        assert p["found"] == 24 and p["source"] == "Harper" and p["state"] == "Help"
+        assert p["found"] == 24 and p["source"] == "LTeX+" and p["state"] == "Note"
         assert all("misspelld" in p["rows"][line["index"]]["row"]["label"] for line in p["lines"])
-        choose(s, "category", "Spelling")
+        choose(s, "category", "MORFOLOGIK_RULE_EN_GB")
         s.button("filter.group")
         p = panel(s)
-        assert p["lines"][0]["count"] == 24 and p["lines"][0]["heading"] == "Harper · Help"
+        assert p["lines"][0]["count"] == 24 and p["lines"][0]["heading"] == "LTeX+ · Note"
         if opts.capture:
             s.snapshot("Problems filtered")
         s.button("filter.fold")
@@ -155,7 +155,7 @@ def problems(opts):
         assert panel(s)["found"] == panel(s)["total"]
         choose(s, "type", "Error")
         p = panel(s)
-        assert p["lines"] and all(p["rows"][line["index"]]["source"] != "Harper" for line in p["lines"])
+        assert p["lines"] and all(p["rows"][line["index"]]["source"] != "LTeX+" for line in p["lines"])
         s.button("filter.clear")
         assert_search(s, "MISSPELLD")
         p = panel(s)
@@ -166,7 +166,7 @@ def problems(opts):
         s.button(f"problem.{i}")
         assert s.selection() == [len(pair) + pair.index("misspelld"), len("misspelld")], s.selection()
         assert s.source() == text == s.path.read_text() and s.post("state")["pane"] == "source"
-    print("PASS 48 Harper results, compiler errors, scrolling, filters, groups, reset and original issue identity", flush=True)
+    print("PASS 48 LTeX+ results, compiler errors, scrolling, filters, groups, reset and original issue identity", flush=True)
 
 
 def sample_memory(s):
@@ -184,7 +184,7 @@ def sample_memory(s):
     assert editor["processes"] == 1
     own = next(process_footprints(s.app.pid))[1]
     assert abs(editor["bytes"] - own) < max(10 * 2**20, own / 4)
-    assert {g["name"] for g in groups}.isdisjoint({"Harper", "LTeX+"})
+    assert {g["name"] for g in groups}.isdisjoint({"LTeX+"})
 
 
 def activity(opts):
@@ -201,7 +201,7 @@ def activity(opts):
         assert p["grouped"] and len(p["sources"]) == 6 and p["found"] == p["total"] == len(p["rows"])
         records = {r["row"]["label"]: r for r in p["rows"]}
         for name in ["Overleaf", "LaTeXdiff", "TeXdoc", "Citation import", "Table values", "Biber runtime cache",
-                     "Component downloads", "Terminal", "Harper", "LTeX+"]:
+                     "Component downloads", "Terminal", "LTeX+"]:
             assert records[name]["state"] == "Inactive", records[name]
         assert records["Local versions"]["state"] == "Idle"
         assert s.post("terminal")["terminal"]["count"] == 0

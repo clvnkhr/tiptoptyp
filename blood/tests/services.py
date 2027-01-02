@@ -62,7 +62,7 @@ def exercise(opts, frames):
         for t in data["tools"]:
             if t["id"] in versions:
                 assert t["ready"] and t["target"] == versions[t["id"]], t
-                assert t["source"] == ("Node.js" if t["id"] == "harper" else "Bundled"), t
+                assert t["source"] == "Bundled", t
         s.button("services.project")
         assert Path(s.post("clipboard")["clipboard"]).samefile(s.path.parent)
         s.button("services.folder")
@@ -88,7 +88,7 @@ def exercise(opts, frames):
         s.key("cmd+shift+f12")
         assert len(page(s)["captures"]) == 1 and page(s)["captures"][0] not in outputs
         assert dimensions(Path(page(s)["captures"][0])) == tuple(v*settings["scale"] for v in settings["size"])
-        print("PASS six states, four search links, 14 tools, path copies, both captures and shortcut")
+        print("PASS six states, four search links, 13 tools, path copies, both captures and shortcut")
         for label in ("status", "external", "compact"):
             if label == "external":
                 s.key("end")

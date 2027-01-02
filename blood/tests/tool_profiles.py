@@ -18,8 +18,8 @@ CONFIG = {"language": "en-US", "dictionary": {"en-US": ["MyIdentifier"], "en-GB"
           "bibtex": {"fields": {"journal": True}}, "future": {"key": "β"}}
 BASE = {"ltex": {"enabled": False, "mode": "Custom", "executable": "/bin/echo",
                  "command": {"argv": "--keep"}, "configuration": CONFIG, "follow_document_language": False},
-        "writing_language": "american", "english_grammar": False, "harper_dictionary": "Rosenblatt\n",
-        "harper_ignore_capitalized_names": True, "auto_save": False}
+        "writing_language": "american", "user_dictionary": "Rosenblatt\n",
+        "auto_save": False}
 
 
 def profiles(s):
@@ -70,34 +70,30 @@ def writing(opts, frames):
             s.select(2, 7)
             s.key("cmd+,")
             wait_for("Settings", lambda: s.focused("Settings"))
-            assert profiles(s)["ltex"] == "Custom" and profiles(s)["harper"] == "Normal"
+            assert profiles(s)["ltex"] == "Custom"
             choose(s, "LTeX+ rule presets", "Verbose")
-            assert profiles(s)["ltex"] == "Verbose" and profiles(s)["harper"] == "Normal"
+            assert profiles(s)["ltex"] == "Verbose"
             assert prefs(s)["ltex"]["configuration"]["disabledRules"] == {}
             untouched(s)
             capture(s, frames, "writing-verbose")
             before = target.read_bytes()
             choose(s, "LTeX+ rule presets", "Verbose")
             assert target.read_bytes() == before
-            choose(s, "Harper rule presets", "Verbose")
-            assert prefs(s)["harper_rule_overrides"] == {} and profiles(s)["harper"] == "Verbose"
             untouched(s)
             s.key("cmd+w")
             assert s.source() == SOURCE and s.selection() == [2, 7]
         with opened(src, opts, root) as s:
             s.renderer(opts.renderer)
             s.key("cmd+,")
-            assert profiles(s)["ltex"] == profiles(s)["harper"] == "Verbose"
+            assert profiles(s)["ltex"] == "Verbose"
             choose(s, "LTeX+ rule presets", "Normal")
-            assert profiles(s)["ltex"] == "Normal" and profiles(s)["harper"] == "Verbose"
+            assert profiles(s)["ltex"] == "Normal"
             assert "TOO_LONG_SENTENCE" in prefs(s)["ltex"]["configuration"]["disabledRules"]["en-US"]
-            choose(s, "Harper rule presets", "Normal")
-            assert profiles(s)["harper"] == "Normal" and prefs(s)["harper_rule_overrides"]["LongSentences"] is False
             untouched(s)
             capture(s, frames, "writing-normal")
             s.key("cmd+w")
             assert s.source() == SOURCE
-        print("PASS reversible LTeX+ and Harper presets, restart, preserved locale, dictionary, command and selection", flush=True)
+        print("PASS reversible LTeX+ presets, restart, preserved locale, dictionary, command and selection", flush=True)
 
 
 TEX = {"show_underfull_box_warnings": False, "texlab_enabled": False, "diagnostics": False, "lint": False,
@@ -113,7 +109,7 @@ ALL = "All diagnostic presets"
 
 def verify(s, level):
     states = profiles(s)
-    assert set(states) == set(TITLES) | {"all", "ltex", "harper"} and set(states.values()) == {level}, states
+    assert set(states) == set(TITLES) | {"all", "ltex"} and set(states.values()) == {level}, states
     data = prefs(s)
     assert data["tinymist_configuration"] == {**TINY, "lint": {**TINY["lint"], "enabled": level == "Verbose"}}
     tex = data["tex"]

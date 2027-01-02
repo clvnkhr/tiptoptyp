@@ -145,7 +145,7 @@ fn Workspace.job_event(mut w: Workspace, e: Event) needs { Native } {
     }
     let .Some(job) = w.builds.take(e.token) else { return }
     let reply = std.json.decode<Output>(send("payload", "")) ?? Output { err: "Invalid tool result", out: "" }
-    let _ = w.finish_build(move job, e.value, reply)
+    let _ = w.finish_build(move job, e.value, reply, .Editor)
     w.queue_directory()
     w.run_map()
     w.chrome()

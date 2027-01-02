@@ -152,7 +152,7 @@ def browsing(opts, frames):
         wait_for("restored toggle", lambda: prefs(s)["line_wrap"])
         for query, group, key in (
                 ("tex-fmt", "TeX tools", "tex.formatter"), ("backend", "Preview", "preview_preference"),
-                ("Harper", "Grammar & spelling", "english_grammar"), ("LTeX", "Grammar & spelling", "ltex.enabled"),
+                ("LTeX", "Grammar & spelling", "ltex.enabled"),
                 ("compiler", "Typst tools", "typst"), ("label prefixes", "TeX tools", "tex_label_prefixes"),
                 ("formatterProseWrap", "Typst tools", "tinymist_configuration"),
                 ("dark images", "Appearance", "dark_images"), ("appearance", "Appearance", "interface_theme")):

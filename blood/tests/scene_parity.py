@@ -362,7 +362,7 @@ def panels(opts):
 
 
 def tooltips(opts):
-    profile = {"english_grammar": False, "ltex": {"enabled": False}, "hover_delay_ms": 80}
+    profile = {"ltex": {"enabled": False}, "hover_delay_ms": 80}
     for scene, text, trigger in [
             ("function-tooltip", "#let distance = 42pt\n#set text(size: 12pt)\n#distance", "text"),
             ("diagnostic-tooltip", "= Diagnostic\n\n#let size = #42\n", "#42")]:

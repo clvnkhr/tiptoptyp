@@ -37,18 +37,5 @@
       "sha256": "82611dfa1f07fb0115910d42c44c6a160736a05fdfa335dff521f50d2844c071",
       "binary_sha256": "9925aec6bab773c71322c02bc9ae68969d536a4c8ceaa75129bad61dc9ccabe2"
     }
-  },
-  "node": {
-    "version": "26.15.1",
-    "arm64": {
-      "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-arm64.tar.gz",
-      "sha256": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
-      "binary_sha256": "7bc30ef77e903a8c55b5a37593066215598f18069d0f054d4b90db5011749470"
-    },
-    "x86_64": {
-      "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-x64.tar.gz",
-      "sha256": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
-      "binary_sha256": "e1c662e6fbcaa462bebf5aad30346e71c77ee18fb4b82cce2acdef5613985bda"
-    }
   }
 }

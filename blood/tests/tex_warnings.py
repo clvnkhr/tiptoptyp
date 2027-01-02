@@ -21,7 +21,7 @@ CLEAN = "\\documentclass{article}\n\\begin{document}Recovered\\end{document}\n"
 
 
 def options(engine):
-    return {"ltex": {"enabled": False}, "english_grammar": False, "auto_save": False,
+    return {"ltex": {"enabled": False}, "auto_save": False,
             "tex": {"build_engine": engine, "build_driver": "direct", "texlab_enabled": False,
                     "only_cached": True, "lint": False}}
 

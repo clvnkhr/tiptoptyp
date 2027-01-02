@@ -82,12 +82,6 @@ fn inspect_tool(t:GuideTool,p:Preferences,base:str) -> ToolCheck needs { Native 
                     send("kind","$base/toolchain/$runtime")=="file"
             }
         },
-        "harper"=>{
-            program="node"
-            deps=send("kind","$base/blood/services/harper.mjs")=="file" &&
-                send("kind","$base/blood/services/node_modules/harper.js/package.json")=="file"
-            source="Node.js"
-        },
         "bibtex"|"biber"|"latexmk"=>{
             let tool=p.tex_tool(t.id)
             custom=!tool.executable.trim_view().is_empty()
@@ -108,7 +102,7 @@ fn inspect_tool(t:GuideTool,p:Preferences,base:str) -> ToolCheck needs { Native 
         else { std.json.decode<ResolvedTool>(send("tool.resolve",program)) ?? ResolvedTool {} }
     let ready=!tool.path.is_empty() && send("kind",tool.path)=="file" && deps
     if source.is_empty() { source=tool.origin(custom) }
-    if source!="Bundled" && t.id!="harper" { target="" }
+    if source!="Bundled" { target="" }
     ToolCheck { id:t.id.clone(),name:t.name.clone(),source:move source,ready,
         path:if tool.path.is_empty() { move program } else { move tool.path },target:move target,setting:t.setting.clone() }
 }
@@ -150,7 +144,7 @@ fn Workspace.service_info(mut w:Workspace) -> ServiceInfo needs { Native } {
         else if w.reading_now() && !server.is_empty() { "Paused" }
         else if w.servers.any({ s=>s.name==server && s.phase==.Failed }) { "Failed" }
         else { d.status(server) }
-    let render=if send("runtime","")=="ok" { "Ready" } else { "Missing" }
+    let render=if send("runtime.probe","")=="ok" { "Ready" } else { "Missing" }
     d.states=[
         Capability { name:"Editing",state:if lang.asset() { "N/A" } else { "Ready" } },
         Capability { name:"LSP",state:move lsp },

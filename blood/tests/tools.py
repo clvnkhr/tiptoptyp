@@ -14,7 +14,7 @@ from window_alignment import pixels, frame_check
 from window_input import click, control
 
 SOURCE = '= Tools\n#include "part.typ"\n#sys.inputs.at("test", default: "init")\n'
-PROFILE = {"ltex": {"enabled": False}, "auto_save": False, "english_grammar": False}
+PROFILE = {"ltex": {"enabled": False}, "auto_save": False}
 DEFAULTS = {
     "typst": "compile --diagnostic-format short",
     "tinymist": "lsp", "tex.texlab": "", "tex.badness": "lsp",

@@ -79,7 +79,6 @@ fn service_role(name:str) -> str {
         "Project rename"=>"Checks references before a project rename.",
         "Compiler diagnostics"=>"Reports build errors in Problems.",
         "LTeX+"=>"Checks grammar with LanguageTool.",
-        "Harper"=>"Checks English grammar and spelling locally.",
         "BibTeX"=>"Checks bibliography entries and duplicate keys.",
         "TeX autofix"=>"Reviews and applies selected corrections.",
         "Save"=>"Writes changes when autosave is enabled.",

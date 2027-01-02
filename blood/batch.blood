@@ -5,7 +5,7 @@ fn check_tools() -> u8 needs { Native, std.sys.Stdio } {
     let ok = true
     let names: Vec<str> = ["typst", "tinymist", "tectonic", "texlab", "badness", "tex-fmt"]
     for name in names {
-        let path = send("tool", name)
+        let path = send("tool.prepare", name)
         if path.is_empty() { ok = false; print_line("$name unavailable") }
         else { print_line("$name  $path") }
     }
@@ -36,7 +36,7 @@ fn compile_file(path: str, output: str, prefs: Preferences, profile:str) -> u8 n
         if e.action != "done" { continue }
         let .Some(build) = w.builds.take(e.token) else { continue }
         let reply = std.json.decode<Output>(send("payload", "")) ?? Output { err: "Invalid tool response", out: "" }
-        if !w.finish_build(move build, e.value, reply) {
+        if !w.finish_build(move build, e.value, reply, .ExportOnly) {
             if w.builds.export.is_some() { continue }
             std.sys.Stdio.eprintln(w.status)
             for message in w.problems.raw { std.sys.Stdio.eprintln(message) }

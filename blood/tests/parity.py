@@ -132,10 +132,10 @@ structure_view|indentation_guides indentation_guide_character
 bracket_settings|rainbow_brackets
 decoration|highlight_local_uses
 emphasis|highlight_rules
-writing|english_grammar
+Removed|english_grammar harper_ignore_capitalized_names harper_rule_overrides
 library|snippets snippet_presets
 templates|templates
-writing_rules|writing_language harper_dictionary harper_ignore_capitalized_names harper_rule_overrides tex_prose_rules
+writing_rules|writing_language harper_dictionary tex_prose_rules
 labels|tex_label_prefixes
 inline_hints|tex_number_hint_placement tex_inline_hints
 ltex|ltex
@@ -241,7 +241,7 @@ def inventory_settings(out):
             path = routes[key]
             name = prefix + key
             anchor = "Direct" if name in form else "Group" if any(s.startswith(name + ".") for s in form) else "—"
-            row(out, f"`{name}`", anchor, modules(path) if path not in ("Form only", "Deferred", "—") else path)
+            row(out, f"`{name}`", anchor, modules(path) if path not in ("Form only", "Deferred", "Removed", "—") else path)
     out.extend(["", "### Nested records", "", "Repeated fields share a row. An asterisk denotes each applicable parent."])
     table(out, ["Parent keys", "Rust type", "Fields", "Blood entry point"])
     for line in NESTED.strip().splitlines():
@@ -258,8 +258,8 @@ preference_fields|source_reveal_animation preview_reveal_animation vim_mode vim_
 effect_settings|editor_effects
 settings_comments|comment_controls
 ltex_controls|ltex
-tool_profiles|harper_rules
-dictionary|english_grammar harper_dictionary harper_capitalized_names
+Removed|english_grammar harper_rules harper_capitalized_names
+dictionary|harper_dictionary
 autofix|autofix
 library|snippets templates
 preferences_ui|keyboard_shortcuts
@@ -425,7 +425,9 @@ def inventory_commands(out):
     assert set(targets) == set(target_map), set(targets) ^ set(target_map)
     links = re.findall(r'destination\("([^"]+)","([^"]+)","([^"]+)"', blood("settings_links"))
     by_key = {key: (anchor, title) for key, anchor, title in links}
-    assert set(by_key) == {k for k in targets if target_map[k] != "Deferred"} | {"auto_hide_scrollbars"}
+    def target_id(key):
+        return "user_dictionary" if key == "harper_dictionary" else key
+    assert set(by_key) == {target_id(k) for k in targets if target_map[k] not in ("Deferred", "Removed")} | {"auto_hide_scrollbars"}
     assert len({anchor for _, anchor, _ in links}) == len(links) == len(by_key)
     out += ["", "## Settings search destinations", "",
             f"{len(targets)} [Rust targets](../src/app.rs). "
@@ -435,7 +437,7 @@ def inventory_commands(out):
     table(out, ["Target", "Rust title", "Blood row", "Implementation"])
     for key in targets:
         name = target_map[key]
-        anchor, title = by_key.get(key, ("—", "—"))
+        anchor, title = by_key.get(target_id(key), ("—", "—"))
         row(out, f"`{key}`", title, f"`{anchor}`", name if name[0].isupper() else modules(name))
 
     inventory_palette(out)
@@ -485,11 +487,13 @@ def inventory_cli(out):
     assert len(ids) == 15
     catalog = blood("guide_catalog")
     guides = set(re.findall(r'GuideTool \{ id:"([^"]+)"', catalog))
-    assert guides == set(ids) - {"liquid"}
+    assert guides == set(ids) - {"liquid", "harper"}
     levels = set(re.findall(r'p\.preset_row\([^,]+,"([^"]+)","[^"]+ rule presets"', blood("ltex_controls")))
     for key in ids:
         if key == "liquid":
             row(out, key, "Deferred", "Deferred")
+        elif key == "harper":
+            row(out, key, "Removed", "Removed")
         else:
             preset = "Available" if key.replace("-", "_") in levels else "—"
             part = catalog.split(f'"{key}"=>.Some(GuideContent {{', 1)[1].split("\n        }),", 1)[0]
@@ -529,7 +533,7 @@ def assessment():
         if not line or line.startswith("#"):
             continue
         state, title, rust_file, code, test, journey, note = line.split("\t")
-        assert state in ("Port", "Partial", "Gap", "Native", "Deferred") and title and note
+        assert state in ("Port", "Partial", "Gap", "Native", "Deferred", "Removed") and title and note
         if state in {"Port", "Native"}:
             assert names(test), title
         suites.update(names(test))
@@ -549,13 +553,13 @@ def render():
     counts = Counter(state for state, _ in features)
     guide = ["# Blood rewrite parity audit", "",
              f"Reference build [Rust {BASELINE[:7]}](https://github.com/clvnkhr/tiptoptyp/commit/{BASELINE}). "
-             "The Rust tree stays frozen. Liquid and model-assisted repairs are deferred at the user's request.",
+             "The Rust tree stays frozen. Harper was retired from Blood. Liquid and model-assisted repairs are deferred at the user's request.",
              "", "## What still needs work", "",
              "Each row groups related behavior. A port means an implementation exists and has a test path. "
              "It does not certify that every detail matches. Partial rows name gaps or unresolved differences. "
              "Native rows need checks beyond hidden windows, fixtures or local devices. "
              "The counts have different scopes and should not be read as a completion percentage.", "",
-             " · ".join(f"**{key}** {counts[key]}" for key in ("Port", "Partial", "Gap", "Native", "Deferred")),
+             " · ".join(f"**{key}** {counts[key]}" for key in ("Port", "Partial", "Gap", "Native", "Deferred", "Removed")),
              "", "[Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, "
              "desktop journeys, tool references, named scenes, source grammars and launch flags. The tables below include workflows outside those registries.",
              "", "The source grammars use system ICU. Check unusual patterns and imported scheme styles against representative files. "

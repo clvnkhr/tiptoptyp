@@ -8,7 +8,6 @@ from tex_warnings import options as tex_options
 SETTINGS = dict(
     auto_save=False,
     ltex=dict(enabled=False),
-    english_grammar=False,
     floating_status_history=False,
     hover_delay_ms=55,
     rainbow_brackets=dict(enabled=False),

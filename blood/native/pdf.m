@@ -50,12 +50,21 @@ typedef struct {
     unsigned long (*url)(void *, void *, void *, unsigned long);
 } TTPDFium;
 static TTPDFium pdf;
-static dispatch_queue_t renderer;
+// Tinymist PNGs share the serial rendering queue with PDFs. Decoding
+// images does not need the library or its on-disk executable cache.
+static dispatch_queue_t renderQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("tiptoptyp.raster", DISPATCH_QUEUE_SERIAL); });
+    return queue;
+}
 
 BOOL TTPDFReady(void) {
+    static BOOL ready;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSString *path = TTBundledTool(@"libpdfium.dylib");
+        NSString *path = TTPrepareTool(TTBundledTool(@"libpdfium.dylib"));
+        if (!path.length) return;
         void *lib = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
         if (!lib) return;
         pdf.init = dlsym(lib, "FPDF_InitLibrary");
@@ -99,9 +108,9 @@ BOOL TTPDFReady(void) {
         if (!(pdf.actionDest = dlsym(lib,"FPDFAction_GetDest"))) return;
         if (!(pdf.url = dlsym(lib,"FPDFAction_GetURIPath"))) return;
         pdf.init();
-        renderer = dispatch_queue_create("tiptoptyp.pdfium", DISPATCH_QUEUE_SERIAL);
+        ready = YES;
     });
-    return renderer != nil;
+    return ready;
 }
 
 // PDFium requires serialized access. The document and its backing storage
@@ -133,7 +142,7 @@ BOOL TTPDFReady(void) {
 - (void)dealloc {
     void *handle = _doc;
     NSData *keep = _bytes;
-    if (handle) dispatch_async(renderer, ^{ if (keep.length) pdf.close(handle); });
+    if (handle) dispatch_async(renderQueue(), ^{ if (keep.length) pdf.close(handle); });
 }
 @end
 
@@ -165,7 +174,7 @@ static TTArchive *archiveFromData(NSString *path, BOOL image, NSData *bytes, NSI
             NSUInteger tmp = w; w = h; h = tmp;
         }
         [pages addObject:@{@"w":@(w),@"h":@(h)}];
-    } else dispatch_sync(renderer,^{
+    } else dispatch_sync(renderQueue(),^{
         a.doc = pdf.open(a.bytes.bytes,a.bytes.length,NULL);
         int n = a.doc ? pdf.count(a.doc) : 0;
         if (n <= 0 || n > 100000) return;
@@ -185,7 +194,7 @@ static TTArchive *archiveFromData(NSString *path, BOOL image, NSData *bytes, NSI
 }
 
 static TTArchive *openDocument(NSString *path, BOOL image) {
-    if (![path isAbsolutePath] || !TTPDFReady()) return nil;
+    if (![path isAbsolutePath]) return nil;
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
     if (![attrs[NSFileType] isEqual:NSFileTypeRegular] || attrs.fileSize > 512*1024*1024) return nil;
     return archiveFromData(path,image,[NSData dataWithContentsOfFile:path],-1);
@@ -194,7 +203,7 @@ static TTArchive *openDocument(NSString *path, BOOL image) {
 // Only read a bounded batch from a private directory owned by this window.
 // Take a copy before the next export can reuse any of the same file names.
 static NSString *takePages(TTContext *w, TTDict spec, NSString *dir) {
-    if (![w.scratch containsObject:dir] || !TTPDFReady()) return @"";
+    if (![w.scratch containsObject:dir]) return @"";
     NSArray *items = spec[@"items"];
     NSUInteger count = [spec[@"total"] unsignedIntegerValue];
     if (!count || count > 100000 || !items.count || items.count > 8) return @"";
@@ -359,7 +368,7 @@ static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
     NSUInteger index = [spec[@"index"] unsignedIntegerValue];
     if (!a || a.retired || (!png && index >= a.pages.count) || w < 1 || h < 1 ||
         w > 8192 || h > 8192 || (int64_t)w*h > 18000000) return nil;
-    if (!a.image && !png) return pdfPixels(a,spec,index,w,h);
+    if (!a.image && !png) return a.doc ? pdfPixels(a,spec,index,w,h) : nil;
     NSMutableData *pixels = [NSMutableData dataWithLength:(NSUInteger)w*h*4];
     BOOL shared=png && [spec[@"shared_paper"] boolValue];
     if (png && !shared) memset(pixels.mutableBytes,255,pixels.length);
@@ -559,7 +568,7 @@ static NSString *requestThumbnail(TTContext *w, TTDict spec, TTArchive *linked) 
             height = MAX(1,lround(y*scale));
             TTDict params = @{@"width":@(width),@"height":@(height)};
             if (image) pixels = raster(a,params,nil);
-            else dispatch_sync(renderer, ^{ if (active()) pixels = raster(a,params,nil); });
+            else dispatch_sync(renderQueue(), ^{ if (active()) pixels = raster(a,params,nil); });
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             TTContext *host = target;
@@ -814,7 +823,7 @@ static NSString *readLink(TTArchive *a, TTDict spec) {
 static void findPages(TTContext *context, TTArchive *owner, TTArchive *doc, uint64_t token,
                       NSData *query, BOOL sensitive, NSUInteger start, NSMutableArray *found, NSUInteger left) {
     __weak TTContext *weak = context;
-    dispatch_async(renderer, ^{ @autoreleasepool {
+    dispatch_async(renderQueue(), ^{ @autoreleasepool {
         NSUInteger next = start;
         NSUInteger remaining = left;
         BOOL capped = NO;
@@ -1026,7 +1035,7 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         if (!doc.doc || index >= doc.pages.count || !token || (token&1)!=asset) return @"";
         if (equations) doc.tagRequest=token;
         __weak TTContext *weak = w;
-        dispatch_async(renderer, ^{ @autoreleasepool {
+        dispatch_async(renderQueue(), ^{ @autoreleasepool {
             NSString *payload = TTJSON(equations
                 ? pageEquationTags(doc,index,[data[@"directory"] unsignedLongLongValue],token,body)
                 : pageLinks(doc,index));
@@ -1047,7 +1056,7 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         // Render it from the exact edition that supplied its annotation.
         TTArchive *doc = [data[@"card"] unsignedLongLongValue] != 0 && a.index ? a.index : a;
         NSData *png = doc.images[data[@"index"]];
-        dispatch_async(renderer,^{ @autoreleasepool {
+        dispatch_async(renderQueue(),^{ @autoreleasepool {
             NSData *texture = raster(doc,data,png);
             dispatch_async(dispatch_get_main_queue(),^{
                 TTContext *ctx = owner;
@@ -1067,12 +1076,12 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
     }
     if ([op isEqual:@"previewOutline"]) {
         NSMutableArray *items = [NSMutableArray array];
-        dispatch_sync(renderer,^{ int limit=5000; readOutline(a.doc,NULL,0,items,&limit); });
+        dispatch_sync(renderQueue(),^{ int limit=5000; readOutline(a.doc,NULL,0,items,&limit); });
         return TTJSON(items);
     }
     if ([op isEqual:@"pageLink"]) {
         __block NSString *result;
-        dispatch_sync(renderer,^{ result = readLink(a,data); });
+        dispatch_sync(renderQueue(),^{ result = readLink(a,data); });
         return result;
     }
     return @"";

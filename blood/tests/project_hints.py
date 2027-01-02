@@ -4,7 +4,7 @@ from document import configure, workspace, wait_for
 from palette import act
 
 PLAY = ".tiptoptyp/blood/preview-0000/Playground/"
-PREFS = {"ltex": {"enabled": False}, "english_grammar": False, "floating_status_history": False,
+PREFS = {"ltex": {"enabled": False}, "floating_status_history": False,
          "auto_save": False, "hover_delay_ms": 65}
 MAIN = '''#set heading(numbering: "1.")
 #set math.equation(numbering: "(1)")

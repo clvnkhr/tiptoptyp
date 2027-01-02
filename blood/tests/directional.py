@@ -52,7 +52,7 @@ def bands(s, opts, x, y, label):
 
 def check(opts, family):
     engine = "Tinymist" if opts.interactive else "PDFium"
-    p = dict(PROFILE, auto_save=False, english_grammar=False,
+    p = dict(PROFILE, auto_save=False,
              interface_theme="Dark" if opts.interactive else "Light")
     if family:
         p["code_font_family"] = family

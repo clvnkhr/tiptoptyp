@@ -61,7 +61,7 @@ fn SettingsPane.dictionary(p:SettingsPane) -> bool {
     p.group=="Grammar & spelling" && !p.searching() && !p.batch.words.is_empty()
 }
 fn SettingsPane.word_block(p:SettingsPane) -> f32 {
-    let slot=p.filtered.find_index({ i=>p.data.rows[i].name=="harper_dictionary" }) ?? 0
+    let slot=p.filtered.find_index({ i=>p.data.rows[i].name=="user_dictionary" }) ?? 0
     p.row_top(slot)+pref_pitch()
 }
 fn SettingsPane.commit_dictionary(mut p:SettingsPane) {

@@ -5,7 +5,7 @@ from document import configure, wait_for, workspace
 from settings_search import prefs, search
 from sticky import units
 
-PROFILE = {"unicode_warnings": True, "auto_save": False, "english_grammar": False, "ltex": {"enabled": False}}
+PROFILE = {"unicode_warnings": True, "auto_save": False, "ltex": {"enabled": False}}
 SAMPLE = ("= Énergie 🍏\n\nA\u200bB with a non-breaking space\u00a0here.\n"
           "This letter looks Latin in m\u0430p, but not in мама.\n"
           "// diag: off\n// hidden \u00ad\n// diag: on\n"
@@ -14,7 +14,7 @@ SAMPLE = ("= Énergie 🍏\n\nA\u200bB with a non-breaking space\u00a0here.\n"
 
 def warnings(s):
     status = s.post("wait", "writing", 10000)
-    assert not status["harper"] and not status["ltex"]
+    assert not status["ltex"]
     return [item for item in status["issues"] if "Unicode" in item["group"]]
 
 

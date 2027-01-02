@@ -40,6 +40,7 @@ NSString *TTJSON(id value);
 id TTParse(NSString *text);
 NSString *TTBase(void);
 NSString *TTBundledTool(NSString *name);
+NSString *TTPrepareTool(NSString *archive);
 #if defined(__arm64__)
 #define TT_CPU "arm64"
 #else
@@ -52,6 +53,7 @@ NSString *TTHelpers(void);
 void TTSetRuntimeProfile(NSString *profile);
 NSString *TTFonts(NSString *op, TTDict data);
 void TTOpen(NSArray<NSString *> *args);
+NSString *TTWebKit(TTContext *context, NSString *op, TTDict data, NSString *body);
 NSString *TTOverleaf(TTContext *context, NSString *op, TTDict data, NSString *body);
 NSString *TTGitHub(NSString *op, TTDict data, NSString *workspace);
 void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *payload, NSRange range, uint64_t token);

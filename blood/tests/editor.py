@@ -185,7 +185,7 @@ def selection(opts):
     prefix = "= 🦆 First\n" + "猫 🦆 é.\n" * 90
     body = "= Second\n" + "A line with αβ 🦆.\n" * 160
     src = prefix + body
-    profile = {"auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+    profile = {"auto_save": False, "ltex": {"enabled": False}}
     with workspace("Selection.typ", src, opts, profile=profile) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
         s.post("resize", 980, 650)

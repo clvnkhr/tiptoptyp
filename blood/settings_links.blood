@@ -33,11 +33,8 @@ fn settings_links() -> Vec<SettingsLink> {
         destination("indentation","indent_spaces","Tab inserts","editor indent tab spaces width"),
         destination("comment_controls","comment_controls","Comment controls","editor comments both shared formatting format formatter fmt diagnostics diagnostic diag suppress exclusion disable enable silence pause resume ignore off on ttt custom markers region block TeX Typst"),
         destination("ascii_punctuation","ascii_punctuation","Convert CJK punctuation to ASCII when typing","editor cjk chinese japanese full width punctuation period keyboard input ascii conversion"),
-        destination("english_grammar","english_grammar","Harper spelling and grammar","writing proofreading spelling grammar english harper offline tex typst language dialect british american UK US auto"),
-        destination("harper_dictionary","harper_dictionary","Personal dictionary","ltex harper spelling personal custom dictionary accepted words mathematics names word list add word ignore typo whitelist vocabulary"),
-        destination("harper_rules","harper_rule_overrides","Harper rule overrides","harper grammar spelling rule overrides style quiet profile configuration JSON long sentences hedging comma typography"),
-        destination("harper_capitalized_names","harper_ignore_capitalized_names","Harper: ignore capitalized names","harper spelling ignore proper names uppercase camelcase PascalCase capitalized names"),
-        destination("tex_prose_rules","tex_prose_rules","TeX prose rules","tex prose arguments command macro environment grammar harper  footnote identifier filename"),
+        destination("user_dictionary","user_dictionary","Personal dictionary","ltex spelling personal custom dictionary accepted words mathematics names word list add word ignore typo whitelist vocabulary"),
+        destination("tex_prose_rules","tex_prose_rules","TeX prose rules","tex prose arguments command macro environment grammar footnote identifier filename"),
         destination("ltex","ltex.enabled","LTeX+ spelling and grammar","ltex languagetool latex tex typst grammar spelling language server checker binary arguments environment configuration Java idle timeout memory check journal fields in BibTeX journaltitle abbreviation"),
         destination("autofix","autofix","TeX autofixing","autofix automatic fix fixes repair TeX latex quick fix document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save LTeX+ unambiguous corrections spelling capitalization spacing punctuation grammar wording exclude rules"),
         destination("quick_fix_keys","quick_fix_keys","Quick Fix keys","tex autofix quick fix menu numbers digits letters keybindings shortcuts remap swap math define extract command"),
@@ -133,7 +130,7 @@ fn Workspace.reveal_setting(mut w:Workspace,id:str) needs { Native } {
 test "settings destinations have one stable ID and one concrete control" {
     let links=settings_links()
     let index=setting_index()
-    assert links.len()==91 && index.len()==links.len()
+    assert links.len()==88 && index.len()==links.len()
     for t in links {
         assert !t.title.is_empty() && !t.row.is_empty()
         assert setting_destination(t.id)==.Some(t.row.clone())

@@ -19,7 +19,7 @@ HEADERS = {
     "Python": "#!/usr/bin/env python3", "Ruby": "#!/usr/bin/env ruby",
     SHELL: "#!/bin/sh", "Textile": "textile", "XML": '<?xml version="1.0"?>', "YAML": "%YAML 1.2",
 }
-PROFILE = {"english_grammar": False, "ltex": {"enabled": False}, "highlight_local_uses": True}
+PROFILE = {"ltex": {"enabled": False}, "highlight_local_uses": True}
 PYTHON = """#!/usr/bin/env python3
 # Reader for an adjacent script
 from pathlib import Path

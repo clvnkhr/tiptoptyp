@@ -33,11 +33,14 @@ static NSString *resolveExecutable(NSString *tool, BOOL *bundled) {
     NSString *override = NSProcessInfo.processInfo.environment[key];
     if (override.isAbsolutePath && [fm isExecutableFileAtPath:override]) return override;
     NSString *packaged = TTBundledTool(tool);
-    if ([fm isExecutableFileAtPath:packaged]) {
+    if (TTStandalone() && packaged) {
         if (bundled) *bundled = YES;
         return packaged;
     }
-    if (TTStandalone() && [@[@"typst",@"tinymist",@"tectonic",@"texlab",@"badness",@"tex-fmt",@"node"] containsObject:tool]) return @"";
+    if (packaged && [fm isExecutableFileAtPath:packaged]) {
+        if (bundled) *bundled = YES;
+        return packaged;
+    }
     NSMutableArray *paths = [NSMutableArray arrayWithArray:[NSProcessInfo.processInfo.environment[@"PATH"] componentsSeparatedByString:@":"]];
     [paths addObjectsFromArray:@[@"/Library/TeX/texbin", @"/opt/homebrew/bin", @"/usr/local/bin", @"/usr/bin", @"/bin"]];
     for (NSString *dir in paths) {
@@ -48,7 +51,9 @@ static NSString *resolveExecutable(NSString *tool, BOOL *bundled) {
     return @"";
 }
 static NSString *executable(NSString *tool) {
-    return resolveExecutable(tool, NULL);
+    BOOL bundled;
+    NSString *path=resolveExecutable(tool,&bundled);
+    return bundled ? TTPrepareTool(path) : path;
 }
 
 // The universal /usr/bin/git shim loads libxcrun from the developer tools.
@@ -90,7 +95,7 @@ static NSArray *toolStamp(NSString *path) {
 }
 static NSString *pairIdentity(TTDict spec) {
     NSString *biber = executable(spec[@"adapter"][@"program"]);
-    NSArray *engine = toolStamp(executable(spec[@"engine"])), *tool = toolStamp(biber);
+    NSArray *engine = toolStamp(resolveExecutable(spec[@"engine"],NULL)), *tool = toolStamp(biber);
     if (!engine.count || !tool.count) return @"";
     NSString *package = [pairedPackage(biber) stringByAppendingPathComponent:@"biblatex.sty"];
     NSString *local = [spec[@"entry"] stringByDeletingLastPathComponent];
@@ -641,7 +646,8 @@ void TTStopTasks(TTContext *w, BOOL lastWindow) {
 }
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
     if ([op isEqual:@"biber.identity"]) return pairIdentity(data);
-    if ([op isEqual:@"tool"]) return executable(body);
+    if ([op isEqual:@"tool"]) return resolveExecutable(body,NULL);
+    if ([op isEqual:@"tool.prepare"]) return executable(body);
     if ([op isEqual:@"tool.resolve"]) {
         BOOL bundled;
         NSString *path = resolveExecutable(body, &bundled);

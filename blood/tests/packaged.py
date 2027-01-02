@@ -1,5 +1,6 @@
 """Relocate an actual signed build and exercise it outside the checkout."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,10 +12,11 @@ import sys
 from tempfile import TemporaryDirectory
 
 from document import configure, opened, wait_for
-from writing import findings
+from overleaf_bridge import check as check_webkit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from deployment import MINIMUM, check
+from desktop_ui_image_journeys import image_fixture
 from mac_tools import PINS
 
 
@@ -37,16 +39,7 @@ def check_apple_model(exe, cpu, status):
     print("PASS packaged Apple model availability and backward compatibility", cpu, status, flush=True)
 
 
-def check_harper(resources):
-    assert (resources / "blood/services/messages.mjs").is_file()
-    package = resources / "blood/services/node_modules/harper.js"
-    assert (package / "LICENSE").is_file()
-    dist = package / "dist"
-    assert [file.name for file in dist.glob("*.wasm")] == ["harper_wasm_bg.wasm"]
-    assert not list(dist.glob("*Inlined.js"))
-
-
-def check_pins(resources, triple, cpu):
+def check_pins(resources, triple, cpu, tools_by_name):
     assert json.loads((resources / "blood/mac-tools.json").read_bytes()) == PINS
     assert (resources / "toolchain/pdfium-notices/licenses/pdfium.txt").is_file()
     assert (resources / "blood/services/ltex-lazy-19.0.0.jar").is_file()
@@ -61,19 +54,13 @@ def check_pins(resources, triple, cpu):
             if line and not line.startswith("#")]
     for name, pin in PINS.items():
         provenance = (tools / "provenance" / f"{name}-{triple}.txt").read_text()
-        if name == "node" and "source=custom" in provenance:
-            continue
         assert pin[cpu]["sha256"] in provenance
         if name == "pdfium":
             continue
-        binary = tools / "bin" / f"{name}-{triple}"
-        text = subprocess.check_output([binary, "--version"], text=True).strip()
-        if name == "node":
-            assert text == "v" + pin["version"]
-        else:
-            assert text == name + " " + pin["version"], text
-            row, = [r for r in rows if r[:2] == [name, triple]]
-            assert row[3] == pin["version"] and row[5] == pin[cpu]["sha256"]
+        text = subprocess.check_output([tools_by_name[name], "--version"], text=True).strip()
+        assert text == name + " " + pin["version"], text
+        row, = [r for r in rows if r[:2] == [name, triple]]
+        assert row[3] == pin["version"] and row[5] == pin[cpu]["sha256"]
     print("PASS bundled releases, version labels, helper provenance and notices", cpu, flush=True)
 
 
@@ -103,8 +90,14 @@ def run(opts, cpu):
         assert info["CFBundleAlternateNames"] == ["ttt"]
         assert info["LSMinimumSystemVersion"] == MINIMUM
         check(exe, cpu, exact=True)
-        check(resources / "toolchain/bin" / f"node-{triple}", cpu)
-        check(resources / "toolchain/pdfium-targets" / triple / "libpdfium.dylib", cpu)
+        payloads = resources / "toolchain" / triple
+        catalog = json.loads((payloads / "tools.json").read_bytes())
+        assert set(catalog) == {"typst", "tinymist", "texlab", "tectonic", "badness", "tex-fmt", "libpdfium.dylib"}
+        assert all(not file.stat().st_mode & 0o111 for file in payloads.iterdir())
+        assert not (resources / "toolchain/bin").exists()
+        assert not list(resources.rglob("node_modules")) and not list(resources.rglob("*.mjs"))
+        assert (resources / "src/overleaf_bridge.js").is_file()
+        assert "WebKit.framework" in subprocess.check_output(["/usr/bin/otool", "-L", exe], text=True)
         declared = {ext: item["CFBundleTypeRole"] for item in info["CFBundleDocumentTypes"]
                     for ext in item["CFBundleTypeExtensions"] if item["LSHandlerRank"] == "Alternate"}
         for ext in "typ tex txt md markdown json toml yaml yml xml html css js ts rs py sh bib".split():
@@ -113,8 +106,6 @@ def run(opts, cpu):
             assert declared[ext] == "Viewer"
         assert not any(p.name.startswith(".") or p.is_symlink() for p in resources.rglob("*"))
         assert not (resources / "blood/out").exists() and not (resources / "assets/liquid").exists()
-        check_harper(resources)
-        check_pins(resources, triple, cpu)
         subprocess.run(["/usr/bin/lipo", exe, "-verify_arch", cpu], check=True)
         program = folder / "test-arch"
         program.write_text(f'#!/bin/sh\nexec /usr/bin/arch -{cpu} {shlex.quote(str(exe))} "$@"\n')
@@ -155,15 +146,79 @@ def run(opts, cpu):
         pin = dict(line.split("=", 1) for line in provenance.splitlines())["version"]
         version = f"tiptoptyp {info['CFBundleShortVersionString']} · Blood {pin}"
         assert launch("--version").strip() == version + (f" · Dev {dev}" if dev else "")
-        for _ in range(2):
-            assert "PDFium ok" in launch("--check-runtime")
-            catalog = launch("--check-toolchain")
-            tools = dict(line.split(None, 1) for line in catalog.splitlines())
-            for tool in "typst tinymist texlab tectonic badness tex-fmt".split():
-                expected = resources / "toolchain/bin" / f"{tool}-{triple}"
-                assert expected.samefile(tools[tool]), (expected, tools[tool])
-                check(expected, cpu)
-        print("PASS relocated signature, file associations, repeat preflight and six private tools", flush=True)
+        cache = home / "Library/Caches/tiptoptyp-Blood-tools"
+        assert not cache.exists()
+        # Inventory and refresh are availability probes, even in a fresh home.
+        plain = project / "Readme.txt"
+        plain.write_text("Only a text editor.")
+        with opened(plain, opts, folder) as s:
+            s.key("cmd+,")
+            wait_for("Settings", lambda: s.focused("Settings"))
+            s.button("Resources")
+            s.button("Service status")
+            s.button("services.refresh")
+            rows = s.post("services")["services"]["tools"]
+            ready = {row["id"] for row in rows if row["ready"] and row["source"] == "Bundled"}
+            assert set(catalog) - {"libpdfium.dylib"} <= ready, ready
+            assert all(row["id"] != "node" for row in rows)
+            s.key("escape")
+            s.key("cmd+w")
+        assert not cache.exists(), list(cache.glob("*/*"))
+        print("PASS service checks and refresh left the tool cache empty", flush=True)
+        # A real cold compile prepares just the requested compiler. Two
+        # concurrent users must never see a partially written executable.
+        sample = project / "Cold.typ"
+        sample.write_text("= Cold")
+        children = [subprocess.Popen([program, "compile", "--data-dir", data, sample, project / f"cold{i}.pdf"],
+                                     cwd=folder) for i in range(2)]
+        assert [p.wait(timeout=60) for p in children] == [0, 0]
+        def expanded():
+            return {file.name for file in cache.glob("*/*")}
+        assert expanded() == {"typst"}, expanded()
+        drawing = project / "First.png"
+        drawing.write_bytes(image_fixture())
+        with opened(drawing, opts, folder) as s:
+            s.renderer("Image")
+        assert expanded() == {"typst"}, expanded()
+        (data / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps({"ltex": {"enabled": False}})}))
+        with opened(sample, argparse.Namespace(**(vars(opts) | {"interactive": True})), folder) as s:
+            s.renderer("Tinymist")
+        assert expanded() == {"typst", "tinymist"}, expanded()
+        print("PASS command-line export, images and Tinymist kept PDFium compressed", flush=True)
+        assert "PDFium ok" in launch("--check-runtime")
+        assert expanded() == {"typst", "tinymist", "libpdfium.dylib"}, expanded()
+        tools = dict(line.split(None, 1) for line in launch("--check-toolchain").splitlines())
+        assert expanded() == set(catalog)
+        installed = {}
+        for name, record in catalog.items():
+            binary = cache / record["sha256"] / name
+            assert binary.stat().st_size == record["size"] and binary.stat().st_mode & 0o777 == 0o500
+            assert hashlib.sha256(binary.read_bytes()).hexdigest() == record["sha256"]
+            check(binary, cpu)
+            if name in tools:
+                assert binary.samefile(tools[name])
+            installed[name] = binary
+        check_pins(resources, triple, cpu, tools)
+        previous = {name: binary.stat().st_ino for name, binary in installed.items()}
+        assert "PDFium ok" in launch("--check-runtime")
+        launch("--check-toolchain")
+        assert previous == {name: binary.stat().st_ino for name, binary in installed.items()}
+        bad = installed["tex-fmt"]
+        bad.chmod(0o700)
+        with bad.open("r+b") as stream:
+            stream.write(b"!")
+        bad.chmod(0o500)
+        victim = project / "unrelated"
+        victim.write_bytes(b"unchanged")
+        installed["badness"].unlink()
+        installed["badness"].symlink_to(victim)
+        launch("--check-toolchain")
+        assert victim.read_bytes() == b"unchanged"
+        for name in ("tex-fmt", "badness"):
+            assert not installed[name].is_symlink()
+            assert hashlib.sha256(installed[name].read_bytes()).hexdigest() == catalog[name]["sha256"]
+        print("PASS cold concurrent compile, lazy PDFium, reuse, tamper and symlink recovery", flush=True)
+        check_webkit(program)
         for ext, text in (("typ", "= Local typesetting\n\nA document.\n"), ("md", "# Title\n\nA **word**.\n")):
             source = project / ("Doc." + ext)
             source.write_text(text)
@@ -219,14 +274,9 @@ def run(opts, cpu):
                 assert s.focused("Doc.typ") and len(s.post("windows")["windows"]) == 2
                 assert s.source() == (project / "Doc.typ").read_text()
         print("PASS both Metal previews, Python grammar and bundled LTeX+ with private Java on first use and relaunch", flush=True)
-        settings = {"ltex": {"enabled": False}, "english_grammar": True}
-        (data / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(settings)}))
-        source.write_text("This sentnce repeats the the word.\n\n")
-        with opened(source, opts, folder) as s:
-            assert any("sentnce" in r["label"] for _, r in findings(s))
         assert not (resources / "blood/out").exists()
         check_signature(target)
-        print("PASS Harper in the packaged Node runtime and unchanged bundle signature", flush=True)
+        print("PASS packaged WebKit and unchanged bundle signature", flush=True)
 
         # Corrupt only the disposable copy. Check both a same-size change and
         # a missing executable on a host that also has developer tools.
@@ -237,10 +287,15 @@ def run(opts, cpu):
             file.write_bytes(b"!" + original[1:])
             assert f"checksum mismatch {name}" in launch("--check-runtime", fail=True)
             file.write_bytes(original)
-        tools = resources / "toolchain/bin"
-        (tools / f"typst-{triple}").rename(tools / "typst-disabled")
+        archive = payloads / "typst.zst"
+        installed["typst"].unlink()
+        original = archive.read_bytes()
+        archive.write_bytes(b"!" + original[1:])
         assert "typst unavailable" in launch("--check-toolchain", fail=True)
-        assert "missing or damaged resource toolchain/bin/typst" in launch("--check-runtime", fail=True)
+        assert not installed["typst"].exists()
+        archive.unlink()
+        assert "typst unavailable" in launch("--check-toolchain", fail=True)
+        assert f"missing or damaged resource toolchain/{triple}/typst.zst" in launch("--check-runtime", fail=True)
         print("PASS missing tool and altered resource rejected without fallback to the host", flush=True)
     check_signature(app)
 

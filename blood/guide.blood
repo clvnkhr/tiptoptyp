@@ -23,7 +23,7 @@ fn tool_pin(id:str) -> str {
     match id {
         "typst"=>"0.15.1","tinymist"=>"0.15.14","tectonic"=>"0.17.0",
         "texlab"=>"5.26.0","badness"=>"1.0.0","tex-fmt"=>"0.6.0",
-        "ltex"=>"19.0.0 / jdk-25.0.5.1+2","harper"=>"3.2.0",_=>"",
+        "ltex"=>"19.0.0 / jdk-25.0.5.1+2",_=>"",
     }
 }
 fn GuideTool.version(t:GuideTool,reviewed:str,custom:bool) -> str {
@@ -174,7 +174,7 @@ test "The offline catalog covers each local provider, its versions, samples and 
         assert t.version("old",false).contains(if tool_pin(t.id).is_empty() { "unverified" } else { "Check options" })
         assert page.tool().id==t.id
         if t.id!="texdoc" { assert settings_fields().any({ f=>f.name==t.setting }) }
-        if !matches_name(t.id,"latexdiff harper texdoc") { assert tool_spec(t.setting).is_some() }
+        if !matches_name(t.id,"latexdiff texdoc") { assert tool_spec(t.setting).is_some() }
         for e in c.examples {
             assert !e.title.is_empty() && !e.syntax.is_empty() && !e.detail.is_empty()
             if e.language=="json" { assert parse(e.syntax).is_object() }
@@ -186,5 +186,5 @@ test "The offline catalog covers each local provider, its versions, samples and 
         }
     }
     assert !approved_guide_link("https://example.org") && !approved_guide_link("file:///tmp/a")
-    assert index.len()==14 && count==40 && links==25 && GuidePage.open("missing").is_none()
+    assert index.len()==13 && count==37 && links==23 && GuidePage.open("missing").is_none()
 }

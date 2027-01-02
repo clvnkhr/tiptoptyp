@@ -32,9 +32,7 @@ DOCUMENTS = (
 # undo checkpoints, downloads, tool caches or fixture credentials.
 FILES = ("LICENSE", "blood/ZSTD-LICENSE", "THIRD_PARTY_NOTICES", "docs/ui-snapshots/theme-fixture.typ",
          "src/compiler/markdown.typ", "src/overleaf_bridge.js", "blood/mac-tools.json",
-         "blood/services/harper.mjs", "blood/services/overleaf.mjs", "blood/services/messages.mjs",
-         "blood/services/ltex.sh", "blood/services/ltex-lazy-19.0.0.jar", "blood/services/biber.sh",
-         "blood/services/package.json", "blood/services/package-lock.json")
+         "blood/services/ltex.sh", "blood/services/ltex-lazy-19.0.0.jar", "blood/services/biber.sh")
 PROJECT_DATA = ("assets/fonts", "assets/handwriting", "assets/dictionaries", "assets/icons",
                 "manual-tests/templates", "blood/resources", "resources/github-cli")
 TOOL_DATA = ("toolchain/ltex", "toolchain/licenses", "toolchain/provenance")
@@ -61,25 +59,16 @@ def copy(source, target):
     target.chmod(0o755 if source.stat().st_mode & 0o111 else 0o644)
 
 
-def copy_tree(folder, output, *, omit=()):
+def copy_tree(folder, output):
     if not folder.is_dir() or folder.is_symlink():
         raise ValueError(f"Expected directory at {folder}")
     for child in sorted(folder.iterdir()):
-        if child.name.startswith(".") or child in omit:
+        if child.name.startswith("."):
             continue
         if child.is_dir():
-            copy_tree(child, output / child.name, omit=omit)
+            copy_tree(child, output / child.name)
         else:
             copy(child, output / child.name)
-
-
-def node_binary(node, cpu):
-    node = node.resolve(strict=True)
-    validate_native(node, cpu)
-    version = subprocess.check_output([node, "--version"], text=True).strip()
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version) or int(version.split(".")[0][1:]) < 22:
-        raise ValueError("Pass --node with a self-contained Node.js 22 or newer")
-    return node
 
 
 def validate_native(path, cpu="arm64", *, exact=False):
@@ -92,7 +81,7 @@ def validate_native(path, cpu="arm64", *, exact=False):
             continue
         if path.name == "libpdfium.dylib" and name.endswith("/libpdfium.dylib"):
             continue
-        raise ValueError(f"{path.name} requires {name}. Use a self-contained executable. For Node.js pass --node PATH.")
+        raise ValueError(f"{path.name} requires {name}. Use a self-contained executable.")
 
 
 def sign(code):
@@ -106,12 +95,11 @@ def intel_runtime(resources):
     copy(ROOT / JAVA_INTEL, resources / JAVA_INTEL)
 
 
-def helpers(resources, cpu, node_override):
-    # Unpack at build time. macOS can seal and validate each executable in
-    # place, with no download, writable executable cache or first-launch wait.
+def helpers(resources, cpu):
+    # Sign before compression. The sealed payload table identifies the exact
+    # executable bytes expected after expansion on each architecture.
     triple = mac_tools.TRIPLES[cpu]
     stage = mac_tools.prepare(cpu, offline=True)
-    node = node_binary(node_override or stage / "node/bin/node", cpu)
     source = ROOT / "toolchain/payloads" / triple
     records = {}
     # Intel's shared tools are already unpacked. Blood pins have their
@@ -122,15 +110,16 @@ def helpers(resources, cpu, node_override):
         if name in records or name not in (*TOOLS, "libpdfium.dylib"):
             raise ValueError("Unexpected payload name")
         records[name] = (int(size), checksum)
-    binaries = resources / "toolchain/bin"
-    for name in (*TOOLS, "libpdfium.dylib", "node"):
-        file = resources / "toolchain/pdfium-targets" / triple / name if name == "libpdfium.dylib" else binaries / f"{name}-{triple}"
-        file.parent.mkdir(parents=True, exist_ok=True)
+    destination = resources / "toolchain" / triple
+    destination.mkdir()
+    catalog = {}
+    for name in (*TOOLS, "libpdfium.dylib"):
+        file = destination / name
         key = "pdfium" if name == "libpdfium.dylib" else name
         if key in mac_tools.BINARIES:
-            copy(node if key == "node" else stage / mac_tools.BINARIES[key], file)
+            copy(stage / mac_tools.BINARIES[key], file)
         elif cpu == "x86_64":
-            copy(ROOT / "toolchain/bin" / file.name, file)
+            copy(ROOT / "toolchain/bin" / f"{name}-{triple}", file)
         else:
             with file.open("xb") as stream:
                 subprocess.run(["zstd", "-dqc", source / (name + ".zst")], check=True, stdout=stream)
@@ -139,17 +128,18 @@ def helpers(resources, cpu, node_override):
             file.chmod(0o755)
         validate_native(file, cpu)
         sign(file)
-    license_name = "node-LICENSE" if cpu == "arm64" else "node-intel-LICENSE"
-    copy(node.parent.parent / "LICENSE", resources / "toolchain/licenses" / license_name)
+        archive = destination / (name + ".zst")
+        subprocess.run(["zstd", "-q", "-15", "--single-thread", file, "-o", archive], check=True)
+        archive.chmod(0o644)
+        catalog[name] = {"size": file.stat().st_size, "sha256": digest(file), "archive": digest(archive)}
+        file.unlink()
+    (destination / "tools.json").write_text(json.dumps(catalog, sort_keys=True))
     if cpu == "arm64":
         copy_tree(stage / "pdfium-notices", resources / "toolchain/pdfium-notices")
     for name, pin in mac_tools.PINS.items():
         path = resources / "toolchain/provenance" / f"{name}-{triple}.txt"
-        if name == "node" and node_override:
-            path.write_text(f"tool=node\ntarget={triple}\nsource=custom\nbinary_sha256={digest(node)}\n")
-        else:
-            path.write_text(f"tool={name}\nversion={pin['version']}\ntarget={triple}\n" +
-                            "".join(f"{k}={v}\n" for k, v in pin[cpu].items()))
+        path.write_text(f"tool={name}\nversion={pin['version']}\ntarget={triple}\n" +
+                        "".join(f"{k}={v}\n" for k, v in pin[cpu].items()))
 
 
 def blood_notices(resources):
@@ -164,30 +154,6 @@ def blood_notices(resources):
         copy(source / name, dest / name)
     record = resources / "toolchain/provenance/blood.txt"
     record.write_text(f"tool=blood\nversion={version}\nsource=https://github.com/anomalyco/blood/releases/tag/v{version}\n")
-
-
-def services(resources):
-    service = Path("blood/services")
-    packages = json.loads((ROOT / service / "package-lock.json").read_text())["packages"]
-    for name, expected in packages.items():
-        if not name:
-            continue
-        if not re.fullmatch(r"node_modules/[a-zA-Z0-9_.-]+", name):
-            raise ValueError("Unexpected dependency path")
-        folder = ROOT / service / name
-        if json.loads((folder / "package.json").read_text())["version"] != expected["version"]:
-            raise ValueError(f"Run make services for {name}")
-        omit = ()
-        if name == "node_modules/harper.js":
-            # harper.mjs imports the file-backed full engine. Leave the
-            # alternative entry points and their payloads out of the bundle.
-            dist = folder / "dist"
-            omit = (dist / "harper_wasm_slim_bg.wasm", *dist.glob("slimBinary.*"),
-                    *dist.glob("*Inlined.*"))
-        target = resources / service / name
-        copy_tree(folder, target, omit=omit)
-        if name == "node_modules/harper.js" and not (target / "dist/harper_wasm_bg.wasm").is_file():
-            raise ValueError("Missing full Harper module. Run make services.")
 
 
 def metadata(development_tag=None):
@@ -208,20 +174,26 @@ def metadata(development_tag=None):
 def verify(app, universal):
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app], check=True)
     exe = app / "Contents/MacOS/ttt"
-    env = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
-    subprocess.run([exe, "--check-runtime"], cwd="/", env=env, check=True, timeout=45)
+    with tempfile.TemporaryDirectory() as scratch:
+        env = {"HOME": scratch, "CFFIXED_USER_HOME": scratch, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+        verify_payloads(exe, universal, env)
+
+
+def verify_payloads(exe, universal, env):
     for cpu, target in ([("arm64", TARGET), ("x86_64", INTEL)] if universal else [("arm64", TARGET)]):
         check_target(exe, cpu, exact=True)
-        result = subprocess.check_output(["/usr/bin/arch", "-" + cpu, exe, "--check-toolchain"],
-                                         cwd="/", env=env, text=True, timeout=45)
+        command = ["/usr/bin/arch", "-" + cpu, exe]
+        subprocess.run([*command, "--check-runtime"], cwd="/", env=env, check=True, timeout=45)
+        result = subprocess.check_output([*command, "--check-toolchain"], cwd="/", env=env, text=True, timeout=45)
         tools = dict(line.split(None, 1) for line in result.splitlines())
+        catalog = json.loads((exe.parents[1] / "Resources/toolchain" / target / "tools.json").read_bytes())
         for item in TOOLS:
-            expected = app / "Contents/Resources/toolchain/bin" / f"{item}-{target}"
-            if not expected.samefile(tools[item]):
-                raise ValueError(f"{item} was resolved outside the bundle")
+            binary = Path(tools[item]).resolve(strict=True)
+            if not binary.is_relative_to(Path(env["HOME"]).resolve()) or digest(binary) != catalog[item]["sha256"]:
+                raise ValueError(f"Invalid extracted {item}")
 
 
-def bundle(binary, node, output, intel=None, intel_node=None, *, development=False):
+def bundle(binary, output, intel=None, *, development=False):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     validate_native(binary, exact=True)
@@ -261,11 +233,10 @@ def bundle(binary, node, output, intel=None, intel_node=None, *, development=Fal
         original = (ROOT / "toolchain/manifest.tsv").read_text()
         manifest = resources / "toolchain/manifest.tsv"
         manifest.write_text("\n".join(mac_tools.manifest(original)) + "\n")
-        helpers(resources, "arm64", node)
-        services(resources)
+        helpers(resources, "arm64")
         if intel:
             intel_runtime(resources)
-            helpers(resources, "x86_64", intel_node)
+            helpers(resources, "x86_64")
         tree = {str(file.relative_to(resources)): [file.stat().st_size, digest(file)]
                 for file in sorted(resources.rglob("*")) if file.is_file()}
         manifest = resources / "runtime.json"
@@ -289,12 +260,8 @@ def bundle(binary, node, output, intel=None, intel_node=None, *, development=Fal
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/ttt")
-    parser.add_argument("--node", type=Path, help="Standalone Node executable with its distribution LICENSE")
     parser.add_argument("--output", type=Path, default=OUTPUT / "standalone")
     parser.add_argument("--development", action="store_true", help="Build a separate Tiptoptyp Dev app with a persistent Blood profile")
     parser.add_argument("--intel-binary", type=Path)
-    parser.add_argument("--intel-node", type=Path)
     opts = parser.parse_args()
-    if opts.intel_node and not opts.intel_binary:
-        parser.error("--intel-node requires --intel-binary")
-    bundle(opts.binary, opts.node, opts.output, opts.intel_binary, opts.intel_node, development=opts.development)
+    bundle(opts.binary, opts.output, opts.intel_binary, development=opts.development)

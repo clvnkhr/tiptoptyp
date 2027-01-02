@@ -25,10 +25,10 @@ Package {
     ffi: Ffi {
         symbols: ["ttt_*"]
         macos: Link {
-            c_sources: ["native/host.m", "native/optics.m", "native/runtime.m", "native/overleaf.m", "native/navigation.m", "native/process.m", "native/pdf.m", "native/files.m", "native/drop.m", "native/observations.m", "native/github.m", "native/https.m", "native/product.m", "native/pattern.m", "native/history.m", "native/fonts.m"]
+            c_sources: ["native/host.m", "native/optics.m", "native/runtime.m", "native/overleaf.m", "native/webkit.m", "native/navigation.m", "native/process.m", "native/pdf.m", "native/files.m", "native/drop.m", "native/observations.m", "native/github.m", "native/https.m", "native/product.m", "native/pattern.m", "native/history.m", "native/fonts.m"]
             libs: ["curl", "zstd", "iconv", "icucore"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["Metal", "Foundation", "Accelerate", "CoreGraphics", "ImageIO", "CoreText", "CoreServices"]
+            frameworks: ["Metal", "WebKit", "Foundation", "Accelerate", "CoreGraphics", "ImageIO", "CoreText", "CoreServices"]
         }
     }
 }

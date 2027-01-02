@@ -22,7 +22,7 @@ fn settings_section(f: Setting) -> str {
     if key == "templates" { return "Templates" }
     if key == "comment_controls" { return "Comment controls" }
     if key.starts_with("autofix") || key.starts_with("ltex_autofix_rules.") { return "Autofixing" }
-    if key.starts_with("harper") || key == "english_grammar" || key == "writing_language" ||
+    if key == "user_dictionary" || key == "writing_language" ||
         key == "tex_prose_rules" || key.starts_with("ltex.") { return "Grammar & spelling" }
     if key == "editor_effects" { return "Effects" }
     match f.group {

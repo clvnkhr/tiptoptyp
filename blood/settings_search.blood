@@ -84,7 +84,6 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
         "tex_label_prefixes"=>"tex label prefixes",
         "typst"=>"compiler typst compiler",
         "tinymist_configuration"=>"json formatterprosewrap formatterprintwidth formatterindentstyle formatterindentsize formattermode tinymist configuration inputs typstextraargs systemfonts lint exportpdf",
-        "english_grammar"=>"harper spelling and grammar",
         "ltex.enabled"=>"ltex spelling and grammar",
         "dark_images"=>"dark images invert",
         "editor_effects"=>"particles twinkle gather orbit confetti explosion shotgun flamethrower plasma railgun lingering smoke embers shake flash glow cursor afterburner trail stardust ribbon ripple",
@@ -220,7 +219,7 @@ test "Settings ranks visible names, aliases and exact keys before incidental mat
     let rows=settings_fields().map { f=>pref_row(f,p) }
     for pair in [("line","line_numbers"),("openai","ai_provider"),("lm studio","ai_provider"),("wrap lines","line_wrap"),("backend","preview_preference"),
         ("tex-fmt","tex.formatter"),("compiler","typst"),("formatterprosewrap","tinymist_configuration"),
-        ("harper","english_grammar"),("ltex","ltex.enabled"),("dark images","dark_images"),("appearance","interface_theme")] {
+        ("ltex","ltex.enabled"),("dark images","dark_images"),("appearance","interface_theme")] {
         let best=99u64
         let name=""
         for row in rows {

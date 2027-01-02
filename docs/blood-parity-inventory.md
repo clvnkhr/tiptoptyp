@@ -26,7 +26,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `diagnostic_fix_setup` | Liquid selection checks and suggested repairs | Deferred | — |
 | `diagnostics` | Successful compiler warnings, failures and output | Port | [compiler_warnings](../blood/tests/compiler_warnings.py), [retention](../blood/tests/retention.py), [tex_warnings](../blood/tests/tex_warnings.py), [tex_ui](../blood/tests/tex_ui.py) |
 | `dialogs` | Inline menus, right-click, flyouts and dismissal | Port | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [context](../blood/tests/context.py), [scene_parity](../blood/tests/scene_parity.py) |
-| `dictionary_batch` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
+| `dictionary_batch` | Personal dictionary and spelling | Port | [writing](../blood/tests/writing.py) |
 | `drawing` | Drawing and symbol recognition | Port | [handwriting](../blood/tests/handwriting.py), [recognition](../blood/tests/recognition.py) |
 | `editing` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py), [window_input](../blood/tests/window_input.py), [key_repeat](../blood/tests/key_repeat.py), [caret_resize](../blood/tests/caret_resize.py) |
 | `editor_preferences` | Syntax, guides, local uses and literal highlights | Port | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) |
@@ -42,8 +42,8 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `git_github` | GitHub setup and sign-in | Native | [github](../blood/tests/github.py), [github_fixture](../blood/tests/github_fixture.py) |
 | `git_hunks` | Git diff editor, hunks and undo comparisons | Port | [git_ui](../blood/tests/git_ui.py), [git_diff_ui](../blood/tests/git_diff_ui.py), [undo](../blood/tests/undo.py), [versions](../blood/tests/versions.py) |
 | `git_setup` | Git setup, status, history and remotes | Port | [git](../blood/tests/git.py), [git_ui](../blood/tests/git_ui.py), [repository](../blood/tests/repository.py), [ai_commit](../blood/tests/ai_commit.py), [apple_model](../blood/tests/apple_model.py), [packaged](../blood/tests/packaged.py) |
-| `harper_math_prose` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
-| `harper_settings` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
+| `harper_math_prose` | Harper grammar and rule presets | Removed | — |
+| `harper_settings` | Harper grammar and rule presets | Removed | — |
 | `images` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |
 | `ime` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py), [shelves](../blood/tests/shelves.py), [panels](../blood/tests/panels.py), [find](../blood/tests/find.py), [filters](../blood/tests/filters.py), [previews](../blood/tests/previews.py), [preview_fields](../blood/tests/preview_fields.py), [directional](../blood/tests/directional.py), [settings_fields](../blood/tests/settings_fields.py), [chooser](../blood/tests/chooser.py), [form_fields](../blood/tests/form_fields.py) |
 | `inactive_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [live](../blood/tests/live.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
@@ -268,7 +268,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 
 ## Settings search destinations
 
-92 [Rust targets](../src/app.rs). [Navigation checks](../blood/tests/settings_links.py) exercise 91 IDs, display labels, Return, compact deep links and the Rust search phrases. Use `setting TARGET` in a private driver session to reveal a row without changing it.
+92 [Rust targets](../src/app.rs). [Navigation checks](../blood/tests/settings_links.py) exercise 88 IDs, display labels, Return, compact deep links and the Rust search phrases. Use `setting TARGET` in a private driver session to reveal a row without changing it.
 
 | Target | Rust title | Blood row | Implementation |
 |---|---|---|---|
@@ -297,10 +297,10 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `indentation` | Tab inserts | `indent_spaces` | [settings_form](../blood/settings_form.blood) |
 | `comment_controls` | Comment controls | `comment_controls` | [settings_comments](../blood/settings_comments.blood) |
 | `ascii_punctuation` | Convert CJK punctuation to ASCII when typing | `ascii_punctuation` | [settings_form](../blood/settings_form.blood) |
-| `english_grammar` | Harper spelling and grammar | `english_grammar` | [dictionary](../blood/dictionary.blood) |
-| `harper_dictionary` | Personal dictionary | `harper_dictionary` | [dictionary](../blood/dictionary.blood) |
-| `harper_rules` | Harper rule overrides | `harper_rule_overrides` | [tool_profiles](../blood/tool_profiles.blood) |
-| `harper_capitalized_names` | Harper: ignore capitalized names | `harper_ignore_capitalized_names` | [dictionary](../blood/dictionary.blood) |
+| `english_grammar` | — | `—` | Removed |
+| `harper_dictionary` | Personal dictionary | `user_dictionary` | [dictionary](../blood/dictionary.blood) |
+| `harper_rules` | — | `—` | Removed |
+| `harper_capitalized_names` | — | `—` | Removed |
 | `tex_prose_rules` | TeX prose rules | `tex_prose_rules` | [preference_fields](../blood/preference_fields.blood) |
 | `ltex` | LTeX+ spelling and grammar | `ltex.enabled` | [ltex_controls](../blood/ltex_controls.blood) |
 | `liquid_grammar` | — | `—` | Deferred |
@@ -489,14 +489,14 @@ Each reference is a place to inspect behavior. A form entry can be inert. Some c
 | `highlight_local_uses` | Direct | [decoration](../blood/decoration.blood) |
 | `highlight_rules` | Direct | [emphasis](../blood/emphasis.blood) |
 | `line_numbers` | Direct | [text_area](../blood/text_area.blood) |
-| `english_grammar` | Direct | [writing](../blood/writing.blood) |
+| `english_grammar` | — | Removed |
 | `snippets` | Direct | [library](../blood/library.blood) |
 | `snippet_presets` | Direct | [library](../blood/library.blood) |
 | `templates` | Direct | [templates](../blood/templates.blood) |
 | `writing_language` | Direct | [writing_rules](../blood/writing_rules.blood) |
-| `harper_dictionary` | Direct | [writing_rules](../blood/writing_rules.blood) |
-| `harper_ignore_capitalized_names` | Direct | [writing_rules](../blood/writing_rules.blood) |
-| `harper_rule_overrides` | Direct | [writing_rules](../blood/writing_rules.blood) |
+| `harper_dictionary` | — | [writing_rules](../blood/writing_rules.blood) |
+| `harper_ignore_capitalized_names` | — | Removed |
+| `harper_rule_overrides` | — | Removed |
 | `tex_prose_rules` | Direct | [writing_rules](../blood/writing_rules.blood) |
 | `tex_label_prefixes` | Direct | [labels](../blood/labels.blood) |
 | `tex_number_hint_placement` | Direct | [inline_hints](../blood/inline_hints.blood) |
@@ -808,7 +808,7 @@ The command form, diagnostic preset and offline reference are separate features.
 | badness | 1.0.0 · 4 examples · 3 links | Available |
 | tex-fmt | 0.6.0 · 4 examples · 1 link | — |
 | ltex | 19.0.0 / jdk-25.0.5.1+2 · 3 examples · 3 links | Available |
-| harper | 3.2.0 · 3 examples · 2 links | Available |
+| harper | Removed | Removed |
 | liquid | Deferred | Deferred |
 | tex-engine | TeX Live 2025: pdfTeX 1.40.27 / XeTeX 0.999997 / LuaHBTeX 1.21.0 · 2 examples · 2 links | Available |
 | latexmk | 4.86a (TeX Live 2025) · 2 examples · 1 link | — |

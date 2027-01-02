@@ -9,7 +9,7 @@ from settings_search import prefs, search, owner
 from window_input import control, click
 from window_alignment import frame_check
 
-BASE = {**CONFIG, "auto_save": False, "ltex": {"enabled": False}, "english_grammar": False}
+BASE = {**CONFIG, "auto_save": False, "ltex": {"enabled": False}}
 TEX = DOC + r"Before \((α)\) and \ref{eq:a}. $A \to^{n}_{i} B$" + END
 OPEN = "quick_fix.open_math"
 MATH = "quick_fix.math.option_1"
