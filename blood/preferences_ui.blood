@@ -22,6 +22,8 @@ fn Setting.display(f: Setting, v: std.json.Value) -> str {
 }
 fn Setting.preference_display(f:Setting,p:Preferences) -> str {
     if f.name=="ai_provider" { return p.ai_choice().title() }
+    if f.name=="comfy_background_themes" { return p.comfy_themes(.Background).choice() }
+    if f.name=="comfy_text_themes" { return p.comfy_themes(.Text).choice() }
     f.display(p.read(f.name))
 }
 fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
@@ -33,6 +35,7 @@ fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
         choice("Window theme", "window.theme", "Choose a theme or import a color scheme"),
     ]
     for f in settings_fields() {
+        if !p.show_comfy_field(f.name) { continue }
         rows.push(Choice { group: f.group.clone(), label: f.label.clone(), value: "settings.${f.name}",
             detail: "${f.preference_display(p)}    ${f.name}" })
     }

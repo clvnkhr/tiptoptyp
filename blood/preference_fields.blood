@@ -34,6 +34,9 @@ fn settings_fields() -> Vec<Setting> {
         setting("Appearance", "theme_colors.saturation", "Saturation", .Count { min: 0, max: 200, initial: 100 }),
         setting("Appearance", "document_theme", "Page appearance", .Select(["FollowInterface","Light","Dark"])),
         setting("Appearance", "dark_images", "Apply dark page appearance to images", .Toggle(true)),
+        setting("Appearance", "comfy_per_theme", "Separate Comfy by theme", .Toggle(false)),
+        setting("Appearance", "comfy_background_themes", "Comfy background", .Select(["Off","Light","Dark","Both"])),
+        setting("Appearance", "comfy_text_themes", "Comfy text", .Select(["Off","Light","Dark","Both"])),
         setting("Appearance", "comfy_background", "Comfy background", .Toggle(true)),
         setting("Appearance", "comfy_text", "Comfy text", .Toggle(false)),
         setting("Appearance", "window_background.enabled", "Translucent background", .Toggle(true)),
@@ -184,6 +187,7 @@ fn Preferences.read(p: Preferences, path: str) -> std.json.Value {
     p.get(path)
 }
 fn Preferences.put(mut p: Preferences, path: str, move value: std.json.Value) {
+    if path=="comfy_per_theme" && value.as_bool()==.Some(true) { p.seed_comfy() }
     if (try path.split_once(".")) is .Ok(pair) {
         let sub = preferences(p.get(pair.before).encode()) ?? Preferences {}
         if pair.before=="theme_colors" {

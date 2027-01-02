@@ -1,0 +1,100 @@
+namespace tiptoptyp
+
+// Shared switches and the light/dark choices survive switching modes.
+// A profile with no separate choices starts with its shared values.
+@derive(Copy,Eq)
+enum ComfyPart { Background,Text }
+fn ComfyPart.key(part:ComfyPart) -> str {
+    match part { .Background=>"comfy_background_themes",.Text=>"comfy_text_themes" }
+}
+@derive(Copy,Eq)
+struct ComfyThemes { light:bool,dark:bool }
+fn ComfyThemes.includes(t:ComfyThemes,dark:bool) -> bool {
+    if dark { t.dark } else { t.light }
+}
+fn ComfyThemes.choice(t:ComfyThemes) -> str {
+    if t.light { if t.dark { "Both" } else { "Light" } }
+    else if t.dark { "Dark" } else { "Off" }
+}
+fn Preferences.seed_comfy(mut p:Preferences) {
+    for part in [ComfyPart.Background,ComfyPart.Text] {
+        let key=part.key()
+        if !p.values.contains(key) { p.set(key,.Str(p.comfy_themes(part).choice())) }
+    }
+}
+fn Preferences.comfy_themes(p:Preferences,part:ComfyPart) -> ComfyThemes {
+    if p.enabled("comfy_per_theme",false) && p.get(part.key()).as_str() is .Some(mode) {
+        return ComfyThemes { light:mode=="Light" || mode=="Both",dark:mode=="Dark" || mode=="Both" }
+    }
+    let shared=if part==.Background { p.enabled("comfy_background",true) } else { p.enabled("comfy_text",false) }
+    ComfyThemes {light:shared,dark:shared}
+}
+fn Preferences.show_comfy_field(p:Preferences,key:str) -> bool {
+    match key {
+        "comfy_background"|"comfy_text"=>!p.enabled("comfy_per_theme",false),
+        "comfy_background_themes"|"comfy_text_themes"=>p.enabled("comfy_per_theme",false),
+        _=>true,
+    }
+}
+fn Preferences.toggle_comfy(mut p:Preferences,dark:bool) {
+    let bg=p.comfy_themes(.Background)
+    let fg=p.comfy_themes(.Text)
+    let next=!(bg.includes(dark) && fg.includes(dark))
+    if p.enabled("comfy_per_theme",false) {
+        if dark { bg.dark=next;fg.dark=next }
+        else { bg.light=next;fg.light=next }
+        p.set("comfy_background_themes",.Str(bg.choice()))
+        p.set("comfy_text_themes",.Str(fg.choice()))
+    } else {
+        p.set("comfy_background",.Bool(next))
+        p.set("comfy_text",.Bool(next))
+    }
+}
+
+test "separate Comfy choices seed from shared switches and survive a return to shared mode" {
+    let p=Preferences {}
+    p.set("comfy_background",.Bool(false))
+    p.set("comfy_text",.Bool(true))
+    p.put("comfy_per_theme",.Bool(true))
+    assert p.text("comfy_background_themes","")=="Off" && p.text("comfy_text_themes","")=="Both"
+    p.put("comfy_background_themes",.Str("Dark"))
+    p.put("comfy_text_themes",.Str("Light"))
+    p.toggle_comfy(true)
+    assert p.text("comfy_background_themes","")=="Dark" && p.text("comfy_text_themes","")=="Both"
+    p.toggle_comfy(true)
+    assert p.text("comfy_background_themes","")=="Off" && p.text("comfy_text_themes","")=="Light"
+    p.put("comfy_per_theme",.Bool(false))
+    p.toggle_comfy(true)
+    assert p.comfy_themes(.Background).choice()=="Both"
+    let .Some(restored)=preferences(p.json()) else { assert false;return }
+    restored.put("comfy_per_theme",.Bool(true))
+    assert restored.comfy_themes(.Background).choice()=="Off"
+    assert restored.comfy_themes(.Text).choice()=="Light"
+    assert restored.validate().is_empty()
+    restored.set("comfy_background_themes",.Str("Unexpected"))
+    assert !restored.validate().is_empty()
+}
+
+test "per-theme Comfy applies the existing ink and paper rules to forced and inverted pages" {
+    let theme=default_palette()
+    let split=Preferences {}
+    split.put("comfy_per_theme",.Bool(true))
+    split.put("comfy_background_themes",.Str("Light"))
+    split.put("comfy_text_themes",.Str("Dark"))
+    for dark in [false,true] {
+        theme.dark=dark
+        let shared=Preferences {}
+        shared.set("comfy_background",.Bool(!dark))
+        shared.set("comfy_text",.Bool(dark))
+        for mode in ["FollowInterface","Light","Dark"] {
+            split.put("document_theme",.Str(mode.clone()))
+            shared.put("document_theme",.Str(mode.clone()))
+            for invert in [false,true] {
+                assert shared_background(theme,split,invert)==shared_background(theme,shared,invert)
+                let (bg,fg)=page_colors(theme,split,invert)
+                let (paper,ink)=page_colors(theme,shared,invert)
+                assert bg==paper && fg==ink
+            }
+        }
+    }
+}

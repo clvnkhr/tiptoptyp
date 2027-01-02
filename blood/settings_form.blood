@@ -62,6 +62,8 @@ fn pref_row(f: Setting, p: Preferences) -> PrefRow {
             } else if f.name == "preview_preference" {
                 row.kind="segment"
                 row.labels=["Tinymist partial","Tinymist","PDFium"]
+            } else if f.name=="comfy_background_themes" || f.name=="comfy_text_themes" {
+                row.kind="segment"
             } else if f.name == "document_theme" {
                 row.kind = "segment"
                 row.labels = ["Follow interface","Light pages","Dark pages"]
@@ -89,10 +91,11 @@ fn appearance_rank(key: str) -> u64 {
         "window_background.reduce_hdr_highlights" => 12, "window_background.white_level_percent" => 13,
         "window_background.blur_fade" => 14,
         "window_background.blur_end_radius" => 15,
-        "document_theme" => 16, "comfy_background" => 17, "comfy_text" => 18, "dark_images" => 19,
-        "theme_hue_shift_degrees"=>20, "theme_colors.luminosity"=>21,
-        "theme_colors.brightness"=>22, "theme_colors.contrast"=>23, "theme_colors.saturation"=>24,
-        _ => 25,
+        "document_theme"=>16, "comfy_per_theme"=>17,
+        "comfy_background"|"comfy_background_themes"=>18, "comfy_text"|"comfy_text_themes"=>19,
+        "dark_images"=>20, "theme_hue_shift_degrees"=>21, "theme_colors.luminosity"=>22,
+        "theme_colors.brightness"=>23, "theme_colors.contrast"=>24, "theme_colors.saturation"=>25,
+        _ => 26,
     }
 }
 fn theme_row(p: Preferences, dark: bool, themes: Vec<Theme>) -> PrefRow {
@@ -121,7 +124,7 @@ fn Workspace.settings_form(w: Workspace, group: str, anchor:str="",edit:bool=fal
     rows.push(PrefRow { group:"TeX tools",name:"quick_fix_keys",label:"Quick Fix keys",value:"Customize…" })
     let appearance: Vec<PrefRow> = []
     for f in settings_fields() {
-        if f.name=="window_background.blur" || f.group=="AI assistant" { continue }
+        if f.name=="window_background.blur" || f.group=="AI assistant" || !w.prefs.show_comfy_field(f.name) { continue }
         if f.name=="rainbow_brackets" { w.prefs.bracket_rows(mut rows,w.console.palette.dark);continue }
         let row = pref_row(f,w.prefs)
         if f.name=="editor_effects" { row.kind="effects";row.value=std.json.encode(w.prefs.effects()) }

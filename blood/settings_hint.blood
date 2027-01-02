@@ -8,6 +8,8 @@ fn setting_help(key:str) -> str {
         "theme_colors.contrast"=>"Increase or reduce the separation between light and dark colors. The original contrast is 100%.",
         "theme_colors.saturation"=>"At 0% all colors are gray. At 100% the theme keeps its original color intensity.",
         "theme_hue_shift_degrees"=>"Rotate colors around the color wheel. This applies to both light and dark themes.",
+        "comfy_per_theme"=>"Choose when to use Comfy background and text for light and dark interface themes. Turn this off to restore your shared switches.",
+        "comfy_background_themes"|"comfy_text_themes"=>"Light and Dark follow the interface theme. Forcing the opposite page appearance still swaps the paper and ink colors.",
         "theme_invert"=>"Invert theme colors before applying the hue shift.",
         "window_background.material"=>"Soft blur diffuses the background. Glass adds the system material and its highlights.",
         "window_background.reduce_hdr_highlights"=>"Use standard range and soften bright backgrounds when Soft blur or Glass is active. Comfy paper follows the editor.",

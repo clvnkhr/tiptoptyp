@@ -1426,6 +1426,13 @@ share this setting. Text, images and opaque document fills keep their
 colors. Switching reduction off restores native presentation. This
 control leaves display settings unchanged.
 
+In **Settings → Appearance → Page appearance**, turn on **Separate
+Comfy by theme** to choose **Off**, **Light**, **Dark** or **Both**
+independently for background and text. The first time you enable this,
+both themes inherit your shared switches. **Toggle comfy preview** then
+changes only the current interface theme. Turn the option off to restore
+your shared switches. Your separate choices stay saved.
+
 With **Comfy background** and matching
 light or dark pages the paper shares the editor’s window tint, including
 its opacity and fade. Document ink and colored page fills stay visible.

@@ -208,15 +208,13 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             w.settings_changed()
         },
         "editor.line_wrap" | "editor.line_numbers" | "editor.sticky_context" | "view.comfy_preview" => {
-            let name = match action {
-                "editor.line_wrap" => "line_wrap", "editor.line_numbers" => "line_numbers",
-                "editor.sticky_context" => "sticky_context_rows", _ => "comfy_text",
+            if action=="view.comfy_preview" { w.prefs.toggle_comfy(w.console.palette.dark) }
+            else {
+                let name=match action {
+                    "editor.line_wrap"=>"line_wrap","editor.line_numbers"=>"line_numbers",_=>"sticky_context_rows",
+                }
+                w.prefs.toggle(name,true)
             }
-            if action == "view.comfy_preview" {
-                let next = !(w.prefs.enabled("comfy_background",true) && w.prefs.enabled("comfy_text",false))
-                w.prefs.set("comfy_background",.Bool(next))
-                w.prefs.set("comfy_text",.Bool(next))
-            } else { w.prefs.toggle(name,true) }
             w.settings_dirty = true
             w.settings_changed()
         },

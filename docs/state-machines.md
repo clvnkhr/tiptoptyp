@@ -1834,6 +1834,12 @@ through, so both rings have time to appear before the configured end.
 
 ### Comfy paper
 
+Shared Comfy background and text switches are the default. Enabling
+separate choices seeds missing light and dark values from the shared
+switches. Each mode retains its own settings. The View command updates
+the active interface theme in separate mode. The settings sample and
+each viewer then apply their existing page color and inversion rules.
+
 Matching Comfy paper and the editor share one window gradient. Neither
 surface paints a second wash. Opposite-polarity pages, inverted previews that switch polarity
 and non-Comfy previews use opaque paper. A coverage change invalidates

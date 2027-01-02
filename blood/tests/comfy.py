@@ -150,8 +150,71 @@ def clear_backdrop(opts, engine):
     print("PASS background white level, detached preview, fullscreen, restoration and restart", flush=True)
 
 
+def separate_themes(opts, engine):
+    profile = dict(PROFILE, comfy_background=False, comfy_text=True,
+                   window_background=dict(enabled=True, opacity_percent=56, blur=True, material="SoftBlur"))
+    with workspace("ComfyThemes.typ", TYPST, opts, profile=profile) as s:
+        s.renderer(engine)
+
+        def preferences():
+            store = json.loads((s.path.parent / "prefs/app.ron").read_text())
+            return json.loads(store["tiptoptyp.settings.v1"])
+
+        def modes():
+            p = preferences()
+            return p.get("comfy_background_themes"), p.get("comfy_text_themes")
+
+        def page_appearance():
+            s.key("cmd+,")
+            wait_for("Settings", lambda: s.focused("Settings"))
+            s.post("setting", "page_theme")
+
+        def choose(label, index):
+            choices = [h for h in s.post("controls")["controls"]
+                       if h["name"] == "settings.item" and h["hint"] == label]
+            item = sorted(choices, key=lambda h: h["y"])[index]
+            s.post("click", item["x"], item["y"])
+
+        page_appearance()
+        s.button("Separate Comfy by theme")
+        wait_for("inherit shared values", lambda: modes() == ("Off", "Both"))
+        choose("Light", 0)
+        choose("Dark", 1)
+        wait_for("independent paper and text", lambda: modes() == ("Light", "Dark"))
+        if opts.capture:
+            s.snapshot("Comfy by theme")
+        s.key("cmd+w")
+        measure(s, opts, "light-paper", True)
+        page_appearance()
+        s.post("setting", "appearance")
+        choose("Dark", 0)
+        s.key("cmd+w")
+        wait_for("dark interface", lambda: s.post("state")["pageDark"])
+        measure(s, opts, "dark-ink", False)
+        s.trigger("view.comfy_preview")
+        wait_for("command updates only dark", lambda: modes() == ("Both", "Dark"))
+        measure(s, opts, "dark-paper", True)
+        page_appearance()
+        s.post("resize", 405, 510)
+        s.post("setting", "page_theme")
+        if opts.capture:
+            s.snapshot("Comfy compact")
+        s.button("Separate Comfy by theme")
+        s.key("cmd+w")
+        wait_for("shared mode restored", lambda: not preferences()["comfy_per_theme"])
+        measure(s, opts, "shared-paper", False)
+        page_appearance()
+        s.button("Separate Comfy by theme")
+        s.key("cmd+w")
+        wait_for("remember split preferences", lambda: preferences()["comfy_per_theme"] and modes() == ("Both", "Dark"))
+        measure(s, opts, "restored-paper", True)
+        assert s.source() == TYPST
+        print("PASS independent Comfy modes, active-theme command, retained shared and separate settings", flush=True)
+
+
 def check(opts):
     engine = "Tinymist" if opts.interactive else "PDFium"
+    separate_themes(opts, engine)
     clear_backdrop(opts, engine)
     for material, alpha, theme in (
         ("SoftBlur", 55, "Dark"),

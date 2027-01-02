@@ -297,7 +297,7 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
                 }
             }
             if bottom>0.0 {
-                let edge=if sample && (f.name=="document_theme" || f.name=="comfy_background" || f.name=="comfy_text" || f.name=="dark_images") { b.w-110.0 } else { b.w }
+                let edge=if sample && (f.name=="document_theme" || f.name.starts_with("comfy_") || f.name=="dark_images") { b.w-110.0 } else { b.w }
                 if !first && !search && f.kind!="effects" { sh.fill(rect(18.0,y-0.5,edge-39.0,0.5),c.muted.with_alpha(0.2)) }
                 if !focus.is_empty() && f.name==focus {
                     let area=rect(6.0,y+1.0,edge-15.0,bottom-y-2.0)

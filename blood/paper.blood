@@ -351,14 +351,14 @@ fn page_dark(t:Theme,prefs:Preferences) -> bool {
     match prefs.text("document_theme","FollowInterface") { "Light"=>false,"Dark"=>true,_=>t.dark }
 }
 fn shared_background(t:Theme,prefs:Preferences,inverted:bool=false) -> bool {
-    prefs.enabled("comfy_background",true) && (page_dark(t,prefs)!=inverted)==t.dark
+    prefs.comfy_themes(.Background).includes(t.dark) && (page_dark(t,prefs)!=inverted)==t.dark
 }
 fn page_colors(t:Theme,prefs:Preferences,inverted:bool=false) -> (Vec<u64>,Vec<u64>) {
     let dark=page_dark(t,prefs)!=inverted
     let bg:Vec<u64>=if dark { [0,0,0] } else { [255,255,255] }
     let fg:Vec<u64>=if dark { [255,255,255] } else { [0,0,0] }
-    if prefs.enabled("comfy_background",true) { bg=rgb(t,if dark==t.dark { "background" } else { "foreground" }) }
-    if prefs.enabled("comfy_text",false) { fg=rgb(t,if dark==t.dark { "foreground" } else { "background" }) }
+    if prefs.comfy_themes(.Background).includes(t.dark) { bg=rgb(t,if dark==t.dark { "background" } else { "foreground" }) }
+    if prefs.comfy_themes(.Text).includes(t.dark) { fg=rgb(t,if dark==t.dark { "foreground" } else { "background" }) }
     (move bg,move fg)
 }
 fn Paper.resident(p:Paper,index:u64,card:bool) -> ui.ImageId {
