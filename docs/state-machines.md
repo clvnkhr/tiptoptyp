@@ -3504,11 +3504,17 @@ only an exact pending token before reading payloads. A late result for an old
 account cannot populate a new one or reopen the window.
 
 The one-shot worker gets structured input on stdin. For HTTP providers
-it reads credentials via Blood UI for the chosen endpoint.
+it reads credentials via Blood UI for the chosen endpoint. The built-in
+OpenAI profile accepts the system resolver’s addresses for its exact HTTPS
+model list and Responses URLs. This accommodates synthetic DNS routing.
+Custom HTTPS endpoints still require a public address on each socket.
+TLS checks remain enabled. Authenticated requests never follow redirects.
 Local servers can operate without a key. Credentials, prompts and responses
 stay out of command arguments and tracing. The model list supplies IDs only.
 Responses cannot change the transport address, request tools or follow a
-redirect. Failed HTTP bodies are discarded. See `blood/ai_tests.blood`,
+redirect. Only a fixed category crosses the transport boundary for DNS,
+connection, TLS or transfer failures. Failed HTTP bodies are discarded.
+See `blood/ai_tests.blood`,
 `blood/tests/ai_fixture.py` and `blood/tests/ai_settings.py`.
 
 ### Blood inline edits

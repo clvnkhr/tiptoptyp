@@ -5,7 +5,7 @@ enum AIOperation { Models,Generate(AIRequest),Edit(AskPlan),SaveKey(str),ForgetK
 @derive(std.Json)
 struct AIJob { profile:AIProfile,operation:AIOperation }
 @derive(std.Json)
-struct AIExchange { url:str,bearer:str }
+struct AIExchange { url:str,bearer:str,provider:AIProvider }
 
 const AI_CREDENTIAL_SERVICE:str="org.tiptoptyp.assistant"
 
@@ -34,14 +34,32 @@ fn ai_read_key(p:AIProfile) -> Option<str> needs { ui.desktop.CredentialHost } {
         .Err(_)=>.None,
     }
 }
-fn ai_exchange(p:AIProfile,key:str,body:str) -> HttpPage needs { Native } {
-    let metadata=AIExchange { url:p.endpoint(body.is_empty()),bearer:key.clone() }
+// Native transport errors carry only a category. Never surface server
+// response bodies, request headers or raw networking diagnostics.
+@derive(std.Json,Copy)
+enum AITransportError { Unknown,Resolve,Connect,TLS,Transfer,TooLarge,Invalid }
+@derive(std.Json)
+struct AIReply { status:u64=0,body:str="",problem:AITransportError=.Unknown }
+fn AIReply.error(r:AIReply) -> str {
+    if r.status!=0 { return ai_status(r.status) }
+    match r.problem {
+        .Resolve=>"Could not resolve the AI server name. Check your DNS or VPN settings.",
+        .Connect=>"Could not reach the AI server. Check your network and server address.",
+        .TLS=>"Could not establish a secure connection. Check the server certificate and network.",
+        .Transfer=>"The connection closed before the AI server finished responding. Try again.",
+        .TooLarge=>"The provider response exceeded 2 MiB. Try a model ID directly or a smaller request.",
+        .Invalid=>"The app could not read the provider reply. Retry the connection.",
+        .Unknown=>ai_status(0),
+    }
+}
+fn ai_exchange(p:AIProfile,key:str,body:str) -> AIReply needs { Native } {
+    let metadata=AIExchange { url:p.endpoint(body.is_empty()),bearer:key.clone(),provider:p.provider }
     let raw=invoke("web.ai",std.json.encode(metadata),body)
-    std.json.decode<HttpPage>(raw) ?? HttpPage {}
+    std.json.decode<AIReply>(raw) ?? AIReply {problem:.Invalid}
 }
 fn ai_catalog(p:AIProfile,key:str) -> AIAnswer needs { Native } {
     let reply=ai_exchange(p,key,"")
-    if reply.status!=200 { return .Failed(ai_status(reply.status)) }
+    if reply.status!=200 { return .Failed(reply.error()) }
     ai_models(parse(reply.body),p.provider)
 }
 fn ai_generate(mut p:AIProfile,key:str,request:AIRequest) -> AIAnswer needs { Native } {
@@ -55,7 +73,7 @@ fn ai_generate(mut p:AIProfile,key:str,request:AIRequest) -> AIAnswer needs { Na
         p.model=ids[0].clone()
     }
     let reply=ai_exchange(p,key,request.encode(p))
-    if reply.status!=200 { return .Failed(ai_status(reply.status)) }
+    if reply.status!=200 { return .Failed(reply.error()) }
     ai_completion(p.wire(),parse(reply.body))
 }
 fn ai_worker(move job:AIJob) -> AIAnswer needs { Native,ui.desktop.CredentialHost } {

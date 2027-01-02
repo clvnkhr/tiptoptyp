@@ -66,6 +66,15 @@ test "AI completion decodes assistant text only and rejects partial, tool and re
     assert string(posted,"input")==req.input && field(posted,"store").as_bool()==.Some(false)
 }
 
+test "AI transport failures stay distinct from HTTP rejection and never expose reply content" {
+    let resolve=std.json.decode<AIReply>(r#"{"problem":"Resolve"}"#) ?? AIReply {}
+    assert resolve.error().contains("DNS")
+    assert (AIReply {problem:.TLS}).error().contains("secure connection")
+    assert (AIReply {problem:.TooLarge}).error().contains("2 MiB")
+    let denied=AIReply {status:401,body:"sensitive",problem:.Transfer}
+    assert denied.error()==ai_status(401) && !denied.error().contains("sensitive")
+}
+
 test "AI catalog admits one reply for its account and retires it when credentials change" {
     let p=AIProfile { provider:.Studio,model:"test",address:AIProvider.Studio.default_base() }
     let b=AIProfile { provider:.OpenCode,address:AIProvider.OpenCode.default_base() }

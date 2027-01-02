@@ -110,13 +110,20 @@ static NSString *modelExchange(TTDict spec, NSString *body) {
     BOOL local=[parts.scheme isEqual:@"http"] && [parts.host isEqual:@"127.0.0.1"] &&
         parts.port.intValue>0 && parts.port.intValue<=65535;
     if (!local && (![parts.scheme isEqual:@"https"] || parts.port)) return @"";
+    // Some system DNS routes use synthetic addresses (e.g. 198.18.0.0/15).
+    // Only the built-in OpenAI profile can use that route, and only for
+    // these exact HTTPS endpoints. Keep certificate and host verification.
+    BOOL fixedOpenAI=[spec[@"provider"] isEqual:@"OpenAI"] &&
+        [url isEqual:(body.length ? @"https://api.openai.com/v1/responses" : @"https://api.openai.com/v1/models")];
 #ifdef TTT_AI_FIXTURE
     // This binary sends only fixture data to the test's loopback server.
     // The production executable has no address override.
     int port=NSProcessInfo.processInfo.environment[@"TTT_AI_FIXTURE_PORT"].intValue;
     if (port<=0 || port>65535) return @"";
     url=[NSString stringWithFormat:@"http://127.0.0.1:%d/%@%@",port,parts.host,parts.path];
-    local=YES;
+    // Exercise socket selection for this host even in the fixture. Only
+    // the built-in profile should accept the fixture's non-public address.
+    local=![parts.host isEqual:@"api.openai.com"];
 #else
     if (TTIsolated()) return @"";
 #endif
@@ -137,8 +144,9 @@ static NSString *modelExchange(TTDict spec, NSString *body) {
     HTTPBody response={buf,2*1024*1024};
     NSData *encoded=[body dataUsingEncoding:NSUTF8StringEncoding];
     long status=0;
+    NSString *problem=nil;
     if (ok && !curl_easy_setopt(h,CURLOPT_URL,url.UTF8String) &&
-        (local || !curl_easy_setopt(h,CURLOPT_OPENSOCKETFUNCTION,openPublic)) &&
+        (local || fixedOpenAI || !curl_easy_setopt(h,CURLOPT_OPENSOCKETFUNCTION,openPublic)) &&
         !curl_easy_setopt(h,CURLOPT_PROXY,"") &&
         !curl_easy_setopt(h,CURLOPT_FOLLOWLOCATION,0L) &&
         !curl_easy_setopt(h,CURLOPT_CONNECTTIMEOUT,8L) &&
@@ -152,11 +160,20 @@ static NSString *modelExchange(TTDict spec, NSString *body) {
         (!body.length || (encoded.length && !curl_easy_setopt(h,CURLOPT_POSTFIELDS,encoded.bytes) &&
                            !curl_easy_setopt(h,CURLOPT_POSTFIELDSIZE,(long)encoded.length)))) {
         CURLcode rc=curl_easy_perform(h);
-        if (rc==CURLE_OK) curl_easy_getinfo(h,CURLINFO_RESPONSE_CODE,&status);
-        else if (rc==CURLE_OPERATION_TIMEDOUT) status=408;
+        switch (rc) {
+            case CURLE_OK: curl_easy_getinfo(h,CURLINFO_RESPONSE_CODE,&status); break;
+            case CURLE_OPERATION_TIMEDOUT: status=408; break;
+            case CURLE_COULDNT_RESOLVE_HOST: problem=@"Resolve"; break;
+            case CURLE_COULDNT_CONNECT: problem=@"Connect"; break;
+            case CURLE_SSL_CONNECT_ERROR:
+            case CURLE_PEER_FAILED_VERIFICATION: problem=@"TLS"; break;
+            case CURLE_WRITE_ERROR: problem=@"TooLarge"; break;
+            default: problem=@"Transfer"; break;
+        }
     }
     curl_slist_free_all(headers);
     curl_easy_cleanup(h);
+    if (problem) return TTJSON(@{@"problem":problem});
     // Error bodies can echo request data, file excerpts or access tokens.
     NSString *json=status==200 ? [[NSString alloc] initWithData:buf encoding:NSUTF8StringEncoding] : nil;
     return TTJSON(@{@"status":@(status),@"body":json ?: @""});

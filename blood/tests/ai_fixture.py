@@ -155,6 +155,16 @@ def transport():
             )
             return json.loads(result.stdout)
 
+        assert ask("OpenAI", CLOUD, operation="Models") == {"Models": {"0": api.models}}
+        assert api.calls[-1] == ("/api.openai.com/v1/models", None)
+        # The same URL entered as a custom endpoint still has to resolve
+        # publicly. The fixture uses loopback so the socket must be rejected.
+        denied = ask("Compatible", CLOUD, operation="Models")
+        assert "Could not reach" in denied["Failed"]["0"], denied
+        assert len(api.calls) == 1
+        api.models = ["gpt-test-" + str(i) for i in range(300)]
+        assert ask("OpenAI", CLOUD, operation="Models") == {"Models": {"0": api.models}}
+        api.models = ["sample/test-model"]
         for model, host, endpoint, path in [
             ("gpt-5.4-mini", "OpenAI", CLOUD, "/api.openai.com/v1/responses"),
             (
@@ -200,12 +210,16 @@ def transport():
         for status in (307, 401, 429, 503):
             api.queue("", status=status)
             assert "Failed" in ask("OpenAI", CLOUD)
+        api.queue("x" * (2 * 1024 * 1024))
+        assert "2 MiB" in ask("OpenAI", CLOUD)["Failed"]["0"]
         api.queue("partial", stop="length")
         assert "Failed" in ask("Studio", LOCAL, "test")
         count = len(api.calls)
         for endpoint in [
             LOCAL,
             "https://attacker.example/v1",
+            "https://api.openai.com.example.org/v1",
+            "https://api.openai.com/v1/other",
             "http://localhost:1234/v1",
         ]:
             assert "Failed" in ask("OpenAI", endpoint)
