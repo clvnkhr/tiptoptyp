@@ -1,0 +1,273 @@
+namespace tiptoptyp
+
+const LENS_FOLDER:str="editlens-llama-3b-v1"
+const LENS_OWNER:str="tiptoptyp.editlens.v1"
+const LENS_THRESHOLD:u64=60
+
+@derive(std.Json,Copy,Eq)
+struct LensScore { start:u64,end:u64,score:u64 }
+@derive(std.Json)
+struct LensReply {
+    id:u64
+    passages:Option<Vec<LensScore>>=.None
+    progress:u64=0
+    skipped:u64=0
+    failed:bool=false
+}
+struct LensResult {
+    checked:u64=0
+    highlighted:u64=0
+    skipped:u64=0
+    runs:Vec<LensScore>=[]
+}
+// Offsets from EditLens are UTF-8 in the prose projection. Intersect each
+// scored paragraph with its literal runs, leaving holes for source markup.
+fn Prose.lens_result(p:Prose,source:str,scores:Vec<LensScore>,skipped:u64) -> Option<LensResult> {
+    let result=LensResult { checked:scores.len(),skipped }
+    let i=0u64
+    let last=0u64
+    for s in scores {
+        let r=Span { start:s.start,end:s.end }
+        if s.score>100 || s.start<last || r.empty() || !r.valid(p.text) { return .None }
+        last=s.end
+        if s.score<LENS_THRESHOLD { continue }
+        let count=result.runs.len()
+        while i<p.runs.len() {
+            let run=p.runs[i]
+            if run.at>=s.end { break }
+            if run.at+run.size>s.start {
+                let a=std.num.max(run.at,s.start)
+                let b=std.num.min(run.at+run.size,s.end)
+                let part=Span { start:run.origin+(a-run.at),end:run.origin+(b-run.at) }
+                if !part.valid(source) || source[part.start..part.end]!=p.text[a..b] { return .None }
+                result.runs.push(LensScore { start:part.start,end:part.end,score:s.score })
+            }
+            if run.at+run.size>s.end { break }
+            i+=1
+        }
+        if result.runs.len()>count { result.highlighted+=1 }
+    }
+    .Some(move result)
+}
+fn LensScore.role(s:LensScore) -> str {
+    if s.score>=85 { "lens.strong" } else if s.score>=72 { "lens.mid" } else { "lens.light" }
+}
+
+enum LensPhase {
+    Off,
+    Setup,
+    Dormant,
+    Waiting(WritingTicket),
+    Preparing(WritingTicket),
+    Scoring { ticket:WritingTicket,prose:Prose,progress:u64 },
+    Ready { key:Key,result:LensResult },
+    Failed(str),
+}
+const LENS_WEIGHTS:u64=6474282440
+@derive(std.Json,Copy)
+struct WeightTransfer { id:u64,bytes:u64 }
+enum LensInstall { Idle,Fetching { token:u64,bytes:u64 },Failed(str) }
+fn LensInstall.transferred(mut install:LensInstall,id:u64,count:u64) -> bool {
+    let .Fetching {token,bytes}=install else { return false }
+    if id!=token || count<=bytes || count>LENS_WEIGHTS { return false }
+    install=.Fetching {token,bytes:count}
+    true
+}
+struct EditLens {
+    phase:LensPhase=.Off
+    install:LensInstall=.Idle
+    // The process outlives individual scans and a hidden overlay.
+    worker:u64=0
+}
+fn LensPhase.key(p:LensPhase) -> Option<Key> {
+    match p {
+        .Waiting(t) | .Preparing(t) | .Scoring {ticket:t,..}=>.Some(t.key),
+        .Ready {key,..}=>.Some(key),
+        _=>.None,
+    }
+}
+fn LensPhase.accepts(p:LensPhase,id:u64,key:Option<Key>) -> bool {
+    p is .Scoring {ticket,..} && ticket.id==id && key==.Some(ticket.key)
+}
+fn LensPhase.caption(p:LensPhase) -> str {
+    match p {
+        .Off=>"",
+        .Setup=>"Setup",
+        .Dormant=>"No prose",
+        .Waiting(_)|.Preparing(_)=>"Preparing…",
+        .Scoring {progress,..}=>if progress==0 { "Scanning…" } else { "$progress checked…" },
+        .Ready {result,..}=>if result.checked==0 { if result.skipped>0 { "Too long" } else { "Too short" } }
+            else { "${result.highlighted} of ${result.checked}" },
+        .Failed(_)=>"Unavailable",
+    }
+}
+fn LensPhase.detail(p:LensPhase) -> str {
+    match p {
+        .Failed(message)=>message.clone(),
+        .Ready {result,..}=>if result.checked==0 { "Use English paragraphs of at least 20 words within 1,024 tokens." }
+            else if result.skipped>0 { "${result.skipped} passages exceeded the token limit. Click to hide EditLens." }
+            else { "Passages scoring $LENS_THRESHOLD/100 or higher. Click to hide EditLens." },
+        .Setup=>"EditLens requires a local download. Click to hide.",
+        _=>"Slop detector · Click to hide",
+    }
+}
+fn LensPhase.score(p:LensPhase,k:Key,at:u64) -> Option<u64> {
+    if p is .Ready { key,result } && k==key {
+        for r in result.runs {
+            if at<r.start { break }
+            if at<r.end { return .Some(r.score) }
+        }
+    }
+    .None
+}
+fn LensPhase.annotate(p:LensPhase,mut batch:SourceAnnotations,projection:Projection) {
+    if p is .Ready {key,result} && key==batch.key {
+        for run in result.runs {
+            let r=Span {start:run.start,end:run.end}
+            let span=projection.visible(r)
+            if span.end-span.start==r.end-r.start && !span.empty() {
+                batch.marks.push(Token {span,role:run.role()})
+            }
+        }
+    }
+}
+fn Language.lens(l:Language) -> bool { l is .Typst | .TeX | .Markdown | .Bib | .Text }
+fn EditLens.clear(mut lens:EditLens) needs { Native } {
+    match lens.phase {
+        .Waiting(_)=>schedule("lens.delay",0,0),
+        .Preparing(t)=>cancel(t.id),
+        .Scoring {..}=>{
+            schedule("lens.deadline",0,0)
+            let _=invoke("rpc","${lens.worker}",message("cancel","null",0))
+        },
+        _=>{},
+    }
+    lens.phase=.Off
+}
+fn Workspace.lens_root(w:Workspace) -> str needs { Native } {
+    let base=if send("isolated","")=="yes" { "${w.profile}/helpers" } else { send("helpers","") }
+    "$base/$LENS_FOLDER"
+}
+fn Workspace.lens_installed(w:Workspace) -> bool needs { Native } {
+    let root=w.lens_root()
+    send("resourceText","$root/owner")==LENS_OWNER && send("resourceText","$root/ready")==LENS_OWNER &&
+        send("kind","$root/runtime/bin/python")=="file"
+}
+fn Workspace.toggle_lens(mut w:Workspace) needs { Native } {
+    if !(w.lens.phase is .Off) {
+        w.lens.clear()
+        w.annotations()
+    } else if w.tabs.is_empty() || !w.tabs[w.active].lang.lens() || w.reading_now() {
+        w.message("Open a text document to use EditLens.",.Caution)
+    } else if !w.lens_installed() {
+        w.lens.phase=.Setup
+        w.open_downloads()
+    } else {
+        w.lens.phase=.Dormant
+        w.sync_lens(true)
+    }
+    w.chrome()
+}
+fn Workspace.sync_lens(mut w:Workspace,now:bool=false) needs { Native } {
+    if w.lens.phase is .Off | .Setup | .Failed(_) { return }
+    let current=w.current()
+    if w.lens.phase.key()==current && !now { return }
+    let painted=w.lens.phase is .Ready {..}
+    w.lens.clear()
+    if painted { w.annotations() }
+    if w.tabs.is_empty() || !w.tabs[w.active].lang.lens() || w.reading_now() { w.lens.phase=.Dormant;return }
+    if w.tabs[w.active].source.len()>2097152 {
+        w.lens.phase=.Failed("EditLens supports files up to 2 MiB.")
+        return
+    }
+    let id=w.fresh()
+    w.lens.phase=.Waiting(WritingTicket { id,key:w.tabs[w.active].key() })
+    schedule("lens.delay",if now { 1u64 } else { 850u64 },id)
+}
+fn Workspace.lens_fail(mut w:Workspace,reason:str) needs { Native } {
+    w.lens.clear()
+    w.lens.phase=.Failed(reason.clone())
+    w.message(reason,.Caution)
+    w.annotations()
+    w.chrome()
+}
+fn Workspace.lens_prepare(mut w:Workspace,t:WritingTicket) needs { Native } {
+    let d:view Document=w.tabs[w.active]
+    let rules=std.json.decode<ProseRules>(w.prefs.get("tex_prose_rules").encode()) ?? ProseRules {}
+    let data=ProseInput { source:d.source.clone(),ext:d.lang.ext(),rules:move rules }
+    let job=Process { token:t.id,tool:send("executable",""),args:["--prose-worker"],seconds:20,large_output:true }
+    if !job.launch(std.json.encode(data)).is_empty() { w.lens_fail("Could not prepare EditLens prose.");return }
+    w.lens.phase=.Preparing(t)
+}
+fn Workspace.lens_score(mut w:Workspace,t:WritingTicket,move prose:Prose) needs { Native } {
+    let request=message("score",quote(prose.text),t.id)
+    if w.lens.worker==0 {
+        if send("web.offline","")=="yes" { w.lens_fail("Local model workers are disabled in isolated sessions.");return }
+        let root=w.lens_root()
+        let service="${send("base","")}/blood/services/editlens.py"
+        let token=w.fresh()
+        let job=Process { feature:.EditLens,token,tool:"$root/runtime/bin/python",args:["-IB",service,"serve",root],lsp:true,seconds:0 }
+        if !job.launch(frame(request)).is_empty() { w.lens_fail("EditLens could not start. Check Downloaded resources.");return }
+        w.lens.worker=token
+    } else { let _=invoke("rpc","${w.lens.worker}",request) }
+    w.lens.phase=.Scoring { ticket:t,prose:move prose,progress:0 }
+    schedule("lens.deadline",180000,t.id)
+    w.chrome()
+}
+fn Workspace.lens_reply(mut w:Workspace,move answer:LensReply) needs { Native } {
+    if !w.lens.phase.accepts(answer.id,w.current()) { return }
+    if answer.failed { w.lens_fail("EditLens inference failed. Check the model files and available memory.");return }
+    let .Scoring {ticket,prose,progress}=std.mem.replace(mut w.lens.phase,.Off) else { return }
+    if answer.progress>0 {
+        w.lens.phase=.Scoring {ticket,prose:move prose,progress:std.num.max(progress,answer.progress)}
+        schedule("lens.deadline",180000,ticket.id)
+    } else {
+        schedule("lens.deadline",0,0)
+        let .Some(ranges)=move answer.passages else { w.lens_fail("Invalid EditLens result.");return }
+        let .Some(result)=prose.lens_result(w.tabs[w.active].source,ranges,answer.skipped) else {
+            w.lens_fail("Invalid EditLens passage ranges.");return
+        }
+        w.lens.phase=.Ready {key:ticket.key,result:move result}
+        w.annotations()
+    }
+    w.chrome()
+}
+fn Workspace.lens_event(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if e.action=="lens.delay" {
+        if w.lens.phase is .Waiting(t) && e.token==t.id && w.current()==.Some(t.key) { w.lens_prepare(t) }
+        return true
+    }
+    if e.action=="lens.deadline" {
+        if w.lens.phase.accepts(e.token,w.current()) {
+            cancel(w.lens.worker)
+            w.lens.worker=0
+            w.lens_fail("EditLens timed out. Toggle the detector to retry.")
+        }
+        return true
+    }
+    if w.lens.install is .Fetching {token,..} && token==e.token {
+        if e.action=="done" { w.finish_lens_install(e.value) }
+        else if e.action=="rpc" && (try std.json.decode<WeightTransfer>(send("payload",""))) is .Ok(update)
+            && w.lens.install.transferred(e.token,update.bytes) && w.downloads is .Ready {epoch,..} {
+            post("downloadsProgress",DownloadDisplay {epoch,state:"Progress",lens:LensSetup {bytes:update.bytes}})
+        }
+        return true
+    }
+    if e.action=="done" && w.lens.phase is .Preparing(t) && t.id==e.token {
+        if w.current()!=.Some(t.key) { return true }
+        if e.value=="0" && (try std.json.decode<Prose>(string(parse(send("payload","")),"out"))) is .Ok(prose) {
+            w.lens_score(t,move prose)
+        } else { w.lens_fail("Could not prepare EditLens prose.") }
+        return true
+    }
+    if e.token==0 || e.token!=w.lens.worker { return false }
+    if e.action=="rpc" {
+        if (try std.json.decode<LensReply>(send("payload",""))) is .Ok(reply) { w.lens_reply(move reply) }
+        else if w.lens.phase is .Scoring {..} { w.lens_fail("Invalid reply from EditLens.") }
+        return true
+    }
+    if e.action!="done" { return false }
+    w.lens.worker=0
+    if w.lens.phase is .Scoring {..} { w.lens_fail("EditLens stopped. Check Downloaded resources and retry.") }
+    true
+}

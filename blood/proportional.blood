@@ -90,7 +90,7 @@ fn RowAdvances.run(mut row:RowAdvances,a:TextArea,first:u64,end:u64,face:u8,host
     row.shape(a.value[start..end].clone(),face,host,pt,a.width)
 }
 fn Mark.overlay(m:Mark) -> bool {
-    m.role=="unicode" || m.role=="error" || m.role=="warning" || m.role=="info" || m.role=="usage" || m.role=="snippet"
+    m.role=="unicode" || m.role=="error" || m.role=="warning" || m.role=="info" || m.role=="usage" || m.role=="snippet" || m.role.starts_with("lens.")
 }
 fn Mark.fragment(m:Mark,t:str,pos:u64,u:u64) -> Option<Span> {
     if m.end<=u { return .None }

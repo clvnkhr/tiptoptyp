@@ -147,6 +147,7 @@ fn Prose.tex_chunk(mut p:Prose,s:str,r:Span,c:ProseTeX,level:u64) {
 fn prose_convert(s:str,lang:Language,move rules:ProseRules) -> Prose {
     let p=Prose {}
     let all=Span { end:s.len() }
+    if lang==.Markdown { return markdown_prose(s) }
     if lang==.Typst { p.typ_markup(s,all,0) }
     else if lang==.TeX || lang==.Bib {
         let ctx=prose_tex_index(s,move rules)

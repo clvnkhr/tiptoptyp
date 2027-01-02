@@ -343,6 +343,7 @@ def inventory_palette(out):
     additions = {
         "build.compile": expected["build.compile"] + " compile pdf",
         "build.refresh_preview": "manual render once update paused private without saving",
+        "writing.slop": "editlens pangram slop detector AI editing prose writing highlight local llama",
         "edit.assistant": "ai ask prompt editor inline rewrite selection openai opencode lm studio",
     }
     assert aliases == expected | additions, aliases.items() ^ (expected | additions).items()

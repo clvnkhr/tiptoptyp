@@ -458,7 +458,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "settingsTool"=>s.edit_tool(json),
         "guideRequest"=>s.guide_request(body),
         "settingsReference"=>s.show_reference(body),
-        "downloadsOpen"|"downloadsRefresh"|"downloadsMove"|"downloadsReady"=>return s.download_page(op,json),
+        "downloadsOpen"|"downloadsRefresh"|"downloadsMove"|"downloadsReady"|"downloadsProgress"=>return s.download_page(op,json),
         "downloadsActive"=>return if s.settings is .Some(p) && p.downloads is .Some(page) { "${page.data.epoch}" } else { "" },
         "settingsServices"|"servicesUpdated"=>s.show_services(json,op=="servicesUpdated"),
         "servicesVisible"=>return if s.settings is .Some(p) && p.services.is_some() { "yes" } else { "" },

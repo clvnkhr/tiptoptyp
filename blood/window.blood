@@ -26,6 +26,7 @@ struct Workspace {
     biblint:DiagnosticScan=.Idle
     unicode:DiagnosticScan=.Idle
     writing:Writing=Writing {}
+    lens:EditLens=EditLens {}
     ink:InkWork=.Idle
     ink_generation:u64=0
     format_work:Option<FormatJob>=.None
@@ -180,6 +181,9 @@ fn Workspace.cycle(mut w: Workspace, next: bool) {
 struct TabInfo { owner: u64, name: str, title:str="", path: str, dirty: bool, pinned: bool }
 @derive(std.Json)
 struct Chrome {
+    lens:str=""
+    lens_detail:str=""
+    lens_warm:bool=false
     groups:EditorGroups=EditorGroups {}
     compiling:bool=false
     caption:str=""
@@ -216,6 +220,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
     let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
     let caption=w.status_caption()
     post("chrome", Chrome {
+        lens:w.lens.phase.caption(),lens_detail:w.lens.phase.detail(),lens_warm:w.lens.worker!=0,
         groups:w.groups.clone(),pdf:w.output_status(),compiling:caption.mark==.Building,caption:move caption.text,mark:caption.mark,
         linked:w.leaf.active(),project:w.leaf.state.name.clone(),connection:w.leaf.state.phase.clone(),
         failed:caption.mark==.Problem,

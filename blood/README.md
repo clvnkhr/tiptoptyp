@@ -445,12 +445,60 @@ environment and working directory while keeping the executable. If the
 same tool changed in another window, copy anything you want to keep
 before choosing **Reload**.
 
+### Slop detector
+
+Choose **Edit → Toggle slop detector** or search for **EditLens** in Commands.
+The detector starts off. First use opens **Downloaded resources**. Choose
+**Download** to install the local runtime and about 6.5 GB of model files.
+The app checks access before downloading weights. You can cancel from the
+panel and resume a partial download later.
+Setup requires [uv](https://docs.astral.sh/uv/) and a local Hugging Face
+login with read access to Pangram’s repository. Use `hf auth login` or
+`uvx hf auth login` in a terminal. Browser login alone does not authenticate
+the desktop download.
+
+- [Pangram EditLens](https://huggingface.co/pangram/editlens_Llama-3.2-3B)
+  is an English-language adapter released for noncommercial use under
+  CC BY-NC-SA 4.0. Review its terms on the model page.
+- **Built with Llama**. The base uses the
+  [Llama 3.2 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/LICENSE).
+  The installer downloads public [Unsloth weights](https://huggingface.co/unsloth/Llama-3.2-3B),
+  verifies both SHA-256 hashes against [Meta’s 3B base](https://huggingface.co/meta-llama/Llama-3.2-3B),
+  and uses the original tokenizer and configuration from
+  [MLX Community](https://huggingface.co/mlx-community/Llama-3.2-3B-bf16).
+  The adapter and base files are pinned. Meta’s license and acceptable use
+  policy are saved alongside the model. Only Pangram requires a login.
+
+The worker scores prose locally after a typing pause. It reads the active
+editor buffer and never sends that text to Hugging Face or to the configured
+assistant. Typst and TeX use the same prose extraction as writing tools.
+Markdown excludes fenced code, inline code, math and link destinations.
+The detector skips short samples, targets English passages of 20 to 200
+words, and caps input at 1,024 tokens per passage and 2 MiB per file.
+Long paragraphs split near sentence ends.
+
+Hover a highlighted passage to read the score. The footer shows the number
+highlighted out of the total scored. Tiptoptyp highlights scores from 60/100
+and increases the tint at 72 and 85. These are display choices.
+[EditLens](https://github.com/pangramlabs/EditLens) estimates the extent of
+AI editing from a distribution over four levels. A score can be wrong and
+cannot establish authorship or writing quality.
+
+Click the EditLens footer badge to hide the overlay. The local worker keeps
+the loaded model in memory for that window until it closes or you remove
+the model. Activity reports EditLens memory separately. The worker uses
+PyTorch on Apple Silicon with the full base weights and the normalized
+classification head. Scores may differ from the paper’s quantized setup.
+
 ### Downloaded resources
 
 **Settings → Resources → Downloaded resources** shows the size and
-installation date for managed LTeX+ and Java generations and GitHub CLI
-binaries. The page scans on entry or refresh. Use **Remove…** to review a
-single installation, then **Move to Trash** to confirm. Active LTeX+ must
+installation details for EditLens, LTeX+ and Java, GitHub CLI and unpacked
+copies of Typst, Tinymist, Tectonic, TexLab, Badness, tex-fmt and PDFium.
+The page scans on entry or refresh. Use **Remove…** to review a single
+installation, then **Move to Trash** to confirm. The app expands bundled
+tools again when needed. Removing EditLens stops the local worker and
+removes its private runtime and weights, including partial downloads. Active LTeX+ must
 be turned off first. Changing a file or the active version invalidates
 the confirmation. GitHub credentials, receipts, custom commands,
 bundled archives and shared package caches stay in place.
@@ -713,6 +761,7 @@ python3 tests/shortcuts.py --capture
 python3 tests/shortcuts.py --interactive --capture
 python3 tests/settings_links.py --capture
 python3 tests/settings_links.py --interactive --capture
+python3 tests/editlens_ui.py --binary out/ttt-fixtures --capture
 python3 tests/downloads.py --capture
 python3 tests/downloads.py --interactive --capture
 python3 tests/services.py --capture

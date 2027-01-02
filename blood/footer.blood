@@ -38,7 +38,19 @@ fn Screen.footer_info(mut s:Screen,mut sheet:Sheet,foot:ui.Rect,lead:f32,p:Swatc
         s.footer=.Some(FooterMetrics.measure(font,s.chrome.info))
     }
     let .Some(stats)=s.footer else { return }
-    let layout=FooterLayout.fit(foot,k,lead,stats.width)
+    let area=foot
+    if !s.chrome.lens.is_empty() {
+        let compact=foot.w-lead<540.0*k
+        let label=if compact { "EditLens" } else { "EditLens  ·  ${s.chrome.lens}" }
+        let width=if compact { 88.0*k } else { 166.0*k }
+        let box=rect(foot.right()-width-5.0*k,foot.y+2.0*k,width,foot.h-4.0*k)
+        sheet.fill(box,p.accent.with_alpha(0.13),5.0*k)
+        sheet.text(rect(box.x+8.0*k,box.y,box.w-26.0*k,box.h),label,p.accent,11.5*k,ui.FACE_MEDIUM)
+        sheet.symbol(rect(box.right()-19.0*k,box.y,15.0*k,box.h),"xmark",p.accent,9.0*k)
+        s.stage.frame.hit(box,"writing.slop","",s.chrome.lens_detail)
+        area.w-=width+6.0*k
+    }
+    let layout=FooterLayout.fit(area,k,lead,stats.width)
     s.notices.lane=layout.status
     let text=if layout.compact { stats.position.clone() } else { stats.info.clone() }
     sheet.text(layout.info,text,p.muted,font.pt,ui.FACE_REGULAR,.Right)

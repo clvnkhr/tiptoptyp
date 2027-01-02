@@ -1,0 +1,62 @@
+namespace tiptoptyp
+
+// Preserve literal source ranges around fenced code, inline code, equations
+// and link targets so a passage tint cannot color a hidden input.
+fn markdown_prose(s:str) -> Prose {
+    let p=Prose {}
+    let fence=""
+    let start=0u64
+    while start<s.len() {
+        let end=line_end(s,start)
+        let after=std.num.min(s.len(),end+1)
+        let i=start
+        while i<end && (s.byte(i)==32 || s.byte(i)==9) { i+=1 }
+        let row:view str=s[i..end]
+        if !fence.is_empty() {
+            if row.starts_with(fence) { fence="" }
+            start=after
+            continue
+        }
+        if row.starts_with("```") || row.starts_with("~~~") || row.trim_view()=="$$$$" {
+            fence=if row.starts_with("`") { "```" } else if row.starts_with("~") { "~~~" } else { "$$$$" }
+            p.break_paragraph()
+            start=after
+            continue
+        }
+        let from=start
+        while i<end {
+            let c=s.byte(i)
+            if c==92 { i+=2;continue }
+            let link=c==93 && i+1<end && s.byte(i+1)==40
+            if !link && c!=36 && c!=96 { i+=1;continue }
+            let close=if link { 41u8 } else { c }
+            let a=i
+            i+=if link { 2u64 } else { 1u64 }
+            if !link { while i<end && s.byte(i)==c { i+=1 } }
+            let length=if link { 1u64 } else { i-a }
+            while i<end {
+                if s.byte(i)!=close { i+=1;continue }
+                let b=i
+                i+=1
+                while !link && i<end && s.byte(i)==close { i+=1 }
+                if i-b!=length { continue }
+                p.literal(s,from,a)
+                p.text.push(" ")
+                from=i
+                break
+            }
+        }
+        p.literal(s,from,after)
+        start=after
+        if p.runs.len()>65536 { break }
+    }
+    move p
+}
+test "Markdown prose leaves URLs, math and code out of EditLens" {
+    let s="first [read](private) `notprose` and $$m+n$$.\n~~~python\nexample\n~~~\nMore words."
+    let p=markdown_prose(s)
+    assert p.text.contains("first") && p.text.contains("read") && p.text.contains("More")
+    for hidden in ["private","example","notprose","m+n"] { assert !p.text.contains(hidden) }
+    let at=p.text.find("More") ?? 0u64
+    assert p.locate(Span {start:at,end:at+4}) is .Some(r) && r.span.text(s)=="More"
+}

@@ -3088,6 +3088,36 @@ move starts the workspace owns it through completion even if Settings
 closes. Only the move token can publish a receipt. A visible page rescans,
 otherwise the workspace reports the outcome. Isolated sessions move files
 only inside their disposable profile.
+
+## Blood EditLens
+
+`LensInstall` owns one explicit download token per window. The installer
+checks the Pangram grant and public Llama sources, acquires the private
+folder exclusively, and publishes a ready marker only after verifying the
+weights against pinned hashes and checking the classifier dimensions.
+Progress is monotone for the active installation token and updates the
+matching page without resetting removal confirmations or scroll position.
+Cancellation retires the token. Partial files can be retried or removed.
+Closing Settings discards its inventory epoch while the installation can
+finish. A completion refreshes only the active inventory.
+
+`LensPhase` starts off. First use may enter setup. Enabled source enters
+waiting, prose extraction, scoring and ready. A document key and a fresh
+ticket identify each pass, including repeated requests against the same text.
+An edit or change of document cancels the timer, extractor or outstanding
+score request, and drops the old spans. The resident service has its own
+process token. A reply must match that token, the scoring ticket and the
+current document revision. The worker replaces queued requests during
+inference and caches up to 1,024 content digests and scores. Each accepted
+passage maps through literal prose runs and the fold projection.
+Errors and deadlines end the pass. Toggling off and on starts a fresh one.
+
+Hiding the overlay keeps the loaded worker. Closing its window retires the
+process. Confirmed model removal stops the local worker before the existing
+file operation takes an exclusive lease. A worker in another window can
+still veto removal. Cached tool removal restricts the root, digest folder,
+file name and file stamp, leaving other entries and sealed archives intact.
+
 ### Commands in Blood
 
 Each chooser owns a menu job with a unique ticket, document revision,

@@ -1,0 +1,64 @@
+namespace tiptoptyp
+
+test "EditLens spans split around markup, synthetic math, multibyte text and later paragraphs in one run" {
+    for lang in [Language.Typst,Language.TeX] {
+        let src=if lang==.Typst { "😀 Some #emph[text] and $$z$$.\n\nNext paragraph.\n\nThird." }
+            else { "😀 Some \\emph{text} and $$z$$.\n\nNext paragraph.\n\nThird." }
+        let p=prose_convert(src,lang,ProseRules {})
+        let next=p.text.find("Next") ?? p.text.len()
+        let third=p.text.find("Third") ?? p.text.len()
+        let scores:Vec<LensScore>=[LensScore {start:0,end:next-2,score:87},LensScore {start:next,end:third-2,score:59},
+                    LensScore {start:third,end:p.text.len(),score:60}]
+        let .Some(result)=p.lens_result(src,scores,0) else { assert false;return }
+        assert result.checked==3 && result.highlighted==2
+        let key=Key {owner:1,revision:9}
+        let phase=LensPhase.Ready {key,result:move result}
+        assert phase.score(key,0)==.Some(87)
+        assert phase.score(key,src.find("text") ?? 0)==.Some(87)
+        for word in ["emph","z","Next"] { assert phase.score(key,src.find(word) ?? 0).is_none() }
+        assert phase.score(key,src.find("Third") ?? 0)==.Some(60)
+        assert phase.score(Key {owner:2,revision:9},0).is_none()
+        let batch=SourceAnnotations { key }
+        phase.annotate(mut batch,Projection {})
+        assert batch.marks.any({ t=>t.role=="lens.light" }) && batch.marks.any({ t=>t.role=="lens.strong" })
+        let marks:Vec<Mark>=[Mark {start:0,end:1,role:"keyword"}]
+        add_annotations(mut marks,src,batch.marks,Span {end:src.len()},0)
+        assert marks.len()==batch.marks.len()+1 && marks[1].overlay()
+        clear_annotations(mut marks)
+        assert marks.len()==1 && marks[0].role=="keyword"
+    }
+}
+test "EditLens only admits a single active revision and current request" {
+    let key=Key {owner:5,revision:7}
+    let t=WritingTicket {key,id:6}
+    let p=LensPhase.Scoring {ticket:t,prose:Prose {},progress:0}
+    assert p.accepts(6,.Some(key))
+    assert !p.accepts(7,.Some(key)) && !p.accepts(6,.None)
+    assert !p.accepts(6,.Some(Key {owner:5,revision:8}))
+    assert !p.accepts(6,.Some(Key {owner:4,revision:7}))
+    assert !LensPhase.Off.accepts(6,.Some(key)) && !LensPhase.Preparing(t).accepts(6,.Some(key))
+    assert !LensPhase.Ready {key,result:LensResult {}}.accepts(6,.Some(key))
+    let p2=prose_convert("ëxx",.Text,ProseRules {})
+    let good=LensScore {start:0,end:4,score:65}
+    assert p2.lens_result("ëxx",[good],0).is_some()
+    assert p2.lens_result("ëxx",[good,good],0).is_none()
+    assert p2.lens_result("ëxy",[good],0).is_none()
+    assert p2.lens_result("ëxx",[LensScore {start:1,..good}],0).is_none()
+    assert p2.lens_result("ëxx",[LensScore {score:101,..good}],0).is_none()
+}
+
+test "EditLens progress belongs to one download and preserves unrelated removal confirmation" {
+    let .Ok(update)=try std.json.decode<WeightTransfer>("{\"id\":0,\"bytes\":6474282440}") else { assert false;return }
+    assert update.id==0 && update.bytes==LENS_WEIGHTS
+    let job=LensInstall.Fetching {token:44,bytes:500}
+    assert !job.transferred(43,1100) && !job.transferred(44,500) && !job.transferred(44,LENS_WEIGHTS+1)
+    assert job.transferred(44,1100) && !job.transferred(44,1000)
+    job=.Idle
+    assert !job.transferred(44,1200)
+    let page=DownloadPage {data:DownloadDisplay {epoch:88,state:"Ready",lens:LensSetup {busy:true}},enabled:false,confirm:"old"}
+    assert !page.replace(DownloadDisplay {epoch:87,state:"Progress",lens:LensSetup {bytes:700}})
+    assert page.replace(DownloadDisplay {epoch:88,state:"Progress",lens:LensSetup {bytes:800}})
+    assert page.confirm=="old" && page.data.lens.bytes==800 && page.data.state=="Ready"
+    page.data.lens.busy=false
+    assert !page.replace(DownloadDisplay {epoch:88,state:"Progress",lens:LensSetup {bytes:900}})
+}

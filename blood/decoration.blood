@@ -126,7 +126,7 @@ fn TextArea.mark_annotations(mut a:TextArea) {
     add_annotations(mut a.styles.marks,a.value,a.annotations,a.seen ?? Span {},a.seen_offset)
 }
 fn clear_annotations(mut marks:Vec<Mark>) {
-    marks.retain { m=>m.role!="unicode" && m.role!="snippet" && m.role!="error" && m.role!="warning" && m.role!="info" }
+    marks.retain { m=>!m.role.starts_with("lens.") && m.role!="unicode" && m.role!="snippet" && m.role!="error" && m.role!="warning" && m.role!="info" }
 }
 fn add_annotations(mut marks:Vec<Mark>,source:str,items:Vec<Token>,zone:Span,offset:u64) {
     for item in items {
@@ -159,6 +159,7 @@ fn Workspace.annotation_batch(w:Workspace,i:u64,projection:Projection) -> Source
             if slot.id==session.active { batch.marks.push(Token { span:projection.visible(slot.span),role:"snippet" }) }
         }
     }
+    w.lens.phase.annotate(mut batch,projection)
     // Current errors take precedence over a pending note for the same line.
     batch.errors.sort_by_key { e=>e.line.end*2+if e.link==.Waiting { 1u64 } else { 0u64 } }
     move batch

@@ -3,9 +3,11 @@ namespace tiptoptyp
 // Restrict the inventory to app-installed helper generations. A folder
 // with an unrelated digest or a custom server path never becomes a target.
 @derive(std.Json)
-struct DownloadRoots { helpers:str,github:str }
+struct DownloadRoots { helpers:str,github:str,tools:str="" }
 @derive(std.Json)
 struct FileUsage { stamp:str,bytes:u64,date:str }
+@derive(std.Json,Copy,Eq)
+enum DownloadKind { Ltex,GitHub,EditLens,Tool }
 @derive(std.Json,Eq)
 struct DownloadItem {
     name:str
@@ -13,7 +15,7 @@ struct DownloadItem {
     stamp:str
     bytes:u64
     date:str
-    ltex:bool
+    kind:DownloadKind
     pointer:str=""
     current:bool=false
 }
@@ -22,13 +24,43 @@ struct DownloadIndex { items:Vec<DownloadItem>=[],skipped:u64=0 }
 fn download_roots(profile:str,isolated:bool) -> DownloadRoots needs { Native } {
     if isolated {
         if !profile.starts_with("/") || profile=="/" { return DownloadRoots {helpers:"",github:""} }
-        return DownloadRoots { helpers:"$profile/helpers",github:"$profile/GitHub" }
+        return DownloadRoots { helpers:"$profile/helpers",github:"$profile/GitHub",tools:"$profile/tools" }
     }
-    DownloadRoots { helpers:send("helpers",""),github:send("github.directory","") }
+    DownloadRoots { helpers:send("helpers",""),github:send("github.directory",""),tools:send("toolCache","") }
 }
 fn github_release(name:str) -> bool {
     let .Ok(version)=try name.strip_prefix("gh-") else { return false }
     package_version(version) && version.split(".").all({ n=>n.len()<=6 })
+}
+fn download_digest(name:str) -> bool {
+    if name.len()!=64 { return false }
+    for ch in name.chars() { if !(ch>=48 && ch<=57 || ch>=97 && ch<=102) { return false } }
+    true
+}
+fn DownloadRoots.extra(roots:DownloadRoots,mut index:DownloadIndex) needs { Native } {
+    if !roots.helpers.is_empty() {
+        let path="${roots.helpers}/$LENS_FOLDER"
+        if send("resourceText","$path/owner")==LENS_OWNER && (try std.json.decode<FileUsage>(send("resourceInfo",path))) is .Ok(info) {
+            index.items.push(DownloadItem { name:LENS_FOLDER,path,stamp:info.stamp,bytes:info.bytes,date:info.date,kind:.EditLens })
+        }
+    }
+    let root=roots.tools
+    if root.is_empty() || root=="/" || send("kind",root)!="directory" || send("path",root)!=root { return }
+    let budget=0u64
+    for dir in list(root) {
+        if !dir.directory || !download_digest(dir.name) { continue }
+        budget+=1
+        if budget>256 { index.skipped+=1;break }
+        let folder="$root/${dir.name}"
+        if send("path",folder)!=folder { continue }
+        for entry in list(folder) {
+            if entry.directory || !matches_name(entry.name,"tinymist typst texlab tectonic tex-fmt badness libpdfium.dylib") { continue }
+            let path="$folder/${entry.name}"
+            if (try std.json.decode<FileUsage>(send("resourceInfo",path))) is .Ok(info) {
+                index.items.push(DownloadItem {name:"${entry.name}.${dir.name}",path,stamp:info.stamp,bytes:info.bytes,date:info.date,kind:.Tool})
+            }
+        }
+    }
 }
 fn DownloadRoots.scan(roots:DownloadRoots) -> DownloadIndex needs { Native } {
     let index=DownloadIndex {}
@@ -61,10 +93,11 @@ fn DownloadRoots.scan(roots:DownloadRoots) -> DownloadIndex needs { Native } {
             let .Ok(info)=try std.json.decode<FileUsage>(send("resourceInfo",folder)) else { index.skipped+=1;continue }
             if info.stamp.is_empty() || ltex && send("fileStamp",marker)!=pointer { index.skipped+=1;continue }
             index.items.push(DownloadItem { name:entry.name.clone(),path:move folder,stamp:info.stamp.clone(),
-                bytes:info.bytes,date:info.date.clone(),ltex,pointer:pointer.clone(),current:ltex && active.trim()==entry.name })
+                bytes:info.bytes,date:info.date.clone(),kind:if ltex { .Ltex } else { .GitHub },pointer:pointer.clone(),current:ltex && active.trim()==entry.name })
         }
     }
-    index.items.sort_by_key { t=>if t.current { 0u64 } else if t.ltex { 1u64 } else { 2u64 } }
+    roots.extra(mut index)
+    index.items.sort_by_key { t=>if t.kind==.EditLens { 0u64 } else if t.current { 1u64 } else if t.kind==.Ltex { 2u64 } else if t.kind==.Tool { 4u64 } else { 3u64 } }
     move index
 }
 fn download_scan_entry() -> u8 needs { Native,std.sys.Stdio } {

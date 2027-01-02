@@ -50,6 +50,7 @@ NSString *TTPrepareTool(NSString *archive);
 BOOL TTStandalone(void);
 NSString *TTVerifyRuntime(void);
 NSString *TTHelpers(void);
+NSString *TTToolCache(void);
 void TTSetRuntimeProfile(NSString *profile);
 NSString *TTFonts(NSString *op, TTDict data);
 void TTOpen(NSArray<NSString *> *args);

@@ -49,6 +49,13 @@ NSString *TTHelpers(void) {
     return [root.path stringByAppendingPathComponent:@"tiptoptyp-Blood/helpers"];
 }
 
+NSString *TTToolCache(void) {
+    NSURL *url=[NSFileManager.defaultManager URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask
+                                           appropriateForURL:nil create:YES error:nil];
+    if (!url.path.isAbsolutePath) return @"";
+    return [url.path.stringByResolvingSymlinksInPath stringByAppendingPathComponent:@"tiptoptyp-Blood-tools"];
+}
+
 static NSString *checksum(NSString *file) {
     int fd=open(file.fileSystemRepresentation, O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
     if (fd<0) return nil;
@@ -176,10 +183,8 @@ NSString *TTPrepareTool(NSString *archive) {
     size_t size=[entry[@"size"] unsignedLongLongValue];
     if (!size || size>256*1024*1024 || ![digest isKindOfClass:NSString.class] || digest.length!=64 ||
         [digest rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location!=NSNotFound) return @"";
-    NSFileManager *fm=NSFileManager.defaultManager;
-    NSString *base=[fm URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil].path;
-    if (!base.isAbsolutePath) return @"";
-    NSString *root=[base.stringByResolvingSymlinksInPath stringByAppendingPathComponent:@"tiptoptyp-Blood-tools"];
+    NSString *root=TTToolCache();
+    if (!root.isAbsolutePath) return @"";
     NSString *folder=[root stringByAppendingPathComponent:digest];
     if (!privateFolder(root) || !privateFolder(folder)) return @"";
     NSString *file=[folder stringByAppendingPathComponent:name];

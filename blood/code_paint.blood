@@ -82,7 +82,10 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         if mark.overlay() {
             // Reserve rule lines for diagnostics that need attention.
             let under=role=="error" || role=="warning"
-            let ink=if role=="error" { diagnostic_red() } else if under { theme.ink(role) } else if role=="info" { theme.ink("info").with_alpha(0.14) }
+            let ink=if role=="lens.strong" { theme.ink("error").with_alpha(0.19) }
+                else if role=="lens.mid" { theme.ink("warning").with_alpha(0.18) }
+                else if role=="lens.light" { theme.ink("warning").with_alpha(0.10) }
+                else if role=="error" { diagnostic_red() } else if under { theme.ink(role) } else if role=="info" { theme.ink("info").with_alpha(0.14) }
                 else { theme.ink("accent").with_alpha(0.2) }
             sheet.highlight(a,row,y,mark.start,mark.end,ink,under)
             continue

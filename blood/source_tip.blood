@@ -310,6 +310,11 @@ fn Workspace.tip_event(mut w:Workspace,e:Event) needs { Native } {
                 return
             }
         }
+        if w.lens.phase.score(d.key(),e.start) is .Some(score) {
+            post("tip.content",TipContent { token:e.token,title:"EditLens  ·  $score/100",
+                text:"Estimate of AI editing in this passage. Highlighting starts at $LENS_THRESHOLD/100. Authorship is uncertain." })
+            return
+        }
         let provider=if d.lang==.Typst { "tinymist" } else { "texlab" }
         if w.servers.find_index({ server=>server.name==provider && server.stable() }) is .Some(i) &&
             w.servers[i].for_document(e.owner) is .Some(n) && w.servers[i].documents[n].key==d.key() {

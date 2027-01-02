@@ -1,0 +1,64 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct LensSetup {
+    first:bool=false
+    installed:bool=false
+    busy:bool=false
+    bytes:u64=0
+    warm:bool=false
+    error:str=""
+}
+fn Workspace.lens_setup(w:Workspace) -> LensSetup needs { Native } {
+    LensSetup { first:w.lens.phase is .Setup,installed:w.lens_installed(),busy:w.lens.install is .Fetching {..},warm:w.lens.worker!=0,
+        bytes:if w.lens.install is .Fetching {bytes,..} { bytes } else { 0 },
+        error:if w.lens.install is .Failed(reason) { reason.clone() } else { "" } }
+}
+fn Workspace.lens_download(mut w:Workspace) needs { Native } {
+    if w.lens.install is .Fetching {..} || w.lens_installed() { return }
+    if send("web.offline","")!="no" {
+        w.lens.install=.Failed("Downloads are disabled in isolated sessions.")
+        w.open_downloads(true)
+        return
+    }
+    let root=w.lens_root()
+    let token=w.fresh()
+    let base=send("base","")
+    let job=Process { feature:.EditLens,token,tool:"uv",cwd:base,seconds:0,lsp:true,
+        args:["run","--no-config","--no-project","--python","3.13","--with","huggingface-hub==0.36.0","--","python","-IB",
+            "$base/blood/services/editlens.py","install",root] }
+    if job.launch("").is_empty() { w.lens.install=.Fetching {token,bytes:0} }
+    else { w.lens.install=.Failed("Install uv to download EditLens.") }
+    w.open_downloads(true)
+}
+fn Workspace.finish_lens_install(mut w:Workspace,status:str) needs { Native } {
+    if status=="0" && w.lens_installed() {
+        w.lens.install=.Idle
+        if w.lens.phase is .Setup {
+            w.lens.phase=.Dormant
+            w.sync_lens(true)
+        }
+        w.message("EditLens is ready.")
+    } else {
+        let issue=match status {
+            "21"=>"Llama download unavailable. Check your connection and retry.",
+            "22"=>"EditLens access required. Check Pangram approval and your Hugging Face login.",
+            "23"=>"Another window is using these files. Retry when it finishes.",
+            "25"=>"Pangram declined access to EditLens. Review your request on Hugging Face.",
+            "27"=>"Pangram is reviewing your request. Retry after approval.",
+            "127"=>"Install uv with Homebrew, then retry.",
+            _=>"Download stopped. Check free space, your connection and uv, then retry.",
+        }
+        w.lens.install=.Failed(issue.clone())
+        w.message(issue,.Caution)
+    }
+    if w.downloads.epoch()!=0 && !(w.downloads is .Moving {..}) { w.open_downloads(true) }
+    w.chrome()
+}
+fn Workspace.remove_lens(mut w:Workspace) needs { Native } {
+    w.lens.clear()
+    if w.lens.worker!=0 { cancel(w.lens.worker);w.lens.worker=0 }
+    w.lens.install=.Idle
+    w.annotations()
+    w.chrome()
+}

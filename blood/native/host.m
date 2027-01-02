@@ -285,6 +285,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op hasPrefix:@"github."]) return TTGitHub(op,data,body);
     if ([op isEqual:@"base"]) return TTBase();
     if ([op isEqual:@"helpers"]) return TTHelpers();
+    if ([op isEqual:@"toolCache"]) return TTToolCache();
     if ([op isEqual:@"runtime.profile"]) { if (isolated) TTSetRuntimeProfile(body);return @""; }
     if ([op isEqual:@"runtime.probe"]) return [NSFileManager.defaultManager isReadableFileAtPath:TTBundledTool(@"libpdfium.dylib")] ? @"ok" : @"unavailable";
     if ([op isEqual:@"runtime.verify"]) return TTVerifyRuntime();

@@ -8,7 +8,12 @@ fn storage_size(bytes:u64) -> str {
     "${tenths/10}.${tenths%10} ${if gb { "GB" } else { "MB" }}"
 }
 fn DownloadItem.title(item:DownloadItem) -> str {
-    if !item.ltex { return "GitHub CLI  ·  ${item.name.strip_prefix("gh-") ?? ""}" }
+    if item.kind==.EditLens { return "EditLens  ·  Llama 3.2 3B" }
+    if item.kind==.Tool {
+        let tool=item.name[0..item.name.len()-65]
+        return if tool=="libpdfium.dylib" { "PDFium" } else { tool.clone() }
+    }
+    if item.kind==.GitHub { return "GitHub CLI  ·  ${item.name.strip_prefix("gh-") ?? ""}" }
     if item.current { "LTeX+ and Java" } else { "Previous LTeX+ and Java" }
 }
 fn DownloadPage.summary(page:DownloadPage) -> str {
@@ -42,19 +47,27 @@ fn DownloadPage.draw(mut page:DownloadPage,mut frame:Frame,w:f32,h:f32,c:Swatche
     let compact=width<540.0
     let row=if compact { 111.0f32 } else { 80.0f32 }
     let tools=if compact { 235.0f32 } else { 179.0f32 }
+    let setup=page.data.state=="Ready" && !page.data.lens.installed
+    let intro=if setup { if compact { 144.0f32 } else { 115.0f32 } } else { 0.0f32 }
     let size=page.data.index.items.len()
-    page.limit=ui.nonneg_f32(62.0+size.to_f32()*row+tools-b.h)
+    page.limit=ui.nonneg_f32(62.0+intro+size.to_f32()*row+tools-b.h)
     page.offset=std.num.clamp(page.offset,0.0,page.limit)
     let top=14.0-page.offset
     sh.symbol(rect(x,top,30.0,28.0),"internaldrive",c.accent,19.0)
     sh.text(rect(x+39.0,top+2.0,width-39.0,24.0),page.summary(),c.ink,14.0,ui.FACE_SEMIBOLD)
     top+=39.0
+    let upfront=!compact || page.data.lens.first || page.data.lens.busy || !page.data.lens.error.is_empty()
+    if setup && upfront {
+        page.data.lens.draw(mut sh,mut frame,x,top,width,compact,c)
+        top+=intro
+    }
     for i in 0..size {
         let y=top+i.to_f32()*row
         if y>=b.h { break }
         if y+row<=0.0 { continue }
         let item:view DownloadItem=page.data.index.items[i]
         let confirmed=page.confirm==item.name
+        let fetching=item.kind==.EditLens && page.data.lens.busy
         let locked=item.current && page.enabled
         let buttons=if confirmed { 186.0f32 } else if locked { 122.0f32 } else { 88.0f32 }
         let left=x+13.0
@@ -66,11 +79,16 @@ fn DownloadPage.draw(mut page:DownloadPage,mut frame:Frame,w:f32,h:f32,c:Swatche
         if confirmed { sh.stroke(card,c.accent.with_alpha(0.55),10.0) }
         sh.text(rect(left,y+6.0,usable-78.0,21.0),item.title(),c.ink,13.0,ui.FACE_SEMIBOLD)
         sh.text(rect(rightcol-78.0,y+6.0,78.0,21.0),storage_size(item.bytes),c.ink,12.2,ui.FACE_MEDIUM,.Right)
-        let status=if locked { "In use  ·  turn off LTeX+ before removal" }
+        let status=if item.kind==.Tool { "Unpacked tool  ·  Restored on next use" }
+            else if item.kind==.EditLens {
+                if fetching { "Downloading…" } else if !page.data.lens.installed { "Partial download  ·  Retry or remove" }
+                else if page.data.lens.warm { "In memory  ·  Removal also stops the model" } else { "Local model and runtime  ·  ${item.date}" }
+            } else if locked { "In use  ·  turn off LTeX+ before removal" }
             else if item.current { "Active installation  ·  ${item.date}" } else { item.date.clone() }
         sh.text(rect(left,y+27.0,usable,18.0),status,if locked { c.accent } else { c.muted },11.6)
         sh.service_path(mut frame,rect(left,y+45.0,usable,22.0),"downloads.copy.${item.name}",item.path,item.name,c)
         let y0=y+if compact { 68.0f32 } else { 23.0f32 }
+        if fetching { continue }
         if confirmed {
             sh.service_button(mut frame,rect(right-186.0,y0,64.0,27.0),"downloads.cancel","Cancel","",c)
             sh.service_button(mut frame,rect(right-115.0,y0,115.0,27.0),"downloads.remove","Move to Trash",item.name,c)
@@ -79,6 +97,10 @@ fn DownloadPage.draw(mut page:DownloadPage,mut frame:Frame,w:f32,h:f32,c:Swatche
         } else { sh.service_button(mut frame,rect(right-buttons,y0,buttons,27.0),"downloads.ask.${item.name}","Remove…",item.name,c) }
     }
     top+=size.to_f32()*row+13.0
+    if setup && !upfront {
+        page.data.lens.draw(mut sh,mut frame,x,top,width,compact,c)
+        top+=intro
+    }
     sh.fill(rect(x,top,width,0.5),c.muted.with_alpha(0.24))
     top+=16.0
     for i in 0..2 {
@@ -100,6 +122,33 @@ fn DownloadPage.draw(mut page:DownloadPage,mut frame:Frame,w:f32,h:f32,c:Swatche
     }
     sh.page_track(mut frame,b.h+page.limit,page.offset,.Downloads)
     frame.sheets.push(move sh)
+}
+fn LensSetup.draw(info:LensSetup,mut sh:Sheet,mut frame:Frame,x:f32,y:f32,width:f32,compact:bool,c:Swatches) {
+    let height=if compact { 132.0f32 } else { 103.0f32 }
+    sh.fill(rect(x,y,width,height),c.accent.with_alpha(0.08),10.0)
+    let left=x+13.0
+    let right=x+width-13.0
+    let room=right-left
+    sh.text(rect(left,y+7.0,room,21.0),"Pangram EditLens  ·  Built with Llama",c.ink,13.5,ui.FACE_SEMIBOLD)
+    let caption=if info.busy {
+            if info.bytes==0 { "Checking access and preparing the local runtime…" }
+            else if info.bytes>=LENS_WEIGHTS { "Verifying model files…" }
+            else { "Downloading  ·  ${storage_size(info.bytes)} of ${storage_size(LENS_WEIGHTS)}  ·  ${100*info.bytes/LENS_WEIGHTS}%" }
+        }
+        else if !info.error.is_empty() { info.error.clone() }
+        else if compact { "Local English model  ·  Noncommercial use" }
+        else { "Local English model  ·  Noncommercial  ·  Unsloth + MLX Community  ·  uv" }
+    sh.text(rect(left,y+29.0,room,18.0),caption,c.ink,11.8)
+    if info.busy && info.bytes>0 {
+        sh.fill(rect(left,y+53.0,room,4.0),c.muted.with_alpha(0.19),2.0)
+        sh.fill(rect(left,y+53.0,room*info.bytes.to_f32()/LENS_WEIGHTS.to_f32(),4.0),c.accent,2.0)
+    } else { sh.text(rect(left,y+47.0,room,17.0),"Request Pangram access and run hf auth login.",c.muted,11.5) }
+    let controls=y+68.0
+    sh.service_button(mut frame,rect(left,controls,98.0,26.0),"downloads.meta","License ↗","",c)
+    sh.service_button(mut frame,rect(left+105.0,controls,105.0,26.0),"downloads.pangram","Pangram ↗","",c)
+    sh.service_button(mut frame,rect(if compact { left } else { right-177.0 },controls+if compact { 31.0f32 } else { 0.0f32 },177.0,26.0),
+        if info.busy { "downloads.stopLens" } else { "downloads.editlens" },
+        if info.busy { "Cancel download" } else { "Download  ·  6.5 GB" },"",c)
 }
 test "resource sizes use decimal megabytes and retain a visible small payload" {
     assert storage_size(99)=="99 B" && storage_size(2123)=="2 KB"

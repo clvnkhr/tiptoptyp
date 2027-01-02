@@ -46,6 +46,7 @@ fn catalog() -> Vec<Command> {
         command("Edit", "edit.paste", "Paste", "Primary+V"),
         command("Edit", "edit.select_all", "Select all", "Primary+A"),
         command("Edit", "edit.assistant", "Ask AI at cursor…", "Primary+I"),
+        command("Edit", "writing.slop", "Toggle slop detector", ""),
         command("Edit", "edit.toggle_comment", "Toggle comment", "Primary+Slash"),
         command("Edit", "edit.new_table", "New table", ""),
         command("Edit", "edit.edit_table", "Edit table at cursor", ""),

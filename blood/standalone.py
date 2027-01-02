@@ -32,7 +32,7 @@ DOCUMENTS = (
 # undo checkpoints, downloads, tool caches or fixture credentials.
 FILES = ("LICENSE", "blood/ZSTD-LICENSE", "THIRD_PARTY_NOTICES", "docs/ui-snapshots/theme-fixture.typ",
          "src/compiler/markdown.typ", "src/overleaf_bridge.js", "blood/mac-tools.json",
-         "blood/services/ltex.sh", "blood/services/ltex-lazy-19.0.0.jar", "blood/services/biber.sh")
+         "blood/services/editlens.py", "blood/services/ltex.sh", "blood/services/ltex-lazy-19.0.0.jar", "blood/services/biber.sh")
 PROJECT_DATA = ("assets/fonts", "assets/handwriting", "assets/dictionaries", "assets/icons",
                 "manual-tests/templates", "blood/resources", "resources/github-cli")
 TOOL_DATA = ("toolchain/ltex", "toolchain/licenses", "toolchain/provenance")

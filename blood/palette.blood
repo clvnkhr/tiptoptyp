@@ -37,6 +37,7 @@ fn Workspace.palette_command_block(w:Workspace,o:PaletteOrigin,id:str) -> str {
     if matches_name(id,"editor.line_wrap editor.line_numbers view.focus_editor") && !source { return "Open a source document." }
     if id=="editor.sticky_context" && !structural { return "Open a Typst or TeX document." }
     if matches_name(id,"editor.toggle_fold editor.collapse_all editor.expand_all") && (!focus || !structural || !w.prefs.enabled("line_numbers",true)) { return "Focus Typst or TeX source with line numbers enabled." }
+    if id=="writing.slop" && w.lens.phase is .Off && (!source || !w.tabs[w.active].lang.lens()) { return "Open a text document." }
     if id=="editor.toggle_tex_mode" && (!edit || w.tabs[w.active].lang!=.Typst || !w.tabs[w.active].mi_possible) { return "Focus Typst source that supports auto-miTeX." }
     if matches_name(id,"editor.pointer_tooltip editor.caret_tooltip editor.definition editor.references editor.goto_line") && !focus { return "Focus source in the editor." }
     if matches_name(id,"edit.find_next edit.find_previous edit.find_replace") && !terminal && !focus && !o.scene.field { return "Focus the source editor or terminal." }

@@ -510,11 +510,23 @@ static NSString *trashResource(TTDict request,BOOL isolated) {
     NSFileManager *fm=NSFileManager.defaultManager;
     NSString *profile=request[@"profile"];
     TTDict item=request[@"item"];
-    BOOL ltex=[item[@"ltex"] boolValue];
+    NSString *kind=item[@"kind"];
+    BOOL ltex=[kind isEqual:@"Ltex"], lens=[kind isEqual:@"EditLens"];
+    BOOL directory=ltex || lens;
     NSString *name=item[@"name"];
-    if (!resourceName(name,ltex)) return @"changed";
-    NSString *root=isolated ? [profile stringByAppendingPathComponent:ltex ? @"helpers" : @"GitHub"]
-        : ltex ? TTHelpers() : TTGitHub(@"github.directory",nil,nil);
+    NSString *root;
+    if ([kind isEqual:@"Tool"]) {
+        NSString *digest=name.pathExtension;
+        name=name.stringByDeletingPathExtension;
+        if (digest.length!=64 || [digest rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location!=NSNotFound ||
+            ![@[@"typst",@"tinymist",@"tectonic",@"texlab",@"badness",@"tex-fmt",@"libpdfium.dylib"] containsObject:name]) return @"changed";
+        root=[(isolated ? [profile stringByAppendingPathComponent:@"tools"] : TTToolCache()) stringByAppendingPathComponent:digest];
+    } else {
+        if (lens ? ![name isEqual:@"editlens-llama-3b-v1"] :
+            ((!ltex && ![kind isEqual:@"GitHub"]) || !resourceName(name,ltex))) return @"changed";
+        root=isolated ? [profile stringByAppendingPathComponent:directory ? @"helpers" : @"GitHub"]
+            : directory ? TTHelpers() : TTGitHub(@"github.directory",nil,nil);
+    }
     if (!root.isAbsolutePath || ![root.stringByResolvingSymlinksInPath isEqual:root] ||
         (isolated && (!profile.isAbsolutePath || [profile isEqual:@"/"]))) return @"changed";
     NSString *path=[root stringByAppendingPathComponent:name];
@@ -524,11 +536,17 @@ static NSString *trashResource(TTDict request,BOOL isolated) {
     int target=-1;
     @try {
         if (flock(parent,LOCK_EX|LOCK_NB)) return @"busy";
-        target=openat(parent,name.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC|(ltex ? O_DIRECTORY : 0));
+        target=openat(parent,name.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC|(directory ? O_DIRECTORY : 0));
         if (target<0) return @"changed";
-        if (flock(target,LOCK_EX|LOCK_NB)) return @"busy";
+        // A confirmed model removal retires its resident worker first.
+        // Give that worker a bounded grace period on this file queue.
+        for (int attempt=0;flock(target,LOCK_EX|LOCK_NB);attempt++) {
+            if (!lens || errno!=EWOULDBLOCK || attempt>=50) return @"busy";
+            usleep(20000);
+        }
+        if (lens && ![packageText([path stringByAppendingPathComponent:@"owner"],64) isEqual:@"tiptoptyp.editlens.v1"]) return @"changed";
         struct stat held,now;
-        if (fstat(target,&held) || (ltex ? !S_ISDIR(held.st_mode) : !S_ISREG(held.st_mode))) return @"changed";
+        if (fstat(target,&held) || (directory ? !S_ISDIR(held.st_mode) : !S_ISREG(held.st_mode))) return @"changed";
         if (![resourceInfo(path)[@"stamp"] isEqual:item[@"stamp"]]) return @"changed";
         NSString *marker=[root stringByAppendingPathComponent:@TT_LTEX_MARKER];
         if (ltex && ![fileStamp(marker) isEqual:item[@"pointer"]]) return @"changed";
